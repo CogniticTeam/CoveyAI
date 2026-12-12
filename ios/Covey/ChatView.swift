@@ -443,6 +443,7 @@ struct ChatView: View {
             else { pauseFollowing() }
             model.regenerateReply(message.id)
         }
+        .transition(reduceMotion ? AnyTransition.opacity : .asymmetric(insertion: .identity, removal: AnyTransition(SandDissolve())))
         .opacity(enteringMessage == message.id ? 0 : 1)
         .offset(y: enteringMessage == message.id && !reduceMotion ? 10 : 0)
         .opacity(conversationVisible ? 1 : 0)
@@ -1139,7 +1140,19 @@ private struct MessageRow: View {
             menuAction("选择文本", "text.cursor", action: beginTextSelection),
             menuAction("添加到记忆", "brain.head.profile") { CoveyHaptics.tap(); model.remember(message.text) },
             menuAction("分享提示", "square.and.arrow.up") { sharePresented = true },
+            deleteMenuItem,
         ]
+    }
+
+    /// Deletes this message with the sand-away removal; the row's transition plays the effect.
+    private var deleteMenuItem: MessageMenuAction {
+        MessageMenuAction(title: L10n.text("删除"), symbol: "trash", enabled: model.canDeleteMessage(message.id), role: .destructive) {
+            CoveyHaptics.tap()
+            if readout.messageID == message.id { readout.stop() }
+            withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .easeInOut(duration: 0.7)) {
+                _ = model.deleteMessage(message.id)
+            }
+        }
     }
 
     private var replyMenuItems: [MessageMenuAction] {
@@ -1157,6 +1170,7 @@ private struct MessageRow: View {
                 items.append(menuAction("朗读回答", "speaker.wave.2", enabled: !model.isVoiceBusy && !model.isGenerating) { readout.toggle(message, model: model) })
             }
         }
+        items.append(deleteMenuItem)
         return items
     }
 

@@ -1337,6 +1337,26 @@ final class AppModel: ObservableObject {
         regenerateReply(id)
     }
 
+    /// A finished message can be removed from this device's copy of the conversation (and from the
+    /// copies it syncs to). It deletes the visible record only; nothing is sent to a server.
+    func canDeleteMessage(_ id: UUID) -> Bool {
+        guard !isGenerating, !isVoiceBusy, storageError == nil, store != nil,
+              let message = conversation?.messages.first(where: { $0.id == id }) else { return false }
+        return message.status != .streaming
+    }
+
+    /// Removes one message right away so the caller can animate it, then saves in the background.
+    @discardableResult
+    func deleteMessage(_ id: UUID) -> Bool {
+        guard canDeleteMessage(id), var updated = conversation,
+              let position = updated.messages.firstIndex(where: { $0.id == id }) else { return false }
+        updated.messages.remove(at: position)
+        touch(&updated)
+        conversation = updated
+        Task { await save(updated) }
+        return true
+    }
+
     func canEditUserMessage(_ id: UUID) -> Bool {
         guard canUseAccount, !isGenerating, !isVoiceBusy, !isAppleBusy, !isImportingAttachments, storageError == nil,
               let model = selectedModel, model.allowed,
