@@ -1889,7 +1889,12 @@
         "newPassword": "新密码（至少 8 位）",
         "save": "保存",
         "passwordSaved": "密码已更新",
-        "emailSaved": "邮箱已更新"
+        "emailSaved": "邮箱已更新",
+        "statusTitle": "账号状态",
+        "statusGood": "状态正常",
+        "statusHint": "如果账号受到限制，原因和申诉入口会显示在这里。",
+        "actionsTitle": "登录与账号",
+        "emailLabel": "邮箱"
       },
       "accountLabel": "用户名或邮箱",
       "accountPlaceholder": "用户名或邮箱",
@@ -1901,7 +1906,38 @@
       "showPassword": "显示密码",
       "hidePassword": "隐藏密码",
       "sendCode": "发送验证码",
-      "codeCooldown": "{{s}}s 后重发"
+      "codeCooldown": "{{s}}s 后重发",
+      "devices": {
+        "title": "已登录的设备",
+        "description": "在这些设备上登录过 Covey。不认识的设备可以随时退出。",
+        "thisDevice": "此设备",
+        "activeNow": "当前在线",
+        "lastActive": "{{time}}活跃",
+        "unknown": "未命名设备",
+        "signOut": "退出",
+        "signOutAll": "退出所有设备",
+        "allHint": "包括此设备，所有设备都需要重新登录。",
+        "confirmTitle": "退出“{{name}}”？",
+        "confirmBody": "该设备会立即退出登录，下次使用时需要重新登录。",
+        "confirmAllTitle": "退出所有设备？",
+        "confirmAllBody": "所有设备（包括这台电脑）都会立即退出登录。",
+        "failed": "操作没有完成，请重试。",
+        "loadError": "无法加载设备列表。"
+      },
+      "delete": {
+        "title": "注销账号",
+        "hint": "永久删除账号和服务器上的所有数据。",
+        "open": "注销账号…",
+        "body": "注销后，账号、模型配置、订阅权益和服务器上的记录都会被删除，无法恢复。本机的对话不会被删除。",
+        "code": "发送到 {{email}} 的验证码",
+        "send": "发送验证码",
+        "resend": "重新发送",
+        "confirm": "我了解此操作无法撤销，并确认永久注销此账号。",
+        "action": "永久注销",
+        "useApp": "这个账号通过 Apple 或 QQ 登录，需要在 Covey iOS App 的“设置 → 账号管理”中完成身份确认后注销。",
+        "loadError": "暂时无法检查注销条件，请稍后重试。",
+        "failed": "注销没有完成，请重试。"
+      }
     }
   },
   "agentSection": {

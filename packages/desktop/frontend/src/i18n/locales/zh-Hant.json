@@ -1889,7 +1889,12 @@
         "newPassword": "新密碼（至少 8 位）",
         "save": "儲存",
         "passwordSaved": "密碼已更新",
-        "emailSaved": "郵箱已更新"
+        "emailSaved": "郵箱已更新",
+        "statusTitle": "帳號狀態",
+        "statusGood": "狀態正常",
+        "statusHint": "如果帳號受到限制，原因和申訴入口會顯示在這裡。",
+        "actionsTitle": "登入與帳號",
+        "emailLabel": "電子郵件"
       },
       "accountLabel": "使用者名稱或郵箱",
       "accountPlaceholder": "使用者名稱或郵箱",
@@ -1901,7 +1906,38 @@
       "showPassword": "顯示密碼",
       "hidePassword": "隱藏密碼",
       "sendCode": "傳送驗證碼",
-      "codeCooldown": "{{s}}s 後重發"
+      "codeCooldown": "{{s}}s 後重發",
+      "devices": {
+        "title": "已登入的裝置",
+        "description": "這些裝置曾登入 Covey。不認識的裝置可以隨時登出。",
+        "thisDevice": "此裝置",
+        "activeNow": "目前在線",
+        "lastActive": "{{time}}活躍",
+        "unknown": "未命名裝置",
+        "signOut": "登出",
+        "signOutAll": "登出所有裝置",
+        "allHint": "包括此裝置，所有裝置都需要重新登入。",
+        "confirmTitle": "登出「{{name}}」？",
+        "confirmBody": "該裝置會立即登出，下次使用時需要重新登入。",
+        "confirmAllTitle": "登出所有裝置？",
+        "confirmAllBody": "所有裝置（包括這台電腦）都會立即登出。",
+        "failed": "操作沒有完成，請重試。",
+        "loadError": "無法載入裝置列表。"
+      },
+      "delete": {
+        "title": "刪除帳號",
+        "hint": "永久刪除帳號和伺服器上的所有資料。",
+        "open": "刪除帳號…",
+        "body": "刪除後，帳號、模型設定、訂閱權益和伺服器上的紀錄都會被刪除，無法復原。本機的對話不會被刪除。",
+        "code": "寄到 {{email}} 的驗證碼",
+        "send": "傳送驗證碼",
+        "resend": "重新傳送",
+        "confirm": "我了解此操作無法復原，並確認永久刪除此帳號。",
+        "action": "永久刪除",
+        "useApp": "這個帳號透過 Apple 或 QQ 登入，需要在 Covey iOS App 的「設定 → 帳號管理」中完成身分確認後刪除。",
+        "loadError": "暫時無法檢查刪除條件，請稍後重試。",
+        "failed": "刪除沒有完成，請重試。"
+      }
     }
   },
   "agentSection": {

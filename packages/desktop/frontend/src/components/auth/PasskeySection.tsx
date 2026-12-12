@@ -50,11 +50,11 @@ export function PasskeySection(){
    {keys===null&&!loadError&&<div className="flex items-center gap-2 px-4 py-3.5 text-xs text-muted-foreground sm:px-5"><Loader2 className="size-3.5 animate-spin" aria-hidden="true"/>{t('authFlow.working')}</div>}
    {loadError&&<div className="flex items-center justify-between gap-4 px-4 py-3.5 text-xs sm:px-5"><span className="text-destructive">{copy('errorLoad')}</span><Button type="button" variant="secondary" size="sm" className="rounded-lg text-xs" onClick={()=>load()}>{copy('retry')}</Button></div>}
    {keys?.length===0&&<div className="flex items-center gap-3 px-4 py-3.5 sm:px-5">
-    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"><KeyRound className="size-4"/></span>
+    <KeyRound className="size-[18px] shrink-0 text-muted-foreground" aria-hidden="true"/>
     <span className="text-xs text-muted-foreground">{copy('empty')}</span>
    </div>}
-   {keys?.map(key=><div key={key.id} className="flex items-center gap-3 px-4 py-3.5 sm:px-5">
-    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"><KeyRound className="size-4"/></span>
+   {keys?.map(key=><div key={key.id} className="flex items-center gap-3.5 px-4 py-3 sm:px-5">
+    <KeyRound className="size-[18px] shrink-0 text-muted-foreground" aria-hidden="true"/>
     <span className="min-w-0 flex-1">
      <span className="block truncate text-sm font-medium">{key.label}</span>
      <span className="mt-0.5 block text-xs text-muted-foreground">{copy('created',{date:date(key.created_at)})}{' · '}{key.last_used_at?copy('lastUsed',{date:date(key.last_used_at)}):copy('neverUsed')}</span>
