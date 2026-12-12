@@ -111,6 +111,14 @@ struct ChatView: View {
                                     .accessibilityHidden(composerExpanded)
                             } else {
                                 VStack(alignment: .leading, spacing: CoveyLayout.messageSpacing) {
+                                    if model.conversation?.isDesktopTask == true {
+                                        Label(L10n.text("这是 Covey 桌面版上的任务。你发送的消息会交给 Mac 执行，结果同步回来。"), systemImage: "laptopcomputer")
+                                            .font(.footnote).foregroundStyle(CoveyColor.stone)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .padding(12)
+                                            .background(CoveyColor.card, in: RoundedRectangle(cornerRadius: 14))
+                                            .accessibilityIdentifier("desktop-task-note")
+                                    }
                                     // Measure long Markdown rows directly; lazy estimates can recycle visible text mid-stream.
                                     ForEach(messages) { message in messageRow(message) }
                                     Color.clear
@@ -1086,6 +1094,11 @@ private struct MessageRow: View {
                         MobileAttachmentStrip(attachments: attached)
                             .frame(maxWidth: 400, alignment: .trailing)
                     }
+                    if message.syncPending == true {
+                        Label(L10n.text("已发送到 Mac，等待执行…"), systemImage: "laptopcomputer.and.arrow.down")
+                            .font(.caption).foregroundStyle(CoveyColor.stone)
+                            .accessibilityIdentifier("desktop-task-pending")
+                    }
                 }.frame(maxWidth: .infinity, alignment: .trailing)
             } else {
                 assistant
@@ -1184,6 +1197,10 @@ private struct MessageRow: View {
 
     private var assistant: some View {
         VStack(alignment: .leading, spacing: 12) {
+            if let tools = message.syncTools, !tools.isEmpty {
+                Label(L10n.text("在 Mac 上使用了：\(tools)"), systemImage: "wrench.and.screwdriver")
+                    .font(.footnote).foregroundStyle(CoveyColor.stone)
+            }
             if !message.reasoning.isEmpty {
                 Button {
                     CoveyHaptics.tap()

@@ -335,14 +335,24 @@ async function pull(state, keys) {
       const digest = hash(comparable(value));
       if (state.records[recordKey]?.hash === digest) continue; // Our own push coming back.
       await applyRecord(state, recordKey, value, runs);
-      state.records[recordKey] = { id: item.id, hash: digest };
+      state.records[recordKey] = { id: item.id, hash: digest, applied: true };
       byId.set(item.id, recordKey);
       changed++;
     }
     state.since = page.seq ?? state.since;
-    saveState(state);
     if (!page.more) break;
   }
+  // Remember applied records as this machine will publish them, so a field another device writes
+  // differently (a date format, a missing summary) is not pushed straight back.
+  if (changed) {
+    const local = localRecords(state);
+    for (const [recordKey, known] of Object.entries(state.records)) {
+      const value = local.get(recordKey);
+      if (value && known.applied) state.records[recordKey] = { id: known.id, hash: hash(comparable(value)) };
+      else if (known.applied) state.records[recordKey] = { id: known.id, hash: known.hash };
+    }
+  }
+  saveState(state);
   for (const run of runs) {
     if (deps.isRunning(run.sessionId) || !deps.startRun) continue; // Next tick retries.
     deps.startRun({ sessionId: run.sessionId, text: run.text });

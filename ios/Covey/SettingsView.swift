@@ -370,6 +370,12 @@ private struct DataSettingsView: View {
     var body: some View {
         SettingsPage {
             SettingsGroup {
+                NavigationLink { HistorySyncView() } label: {
+                    SettingsRow(icon: "arrow.triangle.2.circlepath", title: L10n.text("与 Covey 桌面版同步"),
+                                value: model.historySync.joined ? L10n.text("已开启") : model.historySync.enabled ? L10n.text("等待确认") : L10n.text("未开启"))
+                }
+                .accessibilityIdentifier("settings-history-sync")
+                SettingsDivider()
                 NavigationLink { ConversationTransferView() } label: { SettingsRow(icon: "square.and.arrow.up", title: L10n.text("导入与导出")) }
             }
             SettingsGroup(L10n.text("本机聊天记录")) {
