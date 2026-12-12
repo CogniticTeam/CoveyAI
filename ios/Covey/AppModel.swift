@@ -101,6 +101,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var replyCompletion: ChatReplyCompletion?
     @Published private(set) var appleAccountLink: AppleAccountLink?
     @Published private(set) var account: AccountProfile?
+    /// Unread messages in the account inbox (`/account/messages`), for the Settings badge.
+    @Published var unreadMessages = 0
     @Published private(set) var generationID: UUID?
     @Published private(set) var generatingMessageID: UUID?
 
@@ -1511,9 +1513,14 @@ final class AppModel: ObservableObject {
             let started = Date()
             do {
                 let url = try await accountDataService().accountEventsURL()
-                try await AccountEvents.listen(at: url) { [weak self] in
+                await refreshUnreadMessages()
+                try await AccountEvents.listen(at: url) { [weak self] type in
                     guard let self, identity == self.contextVersion else { return }
-                    await self.refreshAccount()
+                    switch type {
+                    case "account-changed": await self.refreshAccount()
+                    case "message-received", "messages-changed": await self.refreshUnreadMessages()
+                    default: break
+                    }
                 }
             } catch {
                 guard !Task.isCancelled, identity == contextVersion else { return }

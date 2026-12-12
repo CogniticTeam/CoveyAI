@@ -5512,6 +5512,71 @@
       "source": "未完成",
       "file": "Covey/ReplyLiveActivityController.swift",
       "line": 0
+    },
+    "%1$@ 条未读": {
+      "source": "%1$@ 条未读",
+      "file": "Covey/SettingsView.swift",
+      "line": 1
+    },
+    "无法加载消息": {
+      "source": "无法加载消息",
+      "file": "Covey/InboxView.swift",
+      "line": 1
+    },
+    "没有消息": {
+      "source": "没有消息",
+      "file": "Covey/InboxView.swift",
+      "line": 1
+    },
+    "Covey 发给你的通知会显示在这里。": {
+      "source": "Covey 发给你的通知会显示在这里。",
+      "file": "Covey/InboxView.swift",
+      "line": 1
+    },
+    "全部已读": {
+      "source": "全部已读",
+      "file": "Covey/InboxView.swift",
+      "line": 1
+    },
+    "未读": {
+      "source": "未读",
+      "file": "Covey/InboxView.swift",
+      "line": 1
+    },
+    "正在翻译…": {
+      "source": "正在翻译…",
+      "file": "Covey/InboxView.swift",
+      "line": 1
+    },
+    "显示原文": {
+      "source": "显示原文",
+      "file": "Covey/InboxView.swift",
+      "line": 1
+    },
+    "使用通行密钥登录": {
+      "source": "使用通行密钥登录",
+      "file": "Covey/AuthenticationView.swift",
+      "line": 1
+    },
+    "已取消通行密钥登录。": {
+      "source": "已取消通行密钥登录。",
+      "file": "Covey/PasskeySignIn.swift",
+      "line": 1
+    },
+    "没有找到 Covey 的通行密钥。请先用其他方式登录，再在桌面版添加通行密钥。": {
+      "source": "没有找到 Covey 的通行密钥。请先用其他方式登录，再在桌面版添加通行密钥。",
+      "file": "Covey/PasskeySignIn.swift",
+      "line": 1
+    },
+    "通行密钥登录暂时不可用，请使用其他方式登录。": {
+      "source": "通行密钥登录暂时不可用，请使用其他方式登录。",
+      "file": "Covey/PasskeySignIn.swift",
+      "line": 1
+    },
+    "无法验证此通行密钥，请重试。": {
+      "source": "无法验证此通行密钥，请重试。",
+      "file": "Covey/PasskeySignIn.swift",
+      "line": 1
     }
   },
   "excluded": [

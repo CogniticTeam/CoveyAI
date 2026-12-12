@@ -30,6 +30,14 @@ struct SettingsView: View {
                         SettingsRow(icon: "iphone.and.arrow.forward", title: L10n.text("设备管理"))
                     }
                     .accessibilityIdentifier("settings-devices")
+                    SettingsDivider()
+                    NavigationLink {
+                        InboxView()
+                    } label: {
+                        SettingsRow(icon: model.unreadMessages > 0 ? "envelope.badge" : "envelope", title: L10n.text("消息"),
+                                    value: model.unreadMessages > 0 ? L10n.text("\(model.unreadMessages) 条未读") : nil)
+                    }
+                    .accessibilityIdentifier("settings-inbox")
                 }
             }
 

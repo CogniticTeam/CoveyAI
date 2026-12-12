@@ -1131,3 +1131,16 @@
 "输出中" = "Writing";
 "已完成" = "Done";
 "未完成" = "Incomplete";
+"%1$@ 条未读" = "%1$@ unread";
+"无法加载消息" = "Couldn't load messages";
+"没有消息" = "No messages";
+"Covey 发给你的通知会显示在这里。" = "Notices from Covey appear here.";
+"全部已读" = "Mark All as Read";
+"未读" = "Unread";
+"正在翻译…" = "Translating…";
+"显示原文" = "Show Original";
+"使用通行密钥登录" = "Sign In with Passkey";
+"已取消通行密钥登录。" = "Passkey sign-in was canceled.";
+"没有找到 Covey 的通行密钥。请先用其他方式登录，再在桌面版添加通行密钥。" = "No passkey for Covey was found. Sign in another way, then add a passkey in Covey for desktop.";
+"通行密钥登录暂时不可用，请使用其他方式登录。" = "Passkey sign-in isn't available right now. Sign in another way.";
+"无法验证此通行密钥，请重试。" = "We couldn't verify that passkey. Try again.";
