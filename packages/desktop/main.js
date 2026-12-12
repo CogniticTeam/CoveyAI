@@ -109,7 +109,7 @@ const coreRoot = app.isPackaged ? join(process.resourcesPath, 'core') : join(__d
 const { autoUpdater } = electronUpdater;
 let coveyService;
 let desktopStarted = false;
-let startASAPIServer, setDesktopAccessBlocked, acquireUIUpdateLock;
+let startASAPIServer, setDesktopAccessBlocked, acquireUIUpdateLock, configureHistorySync;
 let desktopPlugins, desktopMcpWorkshop, desktopAccessBlockReason, DesktopPluginError;
 let clearBrowserDriver, setBrowserDriver, disconnectCodex;
 let voiceStatus, transcribeSamples;
@@ -693,6 +693,20 @@ async function createWindow() {
     } catch { return { status: 'unavailable' }; /* 断网不覆盖已确认的限制状态。 */ }
   }
   windowIpc.handle('account:refresh', refreshAccountAccess);
+  // Chat-history sync talks to the account service with the signed-in token; the sync key and the
+  // device key are kept with safeStorage like the token. Without OS encryption they stay readable
+  // only to this user account's files (mode 0600).
+  configureHistorySync?.({
+    account: (path, init = {}) => {
+      const token = getSecure('token');
+      if (!token) return Promise.reject(Object.assign(new Error('请先登录 Covey'), { code: 'signed_out' }));
+      return net.fetch(coveyService.origin + path, { ...init, redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(30000), headers: { ...init.headers, authorization: `Bearer ${token}` } });
+    },
+    ...(safeStorage.isEncryptionAvailable() ? {
+      protect: text => 'safe:' + safeStorage.encryptString(text).toString('base64'),
+      unprotect: text => text.startsWith('safe:') ? safeStorage.decryptString(Buffer.from(text.slice(5), 'base64')) : text,
+    } : {}),
+  });
   void refreshAccountAccess();
   const KEYS = ['token', 'email', 'username'];
   for (const k of KEYS) {
@@ -1033,7 +1047,7 @@ if (gotLock) {
       import(pathToFileURL(join(coreRoot, 'src', 'tools', 'mcp-http.js')).href),
       import(pathToFileURL(join(coreRoot, 'src', 'tools', 'mcp-workshop.js')).href),
     ]);
-    ({ startASAPIServer, setDesktopAccessBlocked, acquireUIUpdateLock, accessBlockReason: desktopAccessBlockReason } = asapi);
+    ({ startASAPIServer, setDesktopAccessBlocked, acquireUIUpdateLock, configureHistorySync, accessBlockReason: desktopAccessBlockReason } = asapi);
     ({ DesktopPluginError } = pluginRuntime);
     desktopPlugins = pluginRuntime.createDesktopPluginRegistry({ fetcher: (url, init) => net.fetch(url, init) });
     desktopMcpWorkshop = mcpWorkshop;

@@ -53,6 +53,7 @@ import {recordedSessionDiff} from './session-diff.js';
 import {openReplyPreview} from '../web-preview.js';
 import {sessionHistoryKind} from '../session-mode.js';
 import {deleteDisplayedMessage} from './message-delete.js';
+import { approveHistorySyncDevice, configureHistorySync, disableHistorySync, enableHistorySync, historySyncStatus, removeHistorySyncDevice, startHistorySync, syncHistoryNow } from './history-sync.js';
 import { listBranches, createBranch, switchBranch, deleteBranch, listWorktrees, createWorktree, removeWorktree, stageFiles, unstageFiles, statusFiles, commit, log as gitLog } from '../tools/tora-git.js';
 import { listAutomations, createAutomation, updateAutomation, deleteAutomation, drainNotifications } from '../tools/automations.js';
 import {
@@ -373,7 +374,7 @@ function isLoopbackHost(req) {
   return host === '127.0.0.1' || host === 'localhost' || host === '';
 }
 
-export { accessBlockReason };
+export { accessBlockReason, configureHistorySync };
 
 export function startASAPIServer({
   port = 0, host = '127.0.0.1', uiResources, desktopMemory = false, desktopPlugins = null, desktopHarness = false,
@@ -436,6 +437,16 @@ export function startASAPIServer({
       if (started?.error) throw new Error(started.error);
     },
   });
+  // 聊天记录同步：iOS 在桌面任务里发的消息由本机继续执行，和定时任务一样无人值守。
+  configureHistorySync({
+    isRunning,
+    startRun: ({ sessionId, text }) => {
+      if (accessBlockReason()) return;
+      const record = loadSessionRecord(sessionId);
+      const agent = record && getAgent(record.agent_id);
+      if (agent) startChatRun(sessionId, agent, { userText: text }, { desktopMemory, desktopHarness, scheduled: true });
+    },
+  });
   return new Promise((resolve, reject) => {
     // listen 失败（如固定端口被占）必须 reject，否则 Promise 永远挂起，
     // 调用方连降级重试的机会都没有。
@@ -443,6 +454,7 @@ export function startASAPIServer({
     server.listen(port, host, () => {
       startScheduler(); // 幂等单例；interval 已 unref
       startSuperagent(); // 未启用时每次 tick 直接返回
+      startHistorySync(); // 未开启同步时不启动定时器
       resolve(server);
     });
   });
@@ -559,6 +571,19 @@ async function route(req, res, uiResources, { desktopMemory, desktopPlugins, des
         return ticket ? json(res, 200, ticket) : apiError(res, 404, '工单不存在');
       } catch (e) { return apiError(res, 409, e?.message || String(e)); }
     }
+    return apiError(res, 404, 'not found');
+  }
+  // 聊天记录同步（仅本机）：状态、开启、确认新设备、移除设备、关闭、立即同步。
+  if (p.startsWith('/admin/history-sync')) {
+    try {
+      if (p === '/admin/history-sync' && method === 'GET') return json(res, 200, await historySyncStatus());
+      if (p === '/admin/history-sync/enable' && method === 'POST') return json(res, 200, await enableHistorySync());
+      if (p === '/admin/history-sync/sync' && method === 'POST') return json(res, 200, await syncHistoryNow());
+      const body = method === 'POST' ? await readBody(req).catch(() => ({})) : {};
+      if (p === '/admin/history-sync/approve' && method === 'POST') return json(res, 200, await approveHistorySyncDevice(String(body.device || '')));
+      if (p === '/admin/history-sync/remove' && method === 'POST') return json(res, 200, await removeHistorySyncDevice(String(body.device || '')));
+      if (p === '/admin/history-sync/disable' && method === 'POST') return json(res, 200, await disableHistorySync({ erase: body.erase === true }));
+    } catch (e) { return apiError(res, e.status === 401 ? 401 : 400, e?.message || String(e)); }
     return apiError(res, 404, 'not found');
   }
   if (p === '/admin/reset' && method === 'POST') {
