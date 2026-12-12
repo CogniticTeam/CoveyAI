@@ -2393,5 +2393,25 @@
     },
     "listSeparator": "、",
     "crossBorder": "跨境传输说明"
+  },
+  "conversationSearch": {
+    "nav": "搜索",
+    "title": "搜索对话",
+    "placeholder": "搜索对话标题和内容",
+    "searching": "正在搜索…",
+    "clear": "清除",
+    "empty": "还没有对话",
+    "noResults": "没有找到匹配的对话",
+    "noResultsHint": "换个关键词试试，多个词之间用空格分开。",
+    "navigate": "选择",
+    "open": "打开",
+    "close": "关闭",
+    "groups": {
+      "today": "今天",
+      "yesterday": "昨天",
+      "week": "过去 7 天",
+      "month": "过去 30 天",
+      "older": "更早"
+    }
   }
 }

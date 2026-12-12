@@ -2393,5 +2393,25 @@
     },
     "autoRestore": "本項自動限制將於期限屆滿時解除；其他獨立限制需另行審核。",
     "observing": "此帳戶處於觀察期，適用已公示的較低請求頻率限制。"
+  },
+  "conversationSearch": {
+    "nav": "搜尋",
+    "title": "搜尋對話",
+    "placeholder": "搜尋對話標題和內容",
+    "searching": "正在搜尋…",
+    "clear": "清除",
+    "empty": "還沒有對話",
+    "noResults": "沒有找到相符的對話",
+    "noResultsHint": "換個關鍵字試試，多個詞之間用空格分開。",
+    "navigate": "選擇",
+    "open": "開啟",
+    "close": "關閉",
+    "groups": {
+      "today": "今天",
+      "yesterday": "昨天",
+      "week": "過去 7 天",
+      "month": "過去 30 天",
+      "older": "更早"
+    }
   }
 }

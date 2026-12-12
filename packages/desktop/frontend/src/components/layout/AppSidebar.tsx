@@ -8,6 +8,7 @@ import {
 	LogOut,
 	Mail,
 	Plus,
+	Search,
 	Settings,
 } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
@@ -19,6 +20,7 @@ import { EditionBadge } from '@/components/auth/LoginAnimation';
 import { NavHighlight } from '@/components/layout/NavHighlight';
 import { SessionListSection } from '@/components/layout/SessionListSection';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { Kbd } from '@/components/ui/kbd';
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -37,7 +39,9 @@ import {
 	SidebarMenuButton,
 	SidebarMenuItem,
 } from '@/components/ui/sidebar';
+import { useAgents } from '@/hooks/useAgents';
 import { useMacFullscreen } from '@/hooks/useMacFullscreen';
+import { useSessions } from '@/hooks/useSessions';
 import { useTranslation } from '@/i18n/useI18n';
 import { normalizeSettingsSection, OPEN_SETTINGS_EVENT, type SettingsSection } from '@/lib/openSettings';
 import { signOutAccount } from '@/utils/authLogout';
@@ -45,6 +49,7 @@ import { getEmail, getToken, getUsername } from '@/utils/authStore';
 import { cloudFetch } from '@/utils/modelSync';
 const MessagesDialog = lazy(async () => ({ default: (await import('@/components/dialog/MessagesDialog')).MessagesDialog }));
 const LanguageDialog = lazy(async () => ({ default: (await import('@/components/dialog/LanguageDialog')).LanguageDialog }));
+const SearchConversationsDialog = lazy(async () => ({ default: (await import('@/components/dialog/SearchConversationsDialog')).SearchConversationsDialog }));
 const SessionImportDialog = lazy(async () => ({ default: (await import('@/components/dialog/SessionImportDialog')).SessionImportDialog }));
 
 interface CoveyWindowBridge {
@@ -75,6 +80,21 @@ export function AppSidebar() {
 	const [messagesOpen, setMessagesOpen] = useState(false);
 	const [languageOpen, setLanguageOpen] = useState(false);
 	const [importOpen, setImportOpen] = useState(false);
+	const [searchOpen, setSearchOpen] = useState(false);
+	const { agents } = useAgents();
+	const searchAgentId = location.pathname.match(/^\/chat\/([\w-]+)/)?.[1] ?? agents[0]?.id ?? null;
+	const { sessions: searchSessions } = useSessions(searchAgentId);
+	const isMac = getWindowBridge()?.platform === 'darwin' || /Mac/.test(navigator.platform);
+	// ⌘K / Ctrl+K opens conversation search from anywhere in the workspace.
+	useEffect(() => {
+		const onKey = (event: KeyboardEvent) => {
+			if (event.key.toLowerCase() !== 'k' || event.shiftKey || event.altKey || !(isMac ? event.metaKey : event.ctrlKey)) return;
+			event.preventDefault();
+			setSearchOpen(current => !current);
+		};
+		window.addEventListener('keydown', onKey);
+		return () => window.removeEventListener('keydown', onKey);
+	}, [isMac]);
 	useEffect(() => getWindowBridge()?.onOpenMessagesFromNotification?.(() => setMessagesOpen(true)), []);
 	const { unread } = useAccountPresence();
 	const [settingsTab, setSettingsTab] = useState<SettingsSection>('general');
@@ -189,6 +209,14 @@ export function AppSidebar() {
 									<span>{t('common.new-task')}</span>
 								</SidebarMenuButton>
 							</SidebarMenuItem>
+							<SidebarMenuItem className="nav-highlight-host">
+								<NavHighlight active={false} />
+								<SidebarMenuButton data-testid="open-conversation-search" className="group/search" onClick={() => setSearchOpen(true)}>
+									<Search />
+									<span className="flex-1">{t('conversationSearch.nav')}</span>
+									<Kbd className="opacity-0 transition-opacity group-hover/search:opacity-100 group-focus-visible/search:opacity-100">{isMac ? '⌘K' : 'Ctrl K'}</Kbd>
+								</SidebarMenuButton>
+							</SidebarMenuItem>
 							{/* 自动化：复用已有的 /schedule 路由（定时任务），置于 新任务 与 技能中心 之间 */}
 							<SidebarMenuItem key={'automation'} className="nav-highlight-host">
 								<NavHighlight active={location.pathname.startsWith('/schedule')} />
@@ -280,6 +308,7 @@ export function AppSidebar() {
 			{/* key=settingsTab：同一 tab 重开时靠 open effect 复位；不同 tab 重挂载强制切换 */}
 			{messagesOpen && <Suspense fallback={null}><MessagesDialog onClose={() => setMessagesOpen(false)} /></Suspense>}
 			{languageOpen && <Suspense fallback={null}><LanguageDialog onClose={() => setLanguageOpen(false)} /></Suspense>}
+			{searchOpen && <Suspense fallback={null}><SearchConversationsDialog open={searchOpen} onOpenChange={setSearchOpen} agentId={searchAgentId} sessions={searchSessions} /></Suspense>}
 			{importOpen && <Suspense fallback={null}><SessionImportDialog onClose={() => setImportOpen(false)} /></Suspense>}
 			{settingsOpen && (
 				<Suspense fallback={null}>

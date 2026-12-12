@@ -2393,5 +2393,25 @@
     },
     "autoRestore": "This automatic restriction expires at its deadline. Other independent restrictions require separate review.",
     "observing": "This account is in its observation period and uses the published lower rate limits."
+  },
+  "conversationSearch": {
+    "nav": "Search",
+    "title": "Search conversations",
+    "placeholder": "Search conversation titles and messages",
+    "searching": "Searching…",
+    "clear": "Clear",
+    "empty": "No conversations yet",
+    "noResults": "No matching conversations",
+    "noResultsHint": "Try different keywords. Separate words with spaces.",
+    "navigate": "Select",
+    "open": "Open",
+    "close": "Close",
+    "groups": {
+      "today": "Today",
+      "yesterday": "Yesterday",
+      "week": "Previous 7 days",
+      "month": "Previous 30 days",
+      "older": "Older"
+    }
   }
 }
