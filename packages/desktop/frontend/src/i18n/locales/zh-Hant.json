@@ -447,6 +447,11 @@
       "mcp": "{{count}} 次 MCP 呼叫",
       "separator": "、",
       "fallback": "{{count}} 次工具呼叫"
+    },
+    "media": {
+      "image": "圖片",
+      "enlarge": "放大檢視{{name}}",
+      "file": "檔案"
     }
   },
   "textInput": {
@@ -592,7 +597,30 @@
     "copy": "複製",
     "actions": "訊息操作",
     "deleteFailed": "刪除訊息失敗",
-    "deleteWait": "請等待回覆完成後刪除訊息"
+    "deleteWait": "請等待回覆完成後刪除訊息",
+    "readAloud": {
+      "start": "朗讀",
+      "stop": "停止朗讀",
+      "failed": "暫時無法朗讀這則回答"
+    },
+    "feedback": {
+      "good": "有幫助",
+      "bad": "沒有幫助",
+      "title": "告訴我們哪裡不好",
+      "description": "你的意見會幫助我們改進回答。",
+      "reasons": "原因",
+      "reason": {
+        "unsafe": "有害 / 不安全",
+        "inaccurate": "錯誤資訊",
+        "unhelpful": "沒有幫助",
+        "other": "其他"
+      },
+      "placeholder": "你認為更好的回答是什麼？（選填）",
+      "privacy": "意見會連同這則回答和你的問題一起傳送給 Covey 團隊。",
+      "submit": "提交",
+      "thanks": "感謝你的意見",
+      "failed": "意見沒有提交成功，請稍後重試"
+    }
   },
   "questionPanel": {
     "supplementTitle": "是否有更多的補充資訊需要提供？",

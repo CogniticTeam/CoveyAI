@@ -447,6 +447,11 @@
       "mcp": "{{count}} MCP calls",
       "separator": ", ",
       "fallback": "{{count}} tool calls"
+    },
+    "media": {
+      "image": "Image",
+      "enlarge": "Enlarge {{name}}",
+      "file": "File"
     }
   },
   "textInput": {
@@ -592,7 +597,30 @@
     "copy": "Copy",
     "actions": "Message actions",
     "deleteFailed": "Could not delete message",
-    "deleteWait": "Wait for the reply to finish before deleting"
+    "deleteWait": "Wait for the reply to finish before deleting",
+    "readAloud": {
+      "start": "Read aloud",
+      "stop": "Stop reading",
+      "failed": "Couldn't read this reply aloud"
+    },
+    "feedback": {
+      "good": "Good response",
+      "bad": "Bad response",
+      "title": "What went wrong?",
+      "description": "Your feedback helps us improve Covey's answers.",
+      "reasons": "Reasons",
+      "reason": {
+        "unsafe": "Harmful or unsafe",
+        "inaccurate": "Not true",
+        "unhelpful": "Not helpful",
+        "other": "Other"
+      },
+      "placeholder": "What would a better answer have been? (optional)",
+      "privacy": "Your feedback is sent to the Covey team along with this reply and your question.",
+      "submit": "Submit",
+      "thanks": "Thanks for the feedback",
+      "failed": "Feedback wasn't sent. Try again later."
+    }
   },
   "questionPanel": {
     "supplementTitle": "Anything else you'd like to add?",
