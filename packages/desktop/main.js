@@ -225,7 +225,8 @@ ipcMain.on('app:quit', () => app.quit());
 
 // macOS 和 Windows 均由 electron-updater 下载、校验并安装 GitHub Release。
 // macOS 更新元数据不可用时，再通过公开 Release 检测新版并提供官网下载兜底。
-const RELEASES_API_URL = 'https://api.github.com/repos/CogniticTeam/ToraAI/releases/latest';
+// Installers and latest*.yml live on the official site (GitHub Releases are retired).
+const UPDATE_FEED_URL = 'https://cogniticteam.com/downloads/';
 const OFFICIAL_DOWNLOAD_URL = 'https://cogniticteam.com/products/tora/#download';
 const UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 let updaterReady = false;
@@ -343,27 +344,26 @@ function compareVersions(left, right) {
   return 0;
 }
 
+/** Reads the website's update feed directly when electron-updater cannot (for example, a broken download). */
 async function checkMacForUpdateFallback() {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 10_000);
   let response;
   try {
-    response = await fetch(RELEASES_API_URL, {
-      headers: { Accept: 'application/vnd.github+json', 'User-Agent': `Covey/${app.getVersion()}` },
-      signal: controller.signal,
+    response = await fetch(UPDATE_FEED_URL + 'latest-mac.yml', {
+      headers: { 'User-Agent': `Covey/${app.getVersion()}` }, cache: 'no-store', signal: controller.signal,
     });
   } finally {
     clearTimeout(timeout);
   }
   if (!response.ok) throw new Error(`更新服务返回 ${response.status}`);
-  const release = await response.json();
-  const version = String(release.tag_name || release.name || '').replace(/^v/i, '');
-  if (release.draft || release.prerelease) return { status: 'up-to-date', currentVersion: app.getVersion() };
+  const feed = await response.text();
+  const version = (/^version:\s*['"]?([^'"\s]+)/m.exec(feed)?.[1] || '').replace(/^v/i, '');
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('更新服务返回的版本号无效');
-  if (!version || compareVersions(version, app.getVersion()) <= 0) {
+  if (compareVersions(version, app.getVersion()) <= 0) {
     return { status: 'up-to-date', currentVersion: app.getVersion() };
   }
-  return { status: 'available', version, url: OFFICIAL_DOWNLOAD_URL, currentVersion: app.getVersion(), releaseInfo: { version, releaseNotes: release.body } };
+  return { status: 'available', version, url: OFFICIAL_DOWNLOAD_URL, currentVersion: app.getVersion(), releaseInfo: { version } };
 }
 
 function setupUpdater() {
