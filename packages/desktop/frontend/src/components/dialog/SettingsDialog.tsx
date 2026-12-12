@@ -34,6 +34,7 @@ import { useTheme } from '@/hooks/useTheme';
 import type { ThemePreference } from '@/hooks/useTheme';
 import { useTranslation } from '@/i18n/useI18n';
 import { normalizeSettingsSection, type SettingsSection } from '@/lib/openSettings';
+import { HistorySyncSection } from './HistorySyncSection';
 import { PROVIDER_ICONS } from '@/lib/providerIcons';
 import { queryClient } from '@/lib/query-client';
 import {
@@ -1801,6 +1802,7 @@ export function SettingsDialog({ open, onOpenChange, initialTab = 'general', onI
 								<h3 className="text-lg font-semibold">{t('settings.data.title')}</h3>
 								<div className="mt-2 text-xs text-muted-foreground">{t('settings.data.subtitle')}</div>
 								<div className="mt-3 space-y-3">
+									<HistorySyncSection />
 									{onImportSessions&&<Row title={t('sessionImport.title')} description={t('sessionImport.description')}>
 										<Button type="button" variant="outline" size="sm" data-testid="open-session-import" onClick={onImportSessions}>{t('sessionImport.title')}</Button>
 									</Row>}

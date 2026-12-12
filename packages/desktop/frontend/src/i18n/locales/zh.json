@@ -2597,5 +2597,30 @@
         "own_reply": "代理自己的回帖"
       }
     }
+  },
+  "historySync": {
+    "title": "与 iPhone 同步聊天记录",
+    "description": "在 Covey iOS App 中查看并继续这里的任务；iPhone 上的聊天也会出现在这里，可以接着聊。只同步文字。",
+    "on": "已开启",
+    "enable": "开启同步",
+    "syncNow": "立即同步",
+    "disable": "关闭",
+    "privacy": "端到端加密：服务器只保存密文，读不到你的聊天内容。",
+    "codeLabel": "配对码",
+    "waiting": "在已开启同步的设备（例如 iPhone 的“设置 → 同步”）上确认这台电脑，并核对两边显示的配对码一致。",
+    "pendingTitle": "“{{name}}”请求加入同步",
+    "pendingHint": "确认它显示的配对码是",
+    "approve": "确认",
+    "reject": "拒绝",
+    "thisDevice": "此设备",
+    "remove": "移除",
+    "lastSync": "{{time}}同步",
+    "notYet": "尚未同步",
+    "justNow": "刚刚",
+    "usage": "同步空间用量",
+    "disableTitle": "关闭聊天记录同步？",
+    "disableBody": "只关闭此设备时，云端的加密记录和其他设备不受影响。选择“关闭并删除云端记录”会让所有设备停止同步，并永久删除服务器上的加密副本；各设备本地的聊天不会被删除。",
+    "disableErase": "关闭并删除云端记录",
+    "disableHere": "只关闭此设备"
   }
 }

@@ -2597,5 +2597,30 @@
         "own_reply": "agent's own reply"
       }
     }
+  },
+  "historySync": {
+    "title": "Sync chats with iPhone",
+    "description": "See and continue these tasks in the Covey iOS app; chats from your iPhone show up here too, ready to continue. Text only.",
+    "on": "On",
+    "enable": "Turn on sync",
+    "syncNow": "Sync now",
+    "disable": "Turn off",
+    "privacy": "End-to-end encrypted: the server stores ciphertext only and can't read your chats.",
+    "codeLabel": "Pairing code",
+    "waiting": "Approve this computer on a device that already syncs (on iPhone: Settings → Sync), and check that both show the same pairing code.",
+    "pendingTitle": "“{{name}}” wants to join sync",
+    "pendingHint": "Check that it shows the pairing code",
+    "approve": "Approve",
+    "reject": "Decline",
+    "thisDevice": "This device",
+    "remove": "Remove",
+    "lastSync": "Synced {{time}}",
+    "notYet": "Not synced yet",
+    "justNow": "just now",
+    "usage": "Sync storage used",
+    "disableTitle": "Turn off chat sync?",
+    "disableBody": "Turning it off here leaves the encrypted copy and your other devices as they are. “Turn off and delete from server” stops sync on every device and permanently deletes the encrypted copy on the server; chats stored on each device are kept.",
+    "disableErase": "Turn off and delete from server",
+    "disableHere": "Turn off here only"
   }
 }
