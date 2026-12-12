@@ -1167,3 +1167,7 @@
 "已发送到 Mac，等待执行…" = "Sent to your Mac, waiting to run…";
 "这是 Covey 桌面版上的任务。你发送的消息会交给 Mac 执行，结果同步回来。" = "This is a task from Covey for desktop. Messages you send run on your Mac, and the results sync back here.";
 "在 Mac 上使用了：%1$@" = "Used on Mac: %1$@";
+"请更新 Covey" = "Update Covey";
+"前往 App Store 更新" = "Update on the App Store";
+"当前版本 %1$@ 已停止使用。请前往 App Store 更新到 %2$@ 或更高版本后继续使用 Covey。" = "Version %1$@ is no longer supported. Update to %2$@ or later on the App Store to keep using Covey.";
+"当前版本已停止使用。请前往 App Store 更新到最新版本后继续使用 Covey。" = "This version is no longer supported. Update to the latest version on the App Store to keep using Covey.";

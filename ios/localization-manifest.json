@@ -5702,6 +5702,26 @@
       "source": "在 Mac 上使用了：%1$@",
       "file": "Covey/ChatView.swift",
       "line": 1
+    },
+    "请更新 Covey": {
+      "source": "请更新 Covey",
+      "file": "Covey/AppUpdateRequiredView.swift",
+      "line": 1
+    },
+    "前往 App Store 更新": {
+      "source": "前往 App Store 更新",
+      "file": "Covey/AppUpdateRequiredView.swift",
+      "line": 1
+    },
+    "当前版本 %1$@ 已停止使用。请前往 App Store 更新到 %2$@ 或更高版本后继续使用 Covey。": {
+      "source": "当前版本 %1$@ 已停止使用。请前往 App Store 更新到 %2$@ 或更高版本后继续使用 Covey。",
+      "file": "Covey/AppUpdateRequiredView.swift",
+      "line": 1
+    },
+    "当前版本已停止使用。请前往 App Store 更新到最新版本后继续使用 Covey。": {
+      "source": "当前版本已停止使用。请前往 App Store 更新到最新版本后继续使用 Covey。",
+      "file": "Covey/AppUpdateRequiredView.swift",
+      "line": 1
     }
   },
   "excluded": [
