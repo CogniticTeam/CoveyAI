@@ -1,5 +1,5 @@
-import { Dialog as DialogPrimitive } from 'radix-ui';
 import { Loader2, MessageSquare, Search, X } from 'lucide-react';
+import { Dialog as DialogPrimitive } from 'radix-ui';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
@@ -53,6 +53,8 @@ export function SearchConversationsDialog({ open, onOpenChange, agentId, session
 	const [hits, setHits] = useState<SessionSearchHit[] | null>(null);
 	const [searching, setSearching] = useState(false);
 	const [active, setActive] = useState(0);
+	// Captured when the palette opens so date groups stay stable while typing.
+	const [now, setNow] = useState(0);
 	const listRef = useRef<HTMLDivElement>(null);
 	const trimmed = query.trim();
 	const terms = useMemo(() => trimmed.toLowerCase().split(/\s+/).filter(Boolean), [trimmed]);
@@ -67,7 +69,8 @@ export function SearchConversationsDialog({ open, onOpenChange, agentId, session
 		.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), [sessions, t]);
 
 	useEffect(() => {
-		if (!open) { setQuery(''); setHits(null); setActive(0); }
+		if (open) setNow(Date.now());
+		else { setQuery(''); setHits(null); setActive(0); }
 	}, [open]);
 
 	// Message text needs the server; wait for a short pause in typing.
@@ -99,7 +102,6 @@ export function SearchConversationsDialog({ open, onOpenChange, agentId, session
 	}, [visible, hits, terms]);
 
 	const groups = useMemo<Group[]>(() => {
-		const now = Date.now();
 		const order = ['today', 'yesterday', 'week', 'month', 'older'];
 		const map = new Map<string, Row[]>();
 		for (const row of rows) {
@@ -107,7 +109,7 @@ export function SearchConversationsDialog({ open, onOpenChange, agentId, session
 			map.set(key, [...(map.get(key) ?? []), row]);
 		}
 		return order.filter(key => map.has(key)).map(key => ({ key, rows: map.get(key)! }));
-	}, [rows]);
+	}, [rows, now]);
 
 	useEffect(() => { setActive(0); }, [trimmed]);
 	useEffect(() => {
@@ -125,7 +127,7 @@ export function SearchConversationsDialog({ open, onOpenChange, agentId, session
 	const stamp = (value: string) => {
 		const time = Date.parse(value);
 		if (!Number.isFinite(time)) return '';
-		return groupKey(value, Date.now()) === 'today' ? timeFormat.format(time) : dateFormat.format(time);
+		return groupKey(value, now) === 'today' ? timeFormat.format(time) : dateFormat.format(time);
 	};
 
 	let index = -1;

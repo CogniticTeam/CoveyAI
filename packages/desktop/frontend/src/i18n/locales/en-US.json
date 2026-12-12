@@ -2413,5 +2413,125 @@
       "month": "Previous 30 days",
       "older": "Older"
     }
+  },
+  "superagent": {
+    "title": "Superagent",
+    "subtitle": "Mention the agent on GitHub. It does the work on its own branch and replies in the original thread.",
+    "enable": "Enable Superagent",
+    "on": "On",
+    "off": "Off",
+    "checkNow": "Check now",
+    "lastChecked": "Checked {{time}}",
+    "waitingFirstCheck": "Waiting for first check",
+    "pollFailed": "Last check failed",
+    "lastError": "The last GitHub check failed: {{error}}",
+    "untitled": "(Untitled)",
+    "tabs": {
+      "tickets": "Tickets",
+      "settings": "Settings",
+      "activity": "Activity"
+    },
+    "groups": {
+      "live": "In progress",
+      "ended": "Finished"
+    },
+    "status": {
+      "queued": "Queued",
+      "running": "Running",
+      "needs_person": "Needs you",
+      "waiting": "Waiting",
+      "failed": "Failed",
+      "done": "Done",
+      "stopped": "Stopped"
+    },
+    "pullState": {
+      "open": "Open",
+      "closed": "Closed",
+      "merged": "Merged"
+    },
+    "empty": {
+      "title": "No tickets yet",
+      "listening": "Tickets appear here when someone on the allowlist mentions the agent on an issue or pull request.",
+      "paused": "Superagent is off. Turn it on at the top right to start listening."
+    },
+    "setup": {
+      "title": "Let the agent pick up requests on GitHub",
+      "description": "Choose the repository to watch and who can start work. The agent only answers people on the allowlist and handles every request in its own worktree.",
+      "action": "Set up",
+      "steps": {
+        "github": {
+          "title": "Connect GitHub",
+          "body": "Run gh auth login in a terminal. The agent reads and replies with this account."
+        },
+        "repo": {
+          "title": "Choose a repository",
+          "body": "Enter owner/name and where the local clone lives."
+        },
+        "people": {
+          "title": "Add people",
+          "body": "Only GitHub users on the allowlist can ask the agent to work."
+        }
+      }
+    },
+    "actions": {
+      "open": "Open conversation",
+      "more": "More actions",
+      "github": "View on GitHub",
+      "retry": "Retry",
+      "stop": "Stop ticket",
+      "cleanup": "Remove worktree"
+    },
+    "github": {
+      "checking": "Checking GitHub sign-in…",
+      "connected": "GitHub is connected. The agent replies as",
+      "missing": "No GitHub sign-in found. In a terminal, run"
+    },
+    "settings": {
+      "repository": "Repository",
+      "repo": "GitHub repository",
+      "repoHint": "Use owner/name, or paste the repository URL.",
+      "path": "Local clone",
+      "pathHint": "Ticket worktrees are created from here. The remote must be named origin.",
+      "choose": "Choose…",
+      "access": "Who can use it",
+      "handle": "Mention name",
+      "handleHint": "A comment calls the agent only when it mentions this name.",
+      "allowlist": "Allowlist",
+      "allowlistHint": "GitHub users who can start work. Press Return or Space to add.",
+      "allowlistPlaceholder": "GitHub username",
+      "removePerson": "Remove @{{name}}",
+      "execution": "Execution",
+      "permission": "Permission mode",
+      "bypassWarning": "With full access, the executor can run any command as your system user and has every permission of your gh account. Use it only on a dedicated machine with trusted people on the allowlist.",
+      "concurrency": "Concurrent tickets",
+      "concurrencyHint": "Extra tickets wait in a queue.",
+      "interval": "Check every",
+      "every": "{{count}} {{unit}}",
+      "minutes": "min",
+      "seconds": "sec",
+      "language": "Reply language",
+      "languageHint": "Language the agent uses for acknowledgements and reports on GitHub.",
+      "save": "Save changes",
+      "saved": "Settings saved"
+    },
+    "activity": {
+      "description": "Every mention the agent receives is logged here, including why it was not picked up.",
+      "empty": "Nothing yet.",
+      "actions": {
+        "new": "Opened ticket",
+        "followup": "Added to ticket",
+        "stop": "Stopped ticket",
+        "ignore": "Ignored"
+      },
+      "reasons": {
+        "explicit_request": "request from allowlist",
+        "followup": "follow-up in the same thread",
+        "requested_stop": "asked to stop",
+        "not_on_list": "not on the allowlist",
+        "bot": "bot account",
+        "not_addressed": "agent not mentioned",
+        "own_reply": "agent's own reply"
+      }
+    }
   }
 }

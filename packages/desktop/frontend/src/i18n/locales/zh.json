@@ -2413,5 +2413,125 @@
       "month": "过去 30 天",
       "older": "更早"
     }
+  },
+  "superagent": {
+    "title": "超级代理",
+    "subtitle": "在 GitHub 上 @ 代理，它会在独立分支里完成工作，再把结果回帖到原线程。",
+    "enable": "启用超级代理",
+    "on": "已启用",
+    "off": "已停用",
+    "checkNow": "立即检查",
+    "lastChecked": "{{time}}检查过",
+    "waitingFirstCheck": "等待首次检查",
+    "pollFailed": "上次检查失败",
+    "lastError": "上次检查 GitHub 时出错：{{error}}",
+    "untitled": "（无标题）",
+    "tabs": {
+      "tickets": "工单",
+      "settings": "设置",
+      "activity": "记录"
+    },
+    "groups": {
+      "live": "进行中",
+      "ended": "已结束"
+    },
+    "status": {
+      "queued": "排队中",
+      "running": "运行中",
+      "needs_person": "需要你确认",
+      "waiting": "等待回复",
+      "failed": "失败",
+      "done": "已完成",
+      "stopped": "已停止"
+    },
+    "pullState": {
+      "open": "开放",
+      "closed": "已关闭",
+      "merged": "已合并"
+    },
+    "empty": {
+      "title": "还没有工单",
+      "listening": "名单里的人在 Issue 或 PR 上 @ 代理后，工单会出现在这里。",
+      "paused": "超级代理已停用。打开右上角的开关后开始监听。"
+    },
+    "setup": {
+      "title": "让代理接手 GitHub 上的请求",
+      "description": "设置要监听的仓库和可以发起工作的人。代理只回应名单里的人，并且每个请求都在单独的 worktree 里完成。",
+      "action": "开始设置",
+      "steps": {
+        "github": {
+          "title": "连接 GitHub",
+          "body": "在终端运行 gh auth login，代理用这个账号读评论和回帖。"
+        },
+        "repo": {
+          "title": "选择仓库",
+          "body": "填写 owner/name 和本机克隆的位置。"
+        },
+        "people": {
+          "title": "添加名单",
+          "body": "只有名单里的 GitHub 用户能叫代理干活。"
+        }
+      }
+    },
+    "actions": {
+      "open": "打开会话",
+      "more": "更多操作",
+      "github": "在 GitHub 上查看",
+      "retry": "重试",
+      "stop": "停止工单",
+      "cleanup": "删除 worktree"
+    },
+    "github": {
+      "checking": "正在检查 GitHub 登录…",
+      "connected": "GitHub 已连接，代理将以此身份回帖：",
+      "missing": "没有检测到 GitHub 登录。请在终端运行"
+    },
+    "settings": {
+      "repository": "仓库",
+      "repo": "GitHub 仓库",
+      "repoHint": "格式为 owner/name，也可以粘贴仓库网址。",
+      "path": "本机克隆",
+      "pathHint": "工单的 worktree 从这里切出，远端须名为 origin。",
+      "choose": "选择…",
+      "access": "谁可以使用",
+      "handle": "唤起名",
+      "handleHint": "评论里 @ 这个名字才算在叫代理。",
+      "allowlist": "允许名单",
+      "allowlistHint": "可以发起工作的 GitHub 用户。按回车或空格添加。",
+      "allowlistPlaceholder": "输入 GitHub 用户名",
+      "removePerson": "移除 @{{name}}",
+      "execution": "执行",
+      "permission": "权限模式",
+      "bypassWarning": "完全访问权限下，执行器可以用你的系统账户运行任意命令，也拥有 gh 账号的全部权限。只在专用机器上使用，并且名单只放可信的人。",
+      "concurrency": "同时运行",
+      "concurrencyHint": "超出的工单会排队。",
+      "interval": "检查间隔",
+      "every": "每 {{count}} {{unit}}",
+      "minutes": "分钟",
+      "seconds": "秒",
+      "language": "回帖语言",
+      "languageHint": "代理在 GitHub 上确认和汇报时使用的语言。",
+      "save": "保存更改",
+      "saved": "设置已保存"
+    },
+    "activity": {
+      "description": "代理收到的每条 @ 都会在这里留下记录，包括没有接单的原因。",
+      "empty": "还没有记录。",
+      "actions": {
+        "new": "新建工单",
+        "followup": "追加到工单",
+        "stop": "停止工单",
+        "ignore": "未处理"
+      },
+      "reasons": {
+        "explicit_request": "名单内的请求",
+        "followup": "同一线程的后续留言",
+        "requested_stop": "要求停止",
+        "not_on_list": "不在名单中",
+        "bot": "机器人账号",
+        "not_addressed": "没有 @ 代理",
+        "own_reply": "代理自己的回帖"
+      }
+    }
   }
 }

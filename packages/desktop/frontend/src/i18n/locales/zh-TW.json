@@ -2413,5 +2413,125 @@
       "month": "過去 30 天",
       "older": "更早"
     }
+  },
+  "superagent": {
+    "title": "超級代理",
+    "subtitle": "在 GitHub 上 @ 代理，它會在獨立分支裡完成工作，再把結果回覆到原討論串。",
+    "enable": "啟用超級代理",
+    "on": "已啟用",
+    "off": "已停用",
+    "checkNow": "立即檢查",
+    "lastChecked": "{{time}}檢查過",
+    "waitingFirstCheck": "等待首次檢查",
+    "pollFailed": "上次檢查失敗",
+    "lastError": "上次檢查 GitHub 時出錯：{{error}}",
+    "untitled": "（無標題）",
+    "tabs": {
+      "tickets": "工單",
+      "settings": "設定",
+      "activity": "紀錄"
+    },
+    "groups": {
+      "live": "進行中",
+      "ended": "已結束"
+    },
+    "status": {
+      "queued": "排隊中",
+      "running": "執行中",
+      "needs_person": "需要你確認",
+      "waiting": "等待回覆",
+      "failed": "失敗",
+      "done": "已完成",
+      "stopped": "已停止"
+    },
+    "pullState": {
+      "open": "開放",
+      "closed": "已關閉",
+      "merged": "已合併"
+    },
+    "empty": {
+      "title": "還沒有工單",
+      "listening": "名單裡的人在 Issue 或 PR 上 @ 代理後，工單會出現在這裡。",
+      "paused": "超級代理已停用。打開右上角的開關後開始監聽。"
+    },
+    "setup": {
+      "title": "讓代理接手 GitHub 上的請求",
+      "description": "設定要監聽的儲存庫和可以發起工作的人。代理只回應名單裡的人，而且每個請求都在單獨的 worktree 裡完成。",
+      "action": "開始設定",
+      "steps": {
+        "github": {
+          "title": "連接 GitHub",
+          "body": "在終端機執行 gh auth login，代理用這個帳號讀取留言和回覆。"
+        },
+        "repo": {
+          "title": "選擇儲存庫",
+          "body": "填寫 owner/name 和本機複本的位置。"
+        },
+        "people": {
+          "title": "加入名單",
+          "body": "只有名單裡的 GitHub 使用者能叫代理工作。"
+        }
+      }
+    },
+    "actions": {
+      "open": "開啟對話",
+      "more": "更多操作",
+      "github": "在 GitHub 上查看",
+      "retry": "重試",
+      "stop": "停止工單",
+      "cleanup": "刪除 worktree"
+    },
+    "github": {
+      "checking": "正在檢查 GitHub 登入…",
+      "connected": "GitHub 已連接，代理將以此身分回覆：",
+      "missing": "沒有偵測到 GitHub 登入。請在終端機執行"
+    },
+    "settings": {
+      "repository": "儲存庫",
+      "repo": "GitHub 儲存庫",
+      "repoHint": "格式為 owner/name，也可以貼上儲存庫網址。",
+      "path": "本機複本",
+      "pathHint": "工單的 worktree 從這裡切出，遠端須名為 origin。",
+      "choose": "選擇…",
+      "access": "誰可以使用",
+      "handle": "喚起名",
+      "handleHint": "留言裡 @ 這個名字才算在叫代理。",
+      "allowlist": "允許名單",
+      "allowlistHint": "可以發起工作的 GitHub 使用者。按 Enter 或空白鍵加入。",
+      "allowlistPlaceholder": "輸入 GitHub 使用者名稱",
+      "removePerson": "移除 @{{name}}",
+      "execution": "執行",
+      "permission": "權限模式",
+      "bypassWarning": "完全存取權限下，執行器可以用你的系統帳戶執行任意指令，也擁有 gh 帳號的全部權限。只在專用機器上使用，而且名單只放可信任的人。",
+      "concurrency": "同時執行",
+      "concurrencyHint": "超出的工單會排隊。",
+      "interval": "檢查間隔",
+      "every": "每 {{count}} {{unit}}",
+      "minutes": "分鐘",
+      "seconds": "秒",
+      "language": "回覆語言",
+      "languageHint": "代理在 GitHub 上確認和回報時使用的語言。",
+      "save": "儲存變更",
+      "saved": "設定已儲存"
+    },
+    "activity": {
+      "description": "代理收到的每個 @ 都會在這裡留下紀錄，包括沒有接單的原因。",
+      "empty": "還沒有紀錄。",
+      "actions": {
+        "new": "新建工單",
+        "followup": "追加到工單",
+        "stop": "停止工單",
+        "ignore": "未處理"
+      },
+      "reasons": {
+        "explicit_request": "名單內的請求",
+        "followup": "同一討論串的後續留言",
+        "requested_stop": "要求停止",
+        "not_on_list": "不在名單中",
+        "bot": "機器人帳號",
+        "not_addressed": "沒有 @ 代理",
+        "own_reply": "代理自己的回覆"
+      }
+    }
   }
 }

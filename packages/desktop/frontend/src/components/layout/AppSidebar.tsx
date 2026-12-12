@@ -2,6 +2,7 @@ import {
 	BookText,
 	CalendarClock,
 	Gauge,
+	GitPullRequest,
 	Globe,
 	ChevronDown,
 	Languages,
@@ -20,7 +21,6 @@ import { EditionBadge } from '@/components/auth/LoginAnimation';
 import { NavHighlight } from '@/components/layout/NavHighlight';
 import { SessionListSection } from '@/components/layout/SessionListSection';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { Kbd } from '@/components/ui/kbd';
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -28,6 +28,7 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Kbd } from '@/components/ui/kbd';
 import {
 	Sidebar,
 	SidebarContent,
@@ -238,6 +239,17 @@ export function AppSidebar() {
 								>
 									<BookText />
 									<span>{t('common.skill-hub')}</span>
+								</SidebarMenuButton>
+							</SidebarMenuItem>
+							<SidebarMenuItem className="nav-highlight-host">
+								<NavHighlight active={location.pathname.startsWith('/superagent')} />
+								<SidebarMenuButton
+									data-testid="superagent-nav"
+									isActive={location.pathname.startsWith('/superagent')}
+									onClick={() => navigate('/superagent')}
+								>
+									<GitPullRequest />
+									<span>{t('superagent.title')}</span>
 								</SidebarMenuButton>
 							</SidebarMenuItem>
 							{/* 浏览器：全屏内置浏览器，置于 技能中心 之下 */}
