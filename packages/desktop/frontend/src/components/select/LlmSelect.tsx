@@ -338,7 +338,8 @@ export function LlmSelect({
 			<PopoverContent
 				align={composer ? 'end' : 'start'}
 				sideOffset={6}
-				className="w-64 max-w-[calc(100vw-16px)] gap-0 overflow-visible rounded-2xl p-1.5"
+				// Opens in place without the popover zoom: the picker must feel instant even in long chats.
+				className="w-64 max-w-[calc(100vw-16px)] gap-0 overflow-visible rounded-2xl p-1.5 data-open:animate-none data-closed:animate-none"
 				data-testid="model-picker"
 				onKeyDown={onMenuKeyDown}
 			>
