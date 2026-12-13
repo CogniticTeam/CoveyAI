@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 import { discoverSessionImports, previewSessionImports, commitSessionImports, readSessionImportBody } from './session-import.js';
 import { loadConfig, saveConfig, syncEffectiveModel, DEFAULT_CONFIG } from '../config.js';
-import { CODEX_CREDENTIAL_ID, CODEX_PROVIDER, codexStatus, codexModelCards, refreshCodexCatalog, disconnectCodex } from '../codex-auth.js';
+import { CODEX_CREDENTIAL_ID, CODEX_PROVIDER, codexStatus, codexModelCards, refreshCodexCatalog, forgetAllCodexConnections, codexOwnerReady } from '../codex-auth.js';
 import { routeCodex } from './codex.js';
 import { moderateAgentRole } from './agent-role-moderation.js';
 import { BUILTIN_CREDENTIAL_ID, BUILTIN_PROVIDER_TYPE, builtinAuth, getBuiltinModels, isBuiltinCredential, isOfficialModelGateway, setBuiltinAuth, setBuiltinCatalog } from '../builtin-models.js';
@@ -588,7 +588,7 @@ async function route(req, res, uiResources, { desktopMemory, desktopPlugins, des
   }
   if (p === '/admin/reset' && method === 'POST') {
     if (hasActiveRuns()) return apiError(res, 409, '会话正在运行，先中止再清空数据');
-    disconnectCodex();
+    forgetAllCodexConnections();
     const counts = resetAll();
     return json(res, 200, { status: 'ok', ...counts });
   }
@@ -1624,6 +1624,7 @@ async function route(req, res, uiResources, { desktopMemory, desktopPlugins, des
   // 合并手动凭证 + 设置窗口模型列表合成的 cocode-models（仅在有启用模型时出现）
   if (p === '/credential/' && method === 'GET') {
     const cfg = loadConfig();
+    await codexOwnerReady();
     const codex = codexStatus().connected && codexModelCards().length ? [{ id: CODEX_CREDENTIAL_ID, user_id: 'local', editable: false, created_at: 0, updated_at: 0, data: { type: CODEX_PROVIDER, name: 'Codex', provider: 'openai', source: 'codex-subscription' } }] : [];
     const credentials = [
       ...listCredentials().filter(item => !isBuiltinCredential(item.id) && item.data?.type !== BUILTIN_PROVIDER_TYPE),
@@ -1661,6 +1662,7 @@ async function route(req, res, uiResources, { desktopMemory, desktopPlugins, des
   if (p === '/model/' && method === 'GET') {
     const cfg = loadConfig();
     if (q.provider === CODEX_PROVIDER) {
+      await codexOwnerReady();
       await refreshCodexCatalog();
       const cards = codexModelCards();
       return json(res, 200, { models: cards, total: cards.length });

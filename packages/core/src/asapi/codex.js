@@ -1,8 +1,9 @@
-import { codexStatus, startCodexLogin, pollCodexLogin, cancelCodexLogin, fetchCodexModels, saveCodexModels, disconnectCodex, codexError } from '../codex-auth.js';
+import { codexOwnerReady, codexStatus, startCodexLogin, pollCodexLogin, cancelCodexLogin, fetchCodexModels, saveCodexModels, disconnectCodex, codexError } from '../codex-auth.js';
 
 /** Called only after ASAPI's loopback Origin/Host and desktop access checks. */
 export async function routeCodex(req, res, path, json) {
   try {
+    await codexOwnerReady();
     let body = {};
     if (req.method === 'POST' || req.method === 'PUT') {
       if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] || '')) throw codexError('CODEX_INVALID_REQUEST', 'JSON required', 415);
