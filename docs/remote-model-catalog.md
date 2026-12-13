@@ -46,4 +46,4 @@ API Key 使用 AES-256-GCM，加密时绑定渠道 ID；数据库、审计和客
 - 所有使用官方密钥的功能都按同一顺序取密钥：① 后台渠道里保存的密钥；② 该渠道引用的环境变量（尚未在后台换过时）；③ 没有对应渠道或目录读不到时，直接用同名环境变量。已保存的密钥解密失败时报 503，不会悄悄退回旧环境变量。
   - 聊天、Covey Code、标题生成、DeepSeek 直连、DeepSeek 语音（转写和朗读）、iOS 的 DeepSeek V4 Pro：使用 `deepseek-flash` 所在的渠道（地址须是 `api.deepseek.com`），否则用 `deepseek_api_key` 渠道。
   - iOS 的 GPT 模型：使用 ID 为 `tora_ios_openai_api_key` 的渠道（默认没有，需要时在后台新增），否则用环境变量 `TORA_IOS_OPENAI_API_KEY`。
-- 其余服务器密钥（邮件、人机验证、登录、支付、实时语音、翻译等）不在模型目录里，用 `scripts/rotate-binding.sh` 通过 SSH 轮换，见 `scripts/rotate-binding.md`。管理密钥和 `MODEL_CATALOG_ENCRYPTION_KEY` 两种方式都不能改。
+- 其余服务器密钥（邮件、人机验证、登录、支付、实时语音、翻译等）不在模型目录里，用 `scripts/rotate-binding/rotate-binding.sh` 通过 SSH 轮换，见 `scripts/rotate-binding/README.md`。管理密钥和 `MODEL_CATALOG_ENCRYPTION_KEY` 两种方式都不能改。
