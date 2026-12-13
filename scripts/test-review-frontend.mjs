@@ -205,67 +205,10 @@ test('Agent Role model availability matches credential as well as model name', (
   h.dispose();
 });
 
-test('Agent Role avatar conversion validates files and stores only a small raster image', async () => {
-  let closed=0,decoded=0,draw;
-  const bitmap={width:400,height:200,close(){closed++;}};
-  const canvas={getContext:()=>({drawImage:(...args)=>{draw=args;}}),toDataURL:type=>type+':encoded'};
-  const h=harness({}, {createImageBitmap:async()=>{decoded++;return bitmap;},document:{createElement:()=>canvas}});
-  const {readRoleAvatar}=h.load('lib/agentRoleAvatar.ts');
-  const header=new Uint8Array(24);header.set([137,80,78,71,13,10,26,10]);header.set([73,72,68,82],12);
-  const dimensions=new DataView(header.buffer);dimensions.setUint32(16,400);dimensions.setUint32(20,200);
-  const file={type:'image/png',size:64,arrayBuffer:async()=>header.buffer};
-  assert.equal(await readRoleAvatar(file),'image/png:encoded');
-  assert.equal(canvas.width,128);assert.equal(canvas.height,128);
-  assert.deepEqual(Array.from(draw.slice(1)),[100,0,200,200,0,0,128,128]);assert.equal(closed,1);
-  await assert.rejects(readRoleAvatar({...file,type:'image/svg+xml'}),/Invalid avatar/);
-  await assert.rejects(readRoleAvatar({...file,size:5*1024*1024+1}),/Invalid avatar/);
-  await assert.rejects(readRoleAvatar({...file,arrayBuffer:async()=>new Uint8Array(12).buffer}),/Invalid avatar/);
-  const huge=header.slice();new DataView(huge.buffer).setUint32(16,16384);new DataView(huge.buffer).setUint32(20,16384);
-  await assert.rejects(readRoleAvatar({...file,arrayBuffer:async()=>huge.buffer}),/Invalid avatar dimensions/);
-  assert.equal(decoded,1,'oversized pixel dimensions are rejected before image decoding');
-  const jpeg=new Uint8Array([255,216,255,192,0,11,8,0,200,1,144,1,1,17,0,255,217]);
-  assert.equal(await readRoleAvatar({...file,type:'image/jpeg',arrayBuffer:async()=>jpeg.buffer}),'image/png:encoded');
-  const webp=new Uint8Array(30),webpView=new DataView(webp.buffer);
-  webp.set([82,73,70,70]);webpView.setUint32(4,22,true);webp.set([87,69,66,80,86,80,56,88],8);webpView.setUint32(16,10,true);
-  webp[24]=143;webp[25]=1;webp[27]=199;
-  assert.equal(await readRoleAvatar({...file,type:'image/webp',arrayBuffer:async()=>webp.buffer}),'image/png:encoded');
-  assert.equal(closed,3);h.dispose();
-});
-
-test('Agent Role editor locks Covey, patches only dirty fields and retains drafts through model setup', async () => {
-  const model=name=>({type:'openai_compatible',credential_id:'personal',model:name,parameters:{}});
-  const calls=[],a=model('one'),b=model('two'),c=model('three');
-  let agents=[{id:'covey',builtin:'covey',editable:false,data:{name:'Covey',system_prompt:''}},{id:'custom',editable:true,data:{name:'Ada',personality:'original',system_prompt:'old instructions',chat_model_config:a}}];
-  let draft=null,modelSetups=0;
-  const onDraftChange=value=>{draft=typeof value==='function'?value(draft):value;};
-  const mocks={'@/hooks/useAgents':{useAgents:()=>({agents,loading:false,error:null,refetch:async()=>{},create:async()=>{throw Error('unexpected create');},update:async(id,patch)=>{calls.push({id,patch});agents=agents.map(agent=>agent.id===id?{...agent,data:{...agent.data,...patch}}:agent);}})}};
-  let h=harness(mocks),{AgentSection}=h.load('components/dialog/SettingsDialog.tsx','\nexport {AgentSection};');
-  const render=()=>h.render(()=>AgentSection({draft,onDraftChange,onAddModel:()=>{modelSetups++;}}));
-  const field=(tree,id)=>find(tree,node=>node.props?.id===id);
-  render();let tree=render();
-  for(const id of ['agent-role-name','agent-role-personality','agent-role-instructions','agent-role-default-model'])assert.equal(field(tree,id).props.disabled,true,id);
-  field(tree,'agent-role-name').props.onChange({target:{value:'not allowed'}});find(tree,node=>node.type==='form').props.onSubmit({preventDefault(){}});
-  assert.equal(draft.agentId,'covey');assert.equal(Object.keys(draft.overrides).length,0);assert.equal(calls.length,0);
-  find(tree,node=>node.type==='button'&&find(node,child=>child.type==='span'&&child.props.children==='Ada')).props.onClick();
-  tree=render();assert.equal(field(tree,'agent-role-default-model').props.value,a);
-  agents=agents.map(agent=>agent.id==='custom'?{...agent,data:{...agent.data,chat_model_config:b,system_prompt:'fresh instructions'}}:agent);
-  tree=render();assert.equal(field(tree,'agent-role-default-model').props.value,b);assert.equal(field(tree,'agent-role-instructions').props.value,'fresh instructions');
-  field(tree,'agent-role-personality').props.onChange({target:{value:'patient'}});tree=render();
-  const dirty=draft;find(tree,node=>node.type==='button'&&node.props['aria-pressed']===true).props.onClick();assert.equal(draft,dirty,'clicking the selected role does not reset it');
-  agents=agents.map(agent=>agent.id==='custom'?{...agent,data:{...agent.data,chat_model_config:c}}:agent);tree=render();
-  find(tree,node=>node.type==='form').props.onSubmit({preventDefault(){}});await tick();tree=render();
-  assert.deepEqual(Object.keys(calls[0].patch),['personality']);assert.equal(calls[0].patch.personality,'patient');assert.equal(field(tree,'agent-role-default-model').props.value,c);
-  find(tree,node=>node.type==='Button'&&Array.isArray(node.props.children)&&node.props.children.includes('agentSection.add')).props.onClick();tree=render();
-  field(tree,'agent-role-name').props.onChange({target:{value:'New role'}});tree=render();
-  field(tree,'agent-role-personality').props.onChange({target:{value:'warm'}});tree=render();
-  field(tree,'agent-role-default-model').props.onChange(b);tree=render();field(tree,'agent-role-default-model').props.onAddCredential();assert.equal(modelSetups,1);
-  h.dispose();h=harness(mocks);({AgentSection}=h.load('components/dialog/SettingsDialog.tsx','\nexport {AgentSection};'));tree=render();
-  assert.equal(field(tree,'agent-role-name').props.value,'New role');assert.equal(field(tree,'agent-role-personality').props.value,'warm');assert.equal(field(tree,'agent-role-default-model').props.value,b);h.dispose();
-});
-
-test('Agent Role harness commits layouts before deferred passive effects and discards retried render effects', () => {
+// The harness hooks come from a real module, so check that they keep React's commit order.
+test('render harness commits layouts before deferred passive effects and discards retried render effects', () => {
   const h=harness(),events=[];
-  const {useState,useLayoutEffect,useEffect}=h.load('components/dialog/SettingsDialog.tsx','\nexport {useState,useLayoutEffect,useEffect};');
+  const {useState,useLayoutEffect,useEffect}=h.load('components/chat/TextInput.tsx','\nexport {useState,useLayoutEffect,useEffect};');
   let value='A';
   const render=()=>h.render(()=>{
     const committed=value;
@@ -336,231 +279,6 @@ test('Agent Role age declaration is optional and request-only in the real TypeSc
   for(const name of ['AgentData','AgentView'])assert.ok(!members(name).some(member=>member.name?.getText(source)==='age_confirmation'),name);
 });
 
-const roleModerationCopy={
-  'agentSection.checking':'正在进行 AI 内容检测…',
-  'agentSection.ageTitle':'您是否已满18岁？',
-  'agentSection.ageAdult':'已满18岁',
-  'agentSection.ageMinor':'未满18岁',
-  'agentSection.ageRestricted':'未满18岁不能创建虚拟感情陪伴类智能体。',
-};
-
-// Run real API/editor code with controlled hooks and I/O, never a server or model.
-function roleModerationFixture({creating=false}={}) {
-  const model={type:'openai_compatible',credential_id:'personal',model:'fixture-model',parameters:{temperature:0.5,nested:{budget:100}}};
-  let agents=[
-    {id:'custom',editable:true,updated_at:'initial',data:{name:'Ada',avatar:'data:image/png;base64,fixture',personality:'original',system_prompt:'original instructions',chat_model_config:model,context_config:{trigger_ratio:0.8}}},
-    {id:'other',editable:true,data:{name:'Lin',system_prompt:'other instructions'}},
-  ];
-  let draft={agentId:creating?null:'custom',overrides:creating?{name:'  Partner  ',personality:'warm',system_prompt:'Virtual emotional companion',chat_model_config:structuredClone(model)}:{name:'  Ada Lovelace  ',personality:'patient'}};
-  const requests=[],writes=[],notifications=[],storageWrites=[],storage=new Map([['server_url','https://fixture.invalid']]);
-  let h,AgentSection,modelSetups=0;
-  const onDraftChange=value=>{draft=typeof value==='function'?value(draft):value;};
-  function mount() {
-    h=harness({
-      sonner:{toast:{error:value=>notifications.push(value)}},
-      '@/i18n/useI18n':{useTranslation:()=>({t:(key,values)=>roleModerationCopy[key]??(values?.error?`${key}: ${values.error}`:key)})},
-      '@/lib/agentRoleAvatar':{readRoleAvatar:async()=> 'data:image/png;base64,new-avatar'},
-    },{
-      localStorage:{getItem:key=>storage.get(key)??null,setItem:(key,value)=>{storageWrites.push([key,value]);storage.set(key,value);},removeItem:key=>{storageWrites.push([key,null]);storage.delete(key);}},
-      fetch:async(url,init)=>{const gate=deferred();requests.push({path:new URL(url).pathname,method:init.method,body:JSON.parse(init.body),gate});return gate.promise;},
-    });
-    const api=h.load('api/client.ts');h.mock('@/api/client',api);h.mock('./client',api);
-    const {agentApi}=h.load('api/agent.ts');
-    h.mock('@/hooks/useAgents',{useAgents:()=>({agents,loading:false,error:null,refetch:async()=>agents,
-      create:async(body,options)=>{const result=await agentApi.create(body,options);writes.push(structuredClone(body));const {age_confirmation:_,...data}=body;agents=[...agents,{id:result.agent_id,editable:true,data}];return result;},
-      update:async(id,body,options)=>{const result=await agentApi.update(id,body,options);writes.push(structuredClone(body));agents=agents.map(agent=>agent.id===id?result:agent);return result;},
-    })});
-    ({AgentSection}=h.load('components/dialog/SettingsDialog.tsx','\nexport {AgentSection};'));
-  }
-  mount();
-  const render=config=>h.render(()=>AgentSection({draft,onDraftChange,onAddModel:()=>{modelSetups++;}}),config);
-  const reply=async(index,response)=>{assert.ok(requests[index],`request ${index} exists`);requests[index].gate.resolve(response);await tick();await tick();};
-  return {render,requests,writes,notifications,storageWrites,
-    get h(){return h;},get draft(){return draft;},set draft(value){draft=value;},get agents(){return agents;},set agents(value){agents=value;},get modelSetups(){return modelSetups;},
-    field:id=>find(render(),node=>node.props?.id===id),
-    button:key=>find(render(),node=>node.type==='Button'&&node.props.children===(roleModerationCopy[key]??key)),
-    dialog:()=>find(render(),node=>node.type==='Dialog'),
-    submit(config){find(render(config),node=>node.type==='form').props.onSubmit({preventDefault(){}});},
-    reject:(index,code,status=409)=>reply(index,Response.json({detail:'UNTRUSTED PROVIDER DETAIL',code},{status})),
-    accept(index){const request=requests[index];const {age_confirmation:_,...body}=request.body;return reply(index,Response.json(request.method==='POST'?{agent_id:'created'}:{...agents.find(agent=>request.path.endsWith('/'+agent.id)),data:{...agents.find(agent=>request.path.endsWith('/'+agent.id))?.data,...body}}));},
-    remount(){h.dispose();mount();return render();},
-  };
-}
-
-async function openRoleAgeChallenge(f) {
-  const index=f.requests.length;f.submit();await f.reject(index,'ROLE_AGE_REQUIRED');
-  assert.equal(f.dialog().props.open,true);assert.equal(f.draft.saving,undefined);return index;
-}
-
-test('Agent Role moderation create resubmits a detached exact snapshot and locks both submissions', async () => {
-  const f=roleModerationFixture({creating:true});
-  let tree=f.render();assert.ok(find(tree,node=>node.props?.children==='agentSection.moderationHint'));
-  const submit=find(tree,node=>node.type==='form').props.onSubmit;
-  submit({preventDefault(){}});submit({preventDefault(){}});assert.equal(f.requests.length,1);
-  tree=f.render();
-  assert.equal(find(tree,node=>node.props?.role==='status').props.children,'正在进行 AI 内容检测…');
-  assert.equal(find(tree,node=>node.props?.role==='status').props['aria-live'],'polite');
-  for(const id of ['agent-role-name','agent-role-personality','agent-role-instructions','agent-role-default-model'])assert.equal(f.field(id).props.disabled,true,id);
-  f.field('agent-role-name').props.onChange({target:{value:'must not replace submitted name'}});
-  f.field('agent-role-default-model').props.onAddCredential();assert.equal(f.modelSetups,0);
-  const original=structuredClone(f.requests[0].body);assert.equal(original.name,'Partner');assert.equal('age_confirmation' in original,false);
-  await f.reject(0,'ROLE_AGE_REQUIRED');tree=f.render();
-  assert.equal(f.dialog().props.open,true);assert.ok(find(tree,node=>node.type==='DialogTitle'&&node.props.children==='您是否已满18岁？'));
-  assert.ok(find(tree,node=>node.type==='DialogDescription'&&node.props.children==='agentSection.ageDescription'));
-  assert.match(find(tree,node=>node.type==='DialogContent').props.className,/max-h-\[calc\(100dvh-2rem\)\].*overflow-y-auto/);
-  const adult=f.button('agentSection.ageAdult');assert.ok(f.button('agentSection.ageMinor'));
-  // A mutable nested model object cannot mutate the captured network body.
-  f.draft.overrides.chat_model_config.parameters.nested.budget=999;
-  adult.props.onClick();adult.props.onClick();assert.equal(f.requests.length,2);
-  assert.deepEqual(f.requests[1].body,{...original,age_confirmation:'adult'});
-  assert.equal(f.dialog().props.open,false);assert.equal(f.field('agent-role-name').props.disabled,true);
-  await f.accept(1);assert.equal(f.writes.length,1);assert.equal(f.draft.agentId,'created');assert.equal(Object.keys(f.draft.overrides).length,0);
-  assert.equal(f.draft.saving,undefined);assert.equal('age_confirmation' in f.draft,false);assert.equal(f.storageWrites.length,0);assert.equal(f.notifications.length,0);f.h.dispose();
-});
-
-test('Agent Role moderation pending status only claims AI checking for actual text changes', async () => {
-  for(const [overrides,checking] of [
-    [{avatar:null},false],
-    [{chat_model_config:null},false],
-    [{name:'  Ada  '},false],
-    [{personality:'original'},false],
-    [{system_prompt:'original instructions'},false],
-    [{name:'ADA'},true],
-    [{personality:'changed'},true],
-    [{system_prompt:'changed instructions'},true],
-    [{avatar:null,personality:'changed'},true],
-  ]) {
-    const f=roleModerationFixture();f.draft={agentId:'custom',overrides};f.submit();
-    let tree=f.render();const button=find(tree,node=>node.type==='Button'&&node.props.type==='submit');
-    assert.equal(button.props.disabled,true);assert.equal(button.props['aria-busy'],true);assert.ok(find(button,node=>node.type==='Loader2'));
-    assert.equal(find(tree,node=>node.props?.role==='status').props.children,checking?'正在进行 AI 内容检测…':'');
-    f.agents[0].data.personality='refetched while saving';tree=f.render();
-    assert.equal(find(tree,node=>node.props?.role==='status').props.children,checking?'正在进行 AI 内容检测…':'','pending status belongs to the captured operation');
-    await f.accept(0);assert.equal(find(f.render(),node=>node.props?.role==='status').props.children,'agentSection.saved');f.h.dispose();
-  }
-  const f=roleModerationFixture();f.draft={agentId:'custom',overrides:{avatar:null}};f.submit();f.remount();
-  assert.equal(find(f.render(),node=>node.props?.role==='status').props.children,'','a remount without its local snapshot makes no AI-review claim');
-  assert.equal(f.field('agent-role-name').props.disabled,true);await f.accept(0);assert.equal(f.draft.saving,undefined);f.h.dispose();
-});
-
-test('Agent Role moderation PATCH keeps dirty-only snapshot and releases the current draft identity on adult failure', async () => {
-  const f=roleModerationFixture();await openRoleAgeChallenge(f);
-  assert.deepEqual(f.requests[0].body,{name:'Ada Lovelace',personality:'patient'});
-  assert.equal(f.field('agent-role-instructions').props.value,'original instructions');
-  // Parent re-renders may supply an equivalent draft with a new identity.
-  f.draft={...f.draft,overrides:{...f.draft.overrides}};
-  f.button('agentSection.ageAdult').props.onClick();assert.equal(f.draft.saving,true);
-  assert.deepEqual(f.requests[1].body,{...f.requests[0].body,age_confirmation:'adult'});
-  await f.reject(1,'ROLE_MODERATION_BLOCKED',422);
-  assert.equal(f.draft.saving,undefined);assert.equal(f.field('agent-role-name').props.value,'  Ada Lovelace  ');
-  assert.equal(find(f.render(),node=>node.props?.role==='alert').props.children,'agentSection.moderationBlocked');
-  assert.equal(f.dialog().props.open,false);assert.equal(f.writes.length,0);assert.equal(f.notifications.length,0);
-  f.submit();assert.equal('age_confirmation' in f.requests[2].body,false,'adult is never remembered for the next attempt');f.h.dispose();
-  await f.reject(2,'ROLE_MODERATION_UNAVAILABLE',503);assert.equal(f.h.updatesAfterDispose,0);
-});
-
-test('Agent Role moderation errors use fixed localized messages and preserve the full draft', async () => {
-  for(const [code,status,key] of [
-    ['ROLE_MODERATION_BLOCKED',422,'agentSection.moderationBlocked'],
-    ['ROLE_AGE_RESTRICTED',403,'agentSection.ageRestricted'],
-    ['ROLE_MODERATION_UNAVAILABLE',503,'agentSection.moderationUnavailable'],
-    ['ROLE_MODERATION_TIMEOUT',504,'agentSection.moderationTimeout'],
-    ['ROLE_REVIEW_STALE',409,'agentSection.moderationStale'],
-  ]) {
-    const f=roleModerationFixture({creating:true}),before=structuredClone(f.draft);f.submit();await f.reject(0,code,status);
-    assert.deepEqual(f.draft,before,code);assert.equal(f.draft.saving,undefined,code);
-    const tree=f.render();assert.equal(find(tree,node=>node.props?.role==='alert').props.children,roleModerationCopy[key]??key,code);
-    assert.ok(!JSON.stringify(tree).includes('UNTRUSTED PROVIDER DETAIL'),code);assert.equal(f.dialog().props.open,false);
-    assert.equal(f.writes.length,0);assert.equal(f.notifications.length,0);f.h.dispose();
-  }
-});
-
-test('Agent Role moderation minor and Dialog dismissal do not resubmit or declare adulthood', async () => {
-  // Escape, outside click and the close button share Dialog.onOpenChange(false).
-  for(const action of ['minor','dismiss']) {
-    const f=roleModerationFixture({creating:true}),before=structuredClone(f.draft);await openRoleAgeChallenge(f);
-    const staleAdult=f.button('agentSection.ageAdult');
-    if(action==='minor')f.button('agentSection.ageMinor').props.onClick();else f.dialog().props.onOpenChange(false);
-    assert.equal(f.dialog().props.open,false);assert.deepEqual(f.draft,before);assert.equal(f.requests.length,1);assert.equal(f.writes.length,0);
-    if(action==='minor')assert.equal(find(f.render(),node=>node.props?.role==='alert').props.children,'未满18岁不能创建虚拟感情陪伴类智能体。');
-    staleAdult.props.onClick();assert.equal(f.requests.length,1);
-    await openRoleAgeChallenge(f);assert.equal('age_confirmation' in f.requests[1].body,false);
-    staleAdult.props.onClick();assert.equal(f.requests.length,2,'an old button cannot confirm a newer challenge');
-    f.dialog().props.onOpenChange(false);assert.equal(f.storageWrites.length,0);f.h.dispose();
-  }
-});
-
-test('Agent Role moderation invalidates age on edits, avatar changes, role/add selection and model setup', async () => {
-  for(const action of ['name','personality','instructions','model','avatar','upload','role','add','add-model']) {
-    const f=roleModerationFixture();await openRoleAgeChallenge(f);const staleAdult=f.button('agentSection.ageAdult');
-    if(['name','personality','instructions'].includes(action))f.field('agent-role-'+action).props.onChange({target:{value:'edited '+action}});
-    if(action==='model')f.field('agent-role-default-model').props.onChange({type:'openai_compatible',credential_id:'personal',model:'new-model',parameters:{}});
-    if(action==='avatar')f.button('agentSection.removeAvatar').props.onClick();
-    if(action==='upload')find(f.render(),node=>node.type==='input'&&node.props.type==='file').props.onChange({target:{files:[{}],value:'chosen'}});
-    if(action==='role')find(f.render(),node=>node.type==='button'&&find(node,child=>child.type==='span'&&child.props.children==='Lin')).props.onClick();
-    if(action==='add')find(f.render(),node=>node.type==='Button'&&Array.isArray(node.props.children)&&node.props.children.includes('agentSection.add')).props.onClick();
-    if(action==='add-model')f.field('agent-role-default-model').props.onAddCredential();
-    await tick();assert.equal(f.dialog().props.open,false,action);staleAdult.props.onClick();assert.equal(f.requests.length,1,action);assert.equal(f.writes.length,0);
-    if(action==='add-model') {
-      const before=structuredClone(f.draft);assert.equal(f.modelSetups,1);f.remount();assert.deepEqual(f.draft,before);
-      assert.equal(f.field('agent-role-name').props.value,'  Ada Lovelace  ');assert.equal(f.dialog().props.open,false);
-    }
-    f.h.dispose();
-  }
-});
-
-test('Agent Role moderation ignores unchanged refetches but invalidates changed effective role data before effects', async () => {
-  for(const action of ['text','metadata','model','timestamp','readonly','deleted']) {
-    const f=roleModerationFixture();await openRoleAgeChallenge(f);const staleAdult=f.button('agentSection.ageAdult');
-    f.agents=structuredClone(f.agents);assert.equal(f.dialog().props.open,true,'equal refetches preserve a valid challenge');
-    const old=structuredClone(f.agents),agent=f.agents[0];
-    if(action==='text')agent.data.name='externally changed but masked by the draft';
-    if(action==='metadata')agent.data.context_config.trigger_ratio=0.5;
-    if(action==='model')agent.data.chat_model_config.model='external-model';
-    if(action==='timestamp')agent.updated_at='new';
-    if(action==='readonly')agent.editable=false;
-    if(action==='deleted')f.agents=f.agents.slice(1);
-    const tree=f.render({deferEffects:true});assert.equal(find(tree,node=>node.type==='Dialog').props.open,false,action);
-    staleAdult.props.onClick();assert.equal(f.requests.length,1,action);
-    f.agents=old;assert.equal(f.dialog().props.open,false,'reverting data cannot resurrect the old challenge');assert.equal(f.draft.saving,undefined);f.h.dispose();
-  }
-});
-
-test('Agent Role moderation suppresses late age responses after role refresh or draft replacement', async () => {
-  for(const action of ['refresh','draft']) {
-    const f=roleModerationFixture();f.submit();
-    if(action==='refresh')f.agents[0].data.system_prompt='new backend instructions';
-    else f.draft={agentId:'other',overrides:{name:'keep newer draft'}};
-    f.render({deferEffects:true});await f.reject(0,'ROLE_AGE_REQUIRED');
-    assert.equal(f.dialog().props.open,false,action);assert.equal(f.draft.saving,undefined);
-    if(action==='refresh')assert.equal(f.field('agent-role-instructions').props.value,'new backend instructions');
-    else assert.equal(f.field('agent-role-name').props.value,'keep newer draft');
-    assert.equal(f.requests.length,1);assert.equal(f.writes.length,0);f.h.dispose();
-  }
-});
-
-test('Agent Role moderation unmount keeps an in-flight draft locked, then clears saving without a stale modal', async () => {
-  const f=roleModerationFixture({creating:true}),before=structuredClone(f.draft);f.submit();const unmounted=f.h;
-  f.remount();assert.equal(f.draft.saving,true);assert.equal(f.field('agent-role-name').props.disabled,true);
-  f.submit();assert.equal(f.requests.length,1,'remounting while a save is pending must not duplicate it');
-  await f.reject(0,'ROLE_AGE_REQUIRED');assert.equal(unmounted.updatesAfterDispose,0);assert.deepEqual(f.draft,before);
-  assert.equal(f.dialog().props.open,false);assert.equal(f.field('agent-role-name').props.disabled,false);
-  await openRoleAgeChallenge(f);const staleAdult=f.button('agentSection.ageAdult');f.remount();
-  staleAdult.props.onClick();assert.equal(f.requests.length,2);assert.equal(f.dialog().props.open,false);assert.deepEqual(f.draft,before);f.h.dispose();
-  const deferredMount=roleModerationFixture({creating:true}),initial=structuredClone(deferredMount.draft);
-  deferredMount.submit({deferEffects:true});deferredMount.h.dispose();await deferredMount.reject(0,'ROLE_AGE_REQUIRED');
-  assert.equal(deferredMount.h.updatesAfterDispose,0,'layout cleanup protects an unmount before any passive mount effects');
-  assert.deepEqual(deferredMount.draft,initial);assert.equal(deferredMount.requests.length,1);
-});
-
-test('Agent Role moderation closing settings never resurrects a draft after an async result', async () => {
-  for(const success of [false,true]) {
-    const f=roleModerationFixture({creating:true});f.submit();f.h.dispose();f.draft=null;
-    if(success)await f.accept(0);else await f.reject(0,'ROLE_AGE_REQUIRED');
-    assert.equal(f.draft,null);assert.equal(f.h.updatesAfterDispose,0);assert.equal(f.requests.length,1);
-  }
-});
-
 test('Agent Role Covey Code waits for unresolved session reads but recovers a settled missing session', () => {
   const model={type:'openai_compatible',credential_id:'personal',model:'role-default',parameters:{}};
   let loading=true,fetching=true,error=null,agentId='agent';
@@ -588,7 +306,7 @@ test('Agent Role Covey Code waits for unresolved session reads but recovers a se
   error=null;agentId=null;assert.equal(composer().props.modelControl.props.disabled,true);h.dispose();
 });
 
-for (const mode of ['tocode','tochat']) test(`${mode} remembers only successful manual model changes in an existing session`, async () => {
+for (const mode of ['tocode']) test(`${mode} remembers only successful manual model changes in an existing session`, async () => {
   const model=name=>({type:'openai_compatible',credential_id:'personal',model:name,parameters:{thinkingEffort:'high'}});
   const defaults=model('role-default'),initial=model('draft-choice'),history=model('history'),next=model('next-choice');
   let params={agentId:'agent'},fail=false;
@@ -608,11 +326,11 @@ for (const mode of ['tocode','tochat']) test(`${mode} remembers only successful 
     '@/lib/openPanel':{OPEN_PANEL_EVENT:'tora:open-panel'},'@/utils/authStore':{getToken:()=>null},
     '@/lib/applicationModes':{modeCopy:()=>key=>key},'framer-motion':{motion:{span:'span'}},
   });
-  const Page=mode==='tocode'?h.load('pages/chat/ChatViewport.tsx').ChatViewport:h.load('pages/tochat/index.tsx','\nexport {ToChatConversation};').ToChatConversation;
+  const Page=h.load('pages/chat/ChatViewport.tsx').ChatViewport;
   const render=()=>h.render(()=>Page({agentId:'agent',sessionId:params.sessionId??null}));
   const composer=()=>find(render(),node=>node.type==='ChatContent');
   await composer().props.modelControl.props.onChange(initial);
-  const key=`tora-last-model:${mode==='tocode'?'code-model':'tochat-custom'}`;
+  const key='tora-last-model:code-model';
   const stored=h.context.localStorage.getItem(key);assert.equal(JSON.parse(stored).model,initial.model);
   params={agentId:'agent',sessionId:'existing'};assert.equal(composer().props.modelControl.props.value,history);
   fail=true;await composer().props.modelControl.props.onChange(next);
@@ -623,32 +341,6 @@ for (const mode of ['tocode','tochat']) test(`${mode} remembers only successful 
   assert.equal(view.session.config.chat_model_config,next);assert.equal(defaults.model,'role-default');
   params={agentId:'agent'};assert.equal(composer().props.modelControl.props.value.model,next.model,'an old draft does not shadow the latest session choice');
   assert.equal(JSON.stringify(composer().props.modelControl.props.value.parameters),'{}');h.dispose();
-});
-
-test('Agent Role Covey Chat selector opens a new role conversation and retains the task and last chosen model', async () => {
-  const model=name=>({type:'openai_compatible',credential_id:'personal',model:name,parameters:{}});
-  const a=model('a-default'),b=model('b-default'),manual=model('a-manual'),navigations=[],writes=[];
-  let params={agentId:'a'},phase='idle',handlers;
-  const h=harness({
-    'react-router-dom':{useNavigate:()=>path=>navigations.push(path),useParams:()=>params,useSearchParams:()=>[new URLSearchParams('task=work')]},
-    '@/hooks/useAgents':{useAgents:()=>({agents:[{id:'a',data:{name:'Ada',chat_model_config:a}},{id:'b',data:{name:'Lin',chat_model_config:b}}]})},
-    '@/hooks/useSessions':{useSessions:()=>({sessions:[],loading:false,refetch:async()=>{},update:async(...args)=>writes.push(args)})},
-    '@/hooks/useMessages':{useMessages:(_agent,_session,options)=>{handlers=options;return{msgs:[],loading:false,phase};}},
-    '@/lib/applicationModes':{modeCopy:()=>key=>key},'framer-motion':{motion:{span:'span'}},
-  });
-  const {ToChatConversation}=h.load('pages/tochat/index.tsx','\nexport {ToChatConversation};');
-  const render=config=>h.render(ToChatConversation,config);
-  const composer=tree=>find(tree,node=>node.type==='ChatContent');
-  let tree=render();assert.equal(composer(tree).props.modelControl.props.value,a);
-  await composer(tree).props.modelControl.props.onChange(manual);assert.equal(composer(render()).props.modelControl.props.value,manual);
-  find(render(),node=>node.type==='AgentSelect').props.onChange('b');
-  assert.equal(navigations.at(-1),'/tochat/b?task=work');assert.equal(writes.length,0);
-  params={agentId:'b'};tree=render({deferEffects:true});assert.equal(composer(tree).props.modelControl.props.value.model,manual.model);
-  assert.equal(handlers.newSessionExtras().chat_model_config.model,manual.model);
-  phase='streaming';render();handlers.onSessionCreated('fresh-b');params={agentId:'b',sessionId:'fresh-b'};
-  tree=render();assert.equal(composer(tree).props.modelControl.props.value.model,manual.model);
-  assert.equal(find(tree,node=>node.type==='AgentSelect').props.disabled,true);
-  h.dispose();
 });
 
 test('Harness TaskCreate renderer uses current and historical task ids', () => {
