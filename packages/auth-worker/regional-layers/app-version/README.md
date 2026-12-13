@@ -1,6 +1,6 @@
 # app-version layer
 
-Forced update for the iOS app. The app asks the server for its update rule at launch and every
+Forced update for the iOS app and Covey Desktop (`platform=desktop`, see the end). The app asks the server for its update rule at launch and every
 time it returns to the foreground, and compares its own version with the App Store's live version
 (iTunes lookup). When the rule says the installed build is too old, a full-screen page with a single
 "Update on the App Store" button covers the whole app; it cannot be dismissed.
@@ -39,3 +39,24 @@ Deploy: cut from the current top release (history-sync), copy `tora-app-version.
 `ExecStart` at the copy, daemon-reload, `systemctl restart tora-regional-api`, then check
 https://cogniticteam.com and `GET https://api.cogniticteam.com/mobile/app-version?platform=ios`.
 Rollback: remove the drop-in, daemon-reload, restart. The extra table is ignored by older bundles.
+
+## Desktop
+
+`GET /mobile/app-version?platform=desktop` adds `latestVersion`: the version published on the
+website. Desktop has no store to look up, so **raise `latestVersion` each time a Desktop release is
+published** (after the installers are live on the website):
+
+```sh
+curl -X PUT https://api.cogniticteam.com/admin/app-version \
+  -H "authorization: Bearer $ADMIN_TOKEN" -H 'content-type: application/json' \
+  -d '{"platform":"desktop","latestVersion":"1.1.4"}'
+```
+
+Defaults: `requireLatest: true`, `latestVersion: null`, so nothing is blocked until it is set.
+`minimumVersion` works as on iOS. Desktop (`packages/desktop/app-version-policy.js`, wired into
+`checkForUpdates` in `main.js`) checks at launch, every 6 hours and when a window regains focus
+after 10 minutes; when blocked it shows the existing required-update screen in a `manual` state
+with only "open the website download page" and "quit". Test: `node --test scripts/test-app-version-policy.mjs`.
+
+The `latest_version` column is added on first use (`ALTER TABLE`) to a table made by the iOS-only
+first deploy.

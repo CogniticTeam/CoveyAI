@@ -20,6 +20,7 @@ import { createWindowIpc } from './window-ipc.js';
 import { createReleaseNotesService, releasePage, releaseVersion } from './release-notes.js';
 
 import { approveCoveyRegion, DEFAULT_TORA_SERVICE, detectCoveyCountry } from './regional-service.js';
+import { checkDesktopVersionPolicy } from './app-version-policy.js';
 import { PASSKEY_SCHEME, parsePasskeyLink, passkeyLinkFromArgv } from './passkey-link.js';
 import { nativePasskeysAvailable, runNativePasskey } from './native-passkeys.js';
 
@@ -402,6 +403,25 @@ async function checkDesktopForUpdate() {
   return { status: 'downloading', version: result.updateInfo?.version || '' };
 }
 
+// Server rule (forced update): the website has no update feed, so the server names the version that
+// must be installed. Blocks with a download-from-website screen; any failure blocks nothing.
+async function checkServerVersionPolicy() {
+  const result = await checkDesktopVersionPolicy({
+    installed: app.getVersion(),
+    fetcher: (url, init) => net.fetch(url, { ...init, bypassCustomProtocolHandlers: true }),
+  });
+  lastPolicyCheck = Date.now();
+  if (result.status === 'required') {
+    if (requiredUpdate?.status !== 'manual' || requiredUpdate.version !== result.version || requiredUpdate.message !== result.message) {
+      publishRequiredUpdate({ version: result.version, status: 'manual', platform: process.platform, message: result.message, percent: 0, releaseNotes: null });
+    }
+    return { status: 'available', version: result.version, url: OFFICIAL_DOWNLOAD_URL, currentVersion: app.getVersion() };
+  }
+  if (result.status === 'current' && requiredUpdate?.status === 'manual') clearRequiredUpdate();
+  return null;
+}
+let lastPolicyCheck = 0;
+
 async function checkForUpdates() {
   if (!app.isPackaged) return { status: 'development' };
   if (requiredUpdate && ['downloading', 'ready'].includes(requiredUpdate.status)) {
@@ -410,6 +430,8 @@ async function checkForUpdates() {
   if (updateCheckPromise) return updateCheckPromise;
   updateCheckPromise = (async () => {
     try {
+      const policy = await checkServerVersionPolicy();
+      if (policy) return policy;
       if (['darwin', 'win32'].includes(process.platform)) return await checkDesktopForUpdate();
       return { status: 'unavailable' };
     } catch (error) {
@@ -435,10 +457,14 @@ async function checkForUpdates() {
 }
 
 function scheduleUpdateChecks() {
-  if (!app.isPackaged || process.platform === 'linux' || updateChecksScheduled) return;
+  if (!app.isPackaged || updateChecksScheduled) return;
   updateChecksScheduled = true;
   void checkForUpdates();
   setInterval(() => { void checkForUpdates(); }, UPDATE_INTERVAL_MS).unref();
+  // Like iOS returning to the foreground: re-check the server rule when Covey is brought back.
+  app.on('browser-window-focus', () => {
+    if (Date.now() - lastPolicyCheck > 10 * 60 * 1000) void checkForUpdates();
+  });
 }
 
 ipcMain.handle('updates:check', async event => {

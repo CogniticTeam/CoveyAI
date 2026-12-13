@@ -228,7 +228,8 @@
     "install": "Restart and install",
     "retry": "Retry download",
     "error": "Automatic update failed. Retry or download from the official website.",
-    "quit": "Quit Covey"
+    "quit": "Quit Covey",
+    "manualHint": "Download and install the new version from the website to keep using Covey."
   },
   "sponsors": {
     "title": "This month's supporters",

@@ -228,7 +228,8 @@
     "install": "重啟並安裝",
     "retry": "重試下載",
     "error": "自動更新失敗，請重試或前往官網下載。",
-    "quit": "退出 Covey"
+    "quit": "退出 Covey",
+    "manualHint": "請前往官網下載並安裝新版本，安裝後即可繼續使用。"
   },
   "sponsors": {
     "title": "本月贊助者名單",

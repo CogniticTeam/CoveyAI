@@ -4,19 +4,24 @@
 //                                               signed out). The path sits under /mobile/ so the
 //                                               China proxies forward it unchanged.
 //   GET /admin/app-version                      every platform's policy (after the admin key check)
-//   PUT /admin/app-version                      { platform, minimumVersion, requireLatest, message }
+//   PUT /admin/app-version                      { platform, minimumVersion, requireLatest, latestVersion, message }
 //
-// The answer: { platform, minimumVersion, requireLatest, message, updatedAt }.
+// The answer: { platform, minimumVersion, requireLatest, latestVersion, message, updatedAt }.
 //   minimumVersion  installed versions below it must update (null: no minimum)
-//   requireLatest   the app must match the version live on the App Store; the app looks that up
-//                   itself (iTunes lookup), so a release takes effect without touching the server
+//   requireLatest   the app must match the newest release. iOS looks the App Store version up
+//                   itself (iTunes lookup); desktop has no store, so it compares with latestVersion
+//   latestVersion   desktop only: the version on the website. Raise it when a release is published
 //   message         optional text shown on the update screen (null: the app's own text)
-// With no row saved, iOS defaults to requireLatest: true, the rule asked for on 2026-12-12.
+// With no row saved, both default to requireLatest: true (asked for on 2026-12-12 and 12-13);
+// desktop blocks nothing until latestVersion or minimumVersion is set.
 //
 // Self-contained (no imports): copied next to the live bundle and wired in by patch.mjs.
 
-const PLATFORMS = ['ios'];
-const DEFAULTS = { ios: { minimumVersion: null, requireLatest: true, message: null } };
+const PLATFORMS = ['ios', 'desktop'];
+const DEFAULTS = {
+	ios: { minimumVersion: null, requireLatest: true, latestVersion: null, message: null },
+	desktop: { minimumVersion: null, requireLatest: true, latestVersion: null, message: null },
+};
 const VERSION = /^\d{1,4}(?:\.\d{1,4}){0,3}$/;
 const MAX_MESSAGE = 500;
 
@@ -34,6 +39,11 @@ async function ensureSchema(db) {
 	await db.prepare(`CREATE TABLE IF NOT EXISTS app_version_policy(
 		platform TEXT PRIMARY KEY, minimum_version TEXT, require_latest INTEGER NOT NULL DEFAULT 0,
 		message TEXT, updated_at INTEGER NOT NULL)`).run();
+	// Added for desktop after the first (iOS-only) deploy.
+	const columns = (await db.prepare('PRAGMA table_info(app_version_policy)').all()).results || [];
+	if (!columns.some(column => column.name === 'latest_version')) {
+		await db.prepare('ALTER TABLE app_version_policy ADD COLUMN latest_version TEXT').run();
+	}
 	schemaReady.add(db);
 }
 
@@ -44,6 +54,7 @@ async function policy(db, platform) {
 		platform,
 		minimumVersion: row.minimum_version || null,
 		requireLatest: !!row.require_latest,
+		latestVersion: row.latest_version || null,
 		message: row.message || null,
 		updatedAt: row.updated_at,
 	};
@@ -75,15 +86,19 @@ export async function handleAdminAppVersion(request, env) {
 	if (minimumVersion !== null && (typeof minimumVersion !== 'string' || !VERSION.test(minimumVersion))) {
 		return fail('invalid_version', 'minimumVersion must look like 1.2 or 1.2.3, or be null');
 	}
+	const latestVersion = body.latestVersion === undefined ? current.latestVersion : body.latestVersion;
+	if (latestVersion !== null && (typeof latestVersion !== 'string' || !VERSION.test(latestVersion))) {
+		return fail('invalid_version', 'latestVersion must look like 1.2 or 1.2.3, or be null');
+	}
 	const requireLatest = body.requireLatest === undefined ? current.requireLatest : body.requireLatest;
 	if (typeof requireLatest !== 'boolean') return fail('invalid_require_latest', 'requireLatest must be true or false');
 	const rawMessage = body.message === undefined ? current.message : body.message;
 	if (rawMessage !== null && typeof rawMessage !== 'string') return fail('invalid_message', 'message must be text or null');
 	const message = rawMessage?.trim() ? rawMessage.trim() : null;
 	if (message && message.length > MAX_MESSAGE) return fail('invalid_message', `message is limited to ${MAX_MESSAGE} characters`);
-	await env.DB.prepare(`INSERT INTO app_version_policy(platform,minimum_version,require_latest,message,updated_at) VALUES(?,?,?,?,?)
+	await env.DB.prepare(`INSERT INTO app_version_policy(platform,minimum_version,require_latest,latest_version,message,updated_at) VALUES(?,?,?,?,?,?)
 		ON CONFLICT(platform) DO UPDATE SET minimum_version=excluded.minimum_version, require_latest=excluded.require_latest,
-		message=excluded.message, updated_at=excluded.updated_at`)
-		.bind(platform, minimumVersion, requireLatest ? 1 : 0, message, Date.now()).run();
+		latest_version=excluded.latest_version, message=excluded.message, updated_at=excluded.updated_at`)
+		.bind(platform, minimumVersion, requireLatest ? 1 : 0, latestVersion, message, Date.now()).run();
 	return json(await policy(env.DB, platform));
 }
