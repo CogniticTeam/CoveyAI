@@ -11,6 +11,7 @@ import {
 import { Dialog as SettingsPrimitive } from 'radix-ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { HistorySyncSection } from './HistorySyncSection';
 import { normalizeProtocol, protocolsForProvider } from '../../../../../core/src/api-protocols.js';
 import { PROVIDER_PRESETS, type ProviderPreset } from '../../../../../core/src/provider-presets.js';
 import { codexApi, CODEX_PROVIDER } from '@/api/codex';
@@ -34,7 +35,6 @@ import { useTheme } from '@/hooks/useTheme';
 import type { ThemePreference } from '@/hooks/useTheme';
 import { useTranslation } from '@/i18n/useI18n';
 import { normalizeSettingsSection, type SettingsSection } from '@/lib/openSettings';
-import { HistorySyncSection } from './HistorySyncSection';
 import { PROVIDER_ICONS } from '@/lib/providerIcons';
 import { queryClient } from '@/lib/query-client';
 import {

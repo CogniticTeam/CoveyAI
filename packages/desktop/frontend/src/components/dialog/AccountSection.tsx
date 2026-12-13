@@ -2,8 +2,6 @@
  * AuthFlow owns sign-in/sign-up; cached profile data is never authentication.
  * AccountManager retains avatar, password, email, sponsors and appeal controls.
  */
-import { authBaseURL as authApi } from '@/lib/coveyService';
-
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Camera, ChevronRight, Eye, EyeOff, Loader2, LogOut, Trash2 } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -19,6 +17,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useTranslation } from '@/i18n/useI18n';
 import { fileToAvatar } from '@/lib/avatarImage';
+import { authBaseURL as authApi } from '@/lib/coveyService';
 import { signOutAccount } from '@/utils/authLogout';
 import {
 	getToken, getEmail, getUsername,
