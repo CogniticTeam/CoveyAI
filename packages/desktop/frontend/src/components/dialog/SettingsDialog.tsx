@@ -874,6 +874,10 @@ function SoundSection() {
 		if (s.kind === 'custom') update({ kind: 'ding' });
 	}
 
+	// Keep the saved volume selectable (the default is 60%), or the trigger shows nothing.
+	const volumeOptions = [...new Set([0.25, 0.5, 0.75, 1, s.volume])].sort((a, b) => a - b)
+		.map(value => ({ value: String(value), label: `${Math.round(value * 100)}%` }));
+
 	const kindLabels: Record<SoundKind, string> = {
 		ding: t('settings.general.sound.kindDing'),
 		crisp: t('settings.general.sound.kindCrisp'),
@@ -884,18 +888,19 @@ function SoundSection() {
 	return (
 		<>
 			<Row title={t('settings.general.sound.title')} description={t('settings.general.sound.desc')}>
-				<Switch size="sm" checked={s.enabled} onCheckedChange={(v) => update({ enabled: v })} />
+				<Switch size="sm" aria-label={t('settings.general.sound.title')} checked={s.enabled} onCheckedChange={(v) => update({ enabled: v })} />
 			</Row>
 			<Row title={t('settings.general.sound.replyDoneTitle')} description={t('settings.general.sound.replyDoneDesc')}>
-				<Switch size="sm" checked={s.replyDone} disabled={!s.enabled} onCheckedChange={(v) => update({ replyDone: v })} />
+				<Switch size="sm" aria-label={t('settings.general.sound.replyDoneTitle')} checked={s.replyDone} disabled={!s.enabled} onCheckedChange={(v) => update({ replyDone: v })} />
 			</Row>
 			<Row title={t('settings.general.sound.needConfirmTitle')} description={t('settings.general.sound.needConfirmDesc')}>
-				<Switch size="sm" checked={s.needConfirm} disabled={!s.enabled} onCheckedChange={(v) => update({ needConfirm: v })} />
+				<Switch size="sm" aria-label={t('settings.general.sound.needConfirmTitle')} checked={s.needConfirm} disabled={!s.enabled} onCheckedChange={(v) => update({ needConfirm: v })} />
 			</Row>
 			<Row title={t('settings.general.sound.kindTitle')} description={t('settings.general.sound.kindDesc')}>
 				<div className="flex items-center gap-2">
 					<DropdownSelect
 						className="w-28"
+						aria-label={t('settings.general.sound.kindTitle')}
 						value={s.kind}
 						disabled={!s.enabled}
 						onChange={(v) => update({ kind: v as SoundKind })}
@@ -930,15 +935,11 @@ function SoundSection() {
 			<Row title={t('settings.general.sound.volumeTitle')} description={t('settings.general.sound.volumeDesc')}>
 				<DropdownSelect
 					className="w-28"
+					aria-label={t('settings.general.sound.volumeTitle')}
 					value={String(s.volume)}
 					disabled={!s.enabled}
 					onChange={(v) => update({ volume: Number(v) })}
-					options={[
-						{ value: '0.25', label: '25%' },
-						{ value: '0.5', label: '50%' },
-						{ value: '0.75', label: '75%' },
-						{ value: '1', label: '100%' },
-					]}
+					options={volumeOptions}
 				/>
 			</Row>
 		</>
@@ -1747,6 +1748,7 @@ export function SettingsDialog({ open, onOpenChange, initialTab = 'general', onI
 							<Row title={t('settings.general.chatWidth.title')} description={t('settings.general.chatWidth.desc')}>
 								<DropdownSelect
 									className="w-32"
+									aria-label={t('settings.general.chatWidth.title')}
 									value={chatWidth}
 									onChange={value => setChatWidth(value as ChatWidth)}
 									options={CHAT_WIDTHS.map(value => ({ value, label: t(`settings.general.chatWidth.${value}`) }))}
