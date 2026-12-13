@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import vm from 'node:vm';
 import { createWindowIpc } from '../packages/desktop/window-ipc.js';
+import { codexOwnerFor, createCodexAccountLink } from '../packages/desktop/codex-account.js';
 
 test('macOS 关闭并重开窗口不重复 IPC，不改变服务端口，不泄漏监听', async () => {
   const source = readFileSync(new URL('../packages/desktop/main.js', import.meta.url), 'utf8');
@@ -34,6 +35,7 @@ test('macOS 关闭并重开窗口不重复 IPC，不改变服务端口，不泄�
     localServer: null, windowCreation: null, readCachedDark: () => false, nativeTheme, BrowserWindow: Window,
     storageEdition: null, coveyService: { edition: null, origin: 'https://api.cogniticteam.com' },
     winBackgroundFor: () => '', __dirname: '/fixture', join, ipcMain, createWindowIpc,
+    codexAccount: null, createCodexAccountLink, codexOwnerFor, setCodexOwner() {},
     dialog: {}, voiceStatus() {}, transcribeSamples() {}, optimizePrompt() {}, existsSync: () => false,
     readFileSync: () => '', writeFileSync() {}, safeStorage: { isEncryptionAvailable: () => false },
     clearBrowserDriver() {}, attachBrowserDriver() {}, win: null, serverUrl: '', notificationLanguage: '', reportedDark: false,
