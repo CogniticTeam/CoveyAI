@@ -1250,9 +1250,11 @@ test('Closing the last web/tool tab collapses the dock, preserves siblings and n
 
 
 test('Auth flow uses the reference entry, then password, signup or OTP screens; no third-party buttons',async()=>{
- let registered=true;const calls=[],profiles=[];
+ let registered=true;const calls=[],profiles=[],suggested=[];
+ // Passkeys run through the OS or a browser page; the flow only offers one after another sign-in method.
+ const passkeys={RETURN_CODE:/^[A-Z0-9]{4}-[A-Z0-9]{4}$/,formatReturnCode:value=>value,nativePasskeysAvailable:()=>false,reopenPasskeyPage(){},runPasskeyFlow:async()=>{throw Error('unexpected passkey flow');},suggestPasskeyAfterSignIn:email=>suggested.push(email)};
  const lib=harness().load('lib/authFlow.ts');
- const h=harness({'@/utils/authStore':{getToken:()=>null},'@/lib/authFlow':{...lib,authRequest:async(path,body)=>{calls.push({path,body});if(path==='/auth/check')return{registered};if(path==='/auth/email-code')return{ok:true};if(path==='/auth/reset-verify')return{resetToken:'proof'};if(path==='/auth/reset-password')return{ok:true};return{token:'fixture-session',email:'user@fixture.invalid'};}}});
+ const h=harness({'@/utils/authStore':{getToken:()=>null},'@/lib/passkeys':passkeys,'@/lib/authFlow':{...lib,authRequest:async(path,body)=>{calls.push({path,body});if(path==='/auth/check')return{registered};if(path==='/auth/email-code')return{ok:true};if(path==='/auth/reset-verify')return{resetToken:'proof'};if(path==='/auth/reset-password')return{ok:true};return{token:'fixture-session',email:'user@fixture.invalid'};}}});
  const{AuthFlow}=h.load('components/auth/AuthFlow.tsx');const render=()=>h.render(()=>AuthFlow({onAuthenticated:profile=>profiles.push(profile)}));
  const action=label=>find(render(),node=>typeof node.type==='function'&&node.type.name==='AuthAction'&&node.props.label===`authFlow.${label}`);
  const field=label=>find(render(),node=>typeof node.type==='function'&&node.type.name==='AuthField'&&node.props.label===`authFlow.${label}`);
@@ -1260,18 +1262,20 @@ test('Auth flow uses the reference entry, then password, signup or OTP screens; 
  action('continueLogin').props.onClick();field('email').props.onChange('user@fixture.invalid');action('continue').props.onClick();await tick();assert.ok(field('password'));
  // Email OTP is a separate purpose. The password is never sent with the OTP login.
  action('codeLogin').props.onClick();await tick();
- assert.equal(calls.at(-1).path,'/auth/email-code');assert.equal(calls.at(-1).body.purpose,'login');field('code').props.onChange('123456');action('continue').props.onClick();await tick();assert.equal(calls.at(-1).path,'/auth/email-login');assert.equal('password' in calls.at(-1).body,false);assert.equal(profiles.length,1);h.dispose();
+ assert.equal(calls.at(-1).path,'/auth/email-code');assert.equal(calls.at(-1).body.purpose,'login');field('code').props.onChange('123456');action('continue').props.onClick();await tick();assert.equal(calls.at(-1).path,'/auth/email-login');assert.equal('password' in calls.at(-1).body,false);assert.equal(profiles.length,1);assert.deepEqual(suggested,['user@fixture.invalid']);h.dispose();
  // New accounts verify the mailbox and submit their chosen username.
- registered=false;const signup=harness({'@/utils/authStore':{getToken:()=>null},'@/lib/authFlow':{...lib,authRequest:async(path,body)=>{calls.push({path,body});if(path==='/auth/check')return{registered:false};if(path==='/auth/signup')return{token:'fixture-session',email:body.email,username:body.username};return{ok:true};}}});
+ registered=false;const signup=harness({'@/utils/authStore':{getToken:()=>null},'@/lib/passkeys':passkeys,'@/lib/avatarImage':{fileToAvatar:async()=>'data:image/png;base64,fixture-avatar'},'@/lib/authFlow':{...lib,authRequest:async(path,body)=>{calls.push({path,body});if(path==='/auth/check')return{registered:false};if(path==='/auth/signup')return{token:'fixture-session',email:body.email,username:body.username};return{ok:true};}}});
  const{AuthFlow:Signup}=signup.load('components/auth/AuthFlow.tsx');const sr=()=>signup.render(()=>Signup({onAuthenticated(){}}));
  find(sr(),node=>node.type==='button'&&node.props.children==='authFlow.signUp').props.onClick();find(sr(),node=>typeof node.type==='function'&&node.type.name==='AuthField').props.onChange('new@fixture.invalid');find(sr(),node=>typeof node.type==='function'&&node.type.name==='AuthAction'&&!node.props.secondary).props.onClick();await tick();assert.ok(find(sr(),node=>node.type==='h1'&&node.props.children==='authFlow.createPasswordTitle'));
  const password=find(sr(),node=>typeof node.type==='function'&&node.type.name==='AuthField'&&node.props.password);password.props.onChange('valid-password');find(sr(),node=>typeof node.type==='function'&&node.type.name==='AuthAction'&&!node.props.secondary).props.onClick();await tick();assert.equal(calls.at(-1).path,'/auth/email-code');assert.equal(calls.at(-1).body.purpose,'signup');
  const signupField=label=>find(sr(),node=>typeof node.type==='function'&&node.type.name==='AuthField'&&node.props.label===`authFlow.${label}`);
  const submitSignup=()=>find(sr(),node=>typeof node.type==='function'&&node.type.name==='AuthAction');
  signupField('code').props.onChange('123456');assert.equal(submitSignup().props.disabled,true);
- signupField('username').props.onChange('  chosen-user  ');assert.equal(submitSignup().props.disabled,false);
+ signupField('username').props.onChange('  chosen-user  ');assert.equal(submitSignup().props.disabled,true,'a profile photo is required to sign up');
+ find(sr(),node=>node.type==='input'&&node.props.type==='file').props.onChange({currentTarget:{files:[{type:'image/png'}],value:'chosen'}});await tick();
+ assert.equal(submitSignup().props.disabled,false);
  submitSignup().props.onClick();await tick();
- assert.equal(calls.at(-1).path,'/auth/signup');assert.equal(calls.at(-1).body.username,'chosen-user');
+ assert.equal(calls.at(-1).path,'/auth/signup');assert.equal(calls.at(-1).body.username,'chosen-user');assert.equal(calls.at(-1).body.avatar,'data:image/png;base64,fixture-avatar');
  signup.dispose();
 });
 
