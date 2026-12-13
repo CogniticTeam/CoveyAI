@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds native/build/covey_passkeys.node (universal arm64 + x86_64). Node-API is ABI-stable, so
+# Builds native/build/covey_passkeys.node and covey_permissions.node (universal arm64 + x86_64). Node-API is ABI-stable, so
 # Node's own headers are enough; no Electron headers or node-gyp download needed.
 set -eu
 cd "$(dirname "$0")"
@@ -11,4 +11,10 @@ clang++ -std=c++17 -fobjc-arc -fvisibility=hidden -O2 -Wall \
   -bundle -undefined dynamic_lookup \
   -framework AppKit -framework AuthenticationServices \
   -o build/covey_passkeys.node passkeys.mm
-echo "built native/build/covey_passkeys.node"
+clang++ -std=c++17 -fobjc-arc -fvisibility=hidden -O2 -Wall \
+  -arch arm64 -arch x86_64 -mmacosx-version-min=13.0 \
+  -I"$NODE_INCLUDE" -DNAPI_VERSION=8 \
+  -bundle -undefined dynamic_lookup \
+  -framework Foundation -framework CoreGraphics -framework UserNotifications \
+  -o build/covey_permissions.node permissions.mm
+echo "built native/build/covey_passkeys.node and covey_permissions.node"

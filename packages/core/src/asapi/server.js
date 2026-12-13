@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 import { discoverSessionImports, previewSessionImports, commitSessionImports, readSessionImportBody } from './session-import.js';
 import { loadConfig, saveConfig, syncEffectiveModel, DEFAULT_CONFIG } from '../config.js';
-import { CODEX_CREDENTIAL_ID, CODEX_PROVIDER, codexStatus, codexModelCards, refreshCodexCatalog, disconnectCodex } from '../codex-auth.js';
+import { CODEX_CREDENTIAL_ID, CODEX_PROVIDER, codexStatus, codexModelCards, refreshCodexCatalog, forgetAllCodexConnections, codexOwnerReady } from '../codex-auth.js';
 import { routeCodex } from './codex.js';
 import { moderateAgentRole } from './agent-role-moderation.js';
 import { BUILTIN_CREDENTIAL_ID, BUILTIN_PROVIDER_TYPE, builtinAuth, getBuiltinModels, isBuiltinCredential, isOfficialModelGateway, setBuiltinAuth, setBuiltinCatalog } from '../builtin-models.js';
@@ -24,6 +24,7 @@ import {
   addWorkspaceRecent, listWorkspaceRecents,
   listSkills, getSkill, setSkillEnabled, findSkillByCardId, installSkill, deleteSkill, loadSkillMarkdown, importSkillFromLocal,
   searchSessions, forkSession, exportSession,
+  listSessionFolders, createSessionFolder, renameSessionFolder, deleteSessionFolder, sessionFolderExists,
   listPermissionRules, addPermissionRule, deletePermissionRule, clearPermissionRules,
   resetAll
 } from './store.js';
@@ -32,7 +33,7 @@ import { accessBlockReason, setAccessBlock } from './access.js';
 import { HUBS, providerFor } from './hubs.js';
 import { toSessionView, inputToText } from './protocol.js';
 import { markInterruptedReply } from './session-events.js';
-import { startChatRun, isRunning, hasActiveRuns, subscribe, interrupt, resolveConfirm, resolveQuestion, isAwaitingConfirm, loadExtraTools, updateRunningPermissionMode } from './bridge.js';
+import { startChatRun, isRunning, hasActiveRuns, subscribe, interrupt, resolveConfirm, resolveQuestion, isAwaitingConfirm, loadExtraTools, updateRunningPermissionMode, updateRunningPin } from './bridge.js';
 import { readGitInfo, runGit } from '../tools/git.js';
 import { realpathAllowMissing } from '../security.js';
 import { listMemories, saveMemory, updateMemory, deleteMemory, searchMemories, loadMemoryConfig, saveMemoryConfig, MemoryValidationError } from './memory.js';
@@ -40,7 +41,7 @@ import { rankDesktopMemories } from './desktop-memory-recall.js';
 import { discoverLocalModels } from '../discover.js';
 import { loadCommands } from '../commands.js';
 import { detectVision, thinkingParameterProperties } from '../model.js';
-import { API_PROTOCOLS, normalizeProtocol } from '../api-protocols.js';
+import { API_PROTOCOLS, normalizeProtocol, resolveModelProtocol } from '../api-protocols.js';
 import { describeHooks, HOOK_EVENTS } from '../hooks.js';
 import { ensureUsageHistoryImported, usageStats } from './usage.js';
 import { acknowledgeUsageMilestone, usageMilestoneStatus } from './usage-store.js';
@@ -53,6 +54,7 @@ import {recordedSessionDiff} from './session-diff.js';
 import {openReplyPreview} from '../web-preview.js';
 import {sessionHistoryKind} from '../session-mode.js';
 import {deleteDisplayedMessage} from './message-delete.js';
+import { approveHistorySyncDevice, configureHistorySync, disableHistorySync, enableHistorySync, historySyncStatus, removeHistorySyncDevice, startHistorySync, syncHistoryNow } from './history-sync.js';
 import { listBranches, createBranch, switchBranch, deleteBranch, listWorktrees, createWorktree, removeWorktree, stageFiles, unstageFiles, statusFiles, commit, log as gitLog } from '../tools/tora-git.js';
 import { listAutomations, createAutomation, updateAutomation, deleteAutomation, drainNotifications } from '../tools/automations.js';
 import {
@@ -139,7 +141,7 @@ let uiUpdatePaused=false;
  * 报错是 "Unexpected token '<', "<!doctype "... is not valid JSON"，很难倒查到路由。
  */
 const API_PREFIXES = [
-  '/agent', '/sessions', '/chat', '/credential', '/model', '/workspace',
+  '/agent', '/sessions', '/session-folders', '/chat', '/credential', '/model', '/workspace',
   '/schedule', '/channels', '/hub', '/skill', '/mcp', '/mcp-workshop', '/knowledge',
   '/health', '/tts-model', '/embedding-model', '/permission', '/commands',
   // 旧 /traces 仍需走 API 的 404，不能误落到 SPA 静态首页。
@@ -373,7 +375,8 @@ function isLoopbackHost(req) {
   return host === '127.0.0.1' || host === 'localhost' || host === '';
 }
 
-export { accessBlockReason };
+export { accessBlockReason, configureHistorySync };
+export { onRunAttention } from './run-attention.js';
 
 export function startASAPIServer({
   port = 0, host = '127.0.0.1', uiResources, desktopMemory = false, desktopPlugins = null, desktopHarness = false,
@@ -436,6 +439,16 @@ export function startASAPIServer({
       if (started?.error) throw new Error(started.error);
     },
   });
+  // 聊天记录同步：iOS 在桌面任务里发的消息由本机继续执行，和定时任务一样无人值守。
+  configureHistorySync({
+    isRunning,
+    startRun: ({ sessionId, text }) => {
+      if (accessBlockReason()) return;
+      const record = loadSessionRecord(sessionId);
+      const agent = record && getAgent(record.agent_id);
+      if (agent) startChatRun(sessionId, agent, { userText: text }, { desktopMemory, desktopHarness, scheduled: true });
+    },
+  });
   return new Promise((resolve, reject) => {
     // listen 失败（如固定端口被占）必须 reject，否则 Promise 永远挂起，
     // 调用方连降级重试的机会都没有。
@@ -443,6 +456,7 @@ export function startASAPIServer({
     server.listen(port, host, () => {
       startScheduler(); // 幂等单例；interval 已 unref
       startSuperagent(); // 未启用时每次 tick 直接返回
+      startHistorySync(); // 未开启同步时不启动定时器
       resolve(server);
     });
   });
@@ -561,9 +575,22 @@ async function route(req, res, uiResources, { desktopMemory, desktopPlugins, des
     }
     return apiError(res, 404, 'not found');
   }
+  // 聊天记录同步（仅本机）：状态、开启、确认新设备、移除设备、关闭、立即同步。
+  if (p.startsWith('/admin/history-sync')) {
+    try {
+      if (p === '/admin/history-sync' && method === 'GET') return json(res, 200, await historySyncStatus());
+      if (p === '/admin/history-sync/enable' && method === 'POST') return json(res, 200, await enableHistorySync());
+      if (p === '/admin/history-sync/sync' && method === 'POST') return json(res, 200, await syncHistoryNow());
+      const body = method === 'POST' ? await readBody(req).catch(() => ({})) : {};
+      if (p === '/admin/history-sync/approve' && method === 'POST') return json(res, 200, await approveHistorySyncDevice(String(body.device || '')));
+      if (p === '/admin/history-sync/remove' && method === 'POST') return json(res, 200, await removeHistorySyncDevice(String(body.device || '')));
+      if (p === '/admin/history-sync/disable' && method === 'POST') return json(res, 200, await disableHistorySync({ erase: body.erase === true }));
+    } catch (e) { return apiError(res, e.status === 401 ? 401 : 400, e?.message || String(e)); }
+    return apiError(res, 404, 'not found');
+  }
   if (p === '/admin/reset' && method === 'POST') {
     if (hasActiveRuns()) return apiError(res, 409, '会话正在运行，先中止再清空数据');
-    disconnectCodex();
+    forgetAllCodexConnections();
     const counts = resetAll();
     return json(res, 200, { status: 'ok', ...counts });
   }
@@ -1116,6 +1143,11 @@ async function route(req, res, uiResources, { desktopMemory, desktopPlugins, des
     try {
       const body = await readBody(req);
       const models = Array.isArray(body.models) ? body.models : [];
+      // Keep each model's protocol across mirror rewrites: match the previous local entry by id,
+      // or by provider + endpoint + model for rows the cloud recreated.
+      const previousList = Array.isArray(loadConfig().modelList) ? loadConfig().modelList : [];
+      const modelKey = (m) => `${String(m?.provider ?? 'custom')}|${String(m?.baseURL ?? '').trim().replace(/\/+$/, '')}|${String(m?.model ?? '').trim().toLowerCase()}`;
+      const previousFor = (m) => previousList.find((x) => x.id && x.id === m.id) ?? previousList.find((x) => modelKey(x) === modelKey(m));
       const list = models
 		.filter(isCustomModel)
         .map((m) => ({
@@ -1124,7 +1156,7 @@ async function route(req, res, uiResources, { desktopMemory, desktopPlugins, des
           label: String(m.label ?? m.provider ?? ''),
           model: String(m.model ?? '').trim(),
           baseURL: String(m.baseURL ?? '').trim().replace(/\/+$/, ''),
-          protocol: normalizeProtocol(m.protocol),
+          protocol: resolveModelProtocol(m, previousFor(m)),
           apiKey: String(m.apiKey ?? ''),
           enabled: m.enabled !== false,
           ...(m.vision === null || typeof m.vision === 'boolean' ? { vision: m.vision } : {}),
@@ -1346,6 +1378,26 @@ async function route(req, res, uiResources, { desktopMemory, desktopPlugins, des
   }
   // 会话检索 / 分支 / 导出 —— 必须排在 /sessions/:id 的通配匹配之前，
   // 否则 "search" 会被当成会话 id 吃掉。
+  // 对话文件夹（见 store.js）：列出、新建、重命名、删除（删除不删对话）。
+  if (p === '/session-folders' && method === 'GET') return json(res, 200, { folders: listSessionFolders() });
+  if (p === '/session-folders' && method === 'POST') {
+    const body = await readBody(req);
+    const r = createSessionFolder(body?.name);
+    if (r.error) return apiError(res, r.conflict ? 409 : 400, r.error);
+    return json(res, 200, r.folder);
+  }
+  if ((m = p.match(/^\/session-folders\/([\w-]+)$/)) && method === 'PATCH') {
+    const body = await readBody(req);
+    const r = renameSessionFolder(m[1], body?.name);
+    if (!r) return apiError(res, 404, '文件夹不存在');
+    if (r.error) return apiError(res, r.conflict ? 409 : 400, r.error);
+    return json(res, 200, r.folder);
+  }
+  if ((m = p.match(/^\/session-folders\/([\w-]+)$/)) && method === 'DELETE') {
+    const r = deleteSessionFolder(m[1], { onCleared: (sessionId) => updateRunningPin(sessionId, undefined, { folderId: null }) });
+    if (!r) return apiError(res, 404, '文件夹不存在');
+    return json(res, 200, { status: 'ok', cleared: r.cleared });
+  }
   if (p === '/sessions/search' && method === 'GET') {
     const results = searchSessions(q.q || q.query || '', {
       agent_id: q.agent_id || undefined,
@@ -1406,11 +1458,26 @@ async function route(req, res, uiResources, { desktopMemory, desktopPlugins, des
       const body = await readBody(req);
       const s = loadSessionRecord(id);
       if (!s) return apiError(res, 404, '会话不存在');
-      const permissionOnly = Object.keys(body).length === 1 && 'permission_mode' in body;
+      const keys = Object.keys(body);
+      const permissionOnly = keys.length === 1 && 'permission_mode' in body;
+      // Pinning only changes where the sidebar lists the conversation, so it is
+      // allowed while a reply runs and does not count as activity (updated_at).
+      // 移到文件夹同理：只改侧栏归类。
+      const pinOnly = keys.length > 0 && keys.every(key => key === 'pinned' || key === 'folder_id');
+      if ('pinned' in body && typeof body.pinned !== 'boolean') return apiError(res, 400, 'pinned 必须是布尔值');
+      if ('folder_id' in body && body.folder_id !== null && (typeof body.folder_id !== 'string' || !sessionFolderExists(body.folder_id))) {
+        return apiError(res, 400, '文件夹不存在');
+      }
       if ('permission_mode' in body && !['default', 'accept_edits', 'explore', 'bypass', 'dont_ask'].includes(body.permission_mode)) {
         return apiError(res, 400, '无效的权限模式');
       }
-      if (isRunning(id) && !permissionOnly) return apiError(res, 409, '会话正在运行，仅允许修改权限模式');
+      if (isRunning(id) && !permissionOnly && !pinOnly) return apiError(res, 409, '会话正在运行，仅允许修改权限模式');
+      if (body.pinned === true) s.config.pinned_at = s.config.pinned_at || new Date().toISOString();
+      if (body.pinned === false) delete s.config.pinned_at;
+      if ('folder_id' in body) {
+        if (body.folder_id) s.config.folder_id = body.folder_id;
+        else delete s.config.folder_id;
+      }
       if (typeof body.name === 'string') {
         s.config.name = body.name.slice(0, 40);
         s.config.naming = { auto: false };
@@ -1438,7 +1505,8 @@ async function route(req, res, uiResources, { desktopMemory, desktopPlugins, des
           ? s.state.permission_context : {};
         s.state.permission_context = { ...ctx, mode: body.permission_mode };
       }
-      const saved = saveSessionRecord(s);
+      const saved = saveSessionRecord(s, { touch: !pinOnly });
+      if ('pinned' in body || 'folder_id' in body) updateRunningPin(id, 'pinned' in body ? saved.config.pinned_at || null : undefined, 'folder_id' in body ? { folderId: saved.config.folder_id || null } : undefined);
       if (body.permission_mode) updateRunningPermissionMode(id, {
         permission_mode: saved.state.permission_mode,
         permission_context: saved.state.permission_context,
@@ -1594,6 +1662,7 @@ async function route(req, res, uiResources, { desktopMemory, desktopPlugins, des
   // 合并手动凭证 + 设置窗口模型列表合成的 cocode-models（仅在有启用模型时出现）
   if (p === '/credential/' && method === 'GET') {
     const cfg = loadConfig();
+    await codexOwnerReady();
     const codex = codexStatus().connected && codexModelCards().length ? [{ id: CODEX_CREDENTIAL_ID, user_id: 'local', editable: false, created_at: 0, updated_at: 0, data: { type: CODEX_PROVIDER, name: 'Codex', provider: 'openai', source: 'codex-subscription' } }] : [];
     const credentials = [
       ...listCredentials().filter(item => !isBuiltinCredential(item.id) && item.data?.type !== BUILTIN_PROVIDER_TYPE),
@@ -1631,6 +1700,7 @@ async function route(req, res, uiResources, { desktopMemory, desktopPlugins, des
   if (p === '/model/' && method === 'GET') {
     const cfg = loadConfig();
     if (q.provider === CODEX_PROVIDER) {
+      await codexOwnerReady();
       await refreshCodexCatalog();
       const cards = codexModelCards();
       return json(res, 200, { models: cards, total: cards.length });

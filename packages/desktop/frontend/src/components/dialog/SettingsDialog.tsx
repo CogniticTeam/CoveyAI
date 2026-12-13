@@ -11,6 +11,7 @@ import {
 import { Dialog as SettingsPrimitive } from 'radix-ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { HistorySyncSection } from './HistorySyncSection';
 import { normalizeProtocol, protocolsForProvider } from '../../../../../core/src/api-protocols.js';
 import { PROVIDER_PRESETS, type ProviderPreset } from '../../../../../core/src/provider-presets.js';
 import { codexApi, CODEX_PROVIDER } from '@/api/codex';
@@ -18,11 +19,14 @@ import { getDesktopPluginBridge } from '@/api/desktopPlugins';
 import { AccountSection } from '@/components/dialog/AccountSection';
 import { CodexSubscriptionView } from '@/components/dialog/CodexSubscriptionView';
 import { DesktopPluginSection } from '@/components/dialog/DesktopPluginSection';
-import { LanguageDialog } from '@/components/dialog/LanguageDialog';
+import { LanguagePopover } from '@/components/dialog/LanguagePopover';
 import { MemorySection } from '@/components/dialog/MemorySection';
 import { QuotaSection } from '@/components/dialog/QuotaSection';
 import { SubscriptionSection } from '@/components/dialog/SubscriptionSection';
 import { UsageSection } from '@/components/dialog/UsageSection';
+import { PermissionsSection } from '@/components/permissions/PermissionsSection';
+import { NotificationPreferencesSection } from '@/components/settings/NotificationPreferencesSection';
+import { QuickAccessSection } from '@/components/settings/QuickAccessSection';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DropdownSelect } from '@/components/ui/dropdown-select';
@@ -32,7 +36,6 @@ import { AVAILABLE_MODELS_KEY } from '@/hooks/useAvailableModels';
 import { CHAT_WIDTHS, type ChatWidth, useChatWidth } from '@/hooks/useChatWidth';
 import { useTheme } from '@/hooks/useTheme';
 import type { ThemePreference } from '@/hooks/useTheme';
-import i18n, { LANGUAGE_OPTIONS, normalizeLanguage } from '@/i18n';
 import { useTranslation } from '@/i18n/useI18n';
 import { normalizeSettingsSection, type SettingsSection } from '@/lib/openSettings';
 import { PROVIDER_ICONS } from '@/lib/providerIcons';
@@ -47,8 +50,9 @@ import {
 	type SoundKind,
 	type SoundSettings,
 } from '@/lib/sound';
+import { setSystemMessageNotificationsEnabled, systemMessageNotificationsEnabled } from '@/lib/systemNotifications';
 import { getToken } from '@/utils/authStore';
-import { cloudFetch, syncLocalModelMirror } from '@/utils/modelSync';
+import { cloudFetch, localModelProtocol, rememberModelProtocol, syncLocalModelMirror } from '@/utils/modelSync';
 
 interface Props {
 	open: boolean;
@@ -355,6 +359,8 @@ export function ModelSection() {
 		setEditingId(item.id);
 		setFProvider(item.provider);
 		setFProtocol(normalizeProtocol(item.protocol || getProvider(item.provider)?.protocol));
+		// The cloud row has no protocol; use the one this device saved for the model.
+		if (!item.protocol) void localModelProtocol(item.id).then(protocol => { if (protocol) setFProtocol(normalizeProtocol(protocol)); });
 		setFModel(item.model);
 		setFKey('');
 		setFModels(item.model ? [item.model] : []);
@@ -375,6 +381,7 @@ export function ModelSection() {
 		setFErr(null);
 		try {
 			const visionValue = fVision === 'auto' ? null : fVision === 'on';
+			rememberModelProtocol(fDef.key, effBaseURL, selected.length ? selected : [single], fProtocol);
 			if (editingId) {
 				// 编辑单条：走云端 PATCH
 				const payload: Record<string, unknown> = { model: single, baseURL: effBaseURL, protocol: fProtocol, vision: visionValue };
@@ -527,7 +534,7 @@ export function ModelSection() {
 							onChange={(e) => setFKey(e.target.value)}
 						onBlur={() => effBaseURL && fetchModelList()}
 						placeholder={editingId && !fKey ? t('modelSection.form.apiKeyKeepEmpty') : t('modelSection.form.apiKeyPlaceholder')}
-						className="mt-2 h-10 w-full rounded-lg border border-input bg-muted px-3 text-sm outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring"
+						className="mt-2 h-8 w-full rounded-lg border border-input bg-muted px-3 text-sm outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring"
 					/>
 				</div>
 			)}
@@ -582,7 +589,7 @@ export function ModelSection() {
 					value={fModel}
 					onChange={(e) => setFModel(e.target.value)}
 					placeholder={fLoading ? t('modelSection.form.fetchingModels') : t('modelSection.form.modelInputPlaceholder')}
-					className="mt-2 h-10 w-full rounded-lg border border-input bg-muted px-3 text-sm outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring"
+					className="mt-2 h-8 w-full rounded-lg border border-input bg-muted px-3 text-sm outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring"
 				/>
 					{fLoading && (
 						<div className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -616,7 +623,7 @@ export function ModelSection() {
 										}}
 										readOnly={!baseURLEditable}
 										placeholder="https://your-host/v1"
-										className="mt-1.5 h-10 w-full rounded-lg border border-input bg-muted px-3 text-sm outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring read-only:opacity-70"
+										className="mt-1.5 h-8 w-full rounded-lg border border-input bg-muted px-3 text-sm outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring read-only:opacity-70"
 									/>
 								</div>
 								<div>
@@ -809,6 +816,30 @@ export function ModelSection() {
 
 // ==================== 提示音板块 ====================
 
+/**
+ * 系统通知总开关：任务完成、失败、需要你处理时发系统通知（主进程按平台用最高优先级）。
+ * 关掉后一条都不发；提示音另有自己的开关。
+ */
+function SystemNotificationSection() {
+	const { t } = useTranslation();
+	const [enabled, setEnabled] = useState(systemMessageNotificationsEnabled);
+	const hasBridge = !!(window as { toraWindow?: { setTaskNotificationsEnabled?: unknown } }).toraWindow?.setTaskNotificationsEnabled;
+	if (!hasBridge) return null;
+	return (
+		<Row title={t('settings.general.systemNotifications.title')} description={t('settings.general.systemNotifications.desc')}>
+			<Switch
+				size="sm"
+				aria-label={t('settings.general.systemNotifications.title')}
+				checked={enabled}
+				onCheckedChange={(value) => {
+					setEnabled(value);
+					setSystemMessageNotificationsEnabled(value);
+				}}
+			/>
+		</Row>
+	);
+}
+
 /** 自定义音效文件大小上限：音效不需要高保真，10MB 足够宽松。 */
 const SOUND_FILE_MAX_BYTES = 10 * 1024 * 1024;
 
@@ -835,12 +866,11 @@ function SoundSection() {
 		};
 	}, []);
 
+	// 每个事件的开关在「提醒细分」里改；这里合并到最新存储上，避免把那边的改动写回旧值。
 	function update(patch: Partial<SoundSettings>) {
-		setS((prev) => {
-			const next = { ...prev, ...patch };
-			saveSoundSettings(next);
-			return next;
-		});
+		const next = { ...loadSoundSettings(), ...patch };
+		saveSoundSettings(next);
+		setS(next);
 	}
 
 	async function onPickFile(e: React.ChangeEvent<HTMLInputElement>) {
@@ -871,6 +901,10 @@ function SoundSection() {
 		if (s.kind === 'custom') update({ kind: 'ding' });
 	}
 
+	// Keep the saved volume selectable (the default is 60%), or the trigger shows nothing.
+	const volumeOptions = [...new Set([0.25, 0.5, 0.75, 1, s.volume])].sort((a, b) => a - b)
+		.map(value => ({ value: String(value), label: `${Math.round(value * 100)}%` }));
+
 	const kindLabels: Record<SoundKind, string> = {
 		ding: t('settings.general.sound.kindDing'),
 		crisp: t('settings.general.sound.kindCrisp'),
@@ -881,18 +915,13 @@ function SoundSection() {
 	return (
 		<>
 			<Row title={t('settings.general.sound.title')} description={t('settings.general.sound.desc')}>
-				<Switch size="sm" checked={s.enabled} onCheckedChange={(v) => update({ enabled: v })} />
-			</Row>
-			<Row title={t('settings.general.sound.replyDoneTitle')} description={t('settings.general.sound.replyDoneDesc')}>
-				<Switch size="sm" checked={s.replyDone} disabled={!s.enabled} onCheckedChange={(v) => update({ replyDone: v })} />
-			</Row>
-			<Row title={t('settings.general.sound.needConfirmTitle')} description={t('settings.general.sound.needConfirmDesc')}>
-				<Switch size="sm" checked={s.needConfirm} disabled={!s.enabled} onCheckedChange={(v) => update({ needConfirm: v })} />
+				<Switch size="sm" aria-label={t('settings.general.sound.title')} checked={s.enabled} onCheckedChange={(v) => update({ enabled: v })} />
 			</Row>
 			<Row title={t('settings.general.sound.kindTitle')} description={t('settings.general.sound.kindDesc')}>
 				<div className="flex items-center gap-2">
 					<DropdownSelect
 						className="w-28"
+						aria-label={t('settings.general.sound.kindTitle')}
 						value={s.kind}
 						disabled={!s.enabled}
 						onChange={(v) => update({ kind: v as SoundKind })}
@@ -927,15 +956,11 @@ function SoundSection() {
 			<Row title={t('settings.general.sound.volumeTitle')} description={t('settings.general.sound.volumeDesc')}>
 				<DropdownSelect
 					className="w-28"
+					aria-label={t('settings.general.sound.volumeTitle')}
 					value={String(s.volume)}
 					disabled={!s.enabled}
 					onChange={(v) => update({ volume: Number(v) })}
-					options={[
-						{ value: '0.25', label: '25%' },
-						{ value: '0.5', label: '50%' },
-						{ value: '0.75', label: '75%' },
-						{ value: '1', label: '100%' },
-					]}
+					options={volumeOptions}
 				/>
 			</Row>
 		</>
@@ -1478,9 +1503,7 @@ export function SettingsDialog({ open, onOpenChange, initialTab = 'general', onI
 	const [section, setSection] = useState<Section>(() => normalizeSettingsSection(initialTab));
 	const [navQuery, setNavQuery] = useState('');
 
-	const [languageOpen, setLanguageOpen] = useState(false);
 	const { width: chatWidth, setWidth: setChatWidth } = useChatWidth();
-	const currentLanguage = LANGUAGE_OPTIONS.find(option => option.value === normalizeLanguage(i18n.language));
 	const [confirmWipe, setConfirmWipe] = useState(false);
 	const [wiping, setWiping] = useState(false);
 	const [wipeError, setWipeError] = useState<string | null>(null);
@@ -1504,7 +1527,6 @@ export function SettingsDialog({ open, onOpenChange, initialTab = 'general', onI
 	useEffect(() => {
 		if (!open) return;
 		setSection(normalizeSettingsSection(initialTab));
-		setLanguageOpen(false);
 		setConfirmWipe(false);
 		setWipeError(null);
 		setUpdateMessage(null);
@@ -1687,7 +1709,7 @@ export function SettingsDialog({ open, onOpenChange, initialTab = 'general', onI
 								<button
 									type="button"
 									className={
-										'flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-sm transition-colors duration-150 ' +
+										'flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-sm transition-colors duration-150 ' +
 										(section === key
 											? 'bg-accent text-foreground'
 											: 'text-foreground/90 hover:bg-accent/70')
@@ -1747,18 +1769,21 @@ export function SettingsDialog({ open, onOpenChange, initialTab = 'general', onI
 							<Row title={t('settings.general.chatWidth.title')} description={t('settings.general.chatWidth.desc')}>
 								<DropdownSelect
 									className="w-32"
+									aria-label={t('settings.general.chatWidth.title')}
 									value={chatWidth}
 									onChange={value => setChatWidth(value as ChatWidth)}
 									options={CHAT_WIDTHS.map(value => ({ value, label: t(`settings.general.chatWidth.${value}`) }))}
 								/>
 							</Row>
 							<Row title={t('settings.general.language.title')} description={t('settings.general.language.desc')}>
-								<Button type="button" variant="outline" onClick={() => setLanguageOpen(true)} aria-label={t('languageDialog.title')}>
-									{currentLanguage?.nativeName ?? t('languageDialog.title')}
-								</Button>
+								<LanguagePopover />
 									</Row>
+									<SystemNotificationSection />
 									<SoundSection />
 								</div>
+								<NotificationPreferencesSection />
+								<QuickAccessSection />
+								<PermissionsSection />
 
 								</>
 						)}
@@ -1804,6 +1829,7 @@ export function SettingsDialog({ open, onOpenChange, initialTab = 'general', onI
 								<h3 className="text-lg font-semibold">{t('settings.data.title')}</h3>
 								<div className="mt-2 text-xs text-muted-foreground">{t('settings.data.subtitle')}</div>
 								<div className="mt-3 space-y-3">
+									<HistorySyncSection />
 									{onImportSessions&&<Row title={t('sessionImport.title')} description={t('sessionImport.description')}>
 										<Button type="button" variant="outline" size="sm" data-testid="open-session-import" onClick={onImportSessions}>{t('sessionImport.title')}</Button>
 									</Row>}
@@ -1958,7 +1984,6 @@ export function SettingsDialog({ open, onOpenChange, initialTab = 'general', onI
 		</div>
 		</SettingsPrimitive.Content>
 		</SettingsPrimitive.Portal>
-		{open && languageOpen && <LanguageDialog onClose={() => setLanguageOpen(false)} />}
 		</SettingsPrimitive.Root>
 	);
 }

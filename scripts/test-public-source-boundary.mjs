@@ -9,9 +9,10 @@ const privateFiles = new Set([
   'merge-pages.js', 'docs/website-i18n.md',
   'scripts/test-account-ui.mjs', 'scripts/test-admin-ban-ui.mjs',
   'scripts/test-message-recall.mjs', 'scripts/test-new-user-messages.mjs',
-  'scripts/test-polls-admin-ui.mjs',
+  'scripts/test-polls-admin-ui.mjs', 'scripts/test-reply-actions-web-ui.mjs',
+  'docs/local-latest.md', 'scripts/sync-latest.sh', 'scripts/covey-latest-branches.txt',
 ]);
-const isPrivate = file => file.startsWith('website/') || file.startsWith('docs/research/')
+const isPrivate = file => file.startsWith('website/') || file.startsWith('mobile-site/') || file.startsWith('docs/research/')
   || /^scripts\/(?:test|generate)-website[^/]*$/.test(file) || privateFiles.has(file);
 const forbidden = files.filter(isPrivate);
 assert.deepEqual(forbidden, [], `Private website files must not be tracked in the public repository:\n${forbidden.join('\n')}`);

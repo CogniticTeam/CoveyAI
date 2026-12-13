@@ -68,6 +68,35 @@ contextBridge.exposeInMainWorld('toraWindow', {
 		ipcRenderer.on('notifications:open-messages', handler);
 		return () => ipcRenderer.removeListener('notifications:open-messages', handler);
 	},
+	// 任务通知：标题和正文由主进程按固定文案生成，渲染层只报开关和当前会话。
+	setTaskNotificationsEnabled: (enabled) => ipcRenderer.send('notifications:task-prefs', { enabled: enabled !== false }),
+	// 细分设置：{ enabled, kinds: { completed, failed, needs_action }, quietHours: { enabled, start, end, allowNeedsAction } }。
+	setTaskNotificationPreferences: (prefs) => ipcRenderer.send('notifications:task-prefs', {
+		enabled: prefs?.enabled !== false,
+		kinds: prefs?.kinds && typeof prefs.kinds === 'object' ? { ...prefs.kinds } : undefined,
+		quietHours: prefs?.quietHours && typeof prefs.quietHours === 'object' ? { ...prefs.quietHours } : undefined,
+	}),
+	reportVisibleSession: (sessionId) => ipcRenderer.send('notifications:visible-session', typeof sessionId === 'string' ? sessionId : null),
+	takePendingTaskOpen: () => ipcRenderer.sendSync('notifications:take-pending-task'),
+	onOpenTaskFromNotification: (cb) => {
+		const handler = (_event, target) => cb(target);
+		ipcRenderer.on('notifications:open-task', handler);
+		return () => ipcRenderer.removeListener('notifications:open-task', handler);
+	},
+	// 系统权限：状态、请求、打开系统设置。只传权限 id。
+	listPermissions: () => ipcRenderer.invoke('permissions:list'),
+	requestPermission: (id) => ipcRenderer.invoke('permissions:request', String(id)),
+	openPermissionSettings: (id) => ipcRenderer.invoke('permissions:open-settings', String(id)),
+	// 随时唤起：全局快捷键与菜单栏 / 托盘图标的设置。返回 { settings, shortcutStatus, trayActive, platform, rejected? }。
+	getQuickAccess: () => ipcRenderer.invoke('quick-access:get'),
+	setQuickAccess: (patch) => ipcRenderer.invoke('quick-access:set', patch),
+	// 导出单个对话（Markdown 或 PDF）：主进程弹保存框，返回 { status, name? }。
+	exportConversation: (payload) => ipcRenderer.invoke('conversation:export', payload),
+	onNotificationSound: (cb) => {
+		const handler = (_event, sound) => cb(sound);
+		ipcRenderer.on('notifications:play-sound', handler);
+		return () => ipcRenderer.removeListener('notifications:play-sound', handler);
+	},
 	onMenuCommand: (cb) => {
 		const handler = (_event, action) => cb(action);
 		ipcRenderer.on('app:menu-command', handler);

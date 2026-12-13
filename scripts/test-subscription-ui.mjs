@@ -63,6 +63,8 @@ const cloud = createServer(async (req, res) => {
     res.end(JSON.stringify(value));
   };
   if (req.method === 'OPTIONS') return json({});
+  // The account page lists passkeys; the service always answers with an array.
+  if (path === '/account/passkeys') return json({ passkeys: [] });
   if (path === '/auth/me') return json({
     id: 11, username: 'subscription-fixture', email: 'subscription@fixture.invalid',
     subscription: desktopSubscription,
@@ -208,7 +210,9 @@ try {
   await page.getByRole('button', { name: '账号', exact: true }).click();
   await page.getByTestId('subscription-quota').getByRole('button', { name: '查看额度' }).click();
   await panel.getByText('可用 2,310 / 5,500 Credits').waitFor();
-  await page.getByRole('button', { name: '返回 Covey', exact: true }).click();
+  // Settings now closes from its Close button; there is no Back to Covey link.
+  await page.getByRole('dialog').getByRole('button', { name: '关闭', exact: true }).click();
+  await panel.waitFor({ state: 'detached' });
 
   const receiveSubscription = async (tier, expiry) => {
     planId = tier;

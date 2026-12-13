@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 
 import { ChatViewport } from './ChatViewport';
 import { hasFreshlyCreated } from '@/api/session';
+import { FindInConversation, type FindTarget } from '@/components/chat/FindInConversation';
 import { AudioProvider } from '@/context/AudioContext';
 import { useAgents } from '@/hooks/useAgents';
 import { useSessions } from '@/hooks/useSessions';
@@ -21,7 +22,16 @@ const LAST_SESSION_KEY = 'chat_last_session';
 
 const ChatPageInner = () => {
 	const navigate = useNavigate();
+	const location = useLocation();
 	const [searchParams] = useSearchParams();
+	const pageRef = useRef<HTMLDivElement>(null);
+	// Opened from a search result: land on the matching message with the query found.
+	const findState = (location.state as { find?: { query?: string; messageId?: string | null } } | null)?.find;
+	const findQuery = findState?.query ?? '';
+	const findMessageId = findState?.messageId ?? null;
+	const findTarget = useMemo<FindTarget | null>(() => (findQuery
+		? { query: findQuery, messageId: findMessageId, key: location.key }
+		: null), [findQuery, findMessageId, location.key]);
 	const newTask = searchParams.get('new') === '1';
 	const {
 		agentId: urlAgentId,
@@ -139,7 +149,8 @@ const ChatPageInner = () => {
 	}, [urlAgentId]);
 
 	return (
-		<div className="flex h-full w-full bg-transparent">
+		<div ref={pageRef} className="relative flex h-full w-full bg-transparent">
+			<FindInConversation rootRef={pageRef} sessionId={effectiveSessionId ?? null} target={findTarget} />
 			<div className="flex flex-1 min-w-0">
 				<ChatViewport
 					agentId={effectiveAgentId}

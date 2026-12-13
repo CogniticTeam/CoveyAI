@@ -19,9 +19,12 @@ interface Props {
 	onOpenChange: (open: boolean) => void;
 	currentName: string;
 	onConfirm: (name: string) => Promise<void>;
+	/** Other wording, for naming something else (a folder) with the same dialog. */
+	texts?: { title: string; description: string; label: string; placeholder: string };
+	maxLength?: number;
 }
 
-export function RenameSessionDialog({ open, onOpenChange, currentName, onConfirm }: Props) {
+export function RenameSessionDialog({ open, onOpenChange, currentName, onConfirm, texts, maxLength }: Props) {
 	const { t } = useTranslation();
 	const [name, setName] = useState(currentName);
 	const [loading, setLoading] = useState(false);
@@ -45,16 +48,17 @@ export function RenameSessionDialog({ open, onOpenChange, currentName, onConfirm
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>{t('dialog-session-rename.title')}</DialogTitle>
-					<DialogDescription>{t('dialog-session-rename.description')}</DialogDescription>
+					<DialogTitle>{texts?.title ?? t('dialog-session-rename.title')}</DialogTitle>
+					<DialogDescription>{texts?.description ?? t('dialog-session-rename.description')}</DialogDescription>
 				</DialogHeader>
 				<FieldGroup>
 					<Field>
-						<FieldLabel>{t('dialog-session-rename.label')}</FieldLabel>
+						<FieldLabel>{texts?.label ?? t('dialog-session-rename.label')}</FieldLabel>
 						<Input
 							value={name}
 							onChange={(e) => setName(e.target.value)}
-							placeholder={t('dialog-session-rename.placeholder')}
+							placeholder={texts?.placeholder ?? t('dialog-session-rename.placeholder')}
+							maxLength={maxLength}
 							onKeyDown={(e) => {
 								if (e.key === 'Enter') handleConfirm();
 							}}

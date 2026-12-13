@@ -41,14 +41,16 @@ try {
       assert.equal(await page.evaluate(() => document.documentElement.lang), language);
       assert.equal(await page.evaluate(() => document.documentElement.dir), 'ltr');
       await page.locator('.tora-auth-form h1').waitFor({ state: 'visible' });
-      await page.getByRole('button', { name: expected.settings.general.language.title }).click();
-      const dialog = page.getByRole('dialog', { name: expected.languageDialog.title });
-      await dialog.waitFor({ state: 'visible' });
-      const search = dialog.getByRole('searchbox', { name: expected.languageDialog.search });
+      // v1.1.3: the language control is a searchable popover labelled with the picker title.
+      await page.getByRole('button', { name: expected.languageDialog.title, exact: true }).click();
+      const popover = page.locator('[data-slot="popover-content"]');
+      await popover.waitFor({ state: 'visible' });
+      const search = popover.getByRole('searchbox', { name: expected.languageDialog.search });
       assert.equal(await search.isVisible(), true);
-      assert.equal(await dialog.locator('button[aria-pressed]').count(), 5);
+      const options = page.getByRole('listbox', { name: expected.languageDialog.title, exact: true }).getByRole('option');
+      assert.equal(await options.count(), 6, `${language} 应列出跟随系统和五种界面语言`);
       await search.fill('日本語');
-      assert.equal(await dialog.locator('button[aria-pressed]').count(), 0, `${language} 的跨语言搜索失效`);
+      assert.equal(await options.count(), 0, `${language} 的跨语言搜索失效`);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true,
         `${language} 出现横向溢出`);
       assert.deepEqual(errors, [], `${language} 页面脚本错误：${errors.join(' | ')}`);
@@ -74,11 +76,11 @@ try {
       });
       const page = await context.newPage();
       await page.goto(base, { waitUntil: 'domcontentloaded' });
-      await page.getByRole('button', { name: 'Language' }).click();
-      const dialog = page.getByRole('dialog', { name: locale('en').languageDialog.title });
-      await dialog.getByRole('searchbox', { name: 'Search languages' }).fill('Hong Kong');
-      await dialog.getByRole('button', { name: /中國香港/ }).click();
-      await dialog.waitFor({ state: 'hidden' });
+      await page.getByRole('button', { name: locale('en').languageDialog.title, exact: true }).click();
+      const popover = page.locator('[data-slot="popover-content"]');
+      await popover.getByRole('searchbox', { name: locale('en').languageDialog.search }).fill('Hong Kong');
+      await page.getByRole('listbox', { name: locale('en').languageDialog.title, exact: true }).getByRole('option', { name: /中國香港/ }).click();
+      await popover.waitFor({ state: 'hidden' });
       await page.waitForFunction(() => document.documentElement.lang === 'zh-HK');
       await page.locator('.tora-auth-form h1').waitFor();
       assert.equal(await page.evaluate(() => localStorage.getItem('tora_language_preference')), 'zh-HK');

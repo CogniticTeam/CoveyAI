@@ -172,6 +172,10 @@ export interface SessionConfig {
 	 * Purely a viewing anchor; it does not move where tools execute.
 	 */
 	cwd: string | null;
+	/** When the user pinned this conversation to the top of the sidebar; absent when not pinned. */
+	pinned_at?: string | null;
+	/** The sidebar folder holding this conversation, if any (see api/sessionFolders.ts). */
+	folder_id?: string | null;
 }
 
 // TODO: update when Python side is finalised
@@ -225,6 +229,10 @@ export interface InterruptSessionResponse {
 }
 
 export interface UpdateSessionRequest {
+	/** Pin or unpin the conversation; does not count as activity. */
+	pinned?: boolean;
+	/** Move into a folder, or out of any (null); does not count as activity. */
+	folder_id?: string | null;
 	web_search?: boolean;
 	name?: string;
 	chat_model_config?: ChatModelConfig;

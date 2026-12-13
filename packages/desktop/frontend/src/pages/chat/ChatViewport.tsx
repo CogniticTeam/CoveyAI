@@ -50,6 +50,7 @@ import { useMessages } from '@/hooks/useMessages';
 import {useMotionSettings} from '@/hooks/useMotionSettings';
 import { useRoleModel } from '@/hooks/useRoleModel';
 import { useSessions } from '@/hooks/useSessions';
+import { useReportVisibleSession } from '@/hooks/useTaskNotifications';
 import { useWorkspace } from '@/hooks/useWorkspace.ts';
 import { useWorkspaceStatus } from '@/hooks/useWorkspaceStatus';
 import { useTranslation } from '@/i18n/useI18n';
@@ -165,6 +166,7 @@ function loadPanelLayout(): PanelKey[][] {
 export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionCreated }: ChatViewportProps) {
 	const { t } = useTranslation();
 	const { sessionId: requestedSessionId } = useParams();
+	useReportVisibleSession(sessionId);
 	const { agents } = useAgents();
 	const agent = agents.find(item => item.id === agentId);
 	const { sessions, loading: sessionsLoading, fetching: sessionsFetching, error: sessionsError, refetch: refetchSessions, update: updateSession } = useSessions(agentId);
@@ -178,6 +180,8 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 		defaultModel: agent?.data.chat_model_config, checkpointKey: 'code-model', pending: sessionPending,
 	});
 	const modelUnavailable = !!selectedModel && !modelsLoading && !isChatModelAvailable(groups, selectedModel);
+	// With models configured but none picked, ask to choose one; only an empty list asks to add one.
+	const hasModels = Object.values(groups).some(items => items.some(item => item.models.length > 0));
 	// The selected model's context window, from its card; older sessions never saved contextSize.
 	const contextWindow = useMemo(() => {
 		if (!selectedModel) return null;
@@ -987,7 +991,7 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 								// 单独判定（无模型时禁发，不锁 textarea）。
 								disabled={!agentId || (phase === 'idle' && ((!modelLocked && builtinBlocked)||needsHumanVerification))}
 								sendDisabled={configPending || sessionPending || (phase === 'idle' && (builtinBlocked || !selectedModel || modelUnavailable || (!!selectedModel.credential_id && modelsLoading)))}
-									composerNotice={phase === 'idle' && !selectedModel ? t('llm-select.empty.description') : phase === 'idle' && modelUnavailable ? t('agentSection.modelUnavailable') : phase === 'idle' && builtinBlocked ? modelRequirementLabel(selectedModel?.model||'',builtinQuota?.models,t) || t(builtinQuota && !builtinQuota.canUseAgent ? 'applicationModes.limitReached' : 'applicationModes.connectError') : undefined}
+									composerNotice={phase === 'idle' && !selectedModel ? t(hasModels ? 'llm-select.chooseModel' : 'llm-select.empty.description') : phase === 'idle' && modelUnavailable ? t('agentSection.modelUnavailable') : phase === 'idle' && builtinBlocked ? modelRequirementLabel(selectedModel?.model||'',builtinQuota?.models,t) || t(builtinQuota && !builtinQuota.canUseAgent ? 'applicationModes.limitReached' : 'applicationModes.connectError') : undefined}
 									onSend={send}
 									onResume={resume}
 									onUserConfirm={onUserConfirm}

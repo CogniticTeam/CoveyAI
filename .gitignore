@@ -72,7 +72,38 @@ output/
 /scripts/test-message-recall.mjs
 /scripts/test-new-user-messages.mjs
 /scripts/test-polls-admin-ui.mjs
+/scripts/test-reply-actions-web-ui.mjs
+/mobile-site/
 /ios/.qq-sdk/
 
-# Developer ID provisioning profile: kept on the release machine only
-packages/desktop/assets/*.provisionprofile
+# Signing material: keep local, never commit (public repo).
+*.provisionprofile
+*.p8
+*.p12
+*.mobileprovision
+*.cer
+*.certSigningRequest
+*.key
+*.pem
+!packages/desktop/assets/hot-ui-public-key.pem
+.dev.vars.*
+!.env.example
+!.dev.vars.example
+
+# Installers and packaged builds
+*.dmg
+*.pkg
+*.ipa
+*.exe
+*.msi
+*.AppImage
+*.blockmap
+
+# Internal handoff and audit notes (server access, local paths)
+docs/handoff/
+docs/audit-*.md
+
+# Local-only workflow for this Mac's latest-build branch (lists local branches and paths)
+/docs/local-latest.md
+/scripts/sync-latest.sh
+/scripts/covey-latest-branches.txt

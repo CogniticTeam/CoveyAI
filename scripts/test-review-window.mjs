@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import vm from 'node:vm';
 import { createWindowIpc } from '../packages/desktop/window-ipc.js';
+import { codexOwnerFor, createCodexAccountLink } from '../packages/desktop/codex-account.js';
 
 test('macOS 关闭并重开窗口不重复 IPC，不改变服务端口，不泄漏监听', async () => {
   const source = readFileSync(new URL('../packages/desktop/main.js', import.meta.url), 'utf8');
@@ -22,6 +23,7 @@ test('macOS 关闭并重开窗口不重复 IPC，不改变服务端口，不泄�
     loadURL(url) { pages.push(url); if (closeDuringLoad) { this.emit('closed'); return Promise.reject(Error('Closed while loading')); } return Promise.resolve(); }
   }
   let servers = 0;
+  const historySync = [];
   const nativeTheme = new EventEmitter();
   const context = vm.createContext({
     app: { getLocale: () => 'zh-CN', getPath: () => '/fixture-only', isPackaged: false },
@@ -29,12 +31,14 @@ test('macOS 关闭并重开窗口不重复 IPC，不改变服务端口，不泄�
     normalizeNativeLanguage: value => value, installApplicationMenu() {}, scheduleUpdateChecks() {}, setDesktopAccessBlocked() {},
     initializeUIUpdates:async()=>{},uiController:null,uiUpdater:null,scheduleUIUpdates() {},
     desktopPlugins: null,
-    startASAPIServer: async () => { servers++; return { address: () => ({ port: 3210 }) }; },
+    startASAPIServer: async () => { servers++; return { address: () => ({ port: 3210 }) }; }, configureHistorySync: options => historySync.push(options),
     localServer: null, windowCreation: null, readCachedDark: () => false, nativeTheme, BrowserWindow: Window,
     storageEdition: null, coveyService: { edition: null, origin: 'https://api.cogniticteam.com' },
     winBackgroundFor: () => '', __dirname: '/fixture', join, ipcMain, createWindowIpc,
+    taskNotifier: { windowFocused() {}, setVisibleSession() {}, handle() {}, setLanguage() {}, setEnabled() {}, setPreferences() {} },
+    codexAccount: null, createCodexAccountLink, codexOwnerFor, setCodexOwner() {},
     dialog: {}, voiceStatus() {}, transcribeSamples() {}, optimizePrompt() {}, existsSync: () => false,
-    readFileSync: () => '', writeFileSync() {}, safeStorage: {},
+    readFileSync: () => '', writeFileSync() {}, safeStorage: { isEncryptionAvailable: () => false },
     clearBrowserDriver() {}, attachBrowserDriver() {}, win: null, serverUrl: '', notificationLanguage: '', reportedDark: false,
   });
   vm.runInContext(windowCode, context);
@@ -49,6 +53,8 @@ test('macOS 关闭并重开窗口不重复 IPC，不改变服务端口，不泄�
     assert.equal(nativeTheme.listenerCount('updated'), 0);
   }
   assert.equal(servers, 1);
+  assert.equal(historySync.length, 3, 'each window wires history sync to the signed-in account once');
+  assert.equal(typeof historySync[0].account, 'function');
   assert.deepEqual(pages, Array(3).fill('http://127.0.0.1:3210/'));
   closeDuringLoad = true; await context.ensureWindow();
   assert.equal(handlers.size, 0);

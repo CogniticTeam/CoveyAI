@@ -4,5 +4,8 @@
 <dict>
   <key>com.apple.security.cs.allow-jit</key>
   <true/>
+  <!-- Voice input. Under the hardened runtime macOS silently denies the microphone without this. -->
+  <key>com.apple.security.device.audio-input</key>
+  <true/>
 </dict>
 </plist>

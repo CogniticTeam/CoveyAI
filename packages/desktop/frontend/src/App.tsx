@@ -12,6 +12,7 @@ import { queryClient } from '@/lib/query-client';
 
 // 登录页只加载认证所需代码，工作区在身份校验通过后再载入。
 const Workspace = lazy(() => import('./Workspace'));
+const PermissionOnboarding = lazy(() => import('@/components/permissions/PermissionOnboarding').then(module => ({ default: module.PermissionOnboarding })));
 const WhatsNew = lazy(() => import('@/components/updates/ReleaseNotesDialog').then(module => ({ default: module.WhatsNewAfterUpdate })));
 
 export default function App() {
@@ -26,6 +27,7 @@ export default function App() {
 						<Suspense fallback={<div className="grid h-screen place-items-center bg-background"><LogoLoader /></div>}>
 							<Workspace />
 							<WhatsNew />
+							<PermissionOnboarding />
 						</Suspense>
 					</AccountPresence>
 				</LoginGate>

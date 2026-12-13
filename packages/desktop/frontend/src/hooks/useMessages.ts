@@ -447,8 +447,13 @@ export function useMessages(
 				}
 				if (event.type === EventType.REPLY_END) {
 					clearInterruptTimer();
-					// 回复收尾：用户没主动打断过才响「回复完成」提示音。
-					if (!interruptedRef.current) playNotificationSound('reply_done');
+					// 回复收尾：用户没主动打断过才响提示音；出错或步数用尽响「出错」。
+					if (!interruptedRef.current) {
+						const reason = (event as { finished_reason?: string }).finished_reason;
+						if (reason !== 'interrupted') {
+							playNotificationSound(reason === 'error' || reason === 'exceed_max_iters' ? 'error' : 'reply_done');
+						}
+					}
 					interruptedRef.current = false;
 					setPhase('idle');
 					currentReplyRef.current = null;
@@ -696,6 +701,7 @@ export function useMessages(
 				} catch (e) {
 					if (lifecycleRef.current !== lifecycle) return;
 					setError(e as Error);
+					playNotificationSound('error');
 					// create 失败：撤回这条乐观消息（toast 已由 client 弹出），
 					// 并清掉 rejected promise，让下一条消息可以重新建会话。
 					pendingCreateRef.current = null;
@@ -732,10 +738,13 @@ export function useMessages(
 						? { selected_skill_ids: selectedSkillIds }
 						: {}),
 				});
+				// 「发送」提示音默认关闭，打开后在服务端接下任务时响一声。
+				playNotificationSound('send');
 				if (lifecycleRef.current !== lifecycle) sendOptions?.onSessionUpdated?.();
 			} catch (e) {
 				if (lifecycleRef.current !== lifecycle && activeRouteRef.current !== `${agentId}:${realSessionId}`) return;
 				setError(e as Error);
+				playNotificationSound('error');
 				// 请求未被服务端接收时不会有 REPLY_END，必须把乐观进入的
 				// streaming 状态复位，避免“思考中”与停止按钮永久停留。
 				setPhase('idle');

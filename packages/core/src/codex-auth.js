@@ -1,7 +1,7 @@
 // ChatGPT device authorization, local-only credentials and the Codex model catalog.
 // Protocol reference: cc-switch b184a88c; never read or modify the Codex CLI login.
-import { randomUUID } from 'node:crypto';
-import { readFileSync, writeFileSync, renameSync, mkdirSync, unlinkSync } from 'node:fs';
+import { randomUUID, createHash } from 'node:crypto';
+import { readFileSync, writeFileSync, renameSync, mkdirSync, unlinkSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { TORA_DIR } from './config.js';
 import { modelFetch } from './model-transport.js';
@@ -10,8 +10,12 @@ import { CODEX_PROVIDER, CODEX_BASE_URL, CODEX_CLIENT_VERSION } from './codex-pr
 export { CODEX_PROVIDER, CODEX_CREDENTIAL_ID, CODEX_BASE_URL, CODEX_CLIENT_VERSION } from './codex-protocol.js';
 const CLIENT_ID = 'app_EMoamEEZ73f0CkXaXp7hrann';
 const AUTH_URL = 'https://auth.openai.com';
-const FILE = join(TORA_DIR, 'codex-auth.json');
+const LEGACY_FILE = join(TORA_DIR, 'codex-auth.json');
+const ACCOUNT_FILE = /^codex-auth-[0-9a-f]{32}\.json$/;
 const EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+// The ChatGPT connection belongs to the Covey account that made it. undefined: no Covey account
+// scope (CLI/tests use the single legacy file); null: signed out, nothing is readable; string: owner.
+let owner, ownerPending = null, ownerSequence = 0;
 let storage = null, loaded = false, account = null, catalog = [], selected = [];
 let pending = null, generation = 0, loginSequence = 0, refreshPromise = null;
 let catalogPromise = null, catalogChecked = false;
@@ -25,44 +29,96 @@ const reauth = () => codexError('CODEX_REAUTH_REQUIRED', 'Codex 连接已失效�
 /** Electron supplies OS encryption; standalone/testing runtimes keep secrets in memory. */
 export function setCodexStorage(value) {
   if (value && (typeof value.encrypt !== 'function' || typeof value.decrypt !== 'function')) throw new TypeError('Invalid Codex secret storage');
-  storage = value; loaded = false; account = null; catalog = []; selected = [];
+  storage = value;
+  unload();
+}
+/** Forget in-memory state and invalidate every pending login, refresh and catalog request. */
+function unload() {
+  loaded = false; account = null; catalog = []; selected = [];
   generation++; loginSequence++; pending = null; refreshPromise = null;
   catalogPromise = null; catalogChecked = false;
 }
+const ownerFile = value => join(TORA_DIR, `codex-auth-${createHash('sha256').update(value).digest('hex').slice(0, 32)}.json`);
+const currentFile = () => owner === undefined ? LEGACY_FILE : owner === null ? null : ownerFile(owner);
+function applyOwner(value) {
+  if (value === owner) return;
+  owner = value;
+  unload();
+}
+/**
+ * Scope the connection to a Covey account. Signing out passes null: the connection is kept on
+ * disk for that account and returns when it signs in again; other accounts never see it.
+ * A promise defers the owner until the account is confirmed; codexOwnerReady() waits for it.
+ */
+export function setCodexOwner(value) {
+  const sequence = ++ownerSequence;
+  if (value && typeof value.then === 'function') {
+    applyOwner(null);
+    const job = Promise.resolve(value).then(next => next, () => null).then(next => {
+      if (sequence === ownerSequence) { ownerPending = null; applyOwner(typeof next === 'string' && next ? next : null); }
+    });
+    ownerPending = job;
+    return job;
+  }
+  if (value !== null && value !== undefined && (typeof value !== 'string' || !value)) throw new TypeError('Invalid Codex owner');
+  ownerPending = null;
+  applyOwner(value);
+}
+export function codexOwnerReady() { return ownerPending ?? Promise.resolve(); }
 function load() {
   if (loaded) return;
   loaded = true;
-  if (!storage) return;
+  const file = currentFile();
+  if (!storage || !file) return;
   try {
-    const sealed = JSON.parse(readFileSync(FILE, 'utf8'));
+    let source = file;
+    // Before connections were scoped, signing out deleted codex-auth.json, so an existing one
+    // belongs to the account that is signed in now: move it to that account.
+    if (owner && !existsSync(file) && existsSync(LEGACY_FILE)) {
+      try { renameSync(LEGACY_FILE, file); } catch { source = LEGACY_FILE; }
+    }
+    const sealed = JSON.parse(readFileSync(source, 'utf8'));
     if (sealed.version !== 1 || typeof sealed.payload !== 'string') return;
     const saved = JSON.parse(storage.decrypt(sealed.payload));
     if (!saved.account?.accessToken || !saved.account?.refreshToken || !saved.account?.accountId || !saved.account?.connectionId) return;
+    if (owner && saved.owner !== undefined && saved.owner !== owner) return;
     account = saved.account;
     catalog = Array.isArray(saved.catalog) ? saved.catalog : [];
     selected = Array.isArray(saved.selected) ? saved.selected : [];
   } catch { /* Missing, corrupt or undecryptable credentials require a fresh login. */ }
 }
 function persist() {
-  if (!storage) return;
+  const file = currentFile();
+  if (!storage || !file) return;
   mkdirSync(TORA_DIR, { recursive: true });
-  const temp = `${FILE}.${randomUUID()}.tmp`;
+  const temp = `${file}.${randomUUID()}.tmp`;
   try {
-    const payload = storage.encrypt(JSON.stringify({ account, catalog, selected }));
+    const payload = storage.encrypt(JSON.stringify({ account, catalog, selected, ...(owner ? { owner } : {}) }));
     writeFileSync(temp, JSON.stringify({ version: 1, payload }), { mode: 0o600 });
-    renameSync(temp, FILE);
+    renameSync(temp, file);
   } catch {
     try { unlinkSync(temp); } catch { /* Nothing to clean up. */ }
     throw codexError('CODEX_STORAGE_FAILED', '无法安全保存 Codex 授权，请检查本地存储', 500);
   }
 }
-export function disconnectCodex() {
-  load(); generation++; loginSequence++; pending = null; refreshPromise = null;
-  catalogPromise = null; catalogChecked = false;
-  account = null; catalog = []; selected = [];
-  try { unlinkSync(FILE); } catch (error) {
+function removeFile(file) {
+  try { unlinkSync(file); } catch (error) {
     if (error.code !== 'ENOENT') throw codexError('CODEX_STORAGE_FAILED', '无法删除 Codex 本地授权，请检查文件权限', 500);
   }
+}
+/** Explicit disconnect: removes the current account's connection and its models. */
+export function disconnectCodex() {
+  load(); unload(); loaded = true;
+  const file = currentFile();
+  if (file) removeFile(file);
+}
+/** Clearing all local data also removes the connections kept for signed-out accounts. */
+export function forgetAllCodexConnections() {
+  disconnectCodex();
+  removeFile(LEGACY_FILE);
+  let names = [];
+  try { names = readdirSync(TORA_DIR); } catch { /* No data directory. */ }
+  for (const name of names) if (ACCOUNT_FILE.test(name)) removeFile(join(TORA_DIR, name));
 }
 function requireAccount() {
   load();
@@ -115,6 +171,7 @@ export { httpError as codexHttpError };
 
 export async function startCodexLogin() {
   load();
+  if (owner === null) throw codexError('CODEX_ACCOUNT_REQUIRED', '请先登录 Covey', 401);
   const sequence = ++loginSequence;
   pending = null;
   const response = await request(`${AUTH_URL}/api/accounts/deviceauth/usercode`, {

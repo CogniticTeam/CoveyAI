@@ -177,6 +177,8 @@ npm install           # 仅 desktop 包需要 electron
 npm start             # 启动 GUI
 ```
 
+`npm start` 会先检查前端构建是否过期并自动重建。
+
 Electron 主进程会：
 1. 在本地端口（默认 3210，被占用时退回随机端口）启动 ASAPI 服务（后端 + 前端托管）
 2. 预置 localStorage 的 `server_url` 与 `username`（**壳层便利性**）

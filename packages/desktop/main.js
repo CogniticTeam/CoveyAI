@@ -4,10 +4,10 @@ import {createUIUpdateController} from './ui-update-controller.js';
 // Covey 桌面版主进程：启动本地 ASAPI 服务（agentscope 前端协议），加载构建好的前端
 // 渲染层无任何 Node 集成（contextIsolation 默认开启）；前端通过 127.0.0.1 HTTP/SSE 通信，
 // 与浏览器打开完全同构。preload 在页面脚本执行前预置本地服务连接，首屏只加载一次。
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, Notification, safeStorage, shell, systemPreferences } from 'electron';
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, safeStorage, shell, systemPreferences, Tray } from 'electron';
 import electronUpdater from 'electron-updater';
 import { join, dirname, basename, resolve } from 'node:path';
-import { homedir } from 'node:os';
+import { homedir, release as osRelease } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, lstatSync } from 'node:fs';
 import { optimizePrompt } from './prompt-optimizer.js';
@@ -15,11 +15,17 @@ import { isAppUrl, normalizeExternalHttpUrl } from './navigation-security.js';
 import { applicationMenuTemplate } from './application-menu.js';
 import { normalizeNativeLanguage, nativeText } from './native-i18n.js';
 import { createAccountMessageNotification } from './message-notifications.js';
+import { createPermissionService, loadPermissionAddon, PERMISSION_IDS } from './permissions.js';
+import { createTaskNotifier } from './task-notifications.js';
+import { createConversationExporter } from './conversation-export.js';
+import { createQuickAccess, quickAccessStorePath } from './quick-access.js';
 import { desktopStorageName } from './brand-compat.js';
 import { createWindowIpc } from './window-ipc.js';
+import { codexOwnerFor, createCodexAccountLink } from './codex-account.js';
 import { createReleaseNotesService, releasePage, releaseVersion } from './release-notes.js';
 
 import { approveCoveyRegion, DEFAULT_TORA_SERVICE, detectCoveyCountry } from './regional-service.js';
+import { checkDesktopVersionPolicy } from './app-version-policy.js';
 import { PASSKEY_SCHEME, parsePasskeyLink, passkeyLinkFromArgv } from './passkey-link.js';
 import { nativePasskeysAvailable, runNativePasskey } from './native-passkeys.js';
 
@@ -109,9 +115,9 @@ const coreRoot = app.isPackaged ? join(process.resourcesPath, 'core') : join(__d
 const { autoUpdater } = electronUpdater;
 let coveyService;
 let desktopStarted = false;
-let startASAPIServer, setDesktopAccessBlocked, acquireUIUpdateLock;
+let startASAPIServer, setDesktopAccessBlocked, acquireUIUpdateLock, configureHistorySync;
 let desktopPlugins, desktopMcpWorkshop, desktopAccessBlockReason, DesktopPluginError;
-let clearBrowserDriver, setBrowserDriver, disconnectCodex;
+let clearBrowserDriver, setBrowserDriver, setCodexOwner, codexAccount;
 let voiceStatus, transcribeSamples;
 
 let win = null;
@@ -202,6 +208,116 @@ async function showNativeMessageNotification() {
   if (activeMessageNotifications.size > 100) activeMessageNotifications.delete(activeMessageNotifications.values().next().value);
   return result;
 }
+// 任务完成 / 失败 / 需要处理的系统通知（见 task-notifications.js）。
+let pendingTaskOpen = null;
+function deliverTaskOpen() {
+  if (!pendingTaskOpen || !win || win.isDestroyed() || win.webContents.isLoading()) return;
+  win.webContents.send('notifications:open-task', pendingTaskOpen);
+  pendingTaskOpen = null;
+}
+const taskNotifier = createTaskNotifier({
+  Notification,
+  platform: process.platform,
+  osRelease: osRelease(),
+  getWindow: () => (win && !win.isDestroyed() ? win : null),
+  playSound: sound => {
+    if (!win || win.isDestroyed() || win.webContents.isLoading()) return false;
+    win.webContents.send('notifications:play-sound', sound);
+    return true;
+  },
+  openTask: target => {
+    pendingTaskOpen = target;
+    void ensureWindow().then(() => {
+      if (!win || win.isDestroyed()) return;
+      if (win.isMinimized()) win.restore();
+      win.show();
+      win.focus();
+      deliverTaskOpen();
+    }).catch(error => console.error('[task-notifications] open window failed:', error));
+  },
+});
+ipcMain.on('notifications:task-prefs', (event, prefs) => {
+  if (!isMainWindowSender(event)) return;
+  taskNotifier.setEnabled(prefs?.enabled !== false);
+  // 旧界面只报 enabled；新界面还带每种通知的开关和免打扰时段。
+  if (prefs && ('kinds' in prefs || 'quietHours' in prefs)) taskNotifier.setPreferences(prefs);
+});
+ipcMain.on('notifications:visible-session', (event, sessionId) => {
+  if (isMainWindowSender(event)) taskNotifier.setVisibleSession(typeof sessionId === 'string' ? sessionId : null);
+});
+// 窗口是点通知新建的：界面挂载后来取要打开的任务。
+ipcMain.on('notifications:take-pending-task', event => {
+  event.returnValue = isMainWindowSender(event) ? pendingTaskOpen : null;
+  if (event.returnValue) pendingTaskOpen = null;
+});
+// 系统权限：首启引导和设置「权限」区域用（见 permissions.js）。渲染层只能传权限 id。
+const permissions = createPermissionService({
+  platform: process.platform,
+  systemPreferences,
+  openExternal: url => shell.openExternal(url),
+  native: loadPermissionAddon(),
+  // npm start 时系统把它当成 Electron.app；打包版才是 Covey。
+  bundleId: app.isPackaged ? 'com.cocode.desktop' : 'com.github.Electron',
+  packaged: app.isPackaged,
+});
+let permissionOnboardingResetSent = false;
+const permissionId = id => (PERMISSION_IDS.includes(id) ? id : null);
+ipcMain.handle('permissions:list', async event => {
+  if (!isMainWindowSender(event)) return null;
+  // 手动验收用：带 --covey-reset-permission-onboarding 启动时让引导重新出现一次。
+  const resetOnboarding = !permissionOnboardingResetSent && process.argv.includes('--covey-reset-permission-onboarding');
+  if (resetOnboarding) permissionOnboardingResetSent = true;
+  return { platform: process.platform, packaged: app.isPackaged, resetOnboarding, items: await permissions.list() };
+});
+ipcMain.handle('permissions:request', (event, id) =>
+  isMainWindowSender(event) && permissionId(id) ? permissions.request(id) : null);
+ipcMain.handle('permissions:open-settings', (event, id) =>
+  isMainWindowSender(event) && permissionId(id) ? permissions.openSettings(id) : false);
+// 导出单个对话：渲染层准备好 Markdown / HTML，这里弹保存框并写文件（PDF 在隐藏、无脚本的窗口里打印）。
+const exportConversation = createConversationExporter({
+  dialog,
+  BrowserWindow,
+  getWindow: () => (win && !win.isDestroyed() ? win : null),
+  defaultDirectory: () => app.getPath('documents'),
+});
+ipcMain.handle('conversation:export', (event, payload) =>
+  isMainWindowSender(event) ? exportConversation(payload) : { status: 'denied' });
+// 随时唤起：全局快捷键 + 菜单栏 / 托盘图标（见 quick-access.js）。
+// 唤起时显示主窗口并新建对话；窗口已在前台时再按一次则收起。
+function sendMenuCommandWhenReady(action) {
+  if (!win || win.isDestroyed()) return;
+  if (win.webContents.isLoading()) win.webContents.once('did-finish-load', () => win?.webContents.send('app:menu-command', action));
+  else win.webContents.send('app:menu-command', action);
+}
+function showMainWindow(then) {
+  void ensureWindow().then(() => {
+    if (!win || win.isDestroyed()) return;
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+    if (process.platform === 'darwin') app.focus({ steal: true });
+    then?.();
+  }).catch(error => console.error('[quick-access] open window failed:', error));
+}
+const quickAccess = createQuickAccess({
+  globalShortcut, Tray, Menu, nativeImage,
+  platform: process.platform,
+  assetsDir: join(__dirname, 'assets'),
+  storePath: quickAccessStorePath(app.getPath('userData')),
+  quit: () => app.quit(),
+  onAction: action => {
+    if (!desktopStarted) return;
+    if (action === 'toggle' && win && !win.isDestroyed() && win.isVisible() && win.isFocused() && !win.isMinimized()) {
+      if (process.platform === 'darwin') app.hide();
+      else if (quickAccess.keepsRunningWithoutWindows()) win.hide();
+      else win.minimize();
+      return;
+    }
+    showMainWindow(action === 'show' ? undefined : () => sendMenuCommandWhenReady('new-task'));
+  },
+});
+ipcMain.handle('quick-access:get', event => (isMainWindowSender(event) ? quickAccess.state() : null));
+ipcMain.handle('quick-access:set', (event, patch) => (isMainWindowSender(event) ? quickAccess.update(patch) : null));
 const requestNativeMessageNotification = event => isMainWindowSender(event)
   ? showNativeMessageNotification() : { status: 'denied' };
 ipcMain.handle('notifications:new-message', requestNativeMessageNotification);
@@ -224,7 +340,8 @@ ipcMain.on('app:quit', () => app.quit());
 
 // macOS 和 Windows 均由 electron-updater 下载、校验并安装 GitHub Release。
 // macOS 更新元数据不可用时，再通过公开 Release 检测新版并提供官网下载兜底。
-const RELEASES_API_URL = 'https://api.github.com/repos/CogniticTeam/ToraAI/releases/latest';
+// Installers and latest*.yml live on the official site (GitHub Releases are retired).
+const UPDATE_FEED_URL = 'https://cogniticteam.com/downloads/';
 const OFFICIAL_DOWNLOAD_URL = 'https://cogniticteam.com/products/tora/#download';
 const UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 let updaterReady = false;
@@ -342,27 +459,26 @@ function compareVersions(left, right) {
   return 0;
 }
 
+/** Reads the website's update feed directly when electron-updater cannot (for example, a broken download). */
 async function checkMacForUpdateFallback() {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 10_000);
   let response;
   try {
-    response = await fetch(RELEASES_API_URL, {
-      headers: { Accept: 'application/vnd.github+json', 'User-Agent': `Covey/${app.getVersion()}` },
-      signal: controller.signal,
+    response = await fetch(UPDATE_FEED_URL + 'latest-mac.yml', {
+      headers: { 'User-Agent': `Covey/${app.getVersion()}` }, cache: 'no-store', signal: controller.signal,
     });
   } finally {
     clearTimeout(timeout);
   }
   if (!response.ok) throw new Error(`更新服务返回 ${response.status}`);
-  const release = await response.json();
-  const version = String(release.tag_name || release.name || '').replace(/^v/i, '');
-  if (release.draft || release.prerelease) return { status: 'up-to-date', currentVersion: app.getVersion() };
+  const feed = await response.text();
+  const version = (/^version:\s*['"]?([^'"\s]+)/m.exec(feed)?.[1] || '').replace(/^v/i, '');
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('更新服务返回的版本号无效');
-  if (!version || compareVersions(version, app.getVersion()) <= 0) {
+  if (compareVersions(version, app.getVersion()) <= 0) {
     return { status: 'up-to-date', currentVersion: app.getVersion() };
   }
-  return { status: 'available', version, url: OFFICIAL_DOWNLOAD_URL, currentVersion: app.getVersion(), releaseInfo: { version, releaseNotes: release.body } };
+  return { status: 'available', version, url: OFFICIAL_DOWNLOAD_URL, currentVersion: app.getVersion(), releaseInfo: { version } };
 }
 
 function setupUpdater() {
@@ -402,6 +518,25 @@ async function checkDesktopForUpdate() {
   return { status: 'downloading', version: result.updateInfo?.version || '' };
 }
 
+// Server rule (forced update): the website has no update feed, so the server names the version that
+// must be installed. Blocks with a download-from-website screen; any failure blocks nothing.
+async function checkServerVersionPolicy() {
+  const result = await checkDesktopVersionPolicy({
+    installed: app.getVersion(),
+    fetcher: (url, init) => net.fetch(url, { ...init, bypassCustomProtocolHandlers: true }),
+  });
+  lastPolicyCheck = Date.now();
+  if (result.status === 'required') {
+    if (requiredUpdate?.status !== 'manual' || requiredUpdate.version !== result.version || requiredUpdate.message !== result.message) {
+      publishRequiredUpdate({ version: result.version, status: 'manual', platform: process.platform, message: result.message, percent: 0, releaseNotes: null });
+    }
+    return { status: 'available', version: result.version, url: OFFICIAL_DOWNLOAD_URL, currentVersion: app.getVersion() };
+  }
+  if (result.status === 'current' && requiredUpdate?.status === 'manual') clearRequiredUpdate();
+  return null;
+}
+let lastPolicyCheck = 0;
+
 async function checkForUpdates() {
   if (!app.isPackaged) return { status: 'development' };
   if (requiredUpdate && ['downloading', 'ready'].includes(requiredUpdate.status)) {
@@ -410,6 +545,8 @@ async function checkForUpdates() {
   if (updateCheckPromise) return updateCheckPromise;
   updateCheckPromise = (async () => {
     try {
+      const policy = await checkServerVersionPolicy();
+      if (policy) return policy;
       if (['darwin', 'win32'].includes(process.platform)) return await checkDesktopForUpdate();
       return { status: 'unavailable' };
     } catch (error) {
@@ -435,10 +572,14 @@ async function checkForUpdates() {
 }
 
 function scheduleUpdateChecks() {
-  if (!app.isPackaged || process.platform === 'linux' || updateChecksScheduled) return;
+  if (!app.isPackaged || updateChecksScheduled) return;
   updateChecksScheduled = true;
   void checkForUpdates();
   setInterval(() => { void checkForUpdates(); }, UPDATE_INTERVAL_MS).unref();
+  // Like iOS returning to the foreground: re-check the server rule when Covey is brought back.
+  app.on('browser-window-focus', () => {
+    if (Date.now() - lastPolicyCheck > 10 * 60 * 1000) void checkForUpdates();
+  });
 }
 
 ipcMain.handle('updates:check', async event => {
@@ -499,6 +640,8 @@ function installApplicationMenu(language = app.getLocale()) {
 
 ipcMain.on('app:language', (_event, language) => {
   notificationLanguage = normalizeNativeLanguage(language);
+  taskNotifier.setLanguage(notificationLanguage);
+  quickAccess.setLanguage(notificationLanguage);
   installApplicationMenu(notificationLanguage);
 });
 app.setAboutPanelOptions({ applicationName: 'Covey', applicationVersion: app.getVersion() });
@@ -507,6 +650,7 @@ async function createWindow() {
   await initializeUIUpdates();
   await uiController?.bootstrap();
   notificationLanguage = normalizeNativeLanguage(app.getLocale());
+  taskNotifier.setLanguage(notificationLanguage);
   installApplicationMenu(notificationLanguage);
   scheduleUpdateChecks();
   setDesktopAccessBlocked('account', '正在验证 Covey 账户');
@@ -650,19 +794,30 @@ async function createWindow() {
     }
     return enc; // 降级明文（无密钥环）
   }
-  function setSecure(key, val) {
-    activeAuthCommit=null;authCommitFence++;
-    if (key === 'token' && val == null) {
-      disconnectCodex();
-      desktopPlugins?.stopMcp();
-    }
+  function storeSecure(key, val) {
     const obj = readAuthStore();
     if (val == null) delete obj[key];
     else if (safeStorage.isEncryptionAvailable()) obj[key] = safeStorage.encryptString(val).toString('base64');
     else obj[key] = val;
     writeAuthStore(obj);
-    if (key === 'token') void refreshAccountAccess();
   }
+  function setSecure(key, val) {
+    activeAuthCommit=null;authCommitFence++;
+    if (key === 'token' && val == null) desktopPlugins?.stopMcp();
+    storeSecure(key, val);
+    if (key === 'token') {
+      // Signing out locks the ChatGPT connection for this account; it does not delete it.
+      codexAccount.tokenChanged(val ?? null);
+      void refreshAccountAccess();
+    }
+  }
+  // Which Covey account a sign-in token belongs to, so a restart restores its ChatGPT
+  // connection before /auth/me answers. Holds a digest of the token, never the token.
+  codexAccount ??= createCodexAccountLink({
+    setOwner: value => setCodexOwner(value),
+    readCache: () => { const value = getSecure('codexOwner'); return value ? JSON.parse(value) : null; },
+    writeCache: value => storeSecure('codexOwner', value ? JSON.stringify(value) : null),
+  });
   let pendingAccountCheck = null;
   function refreshAccountAccess() {
     const token = getSecure('token');
@@ -682,17 +837,35 @@ async function createWindow() {
       });
       if (token !== getSecure('token')) return { status: 'stale' };
       if (response.status === 401 && response.headers.get('content-type')?.includes('application/json')) {
+        codexAccount.unverified(token);
         setDesktopAccessBlocked('account', '登录已过期'); return { status: 'expired' };
       }
-      if (!response.ok) return { status: 'unavailable' };
+      if (!response.ok) { codexAccount.unverified(token); return { status: 'unavailable' }; }
       const account = await response.json();
       if (token !== getSecure('token')) return { status: 'stale' };
-      if (typeof account?.email !== 'string') return { status: 'unavailable' };
+      if (typeof account?.email !== 'string') { codexAccount.unverified(token); return { status: 'unavailable' }; }
+      const owner = codexOwnerFor(coveyService.origin, account.id);
+      if (owner) codexAccount.verified(token, owner); else codexAccount.unverified(token);
       setDesktopAccessBlocked('account', account.banned ? account.banReason || '账户已被封禁' : '');
       return { status: account.banned ? 'banned' : 'ok' };
-    } catch { return { status: 'unavailable' }; /* 断网不覆盖已确认的限制状态。 */ }
+    } catch { codexAccount.unverified(token); return { status: 'unavailable' }; /* 断网不覆盖已确认的限制状态。 */ }
   }
   windowIpc.handle('account:refresh', refreshAccountAccess);
+  // Chat-history sync talks to the account service with the signed-in token; the sync key and the
+  // device key are kept with safeStorage like the token. Without OS encryption they stay readable
+  // only to this user account's files (mode 0600).
+  configureHistorySync?.({
+    account: (path, init = {}) => {
+      const token = getSecure('token');
+      if (!token) return Promise.reject(Object.assign(new Error('请先登录 Covey'), { code: 'signed_out' }));
+      return net.fetch(coveyService.origin + path, { ...init, redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(30000), headers: { ...init.headers, authorization: `Bearer ${token}` } });
+    },
+    ...(safeStorage.isEncryptionAvailable() ? {
+      protect: text => 'safe:' + safeStorage.encryptString(text).toString('base64'),
+      unprotect: text => text.startsWith('safe:') ? safeStorage.decryptString(Buffer.from(text.slice(5), 'base64')) : text,
+    } : {}),
+  });
+  codexAccount.tokenChanged(getSecure('token'));
   void refreshAccountAccess();
   const KEYS = ['token', 'email', 'username'];
   for (const k of KEYS) {
@@ -737,7 +910,7 @@ async function createWindow() {
     // is ordered before or after this persistence linearization point, never mid-profile.
     writeAuthStore(record);
     activeAuthCommit=null;authCommitFence++;
-    if(token!==expectedToken)void refreshAccountAccess();
+    if(token!==expectedToken){codexAccount.tokenChanged(token);void refreshAccountAccess();}
     return true;
   });
 
@@ -895,7 +1068,9 @@ async function createWindow() {
 
   // Register cleanup before loading: the user may close the window mid-load.
   const createdWindow = win;
+  win.on('focus', () => taskNotifier.windowFocused());
   win.on('closed', () => {
+    taskNotifier.setVisibleSession(null);
     uiController?.close();
     windowIpc.dispose();
     nativeTheme.removeListener('updated', updateNativeBackground);
@@ -1033,13 +1208,14 @@ if (gotLock) {
       import(pathToFileURL(join(coreRoot, 'src', 'tools', 'mcp-http.js')).href),
       import(pathToFileURL(join(coreRoot, 'src', 'tools', 'mcp-workshop.js')).href),
     ]);
-    ({ startASAPIServer, setDesktopAccessBlocked, acquireUIUpdateLock, accessBlockReason: desktopAccessBlockReason } = asapi);
+    ({ startASAPIServer, setDesktopAccessBlocked, acquireUIUpdateLock, configureHistorySync, accessBlockReason: desktopAccessBlockReason } = asapi);
+    asapi.onRunAttention?.(notice => taskNotifier.handle(notice));
     ({ DesktopPluginError } = pluginRuntime);
     desktopPlugins = pluginRuntime.createDesktopPluginRegistry({ fetcher: (url, init) => net.fetch(url, init) });
     desktopMcpWorkshop = mcpWorkshop;
     mcpHttp.setMcpHttpFetcher((url, init) => net.fetch(url, { ...init, credentials: 'omit', bypassCustomProtocolHandlers: true }));
     ({ clearBrowserDriver, setBrowserDriver } = browser);
-    ({ disconnectCodex } = codex);
+    ({ setCodexOwner } = codex);
     ({ voiceStatus, transcribeSamples } = voice);
     // OAuth secrets never cross the renderer bridge. Without OS encryption they stay in memory.
     if (safeStorage.isEncryptionAvailable() && safeStorage.getSelectedStorageBackend?.() !== 'basic_text') {
@@ -1060,11 +1236,15 @@ if (gotLock) {
       ...init, credentials: 'omit', bypassCustomProtocolHandlers: true,
     }));
     desktopStarted = true;
+    quickAccess.setLanguage(normalizeNativeLanguage(app.getLocale()));
+    quickAccess.start();
     return ensureWindow();
   }).catch(error => {
     console.error('[startup]', error);
     app.quit();
   });
-  app.on('window-all-closed', () => process.platform !== 'darwin' && app.quit());
+  // 开着托盘图标时（Windows / Linux）关窗口不退出，从托盘或快捷键再打开。
+  app.on('window-all-closed', () => process.platform !== 'darwin' && !quickAccess.keepsRunningWithoutWindows() && app.quit());
+  app.on('will-quit', () => quickAccess.stop());
   app.on('activate', () => { if (desktopStarted && !win) void ensureWindow().catch(error => console.error('[window]', error)); });
 }

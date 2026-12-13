@@ -31,8 +31,10 @@ import {
 	ToolStateIcon,
 } from './tool-renderers/_shared';
 import { ChangedFilesCard } from './tool-renderers/ChangedFilesCard';
+import { resultMedia, ToolResultMedia } from './tool-renderers/ToolResultMedia';
 import type { TFunction, ToolCallWithResult } from './tool-renderers/types';
 import type { SkillView } from '@/api';
+import { ReadAloudButton, ReplyFeedbackButtons } from '@/components/chat/ReplyActions';
 import {WebPreviewCard} from '@/components/chat/WebPreviewCard';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import {
@@ -529,6 +531,7 @@ function AssistantTaskProcess({ message, blocks, finished }: {
 				<BubbleContent><ASBlock block={block} /></BubbleContent>
 			</Bubble>)}
 		</CollapsibleContent>
+		{!open && <ToolResultMedia blocks={groupMedia(blocks.flatMap((block) => block.type === 'tool_call_group' ? block.calls : []))} />}
 	</Collapsible>;
 }
 
@@ -543,6 +546,8 @@ interface MessageBubbleProps {
 	showThinking?: boolean;
 	/** 是否渲染发送时间；与操作栏一起悬停／聚焦显示。 */
 	showTimestamp?: boolean;
+	/** The user turn this reply answers; sent with feedback so a rating has context. */
+	question?: string;
 	onUserConfirm: (
 		toolCallBlock: ToolCallBlock,
 		confirm: boolean,
@@ -573,6 +578,7 @@ function ASMessageBubbleComponent({
 	skillLibrary,
 	showThinking = false,
 	showTimestamp = false,
+	question = '',
 }: MessageBubbleProps) {
 	const isUser = message.role === 'user';
 	const { t } = useTranslation();
@@ -654,6 +660,17 @@ function ASMessageBubbleComponent({
 		.filter((b): b is TextBlock => b.type === 'text')
 		.map((b) => b.text)
 		.join('\n\n');
+	// A finished task can stop on a tool call with no closing text. Its
+	// progress notes are then the only prose, so copy, read-aloud and
+	// feedback fall back to them instead of disappearing.
+	const replyText = plainText || (isUser ? '' : processBlocks
+		.filter((b): b is TextBlock => b.type === 'text')
+		.map((b) => b.text)
+		.join('\n\n'));
+	// Any finished, non-error reply can be rated, including one that is only
+	// tool output or images.
+	const rateable = !isUser && replyFinished && message.finished_reason !== ReplyFinishedReason.ERROR &&
+		message.content.length > 0;
 
 	const timestamp = showTimestamp && (isUser || replyFinished) ? (
 		<span className="message-timestamp pointer-events-none" data-visibility="hover">
@@ -773,10 +790,14 @@ function ASMessageBubbleComponent({
 							</div>
 						)}
 						{/* 流式中的半截回复不可复制；旧会话只存 finished_at 时仍要显示。 */}
-						{replyFinished && (plainText || deleteAction) && (
+						{replyFinished && (replyText || deleteAction || rateable) && (
 							<span className="message-actions" data-visibility="hover" dir="ltr" onPointerDown={event=>event.stopPropagation()}>
 								{deleteAction}
-								{plainText && <CopyButton text={plainText} />}
+								{replyText && <CopyButton text={replyText} />}
+								{replyText && <ReadAloudButton id={message.id} text={replyText} />}
+								{rateable && (
+									<ReplyFeedbackButtons messageId={message.id} answer={replyText} question={question} model="covey-desktop" />
+								)}
 							</span>
 						)}
 					</MessageFooter>
@@ -984,9 +1005,26 @@ export function ASBlock({ block, ...props }: ASBlockProps) {
 			);
 		}
 		case 'tool_call_group': {
-			const { title, insertions, deletions } = summarizeToolGroup(block.calls, t);
-			return (
-				<Collapsible defaultOpen={false} data-tool-call-group data-tool-count={block.calls.length}>
+			return <ToolCallGroup calls={block.calls} />;
+		}
+
+		default:
+			return null;
+	}
+}
+
+/** Images from tool results, shown on whichever row is visible while the details stay folded. */
+function groupMedia(calls: ToolCallWithResult[]) {
+	return calls.flatMap((pair) => resultMedia(pair.result));
+}
+
+function ToolCallGroup({ calls }: { calls: ToolCallWithResult[] }) {
+	const { t } = useTranslation();
+	const [open, setOpen] = useState(false);
+	const { title, insertions, deletions } = summarizeToolGroup(calls, t);
+	const media = open ? [] : groupMedia(calls);
+	return (
+				<Collapsible open={open} onOpenChange={setOpen} data-tool-call-group data-tool-count={calls.length}>
 					<CollapsibleTrigger asChild>
 						{/* 折叠行是运行中唯一可见的东西，所以它必须自己说明状态：
 						    有工具在跑就转圈（ToolStateIcon 收到 undefined 时就是 spinner），
@@ -994,19 +1032,15 @@ export function ASBlock({ block, ...props }: ASBlockProps) {
 						    转圈，又把整行文字刷成透明，只剩一个箭头，看起来就是个空位。 */}
 						<button type="button" className="group flex min-h-8 w-full items-center gap-2 text-left text-sm text-muted-foreground hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
 							<span>{title}</span>
-							<ToolStateIcon state={groupToolState(block.calls)} />
+							<ToolStateIcon state={groupToolState(calls)} />
 							<ChevronRight className="size-3 shrink-0 transition-transform group-data-[state=open]:rotate-90" />
 							<DiffStats insertions={insertions} deletions={deletions} />
 						</button>
 					</CollapsibleTrigger>
 					<CollapsibleContent className="flex w-full min-w-0 flex-col gap-y-1 ps-3 pt-1 text-sm text-muted-foreground" data-tool-call-details>
-						{block.calls.map((pair) => renderToolCall(pair, t))}
+						{calls.map((pair) => renderToolCall(pair, t))}
 					</CollapsibleContent>
+					{media.length > 0 && <ToolResultMedia blocks={media} />}
 				</Collapsible>
-			);
-		}
-
-		default:
-			return null;
-	}
+	);
 }

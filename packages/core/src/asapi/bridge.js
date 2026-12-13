@@ -17,7 +17,7 @@ import { runAgent } from '../agent.js';
 import { loadConfig, saveConfig, TORA_DIR } from '../config.js';
 import { CODEX_CREDENTIAL_ID, CODEX_PROVIDER, resolveCodexModel, refreshCodexCatalog, assertCodexConnection } from '../codex-auth.js';
 import { createSessionPermissionReader, getCredential, loadSessionRecord, saveForkSnapshot, saveSessionRecord } from './store.js';
-import { E, userMsg, assistantMsgShell, askingToolCall, inputToText } from './protocol.js';
+import { E, userMsg, assistantMsgShell, askingToolCall, inputToText, toolImageBlock } from './protocol.js';
 import { isUserRequest } from '../context.js';
 import { recoverVerification } from './resume-verification.js';
 import {sessionForView,sessionHistoryKind,sessionModelSource} from '../session-mode.js';
@@ -30,6 +30,7 @@ import { generateTitle, placeholderTitle } from '../title.js';
 import { distillAfterRun } from './memory-distill.js';
 import { appendSessionEvent, markInterruptedReply, recoverInterruptedToolCalls } from './session-events.js';
 import { sessionToolOutputs } from './tool-outputs.js';
+import { emitRunAttention } from './run-attention.js';
 import { realpathAllowMissing, redact } from '../security.js';
 
 /** 每个会话一个 bus：running 时含事件缓冲与订阅者 */
@@ -39,6 +40,7 @@ function getBus(sessionId) {
   let bus = buses.get(sessionId);
   if (!bus) {
     bus = {
+      sessionId, agentId: null,
       running: false, replyId: null, events: [], subs: new Set(), ac: null,
       streamId: randomUUID(), sequence: 0,
       lastReplyEnd: null,
@@ -64,7 +66,8 @@ function push(bus, event, retain = true) {
   if (retain) bus.events.push(frame);
   for (const send of bus.subs) {
     try { send(frame); } catch { /* 订阅者已断开 */ }
-  }
+  }  // 完成/失败/需要处理 → 桌面系统通知（只传事件类型和 id）。
+  emitRunAttention(bus.sessionId, bus.agentId, event);
 }
 
 function journal(session, type, data) {
@@ -104,6 +107,20 @@ export function updateRunningPermissionMode(sessionId, state) {
       worker_session_id: rec.entry.worker_session_id, reply_id: rec.entry.reply_id,
     }));
   }
+}
+
+/**
+ * Keeps a running task's in-memory record in step with a pin or folder change saved by
+ * PATCH, so the snapshot written when the reply finishes does not undo it.
+ */
+export function updateRunningPin(sessionId, pinnedAt, { folderId } = {}) {
+  const session = buses.get(sessionId)?.activeSession;
+  if (!session?.config) return;
+  // pinnedAt === undefined: leave the pin alone (only the folder changed).
+  if (pinnedAt) session.config.pinned_at = pinnedAt;
+  else if (pinnedAt === null) delete session.config.pinned_at;
+  if (folderId) session.config.folder_id = folderId;
+  else if (folderId === null) delete session.config.folder_id;
 }
 
 // ---------- 子代理 HITL / team 通知（供 tools/team.js 使用） ----------
@@ -315,6 +332,7 @@ export function startChatRun(sessionId, agent, payload, options) {
   if (bus.running) return { error: '会话正在运行中，请稍候或先中止' };
   const session = loadSessionRecord(sessionId);
   if (!session) return { error: '会话不存在' };
+  bus.agentId = agent?.id || session.agent_id || bus.agentId;
   if (session.__journal_readonly) return { error: session.__journal_readonly.message };
   try{sessionForView(session,typeof payload==='object'?payload?.viewMode:undefined);}catch(error){return {error:error.message};}
   let resumeUser = null;
@@ -813,6 +831,12 @@ async function _runImpl(sessionId, session, cfg, bus, replyId, replyBlocks, desk
           push(bus, E.toolResultStart(replyId, e.id, e.name));
           for (let i = 0; i < text.length; i += CHUNK) {
             push(bus, E.toolResultTextDelta(replyId, e.id, text.slice(i, i + CHUNK)));
+          }
+          // Screenshots and other images the tool returned: kept in history and shown under the row.
+          const image = e.image ? toolImageBlock(e.image.data_url, ts()) : null;
+          if (image) {
+            block.output.push(image);
+            push(bus, E.toolResultDataDelta(replyId, e.id, image.id, image.source.media_type, image.source.data));
           }
           push(bus, E.toolResultEnd(replyId, e.id, block.state, liveMetadata));
           saveProgress({ includeInternal: !desktopHarness, saveSnapshot: !desktopHarness });

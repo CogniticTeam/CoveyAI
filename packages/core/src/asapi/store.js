@@ -12,6 +12,7 @@ import { LEGACY_AGENT_NAME, PREVIOUS_AGENT_NAME } from '../legacy-migration.js';
 // 对不上（用户从 UI 存 "bash"，agent 里问的是 "Bash"）。builtin.js 不反向
 // 依赖 asapi，不存在循环引用。
 import { canonicalToolName } from '../tools/builtin.js';
+import { matchSnippet, normalizeSearchText, searchTerms } from '../search-text.js';
 
 export const ASAPI_DIR = join(TORA_DIR, 'asapi');
 const AGENTS_PATH = join(ASAPI_DIR, 'agents.json');
@@ -556,7 +557,7 @@ export function createSessionPermissionReader(id) {
   };
 }
 
-export function saveSessionRecord(record) {
+export function saveSessionRecord(record, { touch = true } = {}) {
   assertWritableSession(record.id, record);
   try {
     replayJournal(record);
@@ -571,7 +572,8 @@ export function saveSessionRecord(record) {
     else record.__journal_v2_offset = 0;
     console.warn(`[store] 会话 ${record.id} 事件日志损坏，已隔离为 ${basename(backup)}: ${error?.message || error}`);
   }
-  record.updated_at = now();
+  // Metadata-only edits (pinning) must not move a conversation in the recency order.
+  if (touch || !record.updated_at) record.updated_at = now();
   writeJson(sessionPath(record.id), record);
   return record;
 }
@@ -588,47 +590,168 @@ export function deleteSession(id) {
   return true;
 }
 
+// ---------- 对话文件夹 ----------
+//
+// 文件夹定义存 ~/.tora/asapi/session-folders.json；对话属于哪个文件夹记在
+// 会话记录的 config.folder_id（与置顶 pinned_at 同理，是元数据，不算活动）。
+// 删除文件夹只清掉对话上的 folder_id，不删对话。旧数据没有这两样，等同于
+// “没有文件夹、对话都不在文件夹里”。
+
+const FOLDERS_PATH = join(ASAPI_DIR, 'session-folders.json');
+export const FOLDER_NAME_MAX = 40;
+
+export function listSessionFolders() {
+  const data = readJson(FOLDERS_PATH, { folders: [] });
+  return Array.isArray(data?.folders)
+    ? data.folders.filter((f) => f && typeof f.id === 'string' && typeof f.name === 'string')
+    : [];
+}
+
+function saveSessionFolders(folders) { writeJson(FOLDERS_PATH, { version: 1, folders }); }
+
+/** Trimmed folder name, or an error message. */
+function checkFolderName(name, folders, exceptId) {
+  const clean = typeof name === 'string' ? name.replace(/\s+/g, ' ').trim() : '';
+  if (!clean) return { error: '文件夹名称不能为空' };
+  if ([...clean].length > FOLDER_NAME_MAX) return { error: `文件夹名称最多 ${FOLDER_NAME_MAX} 个字` };
+  const key = clean.normalize('NFKC').toLowerCase();
+  if (folders.some((f) => f.id !== exceptId && f.name.normalize('NFKC').toLowerCase() === key)) return { error: '已有同名文件夹', conflict: true };
+  return { name: clean };
+}
+
+export function createSessionFolder(name) {
+  const folders = listSessionFolders();
+  const checked = checkFolderName(name, folders);
+  if (checked.error) return checked;
+  const folder = { id: `fld_${uid().replace(/-/g, '').slice(0, 16)}`, name: checked.name, created_at: now() };
+  saveSessionFolders([...folders, folder]);
+  return { folder };
+}
+
+export function renameSessionFolder(id, name) {
+  const folders = listSessionFolders();
+  const index = folders.findIndex((f) => f.id === id);
+  if (index < 0) return null;
+  const checked = checkFolderName(name, folders, id);
+  if (checked.error) return checked;
+  folders[index] = { ...folders[index], name: checked.name, updated_at: now() };
+  saveSessionFolders(folders);
+  return { folder: folders[index] };
+}
+
+/** Deletes the folder; its conversations stay and simply leave it. Returns how many were moved out. */
+export function deleteSessionFolder(id, { onCleared } = {}) {
+  const folders = listSessionFolders();
+  if (!folders.some((f) => f.id === id)) return null;
+  saveSessionFolders(folders.filter((f) => f.id !== id));
+  let cleared = 0;
+  for (const record of listSessionRecords()) {
+    if (record.config?.folder_id !== id) continue;
+    delete record.config.folder_id;
+    try { saveSessionRecord(record, { touch: false }); cleared += 1; onCleared?.(record.id); }
+    catch (error) { console.warn(`[store] 清除会话 ${record.id} 的文件夹失败: ${error?.message || error}`); }
+  }
+  return { cleared };
+}
+
+export function sessionFolderExists(id) { return listSessionFolders().some((f) => f.id === id); }
+
 // ---------- 会话检索 / 分支 / 导出 ----------
 //
 // 会话原本是 ~/.tora/asapi/sessions/*.json 平铺文件：没有索引、不能搜索、
 // 不能从某一轮 fork 重来。这里补上最小可用的三件事（零依赖，直接扫目录；
 // 单个用户几十~几百个会话的量级下，扫描比维护索引更省事也更不容易不一致）。
 
-const displayTextOf = (record) =>
-  (record.display || [])
-    .map((m) => (Array.isArray(m.content)
-      ? m.content.filter((b) => b.type === 'text').map((b) => b.text).join(' ')
-      : String(m.content ?? '')))
-    .join('\n');
+// 全文搜索用内存索引：每个会话缓存一份「标题 + 每条可见消息」的规范化文本，
+// 以会话文件和事件日志的 mtime/size 作为签名，变了才重读。这样搜索只需
+// readdir + stat，几千个会话也不必每次解析全部 JSON。索引不落盘、不会与
+// 会话文件不一致；进程重启后第一次搜索时重建。
+const searchIndex = new Map();
+
+const messageTextOf = (message) => (Array.isArray(message.content)
+  ? message.content.filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n')
+  : String(message.content ?? ''));
+
+function sessionFileSignature(id) {
+  const parts = [];
+  for (const path of [sessionPath(id), sessionEventPath(id, 1), sessionEventPath(id, JOURNAL_VERSION)]) {
+    try { const st = statSync(path); parts.push(`${st.mtimeMs}:${st.size}`); } catch { parts.push('-'); }
+  }
+  return parts.join('|');
+}
+
+function indexedSession(id) {
+  const signature = sessionFileSignature(id);
+  const cached = searchIndex.get(id);
+  if (cached?.signature === signature) return cached;
+  const rec = loadSessionRecord(id);
+  if (!rec) { searchIndex.delete(id); return null; }
+  const messages = (rec.display || [])
+    .filter((m) => m && (m.role === 'user' || m.role === 'assistant'))
+    .map((m) => { const text = messageTextOf(m); return { id: m.id, text, norm: normalizeSearchText(text) }; })
+    .filter((m) => m.text.trim());
+  const entry = {
+    signature,
+    id: rec.id,
+    agent_id: rec.agent_id,
+    name: rec.config?.name || '',
+    nameNorm: normalizeSearchText(rec.config?.name || ''),
+    updated_at: rec.updated_at,
+    message_count: (rec.display || []).length,
+    messages,
+  };
+  searchIndex.set(id, entry);
+  return entry;
+}
+
+/** 测试用：清空内存索引。 */
+export function resetSessionSearchIndex() { searchIndex.clear(); }
 
 /**
- * 全文搜索会话。
- * @param {string} q 关键词（不区分大小写；多个词按 AND 匹配）
+ * 全文搜索会话标题和可见消息（规则见 ../search-text.js：NFKC、大小写、空白折叠，
+ * 多个词按 AND；中日文无需空格）。每个会话返回一处命中：
+ * message_id 是包含最多关键词的最新一条消息，snippet 取自它。
+ * @param {string} q
  * @param {{agent_id?:string, limit?:number}} [opts]
  */
 export function searchSessions(q, { agent_id, limit = 50 } = {}) {
-  const terms = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
+  const terms = searchTerms(q);
   if (!terms.length) return [];
+  const ids = existsSync(SESSIONS_DIR)
+    ? readdirSync(SESSIONS_DIR).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -'.json'.length))
+    : [];
+  const live = new Set(ids);
+  for (const id of searchIndex.keys()) if (!live.has(id)) searchIndex.delete(id);
   const out = [];
-  for (const rec of listSessionRecords()) {
-    if (agent_id && rec.agent_id !== agent_id) continue;
-    const hay = `${rec.config?.name || ''}\n${displayTextOf(rec)}`.toLowerCase();
-    if (!terms.every((t) => hay.includes(t))) continue;
-    // 摘一段命中上下文，方便前端直接展示
-    const text = displayTextOf(rec);
-    const first = terms[0];
-    const at = text.toLowerCase().indexOf(first);
+  for (const id of ids) {
+    const entry = indexedSession(id);
+    if (!entry || (agent_id && entry.agent_id !== agent_id)) continue;
+    const covered = new Set(terms.filter((t) => entry.nameNorm.includes(t)));
+    let best = null;
+    let bestScore = 0;
+    let matchCount = 0;
+    for (let i = entry.messages.length - 1; i >= 0; i--) {
+      const message = entry.messages[i];
+      const found = terms.filter((t) => message.norm.includes(t));
+      if (!found.length) continue;
+      matchCount += 1;
+      for (const t of found) covered.add(t);
+      if (found.length > bestScore) { best = message; bestScore = found.length; }
+    }
+    if (covered.size < terms.length) continue;
     out.push({
-      id: rec.id,
-      agent_id: rec.agent_id,
-      name: rec.config?.name || '(未命名)',
-      updated_at: rec.updated_at,
-      message_count: (rec.display || []).length,
-      snippet: at >= 0 ? text.slice(Math.max(0, at - 40), at + 120).replace(/\s+/g, ' ') : ''
+      id: entry.id,
+      agent_id: entry.agent_id,
+      name: entry.name || '(未命名)',
+      updated_at: entry.updated_at,
+      message_count: entry.message_count,
+      message_id: best?.id ?? null,
+      match_count: matchCount,
+      title_match: terms.some((t) => entry.nameNorm.includes(t)),
+      snippet: best ? matchSnippet(best.text, terms) : '',
     });
-    if (out.length >= limit) break;
   }
-  return out.sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1));
+  return out.sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1)).slice(0, limit);
 }
 
 /**

@@ -13,12 +13,13 @@
     "serve": "node packages/core/src/asapi/server.js",
     "serve:simple": "node packages/core/src/server.js",
     "start": "npm run start -w packages/desktop",
-    "test": "node --test packages/cli/test/cli.test.mjs packages/cli/test/config-wizard.test.mjs packages/core/test/api-protocols.test.mjs packages/core/test/api-protocol-persistence.test.mjs packages/core/test/model-transport.test.mjs packages/core/test/legacy-migration.js packages/core/test/shell-protocol.js packages/core/test/harness-improvements.test.mjs packages/core/test/desktop-harness.test.mjs packages/core/test/repomap.test.mjs packages/core/test/shared-work-history.test.mjs packages/core/test/harness-mcp.test.mjs packages/core/test/desktop-plugins.test.mjs packages/core/test/desktop-integrations.test.mjs packages/core/test/desktop-discovery.test.mjs packages/core/test/reasoning-capabilities.test.mjs packages/core/test/agent-roles.test.mjs packages/core/test/superagent.test.mjs scripts/test-brand-migration.mjs scripts/test-multilingual.mjs && node packages/core/test/run.js && node packages/core/test/asapi.js",
+    "test": "node --test packages/cli/test/cli.test.mjs packages/cli/test/config-wizard.test.mjs packages/core/test/api-protocols.test.mjs packages/core/test/api-protocol-persistence.test.mjs packages/core/test/model-transport.test.mjs packages/core/test/legacy-migration.js packages/core/test/shell-protocol.js packages/core/test/harness-improvements.test.mjs packages/core/test/desktop-harness.test.mjs packages/core/test/repomap.test.mjs packages/core/test/shared-work-history.test.mjs packages/core/test/harness-mcp.test.mjs packages/core/test/desktop-plugins.test.mjs packages/core/test/desktop-integrations.test.mjs packages/core/test/desktop-discovery.test.mjs packages/core/test/reasoning-capabilities.test.mjs packages/core/test/agent-roles.test.mjs packages/core/test/superagent.test.mjs packages/core/test/session-pins.test.mjs packages/core/test/run-attention.test.mjs packages/desktop/test/task-notifications.test.mjs packages/desktop/test/permissions.test.mjs scripts/test-brand-migration.mjs scripts/test-multilingual.mjs scripts/test-session-pins.mjs scripts/test-notification-sounds.mjs scripts/test-task-notifications-ui.mjs scripts/test-permissions-logic.mjs scripts/test-conversation-export.mjs packages/core/test/session-search.test.mjs packages/core/test/session-folders.test.mjs packages/desktop/test/quick-access.test.mjs packages/desktop/test/notification-policy.test.mjs && node packages/core/test/run.js && node packages/core/test/asapi.js",
     "lint": "npm run lint --prefix packages/desktop/frontend",
     "test:review": "node --test packages/core/test/review-regressions.test.mjs packages/auth-worker/test/review-regressions.test.mjs scripts/test-review-frontend.mjs scripts/test-review-window.mjs",
-    "test:codex": "node --test packages/core/test/codex-subscription.test.mjs",
-    "test:codex:ui": "node scripts/test-codex-subscription-ui.mjs",
+    "test:codex": "node --test packages/core/test/codex-subscription.test.mjs packages/desktop/test/codex-account.test.mjs",
+    "test:codex:ui": "node scripts/test-codex-subscription-ui.mjs && node scripts/test-codex-persistence-ui.mjs",
     "test:ui": "node scripts/test-ui-headless.mjs",
+    "test:ui:reply-actions": "node scripts/test-reply-actions-ui.mjs",
     "test:ui:critical": "node scripts/test-task-process-ui.mjs && node scripts/test-composer-ui.mjs && node scripts/test-language-dialog-ui.mjs && node scripts/test-multilingual-ui.mjs",
     "test:bundle": "node scripts/check-frontend-bundle.mjs",
     "verify:public-source": "node scripts/test-public-source-boundary.mjs",
@@ -28,7 +29,14 @@
     "test:desktop-security": "node scripts/test-desktop-security.mjs",
     "eval:baseline": "node scripts/eval-work-execution.mjs --check-fixtures && node --test scripts/eval-suite/runner.test.mjs",
     "verify:mac-release": "node scripts/verify-mac-release.mjs",
-    "test:tochat": "node --test packages/auth-worker/test/quota-resets.test.mjs packages/auth-worker/test/subscriptions.test.mjs packages/auth-worker/test/tochat.test.mjs packages/auth-worker/test/tochat-responses.test.mjs packages/auth-worker/test/tochat-title.test.mjs packages/core/test/tocode-builtin.test.mjs && node packages/core/test/tochat-mode.js && node scripts/test-application-modes-i18n.mjs"
+    "test:tochat": "node --test packages/auth-worker/test/quota-resets.test.mjs packages/auth-worker/test/subscriptions.test.mjs packages/auth-worker/test/tochat.test.mjs packages/auth-worker/test/tochat-responses.test.mjs packages/auth-worker/test/tochat-title.test.mjs packages/core/test/tocode-builtin.test.mjs && node packages/core/test/tochat-mode.js && node scripts/test-application-modes-i18n.mjs",
+    "test:ui:pins": "node scripts/test-session-pins-ui.mjs",
+    "test:ui:permissions": "node scripts/test-permissions-ui.mjs",
+    "test:ui:export": "node scripts/test-conversation-export-ui.mjs",
+    "test:ui:find": "node scripts/test-find-search-ui.mjs",
+    "test:ui:quick-access": "node scripts/test-quick-access-ui.mjs",
+    "test:ui:alerts": "node scripts/test-alert-settings-ui.mjs",
+    "test:ui:folders": "node scripts/test-session-folders-ui.mjs"
   },
   "engines": {
     "node": ">=18"
@@ -37,6 +45,7 @@
     "playwright-core": "^1.61.1"
   },
   "overrides": {
-    "@electron/get": "5.1.0"
+    "@electron/get": "5.1.0",
+    "tar": "^8.1.8"
   }
 }
