@@ -355,12 +355,11 @@ test('Harness TaskCreate renderer uses current and historical task ids', () => {
 
 test('workspace stage exposes wallpaper without making composer cards transparent', () => {
   const css = readFileSync(new URL('index.css', base), 'utf8');
-  const stageRules = css.match(/(?:\.dark\s+)?\.app-stage\s*\{[^}]*\}/g) || [];
-  assert.ok(stageRules.length > 0);
-  for (const rule of stageRules) {
-    assert.match(rule, /background\s*:\s*transparent\s*;/);
-    assert.doesNotMatch(rule, /box-shadow\s*:|border-radius\s*:/);
-  }
+  // v1.1.3 draws the stage as a card; with a custom wallpaper it turns translucent so the wallpaper shows through.
+  const wallpaperStage = css.match(/html\[data-app-background='custom'\]\s+\.app-stage\s*\{[^}]*\}/g) || [];
+  assert.equal(wallpaperStage.length, 1);
+  assert.match(wallpaperStage[0], /background\s*:\s*color-mix\([^;]*transparent\)\s*;/);
+  assert.match(css, /html\[data-app-background='custom'\]\s+\.app-wallpaper\s*\{[^}]*var\(--app-wallpaper-image\)/);
   const composer = readFileSync(new URL('components/chat/TextInput.tsx', base), 'utf8');
   assert.match(composer, /composer-shell[^'\n]*\bbg-card\b/);
 });
@@ -759,11 +758,11 @@ test('Codex 订阅页在未连接和已连接状态下都使用全宽模型布�
  }
 });
 
-test('添加模型移除 Coding Plan 入口，仅表单展开设置区两侧宽度', async () => {
+test('添加模型移除 Coding Plan 入口，设置区与模型表单均为全宽', async () => {
  const calls=[];
  const h=harness({
   '@/utils/authStore':{getToken:()=> 'fixture'},
-  '@/utils/modelSync':{cloudFetch:async path=>{calls.push(path);return Response.json({models:[]});},syncLocalModelMirror:async()=>{}},
+  '@/utils/modelSync':{cloudFetch:async path=>{calls.push(path);return Response.json({models:[]});},syncLocalModelMirror:async()=>{},rememberModelProtocol(){},localModelProtocol:async()=>null},
   '@/api/codex':{CODEX_PROVIDER:'codex_subscription',codexApi:{status:async()=>({models:[]})}},
   '@/lib/query-client':{queryClient:{invalidateQueries:async()=>{}}},
  });
@@ -779,7 +778,9 @@ test('添加模型移除 Coding Plan 入口，仅表单展开设置区两侧宽�
  const form=render();
  assert.equal(form.props['data-model-form'],true);
  assert.ok(find(form,node=>node.type==='input'&&node.props.type==='password'));
- assert.match(readFileSync(new URL('components/dialog/SettingsDialog.tsx',base),'utf8'),/max-w-4xl[^"\n]*has-\[\[data-model-form\]\]:max-w-none/);
+ // v1.1.3 lays every settings page out at full width, so the form no longer needs its own widening rule.
+ const settingsSource=readFileSync(new URL('components/dialog/SettingsDialog.tsx',base),'utf8');
+ assert.match(settingsSource,/className="settings-content w-full\b/);assert.doesNotMatch(settingsSource,/settings-content[^"\n]*max-w-/);
  assert.ok(!calls.some(path=>path.includes('/plans')));
  h.dispose();
 });
@@ -788,7 +789,7 @@ test('Desktop 模型表单选择并提交 OpenAI Responses，Google 默认原生
  const writes=[];
  const h=harness({
   '@/utils/authStore':{getToken:()=> 'fixture'},
-  '@/utils/modelSync':{cloudFetch:async(path,init)=>{writes.push({path,body:init?.body?JSON.parse(init.body):null});return Response.json({models:[]});},syncLocalModelMirror:async()=>{}},
+  '@/utils/modelSync':{cloudFetch:async(path,init)=>{writes.push({path,body:init?.body?JSON.parse(init.body):null});return Response.json({models:[]});},syncLocalModelMirror:async()=>{},rememberModelProtocol(){},localModelProtocol:async()=>null},
   '@/api/codex':{CODEX_PROVIDER:'codex_subscription',codexApi:{status:async()=>({models:[]})}},
   '@/lib/query-client':{queryClient:{invalidateQueries:async()=>{}}},
  });
@@ -827,6 +828,7 @@ test('模型设置不应用切换账号后或卸载后迟到的响应',async()=>
 test('发送在 streaming 渲染之前失败也能清除思考占位',async()=>{
  const accepted=deferred();const h=harness({
   '@/hooks/useSkills':{useSkills:()=>({skills:[]})},'./SlashCommandMenu':{commandsToSlashItems:()=>[],fromLibrary:()=>[]},
+  '@/utils/authStore':{getUsername:()=>'fixture',getEmail:()=>null},'@/hooks/useChatWidth':{CHAT_WIDTH_MAX:1200,useChatWidth:()=>({width:760})},
   './useChatAutoScroll':{useChatAutoScroll:()=>({resume(){}})},'@agentscope-ai/agentscope/message':{getContentBlocks:()=>[]},
   '@agentscope-ai/agentscope/event':{ReplyFinishedReason:{EXCEED_MAX_ITERS:'exceed'}},
  });
@@ -944,9 +946,9 @@ test('locked official models have no subscription column and reject selection ca
 test('设置入口与现有板块一致，旧主题页入口回退到通用',()=>{
  const h=harness();const {normalizeSettingsSection,SETTINGS_SECTIONS}=h.load('lib/openSettings.ts');
  assert.ok(SETTINGS_SECTIONS.includes('developer'));
- for(const value of ['theme',null,'',42,{}])assert.equal(normalizeSettingsSection(value),'general');
- assert.equal(normalizeSettingsSection('quota'),'general');
- for(const value of ['model','agent','usage','developer'])assert.equal(normalizeSettingsSection(value),value);
+ // The theme page and the Agent Role section were removed; old links land on General.
+ for(const value of ['theme','agent',null,'',42,{}])assert.equal(normalizeSettingsSection(value),'general');
+ for(const value of ['model','quota','subscription','usage','developer'])assert.equal(normalizeSettingsSection(value),value);
  h.dispose();
 });
 
@@ -1451,6 +1453,7 @@ test('思考等待状态属于 AI：首事件前独立占位，空回复承接�
  const h=harness({
   '@/hooks/useSkills':{useSkills:()=>({skills:[]})},
   './SlashCommandMenu':{commandsToSlashItems:()=>[],fromLibrary:()=>[]},
+  '@/utils/authStore':{getUsername:()=>'fixture',getEmail:()=>null},'@/hooks/useChatWidth':{CHAT_WIDTH_MAX:1200,useChatWidth:()=>({width:760})},
   './useChatAutoScroll':{useChatAutoScroll:()=>({})},
   '@agentscope-ai/agentscope/message':{getContentBlocks:()=>[]},
   '@agentscope-ai/agentscope/event':{ReplyFinishedReason:{EXCEED_MAX_ITERS:'exceed'}},
