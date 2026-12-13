@@ -34,59 +34,59 @@ try {
   await page.goto(`http://127.0.0.1:${server.address().port}/`, { waitUntil: 'domcontentloaded' });
   const card = page.locator('.tora-auth-form');
   await card.locator('[data-auth-step="entry"]').waitFor({state:'visible'});
-  await page.getByRole('button', { name: '语言' }).click();
-  const dialog = page.getByRole('dialog', { name: zhLocale.languageDialog.title, exact: true });
-  await dialog.waitFor({ state: 'visible' });
-  assert.equal(await dialog.evaluate(element=>getComputedStyle(element).getPropertyValue('-webkit-app-region')), 'no-drag', 'Portal 内容必须排除登录页的原生拖拽区域');
-  assert.equal(await page.locator('[data-slot=dialog-overlay]').evaluate(element=>getComputedStyle(element).getPropertyValue('-webkit-app-region')), 'no-drag', '遮罩必须能接收鼠标操作');
-  await dialog.getByRole('button', {name:zhLocale.languageDialog.close,exact:true}).click();
-  await dialog.waitFor({state:'hidden'});
-  assert.equal(await card.locator('[data-auth-step="entry"]').isVisible(),true,'叉号关闭后返回登录页');
-  await page.getByRole('button',{name:'语言',exact:true}).click();
-  await dialog.waitFor({state:'visible'});
-  const search = dialog.getByRole('searchbox', { name: '搜索语言' });
+  // v1.1.3: the login page's language control is a searchable popover (no modal dialog, no close button).
+  const trigger = page.getByRole('button', { name: zhLocale.languageDialog.title, exact: true });
+  const popover = page.locator('[data-slot="popover-content"]');
+  const options = page.getByRole('listbox', { name: zhLocale.languageDialog.title, exact: true }).getByRole('option');
+  await trigger.click();
+  await popover.waitFor({ state: 'visible' });
+  assert.equal(await popover.evaluate(element=>getComputedStyle(element).getPropertyValue('-webkit-app-region')), 'no-drag', 'Portal 内容必须排除登录页的原生拖拽区域');
+  await page.keyboard.press('Escape');
+  await popover.waitFor({state:'hidden'});
+  assert.equal(await card.locator('[data-auth-step="entry"]').isVisible(),true,'关闭后返回登录页');
+  await trigger.click();
+  const search = popover.getByRole('searchbox', { name: zhLocale.languageDialog.search });
   await search.waitFor({ state: 'visible' });
-  // Compare settled layout, not the dialog's initial scale-in animation.
-  await dialog.evaluate(async element => {
+  await popover.evaluate(async element => {
     await document.fonts.ready;
     await Promise.all(element.getAnimations({ subtree: true }).filter(animation => animation.effect?.getComputedTiming().iterations !== Infinity).map(animation => animation.finished.catch(() => {})));
   });
-  const dialogBounds = await dialog.boundingBox();
+  const popoverBounds = await popover.boundingBox();
   await search.fill('traditional');
-  assert.equal(await dialog.getByRole('button', { name: /繁體中文/ }).count(), 2);
-  assert.equal(await dialog.getByRole('button', { name: /简体中文/ }).count(), 0);
+  assert.equal(await options.filter({ hasText: /繁體中文/ }).count(), 2);
+  assert.equal(await options.filter({ hasText: /简体中文/ }).count(), 0);
   await search.fill('繁體');
-  assert.equal(await dialog.getByRole('button', { name: /繁體中文/ }).count(), 2, '繁简中文名称都应可搜索');
+  assert.equal(await options.filter({ hasText: /繁體中文/ }).count(), 2, '繁简中文名称都应可搜索');
   await search.fill('hong kong');
-  await dialog.locator('button[lang="zh-TW"]').waitFor({ state: 'detached' });
-  assert.equal(await dialog.getByRole('button', { name: /繁體中文.*中國香港/ }).count(), 1);
-  assert.equal(await dialog.locator('button[aria-pressed]').count(), 1);
+  await popover.locator('[lang="zh-TW"]').waitFor({ state: 'detached' });
+  assert.equal(await options.count(), 1);
+  assert.equal(await options.filter({ hasText: /繁體中文.*中國香港/ }).count(), 1);
   await search.fill('not-a-language');
-  assert.equal(await dialog.getByRole('status').getByText('没有匹配的语言').isVisible(), true);
-  const filteredBounds = await dialog.boundingBox();
-  assert.ok(Math.abs(filteredBounds.width - dialogBounds.width) < 1, '搜索结果变化应保持共享选择器宽度');
-  assert.ok(Math.abs(filteredBounds.y + filteredBounds.height / 2 - dialogBounds.y - dialogBounds.height / 2) < 1, '自适应高度的选择器应保持垂直居中');
+  assert.equal(await popover.getByRole('status').getByText(zhLocale.languageDialog.noResults).isVisible(), true);
+  const filteredBounds = await popover.boundingBox();
+  assert.ok(Math.abs(filteredBounds.width - popoverBounds.width) < 1, '搜索结果变化应保持选择器宽度');
+  assert.ok(Math.abs(filteredBounds.x - popoverBounds.x) < 1, '搜索结果变化不应让选择器左右移动');
   await search.fill('');
-  assert.equal(await dialog.locator('button[aria-pressed]').count(), 5);
+  assert.equal(await options.count(), 6, '跟随系统加五种界面语言');
   await page.screenshot({ path: join(tmpdir(), 'tora-language-search-login.png') });
 
   const cardBounds = await card.boundingBox();
   await page.waitForTimeout(300);
   const cardAfter = await card.boundingBox();
   assert.ok(Math.abs(cardBounds.x - cardAfter.x) < 1 && Math.abs(cardBounds.y - cardAfter.y) < 1,
-    '打开语言弹窗后登录卡片不应移动');
+    '打开语言选择后登录卡片不应移动');
   await search.fill('english');
-  await dialog.getByRole('button', { name: 'English (US)', exact: true }).click();
-  await dialog.waitFor({ state: 'hidden' });
+  await options.filter({ hasText: 'English (US)' }).click();
+  await popover.waitFor({ state: 'hidden' });
   assert.equal(await page.evaluate(() => localStorage.getItem('tora_language_preference')), 'en-US');
   assert.equal(await card.locator('[data-auth-step="entry"]').isVisible(), true);
   await page.setViewportSize({ width: 390, height: 760 });
-  await page.getByRole('button', { name: 'Language' }).click();
-  await page.getByRole('dialog', { name: enLocale.languageDialog.title, exact:true }).waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: enLocale.languageDialog.title, exact: true }).click();
+  await page.getByRole('listbox', { name: enLocale.languageDialog.title, exact: true }).waitFor({ state: 'visible' });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true,
-    '窄窗口下语言弹窗不能造成横向溢出');
+    '窄窗口下语言选择不能造成横向溢出');
   assert.deepEqual(errors, [], `页面脚本错误：${errors.join(' | ')}`);
-  console.log('语言搜索、多语名称、无结果、弹窗稳定与窄窗口布局：通过');
+  console.log('语言搜索、多语名称、无结果、选择器稳定与窄窗口布局：通过');
 } finally {
   await browser.close();
   server.closeAllConnections?.();
