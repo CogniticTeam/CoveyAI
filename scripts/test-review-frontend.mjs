@@ -503,12 +503,12 @@ test('同一轮中被进度文字拆开的工具汇总一次，保留结果、�
   assert.equal(groupToolState([{call:call('e','Read'),result:result('e','denied')}]),'interrupted');
 });
 
-test('首发建会话后路由与侧栏选择对应会话，Covey Code/Covey Chat 新建入口均取消高亮', async () => {
+test('首发建会话后路由与侧栏选择对应会话，新建入口取消高亮', async () => {
   const f = messagesFixture();
   const sending = f.render().send([{type:'text',text:'新任务'}]);
   f.creating.resolve({session_id:'new-session'}); await sending; await tick();
   assert.deepEqual(f.navigations,['new-session']); f.h.dispose();
-  for (const mode of ['chat','tochat']) {
+  for (const mode of ['chat']) {
     let pathname = '/' + mode + '/agent';
     const mocks = {
       'date-fns':{format:()=> '2026-10-03'},
@@ -521,7 +521,7 @@ test('首发建会话后路由与侧栏选择对应会话，Covey Code/Covey Cha
       '@/hooks/useSessions':{useSessions:()=>({sessions:[{session:{id:'new-session',title:'新任务会话',updated_at:'2026-10-03',origin:{type:'user'},config:{application_mode:mode==='tochat'?'tochat':'tocode'}}}],refetch(){},update(){},remove(){}})},
       '@/lib/projectNaming':{projectKey:()=>null},
     };
-    const h = harness(mocks);
+    const h = harness(mocks,{navigator:{platform:'MacIntel'}});
     const {AppSidebar} = h.load('components/layout/AppSidebar.tsx');
     assert.equal(find(h.render(()=>AppSidebar()),node=>node.props?.['data-testid']==='new-conversation').props.isActive,true);
     pathname += '/new-session';
@@ -539,7 +539,6 @@ test('新任务同步进入空白页；从旧会话、空白页和其它页面�
     ['/chat/agent', '', '/chat/agent'],
     ['/schedule', '', '/chat?new=1'],
     ['/chat', '', '/chat?new=1'],
-    ['/tochat/agent/old-session', '?task=work', '/tochat/agent?task=work'],
   ]) {
     const navigations = []; let creates = 0;
     const h = harness({
@@ -549,7 +548,8 @@ test('新任务同步进入空白页；从旧会话、空白页和其它页面�
       '@/utils/authStore':{getUsername:()=> 'fixture',getEmail:()=>'',getToken:()=>''},
       '@/utils/modelSync':{cloudFetch:async()=>Response.json({})},
       '@/api':{agentApi:{list:async()=>({agents:[{id:'agent'}]})},sessionApi:{create:async()=>{creates++;return {session_id:'unwanted-empty-session'};}}},
-    },{localStorage:{getItem:key=>({chat_last_agent:'agent',chat_last_session:'old-session'})[key]??null}});
+      '@/hooks/useSessions':{useSessions:()=>({sessions:[]})},
+    },{navigator:{platform:'MacIntel'},localStorage:{getItem:key=>({chat_last_agent:'agent',chat_last_session:'old-session'})[key]??null}});
     const {AppSidebar} = h.load('components/layout/AppSidebar.tsx');
     const tree = h.render(()=>AppSidebar());
     find(tree,node=>node.props?.['data-testid']==='new-conversation').props.onClick();
@@ -966,15 +966,16 @@ test('recorded diff renders without a Git error or a misleading refresh action',
  assert.equal(find(tree,node=>node.type==='PanelEmpty'),null);assert.equal(find(tree,node=>node.type==='Button'),null);h.dispose();
 });
 
-test('sidebar flattens Code/work histories and isolates Covey Chat chat, retaining session identity',()=>{
+test('sidebar flattens Code/work histories under /chat and leaves out Covey Chat chat rows, retaining session identity',()=>{
  const rows=[['chat-only','tochat','chat','2026-10-10T04:00:00Z'],['work-only','tochat','work','2026-10-10T03:00:00Z'],['code-only','tocode','work','2026-10-10T02:00:00Z'],['legacy',undefined,undefined,'2026-10-10T01:00:00Z']].map(([id,application_mode,task_mode,updated_at])=>({session:{id,updated_at,created_at:updated_at,origin:{type:'user'},config:{name:id,application_mode,task_mode,cwd:id==='code-only'?'/project':null}}}));
- for(const [pathname,search,expected] of [['/chat/agent/code-only','',['work-only','code-only','legacy']],['/tochat/agent/work-only','?task=work',['work-only','code-only','legacy']],['/tochat/agent/chat-only','?task=chat',['chat-only']]]){
+ // Covey Chat is gone: every history opens under /chat, and chat-only Covey Chat rows are not listed.
+ for(const [pathname,search,expected] of [['/chat/agent/code-only','',['work-only','code-only','legacy']]]){
   const nav=[],h=harness({'date-fns':{format:()=>''},'react-router-dom':{useLocation:()=>({pathname,search}),useNavigate:()=>url=>nav.push(url)},'@/hooks/useAgents':{useAgents:()=>({agents:[{id:'agent',data:{name:'Covey'}}]})},'@/hooks/useSessions':{useSessions:()=>({sessions:rows,refetch(){},update(){},remove(){}})}});
   const{SessionListSection}=h.load('components/layout/SessionListSection.tsx'),tree=h.render(()=>SessionListSection());
   const buttons=[];function collect(node){if(!node)return;if(Array.isArray(node)){node.forEach(collect);return;}if(typeof node!=='object')return;if(node.type==='SidebarMenuButton')buttons.push(node);collect(node.props?.children);}collect(tree);
   assert.deepEqual(buttons.map(node=>find(node,child=>child.type==='span')?.props.children),expected);
   assert.equal(find(tree,node=>node.type==='SidebarGroupLabel').props.children,'conversationList.title');assert.equal(find(tree,node=>node.type==='section'&&node.props.className?.includes('group/project')),null);
-  buttons[0].props.onClick();assert.equal(nav[0],pathname.startsWith('/tochat')?`/tochat/agent/${expected[0]}?task=${search.includes('work')?'work':'chat'}`:`/chat/agent/${expected[0]}`);h.dispose();
+  buttons[0].props.onClick();assert.equal(nav[0],`/chat/agent/${expected[0]}`);h.dispose();
  }
 });
 
@@ -1047,8 +1048,8 @@ test('工具调用行和授权标题使用翻译，命令与输出保持原文',
 });
 
 
-test('首发替换 Covey Chat/Covey Code 地址保留聊天实例，普通会话切换仍重新挂载',()=>{
- for(const section of ['tochat','chat']){
+test('首发替换会话地址保留聊天实例，普通会话切换仍重新挂载',()=>{
+ for(const section of ['chat']){
   let pathname=`/${section}/agent`;const fresh=new Set();
   const h=harness({
    'react-router-dom':{useLocation:()=>({pathname}),Outlet:'Outlet'},
