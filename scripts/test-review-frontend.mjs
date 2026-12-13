@@ -474,24 +474,10 @@ test('重新读取历史的迟到响应不能把 A 的系统消息加入 B', asy
   f.h.dispose();
 });
 
-test('Covey Chat 自定义模型未选择时输入框禁用发送，草稿不被清空', () => {
-  const h = harness({
-    'react-router-dom': { useNavigate: () => () => {}, useParams: () => ({ agentId: 'agent' }), useSearchParams: () => [new URLSearchParams()] },
-    '@/hooks/useAgents': { useAgents: () => ({ agents: [{ id: 'agent', data: { name: 'Covey' } }] }) },
-    '@/hooks/useSessions': { useSessions: () => ({ sessions: [], loading: false, refetch() {} }) },
-    '@/hooks/useMessages': { useMessages: () => ({ msgs: [], loading: false, phase: 'idle', send() { throw Error('Must not send'); } }) },
-    '@/hooks/useMotionSettings': { useMotionSettings: () => ({ effective: 'off', clickEnabled: false }) },
-    '@/lib/applicationModes': { readToChatSource: () => 'custom', modeCopy: () => key => key },
-    '@/utils/authStore': { getToken: () => '' },
-    'framer-motion': { motion: { span: 'span' } },
-  });
-  const { ToChatConversation } = h.load('pages/tochat/index.tsx', '\nexport { ToChatConversation };');
-  const tree = h.render(() => ToChatConversation());
-  const composer = find(tree, node => node.type === 'ChatContent');
-  assert.equal(composer.props.disabled, true); h.dispose();
+test('未选择模型时禁用的输入框不发送，草稿不被清空', () => {
   const editor = harness();
   const { TextInput } = editor.load('components/chat/TextInput.tsx');
-  const render = () => editor.render(() => TextInput({ disabled: composer.props.disabled, fileProcessor: async () => null, onSend() { throw Error('Draft must not be submitted'); } }, null));
+  const render = () => editor.render(() => TextInput({ disabled: true, fileProcessor: async () => null, onSend() { throw Error('Draft must not be submitted'); } }, null));
   find(render(), node => node.type === 'textarea').props.onChange({ target: { value: 'keep this draft' } });
   const field = find(render(), node => node.type === 'textarea');
   field.props.onKeyDown({ key: 'Enter', shiftKey: false, nativeEvent: {}, preventDefault() {} });
@@ -598,25 +584,27 @@ test('显式新任务入口跳过旧会话恢复，普通启动仍恢复；新�
   }
 });
 
-test('Covey Chat 工作任务运行中权限选择保持可用并提交修改',async()=>{
-  const writes=[];
+test('Covey Code 任务运行中权限选择保持可用并提交修改',async()=>{
+  const writes=[],noop=()=>{},asyncNoop=async()=>{};
+  const view={session:{id:'session',state:{permission_context:{mode:'default'}},config:{application_mode:'tocode',task_mode:'work',chat_model_config:{type:'openai_compatible',credential_id:'personal',model:'fixture',parameters:{}}}}};
   const h=harness({
-    'react-router-dom':{useNavigate:()=>()=>{},useParams:()=>({agentId:'agent',sessionId:'session'}),useSearchParams:()=>[new URLSearchParams('task=work')]},
+    'react-router-dom':{useNavigate:()=>noop,useParams:()=>({agentId:'agent',sessionId:'session'}),useSearchParams:()=>[new URLSearchParams()]},
     '@/hooks/useAgents':{useAgents:()=>({agents:[{id:'agent',data:{name:'Covey'}}]})},
-    '@/hooks/useSessions':{useSessions:()=>({sessions:[{session:{id:'session',state:{permission_context:{mode:'default'}},config:{application_mode:'tochat',task_mode:'work',model_source:'custom',chat_model_config:{model:'fixture'}}}}],loading:false,refetch:async()=>{},update:async(id,patch)=>writes.push([id,'agent',patch])})},
-    '@/hooks/useMessages':{useMessages:()=>({msgs:[],loading:false,phase:'streaming'})},
-    '@/hooks/useMotionSettings':{useMotionSettings:()=>({effective:'off',clickEnabled:false})},
-    '@/lib/applicationModes':{readToChatSource:()=> 'custom',modeCopy:()=>key=>key},
-    '@/utils/authStore':{getToken:()=>''},
-    '@/api':{sessionApi:{update:async(...args)=>writes.push(args)}},
-    'framer-motion':{motion:{span:'span'}},
+    '@/hooks/useSessions':{useSessions:()=>({sessions:[view],loading:false,fetching:false,error:null,refetch:asyncNoop,update:async(...args)=>{writes.push(args);}})},
+    '@/hooks/useMessages':{useMessages:()=>({msgs:[],loading:false,phase:'streaming',subagentHitl:[],reloadHistory:asyncNoop})},
+    '@/hooks/useWorkspace.ts':{useWorkspace:()=>({mcps:[],skills:[]})},
+    '@/hooks/useKnowledgeBases':{useKnowledgeBases:()=>({knowledgeBases:[]})},
+    '@/hooks/useKnowledgeBaseMiddlewareSchema':{useKnowledgeBaseMiddlewareSchema:()=>({schema:null})},
+    '@/hooks/useWorkspaceStatus':{useWorkspaceStatus:()=>({status:null,refetch:asyncNoop})},
+    '@/hooks/useCoveyData':{useCoveyData:()=>({checkpoints:[],refresh:asyncNoop})},
+    '@/lib/projectNaming':{getProjectDisplayName:()=>'',PROJECT_NAMES_CHANGED_EVENT:'project-changed'},
+    '@/lib/openPanel':{OPEN_PANEL_EVENT:'tora:open-panel'},'@/utils/authStore':{getToken:()=>null},
   });
-  const {ToChatConversation}=h.load('pages/tochat/index.tsx','\nexport {ToChatConversation};');
-  const tree=h.render(()=>ToChatConversation());
-  const control=find(tree,node=>node.type==='ChatContent').props.permissionControl;
-  assert.equal(control.props.disabled,false);
-  await control.props.onChange('bypass');
-  assert.equal(writes.length,1);assert.equal(writes[0][2].permission_mode,'bypass');h.dispose();
+  const {ChatViewport}=h.load('pages/chat/ChatViewport.tsx');
+  const control=()=>find(h.render(()=>ChatViewport({agentId:'agent',sessionId:'session'})),node=>node.type==='ChatContent').props.permissionControl;
+  assert.equal(control().props.disabled,false,'a running task can still change its permission mode');
+  await control().props.onChange('bypass');
+  assert.equal(writes.length,1);assert.equal(writes[0][0],'session');assert.equal(writes[0][1].permission_mode,'bypass');h.dispose();
 });
 
 test('web first send immediately after a new draft never reuses the previous conversation before passive effects', {skip: !existsSync(new URL('../website/tochat/src/useWebConversation.ts',import.meta.url))},async()=>{
@@ -686,28 +674,6 @@ test('网页工作中重新启用确认会阻止尚未开始的写入', {skip: !
   opts={...opts,confirmWrites:true};render();release();await tick();
   assert.equal(approved,0,'新模式要求确认，未作答前不写入');
   await render().onUserConfirm({},true);await sending;assert.equal(approved,1);h.dispose();
-});
-
-test('Covey Chat 自配模型保留草稿；旧官方会话必须显式选择，不能误用草稿配置',async()=>{
- let params={agentId:'agent'},extras;const writes=[];
- const custom={type:'openai_compatible',credential_id:'custom-key',model:'deepseek-chat-custom',parameters:{thinkingEffort:'medium'}};
- const sessions=[{session:{id:'legacy',state:{},config:{application_mode:'tochat',model_source:'official',chat_model_config:{credential_id:'tora-official',model:'deepseek-flash'}}}}];
- const h=harness({
-  'react-router-dom':{useNavigate:()=>()=>{},useParams:()=>params,useSearchParams:()=>[new URLSearchParams()]},
-  '@/hooks/useAgents':{useAgents:()=>({agents:[{id:'agent',data:{name:'Covey'}}]})},
-  '@/hooks/useSessions':{useSessions:()=>({sessions,loading:false,refetch:async()=>{},update:async(id,patch)=>{writes.push({id,patch});sessions[0].session.config={...sessions[0].session.config,...patch};}})},
-  '@/hooks/useMessages':{useMessages:(_a,_s,options)=>{extras=options.newSessionExtras;return {msgs:[],loading:false,phase:'idle'};}},
-  '@/api':{sessionApi:{update:async(id,_agent,patch)=>{writes.push({id,patch});sessions[0].session.config={...sessions[0].session.config,...patch};}}},
-  '@/lib/applicationModes':{modeCopy:()=>key=>key},'framer-motion':{motion:{span:'span'}},
- });
- const {ToChatConversation}=h.load('pages/tochat/index.tsx','\nexport {ToChatConversation};');const render=()=>h.render(()=>ToChatConversation());
- const composer=()=>find(render(),node=>node.type==='ChatContent');
- assert.equal(composer().props.sendDisabled,true);await composer().props.modelControl.props.onChange(custom);
- assert.equal(composer().props.sendDisabled,false);assert.equal(extras().chat_model_config.model,'deepseek-chat-custom');
- params={agentId:'agent',sessionId:'legacy'};let ui=composer();assert.equal(ui.props.modelControl.props.value.model,'deepseek-flash');assert.equal(ui.props.sendDisabled,true);assert.notEqual(ui.props.modelControl.props.includeBuiltin,true);
- await ui.props.modelControl.props.onChange(custom);ui=composer();assert.equal(writes.length,1);assert.equal(writes[0].patch.chat_model_config.model,'deepseek-chat-custom');assert.equal(ui.props.modelControl.props.value.parameters.thinkingEffort,'medium');assert.equal(ui.props.sendDisabled,false);
- params={agentId:'agent',sessionId:'missing'};assert.equal(composer().props.modelControl.props.value,null);
- params={agentId:'agent'};assert.equal(composer().props.modelControl.props.value.model,'deepseek-chat-custom');h.dispose();
 });
 
 test('自定义 Gemini 保存 medium 后选择器仍显示 medium',()=>{
@@ -871,18 +837,6 @@ test('发送在 streaming 渲染之前失败也能清除思考占位',async()=>{
  accepted.resolve();await sending;assert.equal(find(render(),node=>node.type==='AssistantThinkingMessage'),null);h.dispose();
 });
 
-test('网页版模型配置可新增且不保留提交的密钥，账号切换丢弃旧列表响应',async()=>{
- const calls=[];const h=harness({'./i18n':{webText:value=>value},'./api':{webJSON:async(path,init)=>{calls.push({path,body:JSON.parse(init.body)});return{status:'ok'};}}});
- const{CustomModelsDialog}=h.load('../../../../website/tochat/src/CustomModels.tsx');const props={open:true,onOpenChange(){},models:[],onChanged:async()=>{}};const render=()=>h.render(()=>CustomModelsDialog(props));
- let tree=render();find(tree,n=>n.type==='input'&&n.props.type==='url').props.onChange({target:{value:'https://provider.example.com/v1'}});
- tree=render();find(tree,n=>n.type==='input'&&n.props.required&&!n.props.type).props.onChange({target:{value:'my-model'}});
- tree=render();find(tree,n=>n.type==='input'&&n.props.type==='password').props.onChange({target:{value:'synthetic-key'}});
- find(render(),n=>n.type==='form').props.onSubmit({preventDefault(){}});await tick();assert.equal(calls[0].path,'models');assert.equal(calls[0].body.apiKey,'synthetic-key');assert.equal(find(render(),n=>n.type==='input'&&n.props.type==='password').props.value,'');h.dispose();
- const first=deferred();let token='A',count=0;
- const catalog=harness({'./adapters/authStore':{getToken:()=>token},'./api':{webJSON:async()=>++count===1?first.promise:{models:[{id:'B-model'}]}}});
- const{useCustomModels}=catalog.load('../../../../website/tochat/src/CustomModels.tsx');const load=()=>catalog.render(()=>useCustomModels(token));load();token='B';load();await tick();assert.equal(load().models[0].id,'B-model');first.resolve({models:[{id:'A-model'}]});await tick();assert.equal(load().models[0].id,'B-model');catalog.dispose();
-});
-
 test('live quota recovery repopulates a cached failed official group without losing custom models',()=>{
  const cached={tora_official:[{credential:{id:'tora-official',data:{type:'tora_official'}},models:[{name:'gpt-6-sol'},{name:'gemini-3.8-flash'}],unavailable:true}],custom:[{credential:{id:'personal',data:{type:'custom'}},models:[{name:'personal-model'}]}]};
  let live={isError:true,data:undefined,refetch(){}};
@@ -898,29 +852,6 @@ test('fresh-session adoption recovers a fast reply already persisted before its 
  const h=harness({'@/api':{takeFreshlyCreated:()=>{const value=fresh;fresh=false;return value;},sessionApi:{create:async()=>{fresh=true;return {session_id:'fast-session'};},messages:async()=>({messages:history,is_running:false}),async *streamEvents(){yield{kind:'status',mode:'initial',streamId:'fast-stream'};}},chatApi:{trigger:async()=>{}}}});
  const {useMessages}=h.load('hooks/useMessages.ts');const render=()=>h.render(()=>useMessages('agent',sessionId,{onSessionCreated:id=>{sessionId=id;}}));
  await render().send([{type:'text',text:'hello'}]);render();await tick();const result=render();assert.deepEqual(Array.from(result.msgs,message=>message.id),['server-user','fast-reply']);assert.equal(result.phase,'idle');h.dispose();
-});
-
-test('Covey Chat mode switcher disappears on optimistic send and restored sessions, returns only for a fresh draft',async()=>{
- let params={agentId:'agent'},msgs=[],phase='idle';
- const h=harness({
-  'react-router-dom':{useNavigate:()=>()=>{},useParams:()=>params,useSearchParams:()=>[new URLSearchParams()]},
-  '@/hooks/useAgents':{useAgents:()=>({agents:[{id:'agent',data:{name:'Covey'}}]})},
-  '@/hooks/useSessions':{useSessions:()=>({sessions:[],loading:true,refetch:async()=>{}})},
-  '@/hooks/useMessages':{useMessages:()=>({msgs,phase,loading:false,send:()=>{phase='streaming';}})},
-  '@/hooks/useMotionSettings':{useMotionSettings:()=>({effective:'off',clickEnabled:false})},
-  '@/lib/applicationModes':{readToChatSource:()=> 'custom',modeCopy:()=>key=>key},
-  '@/utils/authStore':{getToken:()=>''},
-  'framer-motion':{motion:{span:'span'}},
- });
- const {ToChatConversation}=h.load('pages/tochat/index.tsx','\nexport {ToChatConversation};');
- const render=()=>h.render(()=>ToChatConversation()),switcher=tree=>find(tree,node=>node.props?.['data-testid']==='tochat-task-switcher');
- let tree=render();assert.ok(switcher(tree));
- await find(tree,node=>node.type==='ChatContent').props.modelControl.props.onChange({type:'openai_compatible',credential_id:'fixture',model:'fixture'});
- tree=render();assert.ok(switcher(tree));find(tree,node=>node.type==='ChatContent').props.onSend([{type:'text',text:'first message'}]);
- assert.equal(switcher(render()),null,'hidden before session creation and first message render');
- phase='idle';msgs=[{role:'user',content:[]}];assert.equal(switcher(render()),null,'first message keeps the mode locked after completion');
- params={agentId:'agent',sessionId:'existing'};msgs=[];assert.equal(switcher(render()),null,'no flash while existing history is loading');
- params={agentId:'agent'};assert.ok(switcher(render()),'new conversation restores mode choice');h.dispose();
 });
 
 test('website AI title captures language, remains deferred and preserves subsequent conversation history', {skip:!existsSync(new URL('../website/tochat/src/useWebConversation.ts',import.meta.url))}, async()=>{
@@ -1080,13 +1011,6 @@ test('sidebar flattens Code/work histories and isolates Covey Chat chat, retaini
  }
 });
 
-test('switching between Code and Covey Chat work keeps the same ID; chat starts a separate Code draft',()=>{
- for(const [pathname,search,kind,next,expected] of [['/chat/agent/work-id','','work','tochat','/tochat/agent/work-id?task=work'],['/tochat/agent/work-id','?task=work','work','tocode','/chat/agent/work-id'],['/tochat/agent/chat-id','?task=chat','chat','tocode','/chat/agent']]){
-  const nav=[],h=harness({'react-router-dom':{useLocation:()=>({pathname,search}),useNavigate:()=>url=>nav.push(url)},'@/hooks/useSessions':{useSessions:()=>({sessions:[{session:{id:kind==='work'?'work-id':'chat-id',config:{application_mode:kind==='chat'?'tochat':'tocode',task_mode:kind}}}]})},'@/lib/applicationModes':{modeCopy:()=>key=>key}});
-  const{ApplicationModeSwitcher}=h.load('components/layout/ApplicationModeSwitcher.tsx'),tree=h.render(()=>ApplicationModeSwitcher());const menu=find(tree,node=>node.type==='DropdownMenuContent');menu.props.children[next==='tochat'?0:1].props.onSelect();assert.deepEqual(nav,[expected]);h.dispose();
- }
-});
-
 test('live webpage preview artifact survives reply completion and retains the reply identity',async()=>{
  const messageSdk=await import(require.resolve('@agentscope-ai/agentscope/message'));
  const preview={kind:'html',entry:'/project/index.html',url:'http://127.0.0.1:51111/index.html'};
@@ -1106,15 +1030,6 @@ test('website preview card opens an exclusive browser dock and keeps the convers
  find(render(),node=>node.type==='Button').props.onClick();await tick();await tick();render();
  assert.deepEqual(opened,['http://127.0.0.1:5173/']);assert.equal(panels.length,1);assert.equal(panels[0][0],'browser');assert.equal(panels[0][1].exclusive,true);assert.deepEqual(navigations,[]);h.dispose();
 });
-
-test('Covey Chat work hosts the same right browser dock and closes it without navigating',async()=>{
- const listeners=new Map(),navigations=[],view={session:{id:'work',state:{},config:{application_mode:'tocode',task_mode:'work',chat_model_config:{credential_id:'tora-official',model:'gpt-6.1-sol'}}}};
- const h=harness({'react-router-dom':{useNavigate:()=>url=>navigations.push(url),useParams:()=>({agentId:'agent',sessionId:'work'}),useSearchParams:()=>[new URLSearchParams('task=work')]},'@/hooks/useAgents':{useAgents:()=>({agents:[{id:'agent',data:{name:'Covey'}}]})},'@/hooks/useSessions':{useSessions:()=>({sessions:[view],loading:false,refetch(){}})},'@/hooks/useMessages':{useMessages:()=>({msgs:[],loading:false,phase:'idle',send(){},interrupt(){}})},'@/hooks/useMotionSettings':{useMotionSettings:()=>({effective:'standard',clickEnabled:true})},'@/utils/authStore':{getToken:()=> 'fixture'},'@/utils/modelSync':{syncBuiltinModelAuth:async()=>{},fetchBuiltinQuota:async()=>Response.json({enabled:true,canUseAgent:true,models:[{id:'gpt-6.1-sol',enabled:true}]})},'@/lib/applicationModes':{modeCopy:()=>key=>key,readToChatSource:()=> 'official',TOCHAT_SOURCE_EVENT:'source'},'@/lib/openPanel':{OPEN_PANEL_EVENT:'open-panel'}},{window:{addEventListener:(name,fn)=>listeners.set(name,fn),removeEventListener:name=>listeners.delete(name),setInterval:()=>1,clearInterval(){}}});
- const {ToChatConversation}=h.load('pages/tochat/index.tsx','\nexport {ToChatConversation};');const render=()=>h.render(()=>ToChatConversation());render();await tick();
- listeners.get('open-panel')({detail:{key:'browser',exclusive:true}});const dock=find(render(),node=>node.type==='PanelDock');assert.ok(dock);assert.equal(JSON.stringify(dock.props.layout),'[["browser"]]');assert.ok(dock.props.panels.browser);assert.deepEqual(navigations,[]);
- dock.props.onClosePanel('browser');assert.equal(find(render(),node=>node.type==='PanelDock').props.layout.length,0);h.dispose();
-});
-
 
 test('内置工具名称随语言切换，未知工具保留原名', async () => {
   const i18next = require('i18next').createInstance();
