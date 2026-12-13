@@ -17,6 +17,7 @@ import { normalizeNativeLanguage, nativeText } from './native-i18n.js';
 import { createAccountMessageNotification } from './message-notifications.js';
 import { desktopStorageName } from './brand-compat.js';
 import { createWindowIpc } from './window-ipc.js';
+import { codexOwnerFor, createCodexAccountLink } from './codex-account.js';
 import { createReleaseNotesService, releasePage, releaseVersion } from './release-notes.js';
 
 import { approveCoveyRegion, DEFAULT_TORA_SERVICE, detectCoveyCountry } from './regional-service.js';
@@ -112,7 +113,7 @@ let coveyService;
 let desktopStarted = false;
 let startASAPIServer, setDesktopAccessBlocked, acquireUIUpdateLock, configureHistorySync;
 let desktopPlugins, desktopMcpWorkshop, desktopAccessBlockReason, DesktopPluginError;
-let clearBrowserDriver, setBrowserDriver, disconnectCodex;
+let clearBrowserDriver, setBrowserDriver, setCodexOwner, codexAccount;
 let voiceStatus, transcribeSamples;
 
 let win = null;
@@ -676,19 +677,30 @@ async function createWindow() {
     }
     return enc; // 降级明文（无密钥环）
   }
-  function setSecure(key, val) {
-    activeAuthCommit=null;authCommitFence++;
-    if (key === 'token' && val == null) {
-      disconnectCodex();
-      desktopPlugins?.stopMcp();
-    }
+  function storeSecure(key, val) {
     const obj = readAuthStore();
     if (val == null) delete obj[key];
     else if (safeStorage.isEncryptionAvailable()) obj[key] = safeStorage.encryptString(val).toString('base64');
     else obj[key] = val;
     writeAuthStore(obj);
-    if (key === 'token') void refreshAccountAccess();
   }
+  function setSecure(key, val) {
+    activeAuthCommit=null;authCommitFence++;
+    if (key === 'token' && val == null) desktopPlugins?.stopMcp();
+    storeSecure(key, val);
+    if (key === 'token') {
+      // Signing out locks the ChatGPT connection for this account; it does not delete it.
+      codexAccount.tokenChanged(val ?? null);
+      void refreshAccountAccess();
+    }
+  }
+  // Which Covey account a sign-in token belongs to, so a restart restores its ChatGPT
+  // connection before /auth/me answers. Holds a digest of the token, never the token.
+  codexAccount ??= createCodexAccountLink({
+    setOwner: value => setCodexOwner(value),
+    readCache: () => { const value = getSecure('codexOwner'); return value ? JSON.parse(value) : null; },
+    writeCache: value => storeSecure('codexOwner', value ? JSON.stringify(value) : null),
+  });
   let pendingAccountCheck = null;
   function refreshAccountAccess() {
     const token = getSecure('token');
@@ -708,15 +720,18 @@ async function createWindow() {
       });
       if (token !== getSecure('token')) return { status: 'stale' };
       if (response.status === 401 && response.headers.get('content-type')?.includes('application/json')) {
+        codexAccount.unverified(token);
         setDesktopAccessBlocked('account', '登录已过期'); return { status: 'expired' };
       }
-      if (!response.ok) return { status: 'unavailable' };
+      if (!response.ok) { codexAccount.unverified(token); return { status: 'unavailable' }; }
       const account = await response.json();
       if (token !== getSecure('token')) return { status: 'stale' };
-      if (typeof account?.email !== 'string') return { status: 'unavailable' };
+      if (typeof account?.email !== 'string') { codexAccount.unverified(token); return { status: 'unavailable' }; }
+      const owner = codexOwnerFor(coveyService.origin, account.id);
+      if (owner) codexAccount.verified(token, owner); else codexAccount.unverified(token);
       setDesktopAccessBlocked('account', account.banned ? account.banReason || '账户已被封禁' : '');
       return { status: account.banned ? 'banned' : 'ok' };
-    } catch { return { status: 'unavailable' }; /* 断网不覆盖已确认的限制状态。 */ }
+    } catch { codexAccount.unverified(token); return { status: 'unavailable' }; /* 断网不覆盖已确认的限制状态。 */ }
   }
   windowIpc.handle('account:refresh', refreshAccountAccess);
   // Chat-history sync talks to the account service with the signed-in token; the sync key and the
@@ -733,6 +748,7 @@ async function createWindow() {
       unprotect: text => text.startsWith('safe:') ? safeStorage.decryptString(Buffer.from(text.slice(5), 'base64')) : text,
     } : {}),
   });
+  codexAccount.tokenChanged(getSecure('token'));
   void refreshAccountAccess();
   const KEYS = ['token', 'email', 'username'];
   for (const k of KEYS) {
@@ -777,7 +793,7 @@ async function createWindow() {
     // is ordered before or after this persistence linearization point, never mid-profile.
     writeAuthStore(record);
     activeAuthCommit=null;authCommitFence++;
-    if(token!==expectedToken)void refreshAccountAccess();
+    if(token!==expectedToken){codexAccount.tokenChanged(token);void refreshAccountAccess();}
     return true;
   });
 
@@ -1079,7 +1095,7 @@ if (gotLock) {
     desktopMcpWorkshop = mcpWorkshop;
     mcpHttp.setMcpHttpFetcher((url, init) => net.fetch(url, { ...init, credentials: 'omit', bypassCustomProtocolHandlers: true }));
     ({ clearBrowserDriver, setBrowserDriver } = browser);
-    ({ disconnectCodex } = codex);
+    ({ setCodexOwner } = codex);
     ({ voiceStatus, transcribeSamples } = voice);
     // OAuth secrets never cross the renderer bridge. Without OS encryption they stay in memory.
     if (safeStorage.isEncryptionAvailable() && safeStorage.getSelectedStorageBackend?.() !== 'basic_text') {

@@ -96,7 +96,9 @@ export function CodexSubscriptionView({ onBack, onChanged, onDone }: { onBack: (
   async function save() {
     setBusy(true); setError('');
     try {
-      await codexApi.saveModels([...chosen].map(model => ({ model, enabled: true })));
+      // Keep a model that was switched off in the list switched off; only new picks start enabled.
+      const enabled = new Map(status?.models.map(model => [model.model, model.enabled]));
+      await codexApi.saveModels([...chosen].map(model => ({ model, enabled: enabled.get(model) ?? true })));
       if (alive.current) { changed.current(); onDone(); }
     } catch (reason) { if (alive.current) setError(reason instanceof Error ? reason.message : 'CODEX_UPSTREAM_ERROR'); }
     finally { if (alive.current) setBusy(false); }
