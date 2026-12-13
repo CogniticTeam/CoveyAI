@@ -81,26 +81,26 @@ async function main() {
     await page.goto(base + '/', { waitUntil: 'commit', timeout: 10000 });
     // 登录墙属于云端身份服务，不能让本地 UI smoke 依赖真实账号、Turnstile 或网络。
     // 只在这一个浏览器页面把 /auth/me 替换为固定成功响应；生产代码没有任何绕过。
-    await page.route('https://api.cogniticteam.com/auth/me', (route) => route.fulfill({
+    await page.route(url => url.origin + url.pathname === 'https://api.cogniticteam.com/auth/me', (route) => route.fulfill({
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({ id: 'ui-smoke', username: 'ui-smoke' })
     }));
-    await page.route('https://api.cogniticteam.com/billing/subscription', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ subscription: null, windows: [], remainingPercent: 0, canUseAgent: false, plans: [], extraPurchasesEnabled: false }) }));
-await page.route('https://api.cogniticteam.com/tochat/quota', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ enabled: false, models: [], chatRemaining: 150, remainingPercent: 100, canUseAgent: true, subscription: {planId:'plus',name:'Covey Plus',expiresAt:'2099-01-01T00:00:00Z'}, windows: [{key:'fiveHour',remainingPercent:100,resetAt:null}], workDailyRemaining: 1000000, workWeeklyRemaining: 10000000 }) }));
-await page.route('https://api.cogniticteam.com/models', (route) => route.fulfill({
+    await page.route(url => url.origin + url.pathname === 'https://api.cogniticteam.com/billing/subscription', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ subscription: null, windows: [], remainingPercent: 0, canUseAgent: false, plans: [], extraPurchasesEnabled: false }) }));
+await page.route(url => url.origin + url.pathname === 'https://api.cogniticteam.com/tochat/quota', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ enabled: false, models: [], chatRemaining: 150, remainingPercent: 100, canUseAgent: true, subscription: {planId:'plus',name:'Covey Plus',expiresAt:'2099-01-01T00:00:00Z'}, windows: [{key:'fiveHour',remainingPercent:100,resetAt:null}], workDailyRemaining: 1000000, workWeeklyRemaining: 10000000 }) }));
+await page.route(url => url.origin + url.pathname === 'https://api.cogniticteam.com/models', (route) => route.fulfill({
       status: 200,
       contentType: 'application/json',
       // 官方模型下架后，测试环境必须显式提供一条自定义模型；仅对自建临时服务注入。
       body: JSON.stringify({ models: srv ? [{ id: 'ui-smoke-model', provider: 'custom', label: 'UI Smoke', model: 'ui-smoke-model', baseURL: mockModelBase, apiKey: 'ui-smoke-key', enabled: true }] : [] })
     }));
-    await page.route('https://api.cogniticteam.com/polls/config', route => route.fulfill({
+    await page.route(url => url.origin + url.pathname === 'https://api.cogniticteam.com/polls/config', route => route.fulfill({
       status: 200, contentType: 'application/json', body: JSON.stringify({ enabled: true, entryVisible: true }),
     }));
-    await page.route('https://api.cogniticteam.com/account/messages', route => route.fulfill({
+    await page.route(url => url.origin + url.pathname === 'https://api.cogniticteam.com/account/messages', route => route.fulfill({
       status: 200, contentType: 'application/json', body: JSON.stringify({ messages: [], unread: 0, nextOffset: null }),
     }));
-    await page.route('https://api.cogniticteam.com/account/events-ticket', route => route.fulfill({
+    await page.route(url => url.origin + url.pathname === 'https://api.cogniticteam.com/account/events-ticket', route => route.fulfill({
       status: 200, contentType: 'application/json', body: JSON.stringify({ ticket: 'ui-smoke-ticket' }),
     }));
     await page.routeWebSocket('wss://api.cogniticteam.com/account/events*', socket => {
@@ -118,6 +118,11 @@ await page.route('https://api.cogniticteam.com/models', (route) => route.fulfill
     // 账号事件与轮询会持续联网；等待真实 UI 元素，不以 networkidle 判定首屏完成。
     await page.reload({ waitUntil: 'domcontentloaded', timeout: 15000 });
     try {
+      // 新对话不会自动挑模型：输入框在选好模型前隐藏，所以像用户一样先在选择器里选这条自定义模型。
+      if (srv) {
+        await page.locator('#tour-llm-select').click({ timeout: 15000 });
+        await page.locator('[data-slot="popover-content"]').getByRole('button', { name: 'ui-smoke-model', exact: true }).click({ timeout: 5000 });
+      }
       await page.waitForSelector('textarea', { timeout: 15000 });
     } catch (e) {
       await page.screenshot({ path: '/tmp/tora-shot-ui-failure.png' }).catch(() => {});
@@ -166,8 +171,12 @@ await page.route('https://api.cogniticteam.com/models', (route) => route.fulfill
 
     // 3. 当前主任务页的关键可交互入口（不再假设旧版侧栏有 Agent/设置按钮）。
     const pageText = await page.locator('body').innerText();
-    const expectedGreeting = JSON.parse(readFileSync(new URL('../packages/desktop/frontend/src/i18n/locales/en-US.json', import.meta.url), 'utf8')).chat.greeting;
-    const hasTaskShell = pageText.includes(expectedGreeting);
+    // 空白任务页的标题是按时段的问候，有账号名时再接上名字（例如 Good morning, ui-smoke）。
+    const chatCopy = JSON.parse(readFileSync(new URL('../packages/desktop/frontend/src/i18n/locales/en-US.json', import.meta.url), 'utf8')).chat;
+    const greetingText = await page.locator('[data-chat-greeting]').innerText().catch(() => '');
+    const hasTaskShell = ['greetingMorning', 'greetingAfternoon', 'greetingEvening', 'greetingNight']
+      .some((key) => greetingText === chatCopy[key] || greetingText.startsWith(chatCopy[key] + ', '));
+    if (!hasTaskShell) out.push(`问候标题: ${JSON.stringify(greetingText)}`);
     const hasWorkspacePicker = /选择文件夹|Select a folder/i.test(pageText);
     assert.ok(hasTaskShell, '主任务页标题未渲染');
     assert.ok(hasWorkspacePicker, '工作目录选择入口未渲染');
@@ -195,6 +204,8 @@ await page.route('https://api.cogniticteam.com/models', (route) => route.fulfill
     if (srv) {
       const input = page.locator('textarea').first();
       await input.fill('请用 Markdown 回复渲染成功');
+      // 模型列表刷新期间发送按钮会短暂禁用，Enter 也不会发送；等按钮可用再按 Enter。
+      await page.waitForFunction(() => document.querySelector('#tour-send-button')?.disabled === false, null, { timeout: 15000 });
       await input.press('Enter');
       const assistantReply = page.locator('[data-role="assistant"]').filter({ hasText: '渲染成功' }).last();
       await assistantReply.waitFor({ timeout: 15000 });
@@ -204,9 +215,12 @@ await page.route('https://api.cogniticteam.com/models', (route) => route.fulfill
       assert.ok(markdownChunkLoaded, '回复后未加载 Markdown 按需块');
       out.push('流式助手回复与 Markdown 按需渲染: true');
 
-      await page.locator('button:has(svg.lucide-panel-right)').first().click({ timeout: 5000 });
-      assert.equal(await page.getByRole('menuitemcheckbox', { name: /^(Run history|Verifiable delivery|Project impact radar)$/i }).count(), 0, '三个已移除面板不能再出现在菜单中');
-      await page.getByRole('menuitemcheckbox', { name: /Hooks/i }).click({ timeout: 5000 });
+      // 右栏开关先打开浏览器坞，工具面板从坞内的「New tab」菜单添加。
+      await page.getByRole('button', { name: 'Toggle side panels', exact: true }).click({ timeout: 5000 });
+      await page.locator('button[aria-haspopup="menu"][aria-label="New tab"]').click({ timeout: 5000 });
+      await page.getByRole('menuitem').first().waitFor({ timeout: 5000 });
+      assert.equal(await page.getByRole('menuitem', { name: /^(Run history|Verifiable delivery|Project impact radar)$/i }).count(), 0, '三个已移除面板不能再出现在菜单中');
+      await page.getByRole('menuitem', { name: /Hooks/i }).click({ timeout: 5000 });
       await page.keyboard.press('Escape');
       await page.getByText('Not configured').waitFor({ timeout: 10000 });
       out.push('钩子面板仍可打开: true');
@@ -225,15 +239,21 @@ await page.route('https://api.cogniticteam.com/models', (route) => route.fulfill
     // 8. 设置按需加载：必须验证用户点击后模块真的能拉取、挂载和关闭。
     const profileMenu = page.getByRole('button', { name: /ui-smoke/i }).first();
     await profileMenu.click({ timeout: 5000 });
-    await page.getByText(/^(设置|Settings)$/).first().click({ timeout: 5000 });
+    await page.getByRole('menuitem', { name: /^(设置|Settings)$/ }).click({ timeout: 5000 });
     await page.locator('h3').filter({ hasText: /^(通用|General)$/ }).waitFor({ timeout: 10000 });
     out.push('设置按需加载并打开: true');
-    const languageRow = page.getByText('Interface language', { exact: true }).locator('..').locator('..');
-    await languageRow.getByRole('combobox').click();
-    assert.equal(await page.getByRole('listbox').getByRole('option').count(), 16, '设置页应列出包含英语和繁体地区变体的全部常规语言');
+    // v1.1.3 只保留英语（英美）、简体和繁体（港台）五种界面语言，另加「跟随系统」。
+    await page.getByRole('button', { name: 'Choose a language', exact: true }).click({ timeout: 5000 });
+    const languageOptions = page.getByRole('listbox', { name: 'Choose a language' }).getByRole('option');
+    assert.equal(await languageOptions.count(), 6, '设置页应列出跟随系统和全部五种界面语言');
+    for (const name of ['English (US)', 'English (UK)', '简体中文', '繁體中文（中國香港）', '繁體中文（中國台灣）']) {
+      assert.equal(await languageOptions.filter({ hasText: name }).count(), 1, `语言列表缺少 ${name}`);
+    }
     await page.keyboard.press('Escape');
-    await page.getByText(/^(返回 Covey|Back to Covey)$/).click({ timeout: 5000 });
-    await page.waitForTimeout(300);
+    // 设置窗口改为右上角的关闭按钮（不再有「返回 Covey」链接）。
+    await page.getByRole('button', { name: 'Close', exact: true }).click({ timeout: 5000 });
+    await page.locator('h3').filter({ hasText: /^(通用|General)$/ }).waitFor({ state: 'detached', timeout: 5000 });
+    await page.locator('textarea').first().waitFor({ timeout: 5000 });
 
     console.log(out.join('\n'));
     console.log('截图: ' + shots.map((s, i) => `${s}=/tmp/tora-shot-${i + 1}-*.png`).join(', '));
