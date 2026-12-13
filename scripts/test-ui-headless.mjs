@@ -64,6 +64,8 @@ async function main() {
   try {
     // 固定为中文系统环境，验证首次启动确实从 navigator 读取，而不是写死语言。
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN' });
+    // Never reach the production account service: anything the test does not mock gets a local 404.
+    await page.context().route(url => /(^|\.)cogniticteam\.com$/.test(url.hostname), route => route.fulfill({ status: 404, contentType: 'application/json', body: '{"detail":"not mocked in tests"}' }));
     const logs = [];
     const startupRequests = [];
     let collectStartupRequests = false;

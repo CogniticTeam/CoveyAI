@@ -57,6 +57,8 @@ try {
 	saveSessionRecord(record);
 
 	const page = await browser.newPage({ viewport: { width: 1360, height: 850 }, locale: 'zh-CN' });
+	// Never reach the production account service: anything the test does not mock gets a local 404.
+	await page.context().route(url => /(^|\.)cogniticteam\.com$/.test(url.hostname), route => route.fulfill({ status: 404, contentType: 'application/json', body: '{"detail":"not mocked in tests"}' }));
 	const errors = [];
 	page.on('pageerror', error => errors.push(error.message));
 	await page.addInitScript(() => {

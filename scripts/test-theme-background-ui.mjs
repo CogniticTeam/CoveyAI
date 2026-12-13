@@ -20,6 +20,8 @@ const browser = await chromium.launch({ headless: true, executablePath: chrome, 
 
 try {
 	const page = await browser.newPage({ viewport: { width: 1360, height: 850 }, locale: 'zh-CN' });
+	// Never reach the production account service: anything the test does not mock gets a local 404.
+	await page.context().route(url => /(^|\.)cogniticteam\.com$/.test(url.hostname), route => route.fulfill({ status: 404, contentType: 'application/json', body: '{"detail":"not mocked in tests"}' }));
 	const errors = [];
 	const runtimeRequests=[];page.on('request',request=>{if(new URL(request.url()).pathname==='/admin/runtime')runtimeRequests.push(request.url());});
 	page.on('pageerror', error => errors.push(error.message));
