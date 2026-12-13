@@ -37,6 +37,8 @@ const browser = await chromium.launch({ headless: true, executablePath: chrome, 
 
 try {
 	const page = await browser.newPage({ viewport: { width: 1360, height: 850 }, locale: 'zh-CN' });
+	// Never reach the production account service: anything the test does not mock gets a local 404.
+	await page.context().route(url => /(^|\.)cogniticteam\.com$/.test(url.hostname), route => route.fulfill({ status: 404, contentType: 'application/json', body: '{"detail":"not mocked in tests"}' }));
 	const errors = [];
 	page.on('pageerror', error => errors.push(error.message));
 	await page.addInitScript(folder => {
@@ -49,14 +51,16 @@ try {
 		window.toraVoice = { status: async () => ({ installed: true }), transcribe: async () => '' };
 	}, project);
 	await page.goto(base + '/', { waitUntil: 'commit' });
-	await page.route('https://api.cogniticteam.com/auth/me', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 'composer-test', username: 'composer-test' }) }));
-	let cloudModels = [];
-	await page.route('https://api.cogniticteam.com/billing/subscription', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ subscription: null, windows: [], remainingPercent: 0, canUseAgent: false, plans: [], extraPurchasesEnabled: false }) }));
-await page.route('https://api.cogniticteam.com/tochat/quota', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ enabled: false, models: [], chatRemaining: 150, remainingPercent: 100, canUseAgent: true, subscription: {planId:'plus',name:'Covey Plus',expiresAt:'2099-01-01T00:00:00Z'}, windows: [{key:'fiveHour',remainingPercent:100,resetAt:null}], workDailyRemaining: 1000000, workWeeklyRemaining: 10000000 }) }));
-await page.route('https://api.cogniticteam.com/models', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ models: cloudModels }) }));
-	await page.route('https://api.cogniticteam.com/polls/config', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ enabled: true, entryVisible: true }) }));
-	await page.route('https://api.cogniticteam.com/account/messages', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ messages: [], unread: 0 }) }));
-	await page.route('https://api.cogniticteam.com/account/events-ticket', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ticket: 'composer-test-ticket' }) }));
+	await page.route(url => url.origin + url.pathname === 'https://api.cogniticteam.com/auth/me', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 'composer-test', username: 'composer-test' }) }));
+	// New chats no longer pick a model and the composer hides its input until one is chosen,
+	// so the account starts with one custom model that the test picks below.
+	let cloudModels = [{ id: 'composer-model', provider: 'custom', label: 'Composer', model: 'composer-model', baseURL: 'http://composer-model.invalid/v1', apiKey: 'test', enabled: true, vision: null }];
+	await page.route(url => url.origin + url.pathname === 'https://api.cogniticteam.com/billing/subscription', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ subscription: null, windows: [], remainingPercent: 0, canUseAgent: false, plans: [], extraPurchasesEnabled: false }) }));
+await page.route(url => url.origin + url.pathname === 'https://api.cogniticteam.com/tochat/quota', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ enabled: false, models: [], chatRemaining: 150, remainingPercent: 100, canUseAgent: true, subscription: {planId:'plus',name:'Covey Plus',expiresAt:'2099-01-01T00:00:00Z'}, windows: [{key:'fiveHour',remainingPercent:100,resetAt:null}], workDailyRemaining: 1000000, workWeeklyRemaining: 10000000 }) }));
+await page.route(url => url.origin + url.pathname === 'https://api.cogniticteam.com/models', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ models: cloudModels }) }));
+	await page.route(url => url.origin + url.pathname === 'https://api.cogniticteam.com/polls/config', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ enabled: true, entryVisible: true }) }));
+	await page.route(url => url.origin + url.pathname === 'https://api.cogniticteam.com/account/messages', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ messages: [], unread: 0 }) }));
+	await page.route(url => url.origin + url.pathname === 'https://api.cogniticteam.com/account/events-ticket', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ticket: 'composer-test-ticket' }) }));
 	await page.routeWebSocket('wss://api.cogniticteam.com/account/events*', socket => { socket.onMessage(message => { if (message === 'ping') socket.send('pong'); }); });
 	await page.evaluate(serverUrl => {
 		localStorage.setItem('server_url', serverUrl);
@@ -76,6 +80,9 @@ await page.route('https://api.cogniticteam.com/models', route => route.fulfill({
 	await page.getByRole('menuitemradio', { name: /完全访问/ }).click();
 	await page.keyboard.press('Escape');
 	await page.getByRole('menu').waitFor({ state: 'hidden' });
+	await page.locator('#tour-llm-select').first().click();
+	await page.locator('[data-slot="popover-content"]').getByRole('button', { name: 'composer-model', exact: true }).click();
+	await page.locator('[data-slot="popover-content"]').waitFor({ state: 'hidden' });
 	assert.equal(await page.getByText('本地', { exact: true }).count(), 0, '新聊天项目条不应再显示本地标签');
 	assert.equal(await page.locator('.composer-context svg.lucide-git-branch').count(), 0, '新聊天项目条不应再显示 Git 按钮');
 	await page.waitForFunction(() => getComputedStyle(document.querySelector('[data-chat-greeting]')).opacity === '1');
@@ -97,7 +104,8 @@ await page.route('https://api.cogniticteam.com/models', route => route.fulfill({
 	assert.ok(contrastRatio(colors.placeholder, colors.background) >= 4.5, `输入占位文字的对比度应至少达到 4.5:1（${JSON.stringify(colors)}）`);
 	const greeting = page.getByRole('heading', { level: 1 }).first();
 	const greetingFont = await greeting.evaluate(element => parseFloat(getComputedStyle(element).fontSize));
-	assert.ok(greetingFont >= 30 && greetingFont <= 40, '欢迎标题应使用克制的响应式字号');
+	// v1.1.3 greeting: clamp(1.5rem, 2.1vw, 1.875rem).
+	assert.ok(greetingFont >= 24 && greetingFont <= 30, '欢迎标题应使用克制的响应式字号');
 	const meta = page.locator('.composer-meta').first();
 	assert.ok(await meta.getByRole('button', { name: /完全访问/ }).count(), '权限控件应在卡片下方的选项行');
 	assert.ok(await meta.locator('#tour-llm-select').count(), '模型控件应在卡片下方的选项行');
@@ -108,9 +116,9 @@ await page.route('https://api.cogniticteam.com/models', route => route.fulfill({
 	assert.ok(await card.locator('svg.lucide-mic').count(), '语音控件应保留');
 	const contextBox = await page.locator('.composer-context').first().boundingBox();
 	const cardBox = await card.boundingBox();
-	assert.ok(contextBox && cardBox && contextBox.y > cardBox.y + cardBox.height && cardBox.height >= 90 && cardBox.height <= 112
+	assert.ok(contextBox && cardBox && contextBox.y > cardBox.y + cardBox.height && cardBox.height >= 40 && cardBox.height <= 64
 		&& cardBox.width >= 700 && cardBox.width <= 750,
-		'项目入口应位于约 736px 宽、100px 高的输入卡片下方');
+		'项目入口应位于约 736px 宽、单行高度（v1.1.3 约 44px）的输入卡片下方');
 	const textarea = page.locator('#tour-chat-textarea').first();
 	const initialTextHeight = (await textarea.boundingBox()).height;
 	await textarea.fill('第一行\n第二行\n第三行\n第四行\n第五行\n第六行\n第七行');
@@ -139,7 +147,9 @@ await page.route('https://api.cogniticteam.com/models', route => route.fulfill({
 	await page.getByRole('heading', { level: 1, name: /超长项目名称/ }).waitFor({ state: 'visible' });
 	await page.waitForFunction(() => getComputedStyle(document.querySelector('[data-chat-greeting]')).opacity === '1');
 	const longGreetingBox = await page.getByRole('heading', { level: 1 }).first().boundingBox();
-	assert.ok(longGreetingBox && longGreetingBox.x >= 0 && longGreetingBox.x + longGreetingBox.width <= 960 && longGreetingBox.height >= 70,
+	// Wrapped means at least two lines of the heading's own line height (the font is smaller since v1.1.3).
+	const greetingLine = await page.getByRole('heading', { level: 1 }).first().evaluate(element => parseFloat(getComputedStyle(element).lineHeight));
+	assert.ok(longGreetingBox && longGreetingBox.x >= 0 && longGreetingBox.x + longGreetingBox.width <= 960 && longGreetingBox.height >= greetingLine * 1.9,
 		'长项目名在窄窗口应换行且不超出视口');
 	await page.screenshot({ path: '/tmp/tora-composer-long-project.png' });
 	await page.evaluate(() => {
@@ -166,7 +176,7 @@ await page.route('https://api.cogniticteam.com/models', route => route.fulfill({
 	assert.equal(await page.locator('.composer-context').count(), 0, '真正进入有消息的会话后应隐藏整条项目状态栏');
 	assert.equal(await page.locator('#tour-workspace-picker').count(), 0, '有消息的会话不应残留文件夹按钮');
 	const existingCard = await page.locator('#tour-chat-input').first().boundingBox();
-	assert.ok(existingCard && existingCard.height >= 90 && existingCard.height <= 112, '隐藏状态栏后输入卡片不能出现负边距或异常高度');
+	assert.ok(existingCard && existingCard.height >= 40 && existingCard.height <= 64, '隐藏状态栏后输入卡片不能出现负边距或异常高度');
 	assert.equal(await page.locator('#tour-llm-select').first().count(), 1);
 	assert.equal(await page.locator('#tour-permission-mode').first().count(), 1);
 	await page.screenshot({ path: '/tmp/tora-composer-existing.png' });
@@ -197,14 +207,12 @@ await page.route('https://api.cogniticteam.com/models', route => route.fulfill({
 		const user = modelRequest?.messages.find(message => Array.isArray(message.content) && message.content.some(part => part.type === 'image_url'));
 		assert.match(user?.content.find(part => part.type === 'image_url')?.image_url?.url || '', /^data:image\/png;base64,/, '发往模型的图片必须是 data URL');
 	} finally { globalThis.fetch = previousFetch; }
-	// Covey Chat switches rows for both manual newlines and wrapping, then shrinks.
-	await page.evaluate(() => localStorage.setItem('tora_tochat_source', 'custom'));
-	await page.goto(`${base}/tochat/${agentId}?task=chat`, {waitUntil:'domcontentloaded'});
+	// Inside a conversation the composer is the one-line capsule. It switches rows for manual newlines
+	// and wrapping, then shrinks. (The Covey Chat page, its Doubao free model and the official/custom
+	// source switch were removed in v1.1.3.)
 	const capsule = page.locator('.composer-shell[data-composer-variant="capsule"]');
-	const chatEditor = capsule.locator('textarea');
+	const composer = capsule.locator('textarea');
 	await capsule.waitFor({state:'visible'});
-	await page.locator('#tour-model-selector').click();
-	await page.getByRole('button', {name:'deepseek-flash',exact:true}).click();
 	const expectRows = async expanded => {
 		await page.waitForFunction(expected => {
 			const shell = document.querySelector('.composer-shell[data-composer-variant="capsule"]');
@@ -214,46 +222,26 @@ await page.route('https://api.cogniticteam.com/models', route => route.fulfill({
 			return expected ? button.top >= editor.bottom : button.top < editor.bottom;
 		}, expanded);
 	};
-	await chatEditor.fill('第一行'); await expectRows(false);
-	await chatEditor.press('Shift+Enter'); await expectRows(true);
-	await chatEditor.fill('自动换行测试'.repeat(30)); await expectRows(true);
+	await composer.fill('第一行'); await expectRows(false);
+	await composer.press('Shift+Enter'); await expectRows(true);
+	await composer.fill('自动换行测试'.repeat(30)); await expectRows(true);
 	await page.waitForTimeout(200); await expectRows(true); // no expand/collapse oscillation
 	await page.setViewportSize({width:960,height:700}); await expectRows(true);
 	await page.screenshot({path:'/tmp/tora-chat-composer-multiline.png'});
-	await chatEditor.fill('你好'); await expectRows(false);
-	await chatEditor.evaluate(element => {
+	await composer.fill('你好'); await expectRows(false);
+	// The IME guard: confirming a candidate with Enter must neither clear the text nor send it.
+	const before = page.url();
+	await composer.fill('你好');
+	await composer.evaluate(element => {
 		element.dispatchEvent(new CompositionEvent('compositionstart', {bubbles:true}));
 		element.dispatchEvent(new CompositionEvent('compositionend', {bubbles:true,data:'你好'}));
 		element.dispatchEvent(new KeyboardEvent('keydown', {bubbles:true,cancelable:true,key:'Enter',isComposing:false}));
 		element.dispatchEvent(new KeyboardEvent('keyup', {bubbles:true,key:'Enter'}));
 	});
-	assert.equal(await chatEditor.inputValue(), '你好', '候选字确认不能清空输入或发送');
-	assert.equal(new URL(page.url()).pathname, `/tochat/${agentId}`, '候选字确认不能创建会话');
-	await chatEditor.fill(''); await expectRows(false);
-	// Free Doubao remains available without a subscription, only in chat.
-	await page.unroute('https://api.cogniticteam.com/tochat/quota');
-	await page.route('https://api.cogniticteam.com/tochat/quota', route => route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({enabled:true,models:[{id:'deepseek-flash',enabled:true},{id:'doubao-seed-2-1-lite-260915',enabled:true}],chatUnlimited:true,canUseAgent:false,remainingPercent:0,subscription:null,windows:[]})}));
-	await page.evaluate(() => localStorage.setItem('tora_tochat_source','official'));
-	await page.goto(`${base}/tochat/${agentId}?task=chat`, {waitUntil:'domcontentloaded'});
-	await page.getByRole('button',{name:'选择模型',exact:true}).click();
-	await page.getByRole('menuitemradio',{name:/Doubao Seed 2.1 Lite/}).click();
-	await page.waitForFunction(()=>document.querySelector('#tour-chat-textarea')?.disabled===false);
-	assert.match(await page.locator('input[type="file"]').getAttribute('accept'),/audio\/wav/);
-	assert.match(await page.locator('input[type="file"]').getAttribute('accept'),/video\/mp4/);
-	await page.getByRole('button',{name:'选择模型',exact:true}).click();
-	await page.getByTestId('doubao-free-label').hover();
-	await page.locator('[data-slot="tooltip-content"]').waitFor({state:'visible'});
-	assert.equal(await page.getByRole('tooltip',{includeHidden:true}).textContent(),'仅限Covey Chat聊天模式使用，本模型永久免费，不消耗你的额度');
-	await page.waitForFunction(()=>{const tip=document.querySelector('[data-slot="tooltip-content"]');return tip&&getComputedStyle(tip).opacity==='1';});
-	await page.screenshot({path:'/tmp/tora-doubao-chat-picker.png'});
-	await page.getByRole('menuitemradio',{name:'DeepSeek Flash',exact:true}).hover();
-	await page.locator('[data-slot="tooltip-content"]').waitFor({state:'hidden'});
-	await page.keyboard.press('Escape');
-	await page.getByRole('menu').waitFor({state:'hidden'});
-	await page.getByRole('button',{name:'工作',exact:true}).click();
-	await page.getByRole('button',{name:'选择模型',exact:true}).click();
-	assert.equal(await page.getByRole('menuitemradio',{name:/Doubao/}).count(),0,'Work must hide Doubao');
-	await page.keyboard.press('Escape');
+	await page.waitForTimeout(200);
+	assert.equal(await composer.inputValue(), '你好', '候选字确认不能清空输入或发送');
+	assert.equal(page.url(), before, '候选字确认不能发送或切换会话');
+	await composer.fill('');
 	assert.deepEqual(errors, [], `浏览器脚本错误：${errors.join(' | ')}`);
 	console.log('紧凑输入卡片与 DeepSeek 图片附件前端到模型请求全链路：通过');
 } finally {

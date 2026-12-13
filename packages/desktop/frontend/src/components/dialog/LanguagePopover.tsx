@@ -64,7 +64,8 @@ export function LanguagePopover({ className, align = 'end', side = 'bottom' }: {
 			</button>
 		</PopoverTrigger>
 		<PopoverContent align={align} side={side} sideOffset={8}
-			className="z-[120] w-60 gap-1 rounded-2xl p-1.5"
+			// Portalled over the draggable login page: opt out of the native drag region or clicks are lost in Electron.
+			className="app-no-drag z-[120] w-60 gap-1 rounded-2xl p-1.5"
 			onOpenAutoFocus={event => { event.preventDefault(); input.current?.focus(); }}>
 			<label className="flex items-center gap-2 px-2.5 py-2">
 				<Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />

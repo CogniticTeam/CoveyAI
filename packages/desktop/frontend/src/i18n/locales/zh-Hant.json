@@ -985,6 +985,7 @@
       "title": "暫無可用模型",
       "description": "請先在設定中新增模型。"
     },
+    "chooseModel": "請先選擇一個模型。",
     "addCredential": "新增模型",
     "clear": "清除選擇",
     "noFallback": "無兜底模型",

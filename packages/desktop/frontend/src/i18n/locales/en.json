@@ -985,6 +985,7 @@
       "title": "No models available",
       "description": "Add a model in Settings to get started."
     },
+    "chooseModel": "Choose a model to get started.",
     "addCredential": "Add Model",
     "clear": "Clear selection",
     "noFallback": "No fallback",
