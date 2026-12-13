@@ -715,10 +715,10 @@ test('Covey Code picker hides built-in models and keeps custom models',()=>{
 });
 
 test('model groups expose only available built-ins and keep personal credentials usable during quota outages',async()=>{
- let online=true;const quota={enabled:true,models:[{id:'deepseek-flash',enabled:true},{id:'gemini-3.8-flash',enabled:true},{id:'gpt-6.1-sol',enabled:false}],remainingPercent: 100, canUseAgent: true, subscription: {planId:'plus',name:'Covey Plus',expiresAt:'2099-01-01T00:00:00Z'}, windows: [{key:'fiveHour',remainingPercent:100,resetAt:null}], workDailyRemaining:1000000,workWeeklyRemaining:10000000};
- const h=harness({'@/api':{credentialApi:{list:async()=>({credentials:[{id:'personal',data:{type:'openai_compatible'}},{id:'tora-official',data:{type:'tora_official'}}]})},modelApi:{list:async type=>({models:(type==='tora_official'?['gpt-6.1-sol','gemini-3.8-flash','deepseek-flash']:['own-model']).map(name=>({name}))})}},'@/utils/modelSync':{syncBuiltinModelAuth:async()=>{},fetchBuiltinQuota:async()=>online?Response.json(quota):Response.json({detail:'unavailable'},{status:503})}});
- const {fetchGroups,modelGroupsWithQuota}=h.load('hooks/useAvailableModels.ts','\nexport {fetchGroups};');let groups=modelGroupsWithQuota(await fetchGroups(),quota,false);assert.deepEqual(Array.from(groups.tora_official[0].models,model=>model.name),['deepseek-flash','gemini-3.8-flash']);assert.equal(groups.openai_compatible[0].models[0].name,'own-model');
- online=false;groups=await fetchGroups();assert.equal(groups.tora_official[0].models.length,3,'a quota outage must retain the known model catalog');assert.equal(groups.tora_official[0].unavailable,true);assert.equal(groups.openai_compatible[0].models[0].name,'own-model');const recovered=modelGroupsWithQuota(groups,quota,false);assert.deepEqual(Array.from(recovered.tora_official[0].models,m=>m.name),['deepseek-flash','gemini-3.8-flash']);assert.equal(recovered.tora_official[0].unavailable,false);h.dispose();
+ let online=true;const quota={enabled:true,models:[{id:'deepseek-flash',enabled:true},{id:'gpt-6.1-sol',enabled:false}],remainingPercent: 100, canUseAgent: true, subscription: {planId:'plus',name:'Covey Plus',expiresAt:'2099-01-01T00:00:00Z'}, windows: [{key:'fiveHour',remainingPercent:100,resetAt:null}], workDailyRemaining:1000000,workWeeklyRemaining:10000000};
+ const h=harness({'@/api':{credentialApi:{list:async()=>({credentials:[{id:'personal',data:{type:'openai_compatible'}},{id:'tora-official',data:{type:'tora_official'}}]})},modelApi:{list:async type=>({models:(type==='tora_official'?['gpt-6.1-sol','deepseek-flash']:['own-model']).map(name=>({name}))})}},'@/utils/modelSync':{syncBuiltinModelAuth:async()=>{},fetchBuiltinQuota:async()=>online?Response.json(quota):Response.json({detail:'unavailable'},{status:503})}});
+ const {fetchGroups,modelGroupsWithQuota}=h.load('hooks/useAvailableModels.ts','\nexport {fetchGroups};');let groups=modelGroupsWithQuota(await fetchGroups(),quota,false);assert.deepEqual(Array.from(groups.tora_official[0].models,model=>model.name),['deepseek-flash']);assert.equal(groups.openai_compatible[0].models[0].name,'own-model');
+ online=false;groups=await fetchGroups();assert.equal(groups.tora_official[0].models.length,2,'a quota outage must retain the known model catalog');assert.equal(groups.tora_official[0].unavailable,true);assert.equal(groups.openai_compatible[0].models[0].name,'own-model');const recovered=modelGroupsWithQuota(groups,quota,false);assert.deepEqual(Array.from(recovered.tora_official[0].models,m=>m.name),['deepseek-flash']);assert.equal(recovered.tora_official[0].unavailable,false);h.dispose();
 });
 
 test('Covey Code shows a retry and keeps the known catalog disabled during an outage; healthy opens use the cache',()=>{
@@ -929,18 +929,18 @@ test('submission-only disabling keeps drafts editable and prevents Enter and sen
 test('locked official models have no subscription column and reject selection callbacks',()=>{
  const h=harness(),chosen=[];
  const{OfficialModelSelect}=h.load('components/select/OfficialModelSelect.tsx');
- const tree=h.render(()=>OfficialModelSelect({model:'deepseek-flash',effort:'high',mode:'chat',models:[{id:'claude-haiku-5-5',enabled:true,allowed:false,minimumPlan:'pro'},{id:'deepseek-flash',enabled:true,allowed:true}],onModel:id=>chosen.push(id),onEffort(){}}));
- const locked=find(tree,node=>node.type==='DropdownMenuRadioItem'&&node.props.value==='claude-haiku-5-5');
+ const render=allowed=>h.render(()=>OfficialModelSelect({model:'deepseek-flash',effort:'high',mode:'chat',models:[{id:'deepseek-flash',enabled:true,allowed,minimumPlan:'plus'}],onModel:id=>chosen.push(id),onEffort(){}}));
+ let tree=render(false);
+ const locked=find(tree,node=>node.type==='DropdownMenuRadioItem'&&node.props.value==='deepseek-flash');
  assert.equal(locked.props.disabled,true);
  assert.match(locked.props.className,/data-disabled:cursor-not-allowed/);
  assert.match(locked.props.className,/data-disabled:pointer-events-auto/);
  assert.ok(!JSON.stringify(locked).includes('requiresPlan'));
- const group=find(tree,node=>node.type==='DropdownMenuRadioGroup'&&node.props.value==='deepseek-flash');
- group.props.onValueChange('claude-haiku-5-5');assert.equal(chosen.length,0);
- group.props.onValueChange('deepseek-flash');assert.deepEqual(chosen,['deepseek-flash']);
+ find(tree,node=>node.type==='DropdownMenuRadioGroup'&&node.props.value==='deepseek-flash').props.onValueChange('deepseek-flash');assert.equal(chosen.length,0);
+ tree=render(true);
+ find(tree,node=>node.type==='DropdownMenuRadioGroup'&&node.props.value==='deepseek-flash').props.onValueChange('deepseek-flash');assert.deepEqual(chosen,['deepseek-flash']);
  h.dispose();
 });
-
 test('设置入口与现有板块一致，旧主题页入口回退到通用',()=>{
  const h=harness();const {normalizeSettingsSection,SETTINGS_SECTIONS}=h.load('lib/openSettings.ts');
  assert.ok(SETTINGS_SECTIONS.includes('developer'));
@@ -948,41 +948,6 @@ test('设置入口与现有板块一致，旧主题页入口回退到通用',()=
  assert.equal(normalizeSettingsSection('quota'),'general');
  for(const value of ['model','agent','usage','developer'])assert.equal(normalizeSettingsSection(value),value);
  h.dispose();
-});
-
-test('Grok official picker retains four supported efforts and server availability across chat/work/Covey Code',()=>{
- const h=harness();const models=h.load('lib/tochatModels.ts');
- assert.equal(models.toChatEffort('grok-4.7','xhigh'),'xhigh');assert.equal(models.toChatEffort('grok-4.7','max'),'high');
- for(const mode of ['chat','work','tocode'])assert.equal(models.modelAllowedInMode('grok-4.7',mode),true);
- assert.equal(models.modelAvailable('grok-4.7',[]),false);assert.equal(models.modelAvailable('grok-4.7',[{id:'grok-4.7',enabled:true}]),true);
- const{OfficialModelSelect}=h.load('components/select/OfficialModelSelect.tsx');
- const tree=h.render(()=>OfficialModelSelect({model:'grok-4.7',effort:'xhigh',models:[{id:'grok-4.7',enabled:true}],onModel(){},onEffort(){}}));
- const group=find(tree,node=>node.type==='DropdownMenuRadioGroup'&&node.props.value==='xhigh');
- assert.deepEqual(Array.from(group.props.children,item=>item.props.value),['low','medium','high','xhigh']);h.dispose();
-});
-
-test('GLM preserves the original picker with only low/high/max and text-only GLM attachments',()=>{
- const h=harness(),models=h.load('lib/tochatModels.ts'),{OfficialModelSelect}=h.load('components/select/OfficialModelSelect.tsx'),{chatAttachmentTypes}=h.load('lib/chatAttachments.ts');
- for(const model of ['glm-5.3']){
-  for(const mode of ['chat','work','tocode'])assert.equal(models.modelAllowedInMode(model,mode),true);
-  assert.equal(models.toChatEffort(model,'max'),'max');assert.equal(models.toChatEffort(model,'medium'),'high');assert.equal(models.modelAvailable(model,[]),false);
-  const tree=h.render(()=>OfficialModelSelect({model,effort:'max',models:[{id:model,enabled:true}],onModel(){},onEffort(){}}));
-  const group=find(tree,node=>node.type==='DropdownMenuRadioGroup'&&node.props.value==='max');assert.deepEqual(Array.from(group.props.children,item=>item.props.value),['low','high','max']);
- }
- assert.equal(chatAttachmentTypes('glm-5.3').length,0);h.dispose();
-});
-
-test('Claude 5.5 picker replaces Opus 5 without silently changing saved selections',()=>{
- const h=harness(),models=h.load('lib/tochatModels.ts'),{OfficialModelSelect}=h.load('components/select/OfficialModelSelect.tsx');
- assert.equal(models.TOCHAT_MODELS.some(m=>m.id==='claude-opus-5'),false);
- assert.equal(models.toChatModel('claude-opus-5').id,'claude-opus-5');
- assert.equal(models.modelAvailable('claude-opus-5',[{id:'claude-opus-5',enabled:true}]),false);
- for(const id of ['claude-opus-5-5','claude-sonnet-5-5','claude-haiku-5-5']){
-  assert.equal(models.modelAvailable(id,[{id,enabled:true}]),true);
-  const tree=h.render(()=>OfficialModelSelect({model:id,effort:'max',models:[{id,enabled:true}],onModel(){},onEffort(){}}));
-  const group=find(tree,node=>node.type==='DropdownMenuRadioGroup'&&node.props.value==='max');assert.deepEqual(Array.from(group.props.children,item=>item.props.value),['low','medium','high','xhigh','max']);
-  assert.equal(find(tree,node=>node.type==='DropdownMenuRadioItem'&&node.props.value==='claude-opus-5'),null);
- }h.dispose();
 });
 
 test('changed-files panel entry carries its recorded diff instead of requesting an unrelated Git diff',()=>{
@@ -1126,13 +1091,15 @@ test('桌面首条消息在账号同步与空历史响应期间保持显示，�
 test('模型权限与 DeepSeek 体验控制选择和工作发送，自定义模型不受限制',()=>{
  const h=harness();const{modelAvailable,canUseWorkModel,modelRequirementLabel}=h.load('lib/tochatModels.ts');
  const quota={enabled:true,canUseAgent:false,subscription:null,trial:{remaining:5},models:[{id:'deepseek-flash',enabled:true,allowed:true,minimumPlan:'plus'},{id:'gpt-6-astra',enabled:true,allowed:false,minimumPlan:'max5'}]};
- assert.equal(modelAvailable('gpt-6-astra',quota.models),false);assert.equal(canUseWorkModel('gpt-6-astra',quota),false);assert.equal(canUseWorkModel('deepseek-flash',quota),true);
- assert.equal(modelRequirementLabel('gpt-6-astra',quota.models,(_key,params)=>params.plan),'Max 5x');
- assert.equal(canUseWorkModel('deepseek-flash',{...quota,trial:{remaining:0}}),false);
+ assert.equal(modelAvailable('gpt-6-astra',quota.models),false);assert.equal(canUseWorkModel('gpt-6-astra',quota),false);
+ assert.equal(modelRequirementLabel('gpt-6-astra',quota.models,(_key,params)=>params.plan),'Max');
+ assert.equal(modelAvailable('deepseek-flash',quota.models,'chat'),true,'免费体验仍可聊天');
+ // Work tasks need an official subscription; the server reports canUseAgent=false without one.
+ assert.equal(canUseWorkModel('deepseek-flash',quota),false,'免费体验不能发起工作任务');
+ assert.equal(canUseWorkModel('deepseek-flash',{...quota,subscription:{planId:'plus'},canUseAgent:true}),true);
  assert.equal(canUseWorkModel('deepseek-flash',{...quota,subscription:{planId:'plus'},trial:{remaining:5}}),false,'订阅额度耗尽不能切换到免费体验绕过限额');
  h.dispose();
 });
-
 test('stale Doubao quota data cannot make a retired model selectable',()=>{
  const h=harness(),{modelAvailable,canUseWorkModel,humanVerificationNeeded}=h.load('lib/tochatModels.ts');
  const id='doubao-seed-2-1-lite-260915';
@@ -1199,20 +1166,21 @@ test('人机验证失败不会放行发送，成功后才刷新额度；取消�
  accepted=true;find(render(),node=>node.type==='Turnstile').props.onToken('new-proof');tree=render();find(tree,node=>node.type==='Button'&&node.props.children==='humanVerification.continue').props.onClick();await tick();assert.equal(verified,1);assert.equal(find(render(),node=>node.type==='Dialog').props.open,false);h.dispose();
 });
 
-test('remote catalog adds new models and updates labels, efforts, permissions, modes and cards without a compiled whitelist',()=>{
+test('remote catalog updates the public model labels, efforts, permissions, modes and cards; unlisted ids stay hidden',()=>{
  const h=harness();const lib=h.load('lib/tochatModels.ts');
- const models=[{id:'remote-new',name:'远程添加',provider:'custom',context:256000,maxOutput:4096,input_modalities:['text'],efforts:['low'],modes:['chat','work'],enabled:true,allowed:true,minimumPlan:'plus',rates:{input:11,cached:2,output:22}}];
- assert.equal(lib.newerBuiltinQuota({catalogRevision:12,models},{catalogRevision:11,models:[]}).models[0].id,'remote-new');
- assert.equal(lib.toChatModel('remote-new',models).name,'远程添加');assert.equal(lib.toChatEffort('remote-new','high',models),'low');assert.equal(lib.modelAvailable('remote-new',models,'chat'),true);assert.equal(lib.modelAvailable('remote-new',models,'tocode'),false);
- assert.equal(lib.modelAvailable('remote-new',[{...models[0],allowed:false}],'chat'),false);assert.equal(lib.modelAvailable('remote-new',[],'chat'),false);assert.equal(lib.toChatModel('remote-new',[]).id,'remote-new');
+ // Only DeepSeek Flash is offered as a public official model; the server may still retune it.
+ const models=[{id:'deepseek-flash',name:'远程名称',provider:'deepseek',context:256000,maxOutput:4096,input_modalities:['text'],efforts:['low'],modes:['chat','work'],enabled:true,allowed:true,minimumPlan:'plus',rates:{input:11,cached:2,output:22}},{id:'remote-new',name:'远程添加',enabled:true,allowed:true,modes:['chat']}];
+ assert.equal(lib.newerBuiltinQuota({catalogRevision:12,models},{catalogRevision:11,models:[]}).models[0].id,'deepseek-flash');
+ assert.equal(lib.toChatModel('deepseek-flash',models).name,'远程名称');assert.equal(lib.toChatEffort('deepseek-flash','high',models),'low');
+ assert.equal(lib.modelAvailable('deepseek-flash',models,'chat'),true);assert.equal(lib.modelAvailable('deepseek-flash',models,'tocode'),false);
+ assert.equal(lib.modelAvailable('deepseek-flash',[{...models[0],allowed:false}],'chat'),false);assert.equal(lib.modelAvailable('deepseek-flash',[],'chat'),false);
+ assert.equal(lib.modelAvailable('remote-new',models,'chat'),false);assert.deepEqual(Array.from(lib.officialModels(models),m=>m.id),['deepseek-flash']);
  const{modelGroupsWithQuota}=h.load('hooks/useAvailableModels.ts');const groups={tora_official:[{credential:{id:'tora-official',data:{type:'tora_official'}},models:[{name:'deepseek-flash'}]}]};
- const result=modelGroupsWithQuota(groups,{catalogRevision:10,models,enabled:true},false);assert.equal(result.tora_official[0].models[0].name,'remote-new');assert.equal(result.tora_official[0].models[0].label,'远程添加');assert.equal(result.tora_official[0].models[0].context_size,256000);assert.deepEqual(Array.from(result.tora_official[0].models[0].input_types),['text']);
+ const result=modelGroupsWithQuota(groups,{catalogRevision:10,models:models.slice(0,1),enabled:true},false);assert.equal(result.tora_official[0].models[0].name,'deepseek-flash');assert.equal(result.tora_official[0].models[0].label,'远程名称');assert.equal(result.tora_official[0].models[0].context_size,256000);assert.deepEqual(Array.from(result.tora_official[0].models[0].input_types),['text']);
  const emptied=modelGroupsWithQuota(groups,{catalogRevision:11,models:[],enabled:false},true);assert.equal(emptied.tora_official[0].models.length,0);
- const {chatAttachmentTypes}=h.load('lib/chatAttachments.ts');assert.deepEqual(Array.from(chatAttachmentTypes('remote-new','chat',models)),[]);
+ const {chatAttachmentTypes}=h.load('lib/chatAttachments.ts');assert.deepEqual(Array.from(chatAttachmentTypes('deepseek-flash','chat',models)),[]);
  h.dispose();
 });
-
-
 test('Browser iframe new tabs stay local while a navigation is pending',async()=>{
  const h=harness();const {createIframeSurface}=h.load('components/panel/BrowserPanel.tsx','\nexport {createIframeSurface};');
  const listeners=new Map();const el={src:'',contentWindow:{location:{href:'about:blank'}},contentDocument:{title:''},addEventListener:(name,fn)=>listeners.set(name,fn),removeEventListener:name=>listeners.delete(name),getAttribute:name=>name==='src'?el.src:null};
