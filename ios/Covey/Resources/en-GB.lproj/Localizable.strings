@@ -1126,3 +1126,6 @@
 "注册需要上传一张头像。" = "A profile photo is required to sign up.";
 "点按头像可更换。" = "Tap the photo to change it.";
 "头像格式不支持或图片过大，请换一张图片。" = "That image can’t be used. Choose a smaller PNG, JPEG or WebP image.";
+"输出中" = "Writing";
+"已完成" = "Done";
+"未完成" = "Incomplete";

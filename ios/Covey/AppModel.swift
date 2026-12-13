@@ -1930,8 +1930,8 @@ final class AppModel: ObservableObject {
         let content = text
         let thought = reasoning
         if let id = generationID {
-            let rendered = generationConversation?.messages.first(where: { $0.id == assistantID })?.text.count ?? 0
-            generationLifecycle.received(id: id, characters: rendered + content.count)
+            let rendered = generationConversation?.messages.first(where: { $0.id == assistantID })?.text ?? ""
+            generationLifecycle.received(id: id, characters: rendered.count + content.count, text: rendered + content)
         }
         updateMessage(assistantID) { message in
             if !thought.isEmpty {

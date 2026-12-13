@@ -159,7 +159,8 @@
     "switch": "Switch to {{language}}",
     "later": "Not now",
     "close": "Close language selector",
-    "switchError": "Unable to switch language"
+    "switchError": "Unable to switch language",
+    "auto": "Auto-detect"
   },
   "usageMilestone": {
     "title": "Token milestone reached",

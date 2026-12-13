@@ -9,7 +9,7 @@ import {useTranslation} from '@/i18n/useI18n';
 import {AuthFlowError} from '@/lib/authFlow';
 import {listPasskeys,removePasskey,type PasskeySummary} from '@/lib/passkeys';
 
-const INPUT='h-10 w-full rounded-lg border border-input bg-muted px-3 text-sm outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring';
+const INPUT='h-8 w-full rounded-lg border border-input bg-muted px-3 text-sm outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring';
 
 export function PasskeySection(){
  const{t,i18n}=useTranslation();const copy=(key:string,values?:Record<string,unknown>)=>t(`authFlow.passkey.${key}`,values);

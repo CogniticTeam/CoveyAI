@@ -74,5 +74,8 @@ output/
 /scripts/test-polls-admin-ui.mjs
 /ios/.qq-sdk/
 
-# Developer ID provisioning profile: kept on the release machine only
-packages/desktop/assets/*.provisionprofile
+# Signing material: keep local, never commit (public repo).
+*.provisionprofile
+*.p8
+*.p12
+*.mobileprovision

@@ -40,7 +40,7 @@ import { rankDesktopMemories } from './desktop-memory-recall.js';
 import { discoverLocalModels } from '../discover.js';
 import { loadCommands } from '../commands.js';
 import { detectVision, thinkingParameterProperties } from '../model.js';
-import { API_PROTOCOLS, normalizeProtocol } from '../api-protocols.js';
+import { API_PROTOCOLS, normalizeProtocol, resolveModelProtocol } from '../api-protocols.js';
 import { describeHooks, HOOK_EVENTS } from '../hooks.js';
 import { ensureUsageHistoryImported, usageStats } from './usage.js';
 import { acknowledgeUsageMilestone, usageMilestoneStatus } from './usage-store.js';
@@ -1116,6 +1116,11 @@ async function route(req, res, uiResources, { desktopMemory, desktopPlugins, des
     try {
       const body = await readBody(req);
       const models = Array.isArray(body.models) ? body.models : [];
+      // Keep each model's protocol across mirror rewrites: match the previous local entry by id,
+      // or by provider + endpoint + model for rows the cloud recreated.
+      const previousList = Array.isArray(loadConfig().modelList) ? loadConfig().modelList : [];
+      const modelKey = (m) => `${String(m?.provider ?? 'custom')}|${String(m?.baseURL ?? '').trim().replace(/\/+$/, '')}|${String(m?.model ?? '').trim().toLowerCase()}`;
+      const previousFor = (m) => previousList.find((x) => x.id && x.id === m.id) ?? previousList.find((x) => modelKey(x) === modelKey(m));
       const list = models
 		.filter(isCustomModel)
         .map((m) => ({
@@ -1124,7 +1129,7 @@ async function route(req, res, uiResources, { desktopMemory, desktopPlugins, des
           label: String(m.label ?? m.provider ?? ''),
           model: String(m.model ?? '').trim(),
           baseURL: String(m.baseURL ?? '').trim().replace(/\/+$/, ''),
-          protocol: normalizeProtocol(m.protocol),
+          protocol: resolveModelProtocol(m, previousFor(m)),
           apiKey: String(m.apiKey ?? ''),
           enabled: m.enabled !== false,
           ...(m.vision === null || typeof m.vision === 'boolean' ? { vision: m.vision } : {}),

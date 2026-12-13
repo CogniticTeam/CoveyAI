@@ -159,7 +159,8 @@
     "switch": "切換至{{language}}",
     "later": "暫不切換",
     "close": "關閉語言選擇",
-    "switchError": "切換語言失敗"
+    "switchError": "切換語言失敗",
+    "auto": "自動偵測"
   },
   "usageMilestone": {
     "title": "Token 里程碑達成",

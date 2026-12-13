@@ -97,7 +97,7 @@ export function AccountSection({ onAuthenticated, mode = 'settings', onNavigate 
 // ==================== 账号管理（设置窗口 · 已登录） ====================
 
 const INPUT_CLS =
-	'h-10 w-full rounded-lg border border-input bg-muted px-3 text-sm outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring';
+	'h-8 w-full rounded-lg border border-input bg-muted px-3 text-sm outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring';
 
 /** 可展开的设置行（修改密码 / 修改邮箱共用骨架） */
 function CollapseRow({
@@ -352,7 +352,7 @@ function AccountManager({
 				<div role="status" aria-live="polite">
 					{note && <div className="mt-3 rounded-lg bg-primary-soft px-3 py-2 text-xs text-foreground">{note}</div>}
 				</div>
-				{error && panel === 'none' && <div role="alert" className="mt-3 rounded-[8px] bg-destructive-soft px-3 py-2 text-xs text-destructive">{error}</div>}
+				{error && panel === 'none' && <div role="alert" className="mt-3 rounded-[12px] bg-destructive-soft px-3 py-2 text-xs text-destructive">{error}</div>}
 			</section>
 
 			<div className="mb-8"><AccountBenefits onNavigate={onNavigate} /></div>

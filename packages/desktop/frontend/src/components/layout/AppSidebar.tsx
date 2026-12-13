@@ -169,7 +169,7 @@ export function AppSidebar() {
 		<Sidebar collapsible="none" className="w-72! border-r-0 bg-sidebar">
 			{!nativeTitlebar && <SidebarHeader className="h-12 shrink-0 p-0">
 				<div data-testid="sidebar-brand" className={`app-drag flex h-12 items-center gap-2 pe-4 ${getWindowBridge()?.platform === 'darwin' && !fullscreen ? 'ps-24' : 'ps-4'}`}>
-					<img src="/icon.png" alt="" width={20} height={20} draggable={false} className="size-5 shrink-0 rounded-[5px]" />
+					<img src="/icon.png" alt="" width={20} height={20} draggable={false} className="size-5 shrink-0 rounded-[7px]" />
 					<span className="text-[15px] font-semibold tracking-[-0.01em] text-foreground">Covey</span>
 					<EditionBadge />
 				</div>
