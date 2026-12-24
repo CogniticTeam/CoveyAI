@@ -147,4 +147,10 @@ API Key、密码、令牌、`.env` 或 `.dev.vars` 文件、用户数据、`node
 
 ## 许可证
 
-本仓库采用 [AGPL-3.0](LICENSE)。请只贡献你有权按该许可证提交的内容。
+本仓库采用 [AGPL-3.0](LICENSE)。
+
+合并你的第一个 Pull Request 之前，请先阅读[贡献者授权协议](CLA.zh-CN.md)，并在 Pull Request 中发表以下评论：
+
+> I have read the Covey Contributor License Agreement and I agree to it.
+
+作品仍归你所有。协议也允许项目以后用其他许可证发布你的贡献，包括专有许可证。只需要同意一次。

@@ -147,4 +147,10 @@ If a credential does get committed, revoke it straight away. Removing it in a la
 
 ## License
 
-This repository is licensed under [AGPL-3.0](LICENSE). Only contribute work that you have the right to submit under that license.
+This repository is licensed under [AGPL-3.0](LICENSE).
+
+Before we can merge your first pull request, please read the [Contributor License Agreement](CLA.md) and add this comment to the pull request:
+
+> I have read the Covey Contributor License Agreement and I agree to it.
+
+You keep the ownership of your work. The agreement also lets the project release your contribution under another license later, including a proprietary one. You only need to agree once.
