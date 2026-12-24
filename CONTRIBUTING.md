@@ -1,83 +1,150 @@
-# 贡献指南 / Contributing to Covey
+# Contributing to Covey
 
-[简体中文](#简体中文) · [English](#english)
+**English** · [简体中文](CONTRIBUTING.zh-CN.md)
 
-## 简体中文
+Bug reports, documentation fixes and code are all welcome, in English or Chinese. For a large feature or a change to the architecture, please [open an issue](https://github.com/CogniticTeam/CoveyAI/issues/new/choose) first so we can agree on the approach.
 
-感谢你愿意帮助改进 Covey！无论是报告问题、改进文档，还是提交代码，我们都欢迎。
+- [Report a problem](#report-a-problem)
+- [Set up](#set-up)
+- [Find your way around](#find-your-way-around)
+- [Make a change](#make-a-change)
+- [Check your work](#check-your-work)
+- [Open a pull request](#open-a-pull-request)
 
-### 开始之前
+## Report a problem
 
-提交议题前请阅读 [Issues 提交注意事项](.github/ISSUE_GUIDELINES.md)，并通过 [议题表单](https://github.com/CognitictTeam/ToraAI/issues/new/choose) 选择对应类别。一般使用求助请前往 Discussions。
+Search the existing issues, then use the [issue forms](https://github.com/CogniticTeam/CoveyAI/issues/new/choose). Include your Covey version, operating system, the steps that lead to the problem, what you expected, and what happened. The [issue guidelines](.github/ISSUE_GUIDELINES.md) have more detail, with a summary in English. Questions about using Covey belong in [Discussions](https://github.com/CogniticTeam/CoveyAI/discussions).
 
-- 请先搜索现有 Issue 和 Pull Request，避免重复工作。对于较大的功能或架构调整，建议先开 Issue 讨论方案。
-- 报告问题时，请提供 Covey 版本、操作系统、复现步骤、预期与实际结果。可以附截图或日志，但请先删除其中的密钥、令牌、邮箱等个人信息。
-- 安全问题或泄露的凭据不要放在公开 Issue 中；请通过私下渠道联系维护者。
+Remove API keys, tokens, email addresses and private conversations from screenshots and logs before you post them.
 
-### 开发与验证
+**Security problems stay private.** Do not open a public issue. Email [support@cogniticteam.com](mailto:support@cogniticteam.com) with "Security" in the subject, the affected version, and the steps to reproduce.
 
-建议使用与 CI 一致的 Node.js 24 和 npm。在仓库根目录运行：
+## Set up
+
+You need:
+
+- Git
+- [Node.js 24](https://nodejs.org/) with npm, the same version that CI uses
+- Google Chrome or Chromium, only for the interface tests
+- A Mac with Xcode 27.1 or later, only for the iOS app
+
+Fork the repository on GitHub, then clone your fork:
 
 ```bash
+git clone https://github.com/<your-name>/CoveyAI.git
+cd CoveyAI
 npm ci
 npm ci --prefix packages/desktop/frontend
-npm test
-npm run test:desktop-security
-npm run test:bundle
 npm run build:ui -w @tora/desktop
 ```
 
-改动前端交互时，请按需运行 `npm run test:ui` 并手动检查相关页面。普通代码贡献不需要 Apple 签名或公证凭据；正式安装包由维护者构建。
+The interface has its own `package-lock.json`, so it needs its own `npm ci`.
 
-主要目录：`packages/core` 是 Agent 引擎，`packages/desktop` 是桌面应用，`packages/cli` 是终端版，`packages/auth-worker` 是可选云服务。官网独立维护，源码和素材不在本开源仓库中。
-
-### 提交 Pull Request
-
-1. 从最新的 `main` 创建分支，让每个 PR 聚焦一个问题或一组紧密相关的改动。
-2. 说明改动原因、行为变化和验证方式。界面改动请附更新前后的截图；API 或数据结构改动请说明兼容性与迁移方式。
-3. 为修复的问题和新增行为补充相应测试。若修改了用户可见文案，请同步检查中文和英文。
-4. 提交前检查差异，避免顺带提交无关格式化、构建产物或个人配置。
-
-**不要提交** API Key、密码、会话令牌、`.env`、`.dev.vars`、用户数据、`.wrangler` 状态、`node_modules` 或 `release` 安装包。如果凭据意外进入提交，请立即撤销或轮换凭据；仅从最新提交中删除它并不足以消除泄露风险。
-
-本项目采用仓库中的 [AGPL-3.0 许可证](LICENSE)。提交代码前，请确认你有权按该许可证贡献相关内容。
-
-## English
-
-Thank you for helping improve Covey! Bug reports, documentation updates, and code contributions are all welcome.
-
-### Before you start
-
-Read the [issue submission guidelines](.github/ISSUE_GUIDELINES.md) and use the [issue forms](https://github.com/CognitictTeam/ToraAI/issues/new/choose). General usage questions belong in Discussions.
-
-- Search existing issues and pull requests first. For substantial features or architectural changes, open an issue to discuss the approach before implementation.
-- For bug reports, include the Covey version, operating system, reproduction steps, expected behavior, and actual behavior. Redact keys, tokens, email addresses, and other personal information from screenshots and logs.
-- Do not disclose security issues or exposed credentials in a public issue; contact the maintainers privately.
-
-### Development and checks
-
-Use Node.js 24 and npm, matching CI. From the repository root, run:
+Start the desktop app:
 
 ```bash
-npm ci
-npm ci --prefix packages/desktop/frontend
-npm test
-npm run test:desktop-security
-npm run test:bundle
-npm run build:ui -w @tora/desktop
+npm start
 ```
 
-For frontend interaction changes, run `npm run test:ui` when applicable and manually check the affected screens. Apple signing and notarization credentials are not needed for ordinary contributions; maintainers produce release installers.
+The first start downloads Electron. The app then asks you to sign in with a Covey account. To work on the engine without an account, use the command line:
 
-The main directories are `packages/core` (Agent engine), `packages/desktop` (desktop app), `packages/cli` (terminal edition), and `packages/auth-worker` (optional cloud service). The official website is maintained separately; its source and assets are not included in this public repository.
+```bash
+npm run covey -- --help
+```
 
-### Pull requests
+Covey keeps its data in `~/.tora`. To leave your own data alone while you develop, point `TORA_HOME` at another folder. In a macOS or Linux shell:
 
-1. Branch from the latest `main` and keep each PR focused on one problem or a closely related set of changes.
-2. Explain why the change is needed, what behavior changes, and how you verified it. Include before-and-after screenshots for UI changes; describe compatibility and migrations for API or data changes.
-3. Add tests for fixes and new behavior. Check both Chinese and English when changing user-facing text.
-4. Review the diff before submission. Avoid unrelated formatting changes, generated files, and personal configuration.
+```bash
+TORA_HOME="$PWD/.tmp/tora" npm run covey
+```
 
-**Never commit** API keys, passwords, session tokens, `.env`, `.dev.vars`, user data, `.wrangler` state, `node_modules`, or `release` installers. If a credential is accidentally committed, revoke or rotate it immediately; removing it from the latest commit alone does not undo the exposure.
+You do not need Apple signing or notarization credentials. Maintainers build the installers.
 
-This project uses the repository's [AGPL-3.0 license](LICENSE). Please make sure you have the right to contribute your work under that license.
+## Find your way around
+
+| Folder | Contents | Tests |
+|---|---|---|
+| `packages/core` | Agent engine, model protocols, tools, local service | `packages/core/test` |
+| `packages/cli` | Command line | `packages/cli/test` |
+| `packages/desktop` | Electron main process | `packages/desktop/test` |
+| `packages/desktop/frontend` | React interface | `scripts/test-*-ui.mjs` |
+| `packages/auth-worker` | Account service | `packages/auth-worker/test` |
+| `ios` | SwiftUI app | `ios/Tests`, `ios/InteractionTests` |
+
+`packages/core` and `packages/cli` have no npm dependencies. Please keep it that way, and explain any new dependency elsewhere in your pull request.
+
+Names that contain `tora` come from the product's earlier name. Data folders, package names, environment variables and bundle identifiers depend on them, so do not rename them.
+
+## Make a change
+
+1. Branch from the latest `main`. Use a short name with a prefix, such as `fix/session-search`, `feat/export-pdf` or `docs/cli-guide`.
+2. Keep each branch to one problem. Leave unrelated formatting and refactoring out.
+3. Add a test for a bug you fix or a behavior you add.
+4. Write commit messages that say what changes, starting with one short sentence. For example: `Keep the draft when a session is reopened`.
+
+### Interface text
+
+Every piece of text that people see needs Simplified Chinese, Traditional Chinese and English. The files are in `packages/desktop/frontend/src/i18n/locales`:
+
+- `zh.json`, `zh-TW.json` and `en.json` hold the full text. Add your key to all three.
+- `zh-HK.json` and `en-GB.json` hold only the entries that differ from `zh-TW.json` and `en.json`.
+
+System menus and notifications use `packages/desktop/native-locales.json`. For iOS, follow [ios/LOCALIZATION.md](ios/LOCALIZATION.md).
+
+### Interface changes
+
+Reuse the existing components, and check light mode, dark mode and a narrow window. Attach before and after screenshots to your pull request. Use sample data, with no real accounts or conversations.
+
+### Tests that start Electron on macOS
+
+Always pass `--use-mock-keychain`, keep the real `HOME`, and separate the data with `TORA_HOME` and `--user-data-dir`. If `HOME` points to a temporary folder, macOS cannot find the login keychain and offers to reset it. If you ever see "Keychain Not Found", choose **Cancel**, never **Reset**.
+
+## Check your work
+
+Run these for every code change:
+
+```bash
+npm test
+npm run build:ui -w @tora/desktop
+npm run lint
+```
+
+`npm test` covers the engine, the command line and the desktop logic. It uses temporary folders and fake model servers, so it needs no API key. On Linux, install `bubblewrap` first, because the command sandbox tests use it. `build:ui` also runs the TypeScript check. `lint` currently reports some existing problems in the interface code, so compare with `main` and do not add new ones.
+
+Then run what matches your change:
+
+| Change | Command |
+|---|---|
+| Interface text | `node --test scripts/test-multilingual.mjs scripts/test-traditional-language.mjs` |
+| Chat input, language picker, task display | `npm run test:ui:critical` |
+| Another part of the interface | The matching `npm run test:ui:…` script. `npm run` lists them all |
+| Size of the interface bundle | `npm run test:bundle` |
+| Model protocols | `npm run test:providers` |
+| Desktop navigation and window security | `npm run test:desktop-security` |
+| iOS logic | `bash ios/test-core.sh` |
+
+Build the interface before you run the interface tests. They use Chrome in the background. If Chrome is in an unusual place, set `TORA_CHROME_PATH`.
+
+For documentation, check that links work and that you ran the commands you describe. The README exists in English, Simplified Chinese and Traditional Chinese, so please update all three. If you can only write one of them, say so in the pull request.
+
+## Open a pull request
+
+Push your branch to your fork and open a pull request against `main`. In the description, cover:
+
+- **Why** the change is needed, with a link to the issue if there is one
+- **What** behaves differently
+- **How** you checked it, including the commands you ran and anything you could not test
+- **Screenshots** for interface changes
+- **Compatibility** when stored data, settings or an API changes: what happens to existing data
+
+A maintainer reviews the change and may ask for adjustments. Add new commits for them, so the review stays easy to follow.
+
+### Never commit
+
+API keys, passwords, tokens, `.env` or `.dev.vars` files, user data, `node_modules`, build output or installers.
+
+If a credential does get committed, revoke it straight away. Removing it in a later commit does not make it safe again.
+
+## License
+
+This repository is licensed under [AGPL-3.0](LICENSE). Only contribute work that you have the right to submit under that license.
