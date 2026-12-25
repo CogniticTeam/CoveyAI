@@ -17,21 +17,23 @@ Covey 的 macOS 应用使用 Developer ID Application 证书签名并经 Apple �
 3. 在自己的终端运行以下命令，把公证凭据交互式存入本机钥匙串。命令会提示输入 App 专用密码；不要将密码写在命令行里。将邮箱替换为开发者账户的 Apple ID：
 
    ```sh
-   xcrun notarytool store-credentials cocode-notary --apple-id "你的 Apple ID 邮箱" --team-id WR54859WSF
+   xcrun notarytool store-credentials covey-notary --apple-id "你的 Apple ID 邮箱" --team-id WR54859WSF
    ```
+
+   `covey-notary` 只是本机的配置名。以前用 `cocode-notary` 存过凭据的电脑不必重存，把下面命令里的名字换成 `cocode-notary` 即可。
 
 4. 构建、签名并公证应用，再制作 DMG、ZIP 和更新元数据（不会上传 GitHub）：
 
    ```sh
-   APPLE_KEYCHAIN_PROFILE=cocode-notary npm run dist:mac -w @tora/desktop
+   APPLE_KEYCHAIN_PROFILE=covey-notary npm run dist:mac -w @tora/desktop
    ```
 
 5. 若还要求 DMG 容器本身带签名与离线公证票据，可单独签名、公证并附票据。把下列签名身份替换为本机 `security find-identity` 中的 Developer ID Application；`notarytool` 必须返回 `Accepted` 才继续：
 
    ```sh
-   DMG=packages/desktop/release/CoCode-1.0.0-mac.dmg
+   DMG=packages/desktop/release/Covey-1.1.9-mac.dmg
    codesign --sign "Developer ID Application: 你的名字 (TEAM_ID)" --timestamp --identifier com.cocode.desktop.dmg "$DMG"
-   xcrun notarytool submit "$DMG" --keychain-profile cocode-notary --wait
+   xcrun notarytool submit "$DMG" --keychain-profile covey-notary --wait
    xcrun stapler staple "$DMG"
    npm run refresh:mac-metadata
    ```
@@ -44,11 +46,11 @@ Covey 的 macOS 应用使用 Developer ID Application 证书签名并经 Apple �
    codesign --verify --deep --strict --verbose=2 packages/desktop/release/mac-universal/Covey.app
    spctl --assess --verbose --type exec packages/desktop/release/mac-universal/Covey.app
    xcrun stapler validate packages/desktop/release/mac-universal/Covey.app
-   unzip -t packages/desktop/release/CoCode-1.0.0-mac.zip
-   codesign --verify --verbose=2 packages/desktop/release/CoCode-1.0.0-mac.dmg
-   spctl --assess --verbose --type open --context context:primary-signature packages/desktop/release/CoCode-1.0.0-mac.dmg
-   xcrun stapler validate packages/desktop/release/CoCode-1.0.0-mac.dmg
-   hdiutil verify packages/desktop/release/CoCode-1.0.0-mac.dmg
+   unzip -t packages/desktop/release/Covey-1.1.9-mac.zip
+   codesign --verify --verbose=2 packages/desktop/release/Covey-1.1.9-mac.dmg
+   spctl --assess --verbose --type open --context context:primary-signature packages/desktop/release/Covey-1.1.9-mac.dmg
+   xcrun stapler validate packages/desktop/release/Covey-1.1.9-mac.dmg
+   hdiutil verify packages/desktop/release/Covey-1.1.9-mac.dmg
    ```
 
    应用和最终 DMG 的 `spctl` 都应显示 `accepted`，来源为 `Notarized Developer ID`。若构建日志显示跳过应用公证，或 `spctl` 显示 `Unnotarized Developer ID`，请勿对外发布。上传 GitHub Release 时至少包含同一构建的 DMG、ZIP、`latest-mac.yml`；缺少 ZIP 或元数据，macOS 自动更新将失败。更新功能只能通过安装低于发布版本的已签名应用进行端到端验证，例如从 1.0.0 升级到 1.0.1。

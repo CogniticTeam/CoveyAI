@@ -14,7 +14,6 @@
 import { mkdirSync, existsSync, readFileSync, writeFileSync, appendFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { runAgent } from '../agent.js';
 import { loadConfig, saveConfig, TORA_DIR } from '../config.js';
 import { createWorktree, removeWorktree } from './tora-git.js';
 import {
@@ -50,7 +49,7 @@ function pushPending(agentId, message) {
 //
 // AgentCreate 时队长指定 agentCreatePermissions（explore / accept_edits / bypass），
 // 但 worker 实际能拿到的 mode 由"队长 mode"和"请求 mode"取交集 —— 只升不降。
-const MODE_RANK = { explore: 0, default: 1, accept_edits: 2, bypass: 3 };
+const MODE_RANK = { explore: 0, default: 1, accept_edits: 2, auto: 2, bypass: 3 };
 
 function resolveWorkerMode(captainMode, requested) {
   if (captainMode === 'dont_ask') return 'dont_ask';
@@ -160,8 +159,8 @@ function notifyTeamUpdated(ctx) {
 // SubagentHitlCard 展示；用户答复 POST 到队长 /chat/，经
 // bridge.resolveConfirm 的子代理分支唤醒这里的 resolver。
 async function runWorker({
-  cfg, messages, permissionMode, sessionId, cwd,
-  leaderSessionId, workerAgentId, workerAgentName, signal, computerConsent, readCaptainPermissionMode,
+  runAgent, cfg, messages, permissionMode, sessionId, cwd,
+  leaderSessionId, workerAgentId, workerAgentName, signal, computerConsent, contentGuard, readCaptainPermissionMode,
   permissionRules = [], readCaptainPermissionRules, desktopMemory
 }) {
   const start = Date.now();
@@ -182,7 +181,7 @@ async function runWorker({
   // 并发弹出多个确认。前端卡片按 (worker_session_id, reply_id) 去重且只
   // 渲染第一条，所以每个确认事件必须携带唯一 reply_id：作答 → 后端清卡
   // → 下一张浮出，形成天然串行卡片队列。
-  const permissionAsk = ({ id, name, args, suggestedRules }) =>
+  const permissionAsk = ({ id, name, args, suggestedRules, caution }) =>
     new Promise((resolve) => {
       const replyId = `subreply-${Date.now().toString(36)}-${(confirmSeq++).toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
       const now = new Date().toISOString();
@@ -196,7 +195,7 @@ async function runWorker({
           type: 'REQUIRE_USER_CONFIRM',
           reply_id: replyId,
           created_at: now,
-          tool_calls: [askingToolCall({ id, name, args, suggestedRules })]
+          tool_calls: [askingToolCall({ id, name, args, suggestedRules, caution })]
         },
         created_at: now
       };
@@ -222,6 +221,7 @@ async function runWorker({
       desktopMemory,
       signal: signal ?? null,
       computerConsent: computerConsent ?? null,
+      contentGuard,
       permissionMode,
       readPermissionMode: typeof readCaptainPermissionMode === 'function'
         ? () => resolveWorkerMode(readCaptainPermissionMode(), permissionMode) : undefined,
@@ -400,6 +400,7 @@ export const agentCreateTool = {
     try {
       // 创建 agent
       agent = createAgent({
+        origin: 'team',
         name: String(args.role).trim(),
         system_prompt: [
           `你是团队 "${team.name}" 的成员，角色：${args.role}。`,
@@ -529,6 +530,7 @@ export const agentRunTool = {
     // 跑 worker（leaderSessionId + worker 身份用于子代理 HITL 投影）
     const workerAgent = getAgent(agentId);
     const { text, toolCalls, denied, durationMs, doneReason } = await runWorker({
+      runAgent: ctx.runAgent ?? (await import('../agent.js')).runAgent,
       cfg: ctx.cfg,
       messages,
       desktopMemory: ctx.desktopMemory ? { query: args.task } : null,
@@ -542,7 +544,8 @@ export const agentRunTool = {
       workerAgentId: agentId,
       workerAgentName: workerAgent?.data?.name || agentId,
       signal: ctx?.signal ?? null,
-      computerConsent: ctx?.computerConsent ?? null
+      computerConsent: ctx?.computerConsent ?? null,
+      contentGuard: ctx?.contentGuard
     });
 
     // 更新 worker session

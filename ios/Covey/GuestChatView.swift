@@ -167,13 +167,12 @@ struct GuestChatView: View {
                     .frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .accessibilityLabel(L10n.text("添加附件"))
-            TextField("", text: $input, prompt: Text(L10n.text("询问 Covey")).foregroundStyle(CoveyColor.inputHint), axis: .vertical)
+            TextField("", text: $input, prompt: Text(L10n.text("有问题，就问我")).foregroundStyle(CoveyColor.inputHint), axis: .vertical)
                 .focused($composing).font(.body).lineLimit(1...5)
                 .frame(minHeight: 44).accessibilityIdentifier("guest-message")
                 .onChange(of: input) { _, value in if value.count > 4000 { input = String(value.prefix(4000)) } }
             Button(action: onLogin) {
-                MicrophoneIcon().stroke(style: StrokeStyle(lineWidth: 1.9, lineCap: .round, lineJoin: .round))
-                    .frame(width: 24, height: 24).frame(width: 44, height: 44).contentShape(Rectangle())
+                CoveyGlyph(name: .microphone).frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .accessibilityLabel(L10n.text("语音转文字"))
             Button {

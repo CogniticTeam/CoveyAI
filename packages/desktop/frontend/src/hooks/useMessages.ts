@@ -161,6 +161,8 @@ export function useMessages(
 		 * Intended for surfacing a non-blocking notice so the user knows
 		 * why earlier detail may no longer be available.
 		 */
+		/** The model service refused a request for now; it is sent again after this many milliseconds. */
+		onModelRetry?: (delayMs: number) => void;
 		onContextCompacted?: (info: {
 			evicted: number;
 			compacted: boolean;
@@ -304,6 +306,8 @@ export function useMessages(
 							scheduleUpdate();
 						}
 					}
+				} else if (custom.name === 'model_retry' && custom.value) {
+					optionsRef.current?.onModelRetry?.((custom.value as { delay_ms: number }).delay_ms);
 				} else if (custom.name === 'context_compacted' && custom.value) {
 					optionsRef.current?.onContextCompacted?.(
 						custom.value as {
@@ -423,9 +427,10 @@ export function useMessages(
 					// event itself so a confirmation can never disappear.
 					if (event.type === EventType.REQUIRE_USER_CONFIRM) {
 						for (const tc of (event as RequireUserConfirmEvent).tool_calls ?? []) {
-							if (!reply.content.some((b) => b.type === 'tool_call' && b.id === tc.id)) {
-								reply.content.push({ ...tc });
-							}
+							const known = reply.content.find((b) => b.type === 'tool_call' && b.id === tc.id);
+							// ``appendEvent`` copies only the fields it knows; the reason for asking is ours.
+							if (known) Object.assign(known, { caution: (tc as { caution?: unknown }).caution });
+							else reply.content.push({ ...tc });
 						}
 						// 有确认卡在等用户拍板 —— 提示音（引擎内部防抖）。
 						playNotificationSound('need_confirm');
@@ -447,8 +452,13 @@ export function useMessages(
 				}
 				if (event.type === EventType.REPLY_END) {
 					clearInterruptTimer();
-					// 回复收尾：用户没主动打断过才响「回复完成」提示音。
-					if (!interruptedRef.current) playNotificationSound('reply_done');
+					// 回复收尾：用户没主动打断过才响提示音；出错或步数用尽响「出错」。
+					if (!interruptedRef.current) {
+						const reason = (event as { finished_reason?: string }).finished_reason;
+						if (reason !== 'interrupted') {
+							playNotificationSound(reason === 'error' || reason === 'exceed_max_iters' ? 'error' : 'reply_done');
+						}
+					}
 					interruptedRef.current = false;
 					setPhase('idle');
 					currentReplyRef.current = null;
@@ -696,6 +706,7 @@ export function useMessages(
 				} catch (e) {
 					if (lifecycleRef.current !== lifecycle) return;
 					setError(e as Error);
+					playNotificationSound('error');
 					// create 失败：撤回这条乐观消息（toast 已由 client 弹出），
 					// 并清掉 rejected promise，让下一条消息可以重新建会话。
 					pendingCreateRef.current = null;
@@ -732,10 +743,13 @@ export function useMessages(
 						? { selected_skill_ids: selectedSkillIds }
 						: {}),
 				});
+				// 「发送」提示音默认关闭，打开后在服务端接下任务时响一声。
+				playNotificationSound('send');
 				if (lifecycleRef.current !== lifecycle) sendOptions?.onSessionUpdated?.();
 			} catch (e) {
 				if (lifecycleRef.current !== lifecycle && activeRouteRef.current !== `${agentId}:${realSessionId}`) return;
 				setError(e as Error);
+				playNotificationSound('error');
 				// 请求未被服务端接收时不会有 REPLY_END，必须把乐观进入的
 				// streaming 状态复位，避免“思考中”与停止按钮永久停留。
 				setPhase('idle');
@@ -781,6 +795,7 @@ export function useMessages(
 			confirm: boolean,
 			replyId: string,
 			rules?: ToolCallBlock['suggested_rules'],
+			feedback?: string,
 		) => {
 			if (!agentId || !sessionId) return;
 
@@ -794,7 +809,8 @@ export function useMessages(
 				created_at: new Date().toISOString(),
 				reply_id: replyId,
 				confirm_results: [
-					{ confirmed: confirm, tool_call: toolCall, rules: rules ?? null },
+					// 拒绝时可附带一段话（确认卡里的「或告诉 Covey 该怎么做」），由 core 交给模型。
+					{ confirmed: confirm, tool_call: toolCall, rules: rules ?? null, ...(!confirm && feedback ? { feedback } : {}) },
 				],
 			};
 
@@ -932,6 +948,7 @@ export function useMessages(
 			toolCall: ToolCallBlock,
 			confirm: boolean,
 			rules?: ToolCallBlock['suggested_rules'],
+			feedback?: string,
 		) => {
 			if (!agentId || !sessionId) return;
 
@@ -941,7 +958,8 @@ export function useMessages(
 				created_at: new Date().toISOString(),
 				reply_id: entry.reply_id, // worker's reply_id; backend maps it
 				confirm_results: [
-					{ confirmed: confirm, tool_call: toolCall, rules: rules ?? null },
+					// 拒绝时可附带一段话（确认卡里的「或告诉 Covey 该怎么做」），由 core 交给模型。
+					{ confirmed: confirm, tool_call: toolCall, rules: rules ?? null, ...(!confirm && feedback ? { feedback } : {}) },
 				],
 			};
 

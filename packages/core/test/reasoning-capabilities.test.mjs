@@ -91,7 +91,7 @@ function expectedWire(kind, level = 'high', on = true) {
     thinking: { type: on ? 'adaptive' : 'disabled' }, output_config: { effort: on ? level : 'low' },
   };
   if (kind === 'budget') return on ? { thinking: { type: 'enabled', budget_tokens: 2048 } } : {};
-  if (kind === 'deepseek') return { thinking: { type: on ? 'enabled' : 'disabled' }, reasoning_effort: on ? level : 'none' };
+  if (kind === 'deepseek') return on ? { thinking: { type: 'enabled' }, reasoning_effort: level } : { thinking: { type: 'disabled' } };
   return { reasoning_effort: level };
 }
 function reasoningFields(body) {

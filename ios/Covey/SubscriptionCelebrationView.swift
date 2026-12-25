@@ -129,7 +129,7 @@ struct SubscriptionCelebrationView: View {
 
     @ViewBuilder private var artwork: some View {
         if let artwork = MobileSubscriptionArtwork.bundled {
-            TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion || settled || startedAt == nil)) { timeline in
+            TimelineView(.animation(paused: reduceMotion || settled || startedAt == nil)) { timeline in
                 let elapsed = startedAt.map { timeline.date.timeIntervalSince($0) } ?? 0
                 let time = reduceMotion || settled ? artwork.design.duration : min(artwork.design.duration, max(0, elapsed))
                 Canvas { context, size in
@@ -300,11 +300,11 @@ private struct MobileSubscriptionArtwork {
         let sentenceEnd = 7.78
         // Make room for the last word before the camera follows the flourish.
         let sentence = Self.smooth(Self.progress(time, from: 4.70, to: sentenceEnd))
-        let letteringWidth = portrait ? Self.mix(920, 1010, sentence) : 1100
+        let letteringWidth = portrait ? Self.mix(920, 1064, sentence) : 1100
         let markFocus = Self.smooth(Self.progress(time, from: design.mark.startAt, to: design.panEnd))
         let viewWidth = Self.mix(letteringWidth, portrait ? 1090 : 1280, markFocus)
         let scale = min(size.width / viewWidth, size.height / 396)
-        let writingCenter = portrait ? Self.mix(550, 617, sentence) : 640
+        let writingCenter = portrait ? Self.mix(550, 643, sentence) : 640
         let pan = Self.smooth(Self.progress(time, from: portrait ? 7.55 : 7.04, to: design.panEnd))
         let camera = Self.mix(writingCenter, design.markCenterX, pan)
         let arriving = time >= design.zoomEnd

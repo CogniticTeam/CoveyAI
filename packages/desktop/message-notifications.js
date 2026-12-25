@@ -1,13 +1,9 @@
-// 系统通知只包含固定文案；用户消息正文和标题绝不经过 IPC 或锁屏通知。
-import { nativeText, normalizeNativeLanguage } from './native-i18n.js';
+// 账户消息的系统通知：显示消息标题和开头，界面没取到消息时用通用文案。
+import { messageNotificationCopy } from './notification-content.js';
 
-export function createAccountMessageNotification({ Notification, window, language = 'zh' }) {
+export function createAccountMessageNotification({ Notification, window, message = null, language = 'zh' }) {
   if (!window || window.isDestroyed() || !Notification.isSupported()) return null;
-  const notice = new Notification({
-    title: 'Covey',
-    body: normalizeNativeLanguage(language) === 'zh' ? '收到一条 Covey 消息'
-	  : nativeText(language, 'You have a new message'),
-  });
+  const notice = new Notification(messageNotificationCopy(message, language));
   notice.on('click', () => {
     if (window.isDestroyed()) return;
     if (window.isMinimized()) window.restore();

@@ -11,7 +11,7 @@ Cloudflare Worker 为 `tora-auth`，Pages 项目为 `tora`，新客户端接口�
 - 显式配置的 `TORA_HOME` 优先，旧 `COCODE_HOME` 仍受支持。新 `TORA_*` 环境变量优先于旧前缀。
 - 浏览器偏好在主题初始化之前从旧键复制到新键，新值不被覆盖，旧键不被删除。
 - 已有项目中的 `COCODE.md`、`.cocode/AGENTS.md`、项目钩子和斜杠命令仍可读取。
-- 已发布桌面应用的 `com.cocode.desktop` 标识、内部 Chromium/Safe Storage 身份及合成模型凭证 ID 保留，避免丢失登录、配置与更新兼容性。应用可见名称为 Tora。
+- 已发布桌面应用的 `com.cocode.desktop` 标识、内部 Chromium/Safe Storage 身份及合成模型凭证 ID 保留，避免丢失登录、配置与更新兼容性。应用可见名称为 Covey，User-Agent 和 macOS 日志文件夹也用 Covey。
 
 ## 线上兼容
 

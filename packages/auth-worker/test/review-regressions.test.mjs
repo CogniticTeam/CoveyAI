@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { registerHooks } from 'node:module';
 import { readFileSync } from 'node:fs';
-import { handleAdminPoll } from '../src/polls.js';
 import { digest } from '../src/auth-security.js';
 
 // Match Wrangler's text imports without starting a worker or accessing production.
@@ -81,28 +80,31 @@ test('the rotated admin digest accepts only the new passphrase and bounds the au
   assert.equal((await invoke(key)).status, 429);
 });
 
-test('批量删除只删除所选且已过期的投票，单选、混合选择和归档顺序正确', async t => {
-  const { sqlite, DB } = database(); t.after(() => sqlite.close());
-  sqlite.exec('CREATE TABLE users (id INTEGER PRIMARY KEY);');
-  sqlite.exec(readFileSync(new URL('../migrations/0001_polls.sql', import.meta.url), 'utf8'));
-  const now = Date.now();
-  const add = (id, end) => sqlite.prepare("INSERT INTO polls(id,start_at,end_at,status,created_at,updated_at) VALUES(?,?,?,'published',?,?)").run(id, now - 10000, end, now, now);
-  add('single', now - 1); add('expired-one', now - 1); add('future-one', now + 86400000); add('expired-last', now - 1); add('not-selected', now - 1);
-  const invoke = async (ids, action = 'delete-expired') => {
-    const req = request('/admin/polls/bulk', { ids, action });
-    return (await handleAdminPoll(req, { DB }, new URL(req.url))).json();
-  };
-  assert.equal((await invoke(['single'])).changed, 1);
-  assert.equal((await invoke(['expired-one', 'future-one', 'expired-last'])).changed, 2);
-  assert.equal(sqlite.prepare("SELECT deleted_at FROM polls WHERE id='future-one'").get().deleted_at, null);
-  assert.equal(sqlite.prepare("SELECT deleted_at FROM polls WHERE id='not-selected'").get().deleted_at, null);
-  assert.equal((await invoke(['future-one'], 'archive')).changed, 1);
+test('admin authentication failures spend one global budget that a rotated client-IP header cannot dodge', async t => {
+  const { sqlite, DB } = database();
+  t.after(() => sqlite.close());
+  const { default: worker } = await import('../src/index.js?admin-global-budget');
+  const key = 'Fixture-global-987';
+  for (const env of [{ DB, ADMIN_TOKEN_SHA256: await digest(key) }, { DB, ADMIN_TOKEN: key }]) {
+    await worker.fetch(new Request('https://fixture.invalid/health'), env, { waitUntil() {} });
+    sqlite.prepare('DELETE FROM auth_flow_limits').run();
+    const invoke = (candidate, n) => worker.fetch(new Request('https://fixture.invalid/admin/users', {
+      headers: { authorization: 'Bearer ' + candidate, 'cf-connecting-ip': `198.51.100.${n % 250}` },
+    }), env);
+    for (let n = 0; n < 60; n++) assert.equal((await invoke('wrong-' + n, n)).status, 401);
+    assert.equal((await invoke('wrong-again', 61)).status, 429, 'a fresh IP is still refused once the global failure budget is spent');
+    assert.equal((await invoke(key, 62)).status, 429, 'the budget is checked before the token, so guesses stop being evaluated');
+    sqlite.prepare('DELETE FROM auth_flow_limits').run();
+    assert.equal((await invoke(key, 64)).status, 200);
+    sqlite.prepare('UPDATE auth_flow_limits SET total=120 WHERE id=?').run(await digest('admin-auth:198.51.100.64'));
+    assert.equal((await invoke(key, 64)).status, 429, 'the legacy plain token shares the per-IP budget too');
+  }
 });
 
-test('注册不再依赖 Turnstile，但无效输入不消费邮件码；邮箱大小写共享密码锁定', async t => {
+test('注册不调用外部验证服务，无效输入不消费邮件码；邮箱大小写共享密码锁定', async t => {
   const { sqlite, DB } = database(); t.after(() => sqlite.close());
   const { default: worker } = await import('../src/index.js?review-regression');
-  const env = { DB, ADMIN_TOKEN: 'test-admin-only', TURNSTILE_SECRET: 'fixture-only', TURNSTILE_HOSTNAMES: 'fixture.invalid' };
+  const env = { DB, ADMIN_TOKEN: 'test-admin-only' };
   const ctx = { waitUntil(promise) { promise.catch(() => {}); } };
   const health = await worker.fetch(new Request('https://fixture.invalid/health'), env, ctx);
   assert.equal(health.status, 200, await health.text());
@@ -122,11 +124,8 @@ test('注册不再依赖 Turnstile，但无效输入不消费邮件码；邮箱�
   }
   const registered = await worker.fetch(request('/auth/register', input), env, ctx);
   assert.equal(registered.status,200);
-  const registeredAccount=await registered.json();
-  const verification=await worker.fetch(new Request('https://fixture.invalid/auth/human-verification',{headers:{authorization:'Bearer '+registeredAccount.token}}),env,ctx);
-  assert.equal(verification.status,200);assert.equal((await verification.json()).verified,false);
+  assert.match((await registered.json()).token,/^[a-f0-9]{96}$/);
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM verification_codes').get().n, 0);
-  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM human_verification_sessions').get().n, 0);
   assert.equal(verificationCalls, 0);
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM quota_reset_cards').get().n,0);
   for(const path of ['/admin/quota/cancel-subscription','/admin/quota/new-user-cards']){

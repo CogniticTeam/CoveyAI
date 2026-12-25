@@ -15,6 +15,7 @@ test('public Flash chat is free and Pro work shares one ledger across Web and De
   t.mock.method(globalThis,'fetch',async(url,init)=>{
     assert.equal(new URL(url).origin,'https://api.deepseek.com');
     assert.equal(JSON.parse(init.body).model,'deepseek-flash');
+    assert.equal(JSON.parse(init.body).thinking.type,'enabled');
     const data={choices:[{delta:{content:'fixture'},finish_reason:'stop'}],usage:{
       prompt_tokens:100,prompt_cache_hit_tokens:80,completion_tokens:20,
     }};
@@ -32,6 +33,7 @@ test('public Flash chat is free and Pro work shares one ledger across Web and De
   const catalog=await (await call('/tochat/quota')).json();
   assert.deepEqual(catalog.models.map(model=>model.id),['deepseek-flash']);
   assert.equal(catalog.models[0].workAllowed,false);
+  assert.equal((await invoke('chat',undefined,'retired-pro','deepseek-v4-pro')).status,410);
   assert.equal(catalog.chatUnlimited,true);
   assert.equal((await invoke('chat',undefined,'retired','gpt-6.1-sol')).status,410);
 
@@ -248,7 +250,7 @@ test('Grok uses its dedicated secret, four efforts, Responses and server-selecte
  }finally{globalThis.fetch=before;sqlite.close();}
 });
 
-const handleToChat=(request,env,ctx,user)=>realHandleToChat(request,{TURNSTILE_DEV_BYPASS:'1',...env},ctx,user);
+const handleToChat=(request,env,ctx,user)=>realHandleToChat(request,{...env},ctx,user);
 
 test('official chat rejects retired providers and image generation while allowing search', () => {
   const tool = name => ({type:'function',function:{name,parameters:{type:'object',properties:{query:{type:'string'}}}}});
@@ -259,3 +261,4 @@ test('official chat rejects retired providers and image generation while allowin
     assert.throws(() => validateToChatBody({...body,tools:[tool('generate_image')]}, mode), /图片生成服务已下线/);
   }
 });
+

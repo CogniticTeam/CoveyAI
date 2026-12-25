@@ -1,0 +1,54 @@
+// Real in-app upgrade with signed builds: a copy of the previous Covey.app updates from a local feed through
+// Squirrel, then the replaced app is started. Hidden windows, own profile, no automatic relaunch (that would open
+// the user's own profile). HOME stays real, because a changed HOME makes macOS offer to reset the keychain; the two
+// updater caches under ~/Library/Caches are moved aside and put back. Close Covey first. macOS only, outside the sandbox.
+// Usage: node scripts/test-signed-upgrade.mjs <repo root> <old Covey.app> <folder with new latest-mac.yml and zip> <temp folder>
+// PERM=1 also prints the permission states the new build reads.
+import {createRequire} from 'node:module';import {createServer} from 'node:https';import {execFileSync} from 'node:child_process';
+import {mkdirSync,mkdtempSync,readFileSync,statSync,createReadStream,existsSync,renameSync} from 'node:fs';import {join} from 'node:path';import {homedir} from 'node:os';
+const [,,root,oldApp,newDir,base]=process.argv;const {_electron}=createRequire(root+'/package.json')('playwright-core');
+const H=mkdtempSync(join(base,'upg-'));mkdirSync(join(H,'Apps'));
+const A=join(H,'Apps/Covey.app');execFileSync('/usr/bin/ditto',[oldApp,A]);
+const ver=()=>execFileSync('/usr/libexec/PlistBuddy',['-c','Print :CFBundleShortVersionString',A+'/Contents/Info.plist'],{encoding:'utf8'}).trim();
+execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=cogniticteam.com','-keyout',H+'/k','-out',H+'/c'],{stdio:'ignore'});
+let geo;const geoReady=()=>new Promise(r=>geo=r);let gate=geoReady();const hits=[];const want=/^version: (\S+)/m.exec(readFileSync(newDir+'/latest-mac.yml','utf8'))[1];
+const srv=createServer({key:readFileSync(H+'/k'),cert:readFileSync(H+'/c')},async(q,r)=>{const u=new URL(q.url,'https://x');hits.push(u.pathname);
+ if(u.pathname==='/geo'){await gate;r.setHeader('content-type','application/json');return r.end('{"country":"SG"}');}
+ if(u.pathname==='/downloads/latest-mac.yml')return r.end(readFileSync(newDir+'/latest-mac.yml'));
+ const f=join(newDir,u.pathname.split('/').pop());
+ if(u.pathname.startsWith('/downloads/')&&existsSync(f)){r.writeHead(200,{'content-length':statSync(f).size});return createReadStream(f).pipe(r);}
+ r.statusCode=404;r.end('{}');});
+await new Promise(r=>srv.listen(0,'127.0.0.1',r));
+if(/\/Covey\.app\/Contents\/MacOS\/Covey$/m.test(execFileSync('ps',['axo','comm'],{encoding:'utf8'})))throw Error('Covey is running, close it first');
+const caches=['@toradesktop-updater','com.cocode.desktop.ShipIt'].map(n=>join(homedir(),'Library/Caches',n)).filter(p=>existsSync(p)||(process.on('exit',()=>existsSync(p)&&renameSync(p,join(H,'left-'+p.split('/').pop()))),false));
+for(const p of caches)renameSync(p,p+'.upgrade-test');
+let restored=false;const restore=()=>{if(restored)return;restored=true;for(const p of caches){if(existsSync(p))renameSync(p,join(H,'used-'+p.split('/').pop()));renameSync(p+'.upgrade-test',p);}};
+process.on('exit',restore);for(const s of ['SIGINT','SIGTERM'])process.on(s,()=>process.exit(1));
+const env={...process.env,TORA_HOME:H+'/.tora'};for(const k of ['NODE_OPTIONS','ELECTRON_RUN_AS_NODE'])delete env[k];
+const wait=async(f,l,t=60000)=>{const e=Date.now()+t;for(;;){const v=await f();if(v)return v;if(Date.now()>e)throw Error('timeout '+l);await new Promise(r=>setTimeout(r,200));}};
+async function start(){gate=geoReady();const t=Date.now();
+ const app=await _electron.launch({executablePath:A+'/Contents/MacOS/Covey',env,timeout:60000,args:[`--user-data-dir=${H}/data`,'--ignore-certificate-errors','--no-proxy-server','--use-mock-keychain',`--host-resolver-rules=MAP * 127.0.0.1:${srv.address().port}, EXCLUDE 127.0.0.1`]});
+ app.process().stderr.on('data',d=>process.env.DEBUG&&process.stderr.write(d));
+ const info=await app.evaluate(({app,dialog,autoUpdater,BrowserWindow})=>{
+  for(const n of ['showMessageBox','showErrorBox','showOpenDialog','showSaveDialog'])dialog[n]=async()=>({response:1,canceled:true});
+  const hide=w=>{w.show=()=>{};w.setOpacity(0);w.setIgnoreMouseEvents(true);setImmediate(()=>{if(!w.isDestroyed())w.hide()})};
+  BrowserWindow.getAllWindows().forEach(hide);app.on('browser-window-created',(_e,w)=>hide(w));app.dock?.hide();
+  globalThis.__q=0;autoUpdater.quitAndInstall=()=>{globalThis.__q++;app.quit()};
+  return {v:app.getVersion(),packaged:app.isPackaged,data:app.getPath('userData'),early:BrowserWindow.getAllWindows().length,patched:/__q/.test(String(autoUpdater.quitAndInstall))}});
+ console.log('start',JSON.stringify(info));if(!info.data.startsWith(H)||!info.patched){await app.close();throw Error('not isolated')}
+ geo();const page=await wait(()=>app.windows().find(p=>/^http:\/\/127/.test(p.url())),'window');await page.waitForFunction(()=>!!window.toraWindow);console.log('window ms',Date.now()-t);
+ return {app,page};}
+let cur;
+try{
+ console.log('old',ver());cur=await start();
+ const st=await wait(async()=>{const s=await cur.page.evaluate(()=>window.toraWindow.getRequiredUpdate());return s?.status==='ready'||s?.status==='error'?s:null},'ready',120000);console.log('update page',st.status,st.version);
+ if(st.status!=='ready')throw Error('not ready');
+ const exited=new Promise(r=>cur.app.process().once('exit',r));cur.page.evaluate(()=>{void window.toraWindow.updateAction('install')}).catch(()=>{});
+ await Promise.race([exited,new Promise((_,j)=>setTimeout(()=>j(Error('no exit')),90000))]);console.log('old app quit');
+ await wait(()=>{try{return ver()===want}catch{return false}},'replaced',60000);await new Promise(r=>setTimeout(r,3000));
+ execFileSync('codesign',['--verify','--deep','--strict',A]);console.log('replaced',ver(),'signature ok');
+ cur=await start();await cur.page.waitForTimeout(4000);
+ console.log('after',JSON.stringify(await cur.page.evaluate(()=>({v:window.toraWindow.getAppVersion(),upd:window.toraWindow.getRequiredUpdate(),body:document.body.innerText.slice(0,120)}))));
+ if(process.env.PERM){const p=await cur.page.evaluate(async()=>window.toraWindow.listPermissions());console.log('permissions',JSON.stringify(p));await cur.page.waitForTimeout(8000);console.log('permissions again',JSON.stringify(await cur.page.evaluate(async()=>window.toraWindow.listPermissions())));}
+}finally{await Promise.race([cur?.app.close().catch(()=>{}),new Promise(r=>setTimeout(r,8000))]);console.log('hits',[...new Set(hits)].join(' '));console.log('files',H);srv.closeAllConnections();srv.close();}
+process.exit(0);

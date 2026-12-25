@@ -1,18 +1,21 @@
 /**
  * 设置窗口「记忆」板块（Memory 批次6）：
- *   · 顶部两个开关：会话注入（inject_enabled）/ 自动提炼（distill_enabled）
+ *   · 顶部两个开关：使用记忆（inject_enabled）/ 自动记忆（distill_enabled）
  *   · 记忆列表：项目 / 全局 分组 + kind 徽标 + 来源标签 + 置顶切换
- *   · 搜索（回车走服务端评分检索）、手动新增、行内编辑、两段式删除
+ *   · 搜索（边输入边走服务端评分检索，没有记忆时不显示）、手动新增、行内编辑、两段式删除
+ *   · 一键清除（全局 / 项目 / 全部，二次确认）；全局记忆随聊天记录同步到其他设备
  * 数据来自 /memories、/memory-config（core 侧 asapi/server.js + memory.js）。
  * 操作后 refetch，不做 SSE 推送（设置面板低频场景足够）。
  */
-import { Loader2, Pencil, Pin, PinOff, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
+import { Loader2, Pencil, Pin, PinOff, Plus, Search, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { memoryApi, type MemoryConfig, type MemoryRecord } from '@/api';
+import { Row } from '@/components/dialog/settings/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { useTranslation } from '@/i18n/useI18n';
@@ -100,6 +103,8 @@ export function MemorySection() {
   const [editKind, setEditKind] = useState<Kind>('fact');
 
   const [confirmDel, setConfirmDel] = useState<string | null>(null);
+  const [clearOpen, setClearOpen] = useState(false);
+  const [clearScope, setClearScope] = useState<'all' | 'global' | 'project'>('all');
 
   const refresh = useCallback(async (q?: string) => {
     const sequence = ++requestSequence.current;
@@ -121,6 +126,13 @@ export function MemorySection() {
   }, []);
 
   useEffect(() => { void refresh(); }, [refresh]);
+
+  // Search as you type; a short pause keeps it to one request per word.
+  useEffect(() => {
+    if (qInput.trim() === appliedQuery) return;
+    const timer = window.setTimeout(() => void refresh(qInput), 250);
+    return () => window.clearTimeout(timer);
+  }, [qInput, appliedQuery, refresh]);
 
   const grouped = useMemo(() => {
     const all = items ?? [];
@@ -183,6 +195,19 @@ export function MemorySection() {
     try {
       await memoryApi.remove(id);
       setConfirmDel(null);
+      await refresh(qInput);
+    } catch { /* toast 已由 client 弹出 */ } finally {
+      setBusy(false);
+    }
+  };
+
+  const doClear = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const r = await memoryApi.clear(clearScope === 'all' ? undefined : { scope: clearScope });
+      toast.success(t('settings.memory.clearedToast', { count: r.removed }));
+      setClearOpen(false);
       await refresh(qInput);
     } catch { /* toast 已由 client 弹出 */ } finally {
       setBusy(false);
@@ -287,38 +312,30 @@ export function MemorySection() {
   return (
     <div className="flex flex-col gap-4">
       {/* 两个行为开关 */}
-      <div className="space-y-3">
+      <div className="border-t border-border">
         {(['inject_enabled', 'distill_enabled'] as const).map((key) => (
-          <div key={key} className="flex items-center justify-between gap-4 rounded-lg border p-3">
-            <div className="min-w-0">
-              <div className="text-sm font-medium">
-                {t(key === 'inject_enabled' ? 'settings.memory.inject' : 'settings.memory.distill')}
-              </div>
-              <div className="mt-0.5 text-xs text-muted-foreground">
-                {t(key === 'inject_enabled' ? 'settings.memory.injectDesc' : 'settings.memory.distillDesc')}
-              </div>
-            </div>
-            <Switch checked={!!cfg?.[key]} onCheckedChange={(v) => void toggleConfig(key, v)} />
-          </div>
+          <Row key={key}
+            title={t(key === 'inject_enabled' ? 'settings.memory.inject' : 'settings.memory.distill')}
+            description={t(key === 'inject_enabled' ? 'settings.memory.injectDesc' : 'settings.memory.distillDesc')}>
+            <Switch size="sm" aria-label={t(key === 'inject_enabled' ? 'settings.memory.inject' : 'settings.memory.distill')} checked={!!cfg?.[key]} onCheckedChange={(v) => void toggleConfig(key, v)} />
+          </Row>
         ))}
       </div>
 
-      {/* 搜索 + 刷新 */}
-      <div className="flex items-center gap-2">
-        <div className="relative min-w-0 flex-1">
-          <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+      {/* 搜索：一条记忆都没有时没有可搜的 */}
+      {(!empty || !!qInput || !!appliedQuery) && (
+        <div className="relative">
+          <Search className="absolute start-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={qInput}
             onChange={(e) => setQInput(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') void refresh(qInput); }}
             placeholder={t('settings.memory.searchPh')}
-            className="pl-8 text-sm"
+            aria-label={t('settings.memory.searchPh')}
+            className="ps-8 pe-8 text-sm"
           />
+          {loading && <Loader2 className="absolute end-2.5 top-1/2 size-3.5 -translate-y-1/2 animate-spin text-muted-foreground" />}
         </div>
-        <Button type="button" size="icon" variant="ghost" className="size-8" aria-label="refresh" onClick={() => void refresh(qInput)}>
-          {loading ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
-        </Button>
-      </div>
+      )}
 
       {/* 新增：按钮 ⇄ 表单 */}
       {adding ? (
@@ -361,11 +378,21 @@ export function MemorySection() {
           </div>
         </div>
       ) : (
-        <div>
+        <div className="flex items-center justify-between gap-2">
           <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
             <Plus className="size-3.5" />
             {t('settings.memory.add')}
           </Button>
+          {!empty && !appliedQuery && (
+            <Button
+              size="sm" variant="ghost" className="text-muted-foreground hover:text-destructive"
+              data-testid="memory-clear"
+              onClick={() => { setClearScope('all'); setClearOpen(true); }}
+            >
+              <Trash2 className="size-3.5" />
+              {t('settings.memory.clear')}
+            </Button>
+          )}
         </div>
       )}
 
@@ -400,6 +427,38 @@ export function MemorySection() {
           )}
         </div>
       )}
+
+      <Dialog open={clearOpen} onOpenChange={(open) => { if (!busy) setClearOpen(open); }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{t('settings.memory.clearTitle')}</DialogTitle>
+            <DialogDescription>{t('settings.memory.clearBody')}</DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-2" role="radiogroup" aria-label={t('settings.memory.clearTitle')}>
+            {(['all', 'global', 'project'] as const).map((scope) => {
+              const count = scope === 'all' ? (items ?? []).length : grouped[scope].length;
+              return (
+                <label key={scope} className="flex cursor-pointer items-center gap-2 rounded-lg border p-2.5 text-sm has-[:checked]:border-primary">
+                  <input
+                    type="radio" name="memory-clear-scope" value={scope}
+                    checked={clearScope === scope} disabled={!count}
+                    onChange={() => setClearScope(scope)}
+                  />
+                  <span className="flex-1">{t(`settings.memory.clearScopes.${scope}`)}</span>
+                  <span className="text-xs text-muted-foreground tabular-nums">{count}</span>
+                </label>
+              );
+            })}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setClearOpen(false)} disabled={busy}>{t('settings.memory.cancel')}</Button>
+            <Button variant="destructive" onClick={() => void doClear()} disabled={busy} data-testid="memory-clear-confirm">
+              {busy && <Loader2 className="size-3.5 animate-spin" />}
+              {t('settings.memory.clearConfirm')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

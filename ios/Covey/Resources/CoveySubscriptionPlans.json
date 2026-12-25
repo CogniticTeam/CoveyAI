@@ -2,7 +2,11 @@
   {
     "id": "free",
     "name": "Free",
-    "monthlyUSD": 0
+    "monthlyUSD": 0,
+    "credits": {
+      "fiveHour": 100,
+      "week": 400
+    }
   },
   {
     "id": "plus",
@@ -10,7 +14,11 @@
     "monthlyUSD": 8,
     "yearlyUSD": 79.99,
     "monthlyProductID": "com.cogniticteam.tora.subscription.chatplus.monthly",
-    "yearlyProductID": "com.cogniticteam.tora.subscription.chatplus.yearly"
+    "yearlyProductID": "com.cogniticteam.tora.subscription.chatplus.yearly",
+    "credits": {
+      "fiveHour": 500,
+      "week": 2000
+    }
   },
   {
     "id": "pro",
@@ -20,7 +28,11 @@
       "fiveHour": 200,
       "week": 900
     },
-    "monthlyProductID": "com.cogniticteam.tora.subscription.pro.monthly"
+    "monthlyProductID": "com.cogniticteam.tora.subscription.pro.monthly",
+    "credits": {
+      "fiveHour": 1200,
+      "week": 4000
+    }
   },
   {
     "id": "max5",
@@ -29,7 +41,11 @@
     "workLimits": {
       "week": 5500
     },
-    "monthlyProductID": "com.cogniticteam.tora.subscription.max.monthly"
+    "monthlyProductID": "com.cogniticteam.tora.subscription.max.monthly",
+    "credits": {
+      "fiveHour": 6000,
+      "week": 20000
+    }
   },
   {
     "id": "max20",
@@ -38,7 +54,11 @@
     "workLimits": {
       "week": 12000
     },
-    "monthlyProductID": "com.cogniticteam.tora.subscription.maxplus.monthly"
+    "monthlyProductID": "com.cogniticteam.tora.subscription.maxplus.monthly",
+    "credits": {
+      "fiveHour": 12000,
+      "week": 40000
+    }
   },
   {
     "id": "ultra",
@@ -47,6 +67,10 @@
     "workLimits": {
       "week": 32000
     },
-    "monthlyProductID": "com.cogniticteam.tora.subscription.ultra.monthly"
+    "monthlyProductID": "com.cogniticteam.tora.subscription.ultra.monthly",
+    "credits": {
+      "fiveHour": 30000,
+      "week": 100000
+    }
   }
 ]

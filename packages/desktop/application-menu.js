@@ -4,7 +4,7 @@ export function isTraditionalChineseLocale(language = '') {
   return /^zh(?:[-_](?:hant|tw|hk|mo))(?:[-_]|$)/i.test(language);
 }
 
-export function applicationMenuTemplate({ language = 'zh', isMac, send, checkUpdates, openWebsite, openDownloads, openLogs, about }) {
+export function applicationMenuTemplate({ language = 'zh', workspaceMode = 'corvo', isMac, send, checkUpdates, openWebsite, openDownloads, openLogs, about }) {
   const selected = normalizeNativeLanguage(language);
   const label = (zh, en) => selected === 'zh' ? zh : nativeText(selected, en);
   const command = (zh, en, action, accelerator) => ({ label: label(zh, en), accelerator, click: () => send(action) });
@@ -24,8 +24,9 @@ export function applicationMenuTemplate({ language = 'zh', isMac, send, checkUpd
       { type: 'separator' }, { label: label('退出 Covey', 'Quit Covey'), role: 'quit' },
     ] }] : []),
     { label: label('文件', 'File'), submenu: [
-      command('新任务', 'New Task', 'new-task', 'CmdOrCtrl+N'),
-      command('打开浏览器', 'Open Browser', 'browser', 'CmdOrCtrl+Shift+B'),
+      command('新对话', 'New Conversation', 'new-task', 'CmdOrCtrl+N'),
+      // 内置浏览器只属于 Corvo 模式。
+      ...(workspaceMode === 'covey' ? [] : [command('打开浏览器', 'Open Browser', 'browser', 'CmdOrCtrl+Shift+B')]),
       { type: 'separator' }, { label: label('关闭窗口', 'Close Window'), role: 'close' },
       ...(!isMac ? [...appItems, { label: label('退出 Covey', 'Quit Covey'), role: 'quit' }] : []),
     ] },

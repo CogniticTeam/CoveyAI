@@ -20,7 +20,7 @@ actor AttachmentStore {
         let data: Data
         if let source = CGImageSourceCreateWithURL(url as CFURL, nil),
            let identifier = CGImageSourceGetType(source), let type = UTType(identifier as String), type.conforms(to: .image) {
-            guard capabilities.images else { throw ChatError.invalidResponse(L10n.text("当前模型不支持图片。")) }
+            guard capabilities.images || capabilities.localDocuments else { throw ChatError.invalidResponse(L10n.text("当前模型不支持图片。")) }
             let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
             let width = (properties?[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0
             let height = (properties?[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 0
@@ -29,16 +29,27 @@ actor AttachmentStore {
                     kCGImageSourceThumbnailMaxPixelSize: 2_048, kCGImageSourceCreateThumbnailWithTransform: true] as CFDictionary) else {
                 throw ChatError.invalidResponse(L10n.text("无法读取此图片，请选择另一张图片。"))
             }
-            let encoded = NSMutableData()
-            guard let destination = CGImageDestinationCreateWithData(encoded, UTType.jpeg.identifier as CFString, 1, nil) else { throw ChatError.storage }
-            CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
-            guard CGImageDestinationFinalize(destination) else { throw ChatError.storage }
-            data = encoded as Data
-            kind = .image
-            mime = "image/jpeg"
-            name = String((name as NSString).deletingPathExtension.prefix(100)) + ".jpg"
+            if !capabilities.images {
+                // A model that can't see images gets the text recognized on this device.
+                let full = CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceThumbnailMaxPixelSize: 3_000, kCGImageSourceCreateThumbnailWithTransform: true] as CFDictionary) ?? image
+                let text = (try? LocalDocumentText.recognize(full))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                guard !text.isEmpty else { throw ChatError.invalidResponse(L10n.text("图片里没有识别到文字。要让模型直接看图，请换一个支持图片的模型。")) }
+                data = Data(("（以下是图片中识别出的文字，可能有个别识别错误）\n" + LocalDocumentText.capped(text).text).utf8)
+                kind = .file
+                mime = "text/plain"
+            } else {
+                let encoded = NSMutableData()
+                guard let destination = CGImageDestinationCreateWithData(encoded, UTType.jpeg.identifier as CFString, 1, nil) else { throw ChatError.storage }
+                CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
+                guard CGImageDestinationFinalize(destination) else { throw ChatError.storage }
+                data = encoded as Data
+                kind = .image
+                mime = "image/jpeg"
+                name = String((name as NSString).deletingPathExtension.prefix(100)) + ".jpg"
+            }
         } else {
-            guard size <= MediaInputPolicy.maximumBytes else { throw ChatError.invalidResponse(L10n.text("单个附件最大 10 MB，请选择较小的文件或视频。")) }
+            guard size <= MediaInputPolicy.maximumBytes else { throw ChatError.invalidResponse(L10n.text("单个附件最大 \(MediaInputPolicy.maximumMegabytes) MB，请选择较小的文件或视频。")) }
             let type = UTType(filenameExtension: url.pathExtension.lowercased())
             if type?.conforms(to: .movie) == true {
                 guard capabilities.videos, ["mp4", "mov", "m4v"].contains(url.pathExtension.lowercased()) else { throw ChatError.invalidResponse(L10n.text("当前模型不支持此视频格式。")) }
@@ -52,18 +63,31 @@ actor AttachmentStore {
                 guard capabilities.canUpload else { throw ChatError.invalidResponse(L10n.text("当前模型不支持文件。")) }
                 kind = .file
                 let sourceMIME = Self.fileMIME(url.pathExtension)
-                guard MediaInputPolicy.allowedFiles.contains(sourceMIME) || (capabilities.documentParsing && DeepSeekDocumentPolicy.officeTypes.values.contains(sourceMIME)) else {
-                    throw ChatError.invalidResponse(L10n.text("当前模型不支持此文件格式。"))
+                let localOffice = !capabilities.documentParsing && capabilities.localDocuments && LocalDocumentText.officeExtensions.contains(url.pathExtension.lowercased())
+                guard MediaInputPolicy.allowedFiles.contains(sourceMIME) || (capabilities.documentParsing && DeepSeekDocumentPolicy.officeTypes.values.contains(sourceMIME)) || localOffice else {
+                    throw ChatError.invalidResponse(capabilities.localDocuments && DeepSeekDocumentPolicy.officeTypes.values.contains(sourceMIME)
+                        ? L10n.text("请把文件另存为 xlsx 或 docx 后再添加（旧版 xls、doc 和 PPT 暂不支持）。") : L10n.text("当前模型不支持此文件格式。"))
                 }
                 // Models without a binary-file API receive locally extracted text, never an unsupported file part.
-                mime = sourceMIME == "application/pdf" && !capabilities.files ? "text/plain" : sourceMIME
+                mime = (sourceMIME == "application/pdf" && !capabilities.files) || localOffice ? "text/plain" : sourceMIME
             }
             if kind == .file, url.pathExtension.lowercased() == "pdf", !capabilities.files {
-                guard let document = PDFDocument(url: url), document.pageCount <= 100,
-                      let text = document.string?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
-                    throw ChatError.invalidResponse(L10n.text("此 PDF 无法提取文字，或超过 100 页。扫描件可改用图片上传。"))
+                guard let document = PDFDocument(url: url), !document.isLocked else {
+                    throw ChatError.invalidResponse(L10n.text("无法打开这个 PDF，或它有密码保护。"))
                 }
-                data = Data(text.utf8)
+                // Text pages are read directly; scanned pages are recognized on this device (first 20).
+                let read = LocalDocumentText.pdf(document)
+                guard read.hasText else {
+                    throw ChatError.invalidResponse(L10n.text("没能从这个 PDF 中读出文字。"))
+                }
+                data = Data(LocalDocumentText.capped(read.text).text.utf8)
+            } else if kind == .file, mime == "text/plain", LocalDocumentText.officeExtensions.contains(url.pathExtension.lowercased()) {
+                let source = try Data(contentsOf: url)
+                let text: String
+                do {
+                    text = url.pathExtension.lowercased() == "xlsx" ? try LocalDocumentText.xlsx(source).text : try LocalDocumentText.docx(source)
+                } catch { throw ChatError.invalidResponse(L10n.text("文件已损坏，或里面没有可读取的文字。")) }
+                data = Data(LocalDocumentText.capped(text).text.utf8)
             } else { data = try Data(contentsOf: url) }
             if kind == .file {
                 if mime == "application/pdf" {

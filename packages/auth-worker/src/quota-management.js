@@ -1,6 +1,7 @@
 import {PLANS,CREDIT_SCALE,WINDOWS} from './subscription-plans.js';
 import {readAgentQuota,publicQuota} from './agent-credits.js';
 import {hasOfficialWorkSubscription} from './model-access.js';
+import {announceAccountChange} from './account-events.js';
 const json=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{'content-type':'application/json','cache-control':'no-store','access-control-allow-origin':'*'}});
 const failure=error=>json({code:/BUSY/.test(error.message)?'busy':/CARD/.test(error.message)?'card_unavailable':/SUBSCRIPTION/.test(error.message)?'subscription_required':'invalid',detail:/BUSY/.test(error.message)?'请先结束正在运行的官方模型任务，再重置额度':/CARD/.test(error.message)?'重置卡已使用、已过期或不属于此账号':/DOWNGRADE/.test(error.message)?'不能覆盖已有的更高档订阅':/SUBSCRIPTION/.test(error.message)?'请先开通订阅':error.message},/BUSY|CARD|SUBSCRIPTION/.test(error.message)?409:400);
 function targets(body){if(body.scope==='all')return{where:'1=1',args:[],scope:'all'};const ids=[...new Set(body.userIds||[])];if(!ids.length||ids.length>500||ids.some(id=>!Number.isSafeInteger(id)||id<=0))throw Error('请选择有效用户，单次最多500人');return{where:'id IN ('+ids.map(()=>'?').join(',')+')',args:ids,scope:'selected'};}
@@ -49,7 +50,7 @@ function accountQuotaOverview(quota) {
  };
 }
 
-export async function handleUserQuota(request,env,user){
+export async function handleUserQuota(request,env,user,ctx){
  if(!user)return json({detail:'请先登录'},401);if(user.banned)return json({detail:'账户已被封禁'},403);const path=new URL(request.url).pathname,now=Date.now();
  if(path==='/quota/overview'&&request.method==='GET'){
   const cards=(await env.DB.prepare('SELECT id,issued_at,expires_at,used_at FROM quota_reset_cards WHERE user_id=? ORDER BY CASE WHEN used_at IS NULL AND expires_at>? THEN 0 ELSE 1 END,expires_at ASC LIMIT 200').bind(user.id,now).all()).results;
@@ -66,6 +67,7 @@ export async function handleUserQuota(request,env,user){
  if(path==='/quota/cards/use'&&request.method==='POST'){
   try{const body=await request.json();if(typeof body.cardId!=='string'||!/^[a-f0-9]{32}$/.test(body.cardId))throw Error('重置卡无效');
    await env.DB.prepare('INSERT INTO quota_reset_events(id,user_id,operation_id,card_id,created_at) VALUES(?,?,?,?,?)').bind(crypto.randomUUID(),user.id,'card-use',body.cardId,now).run();
+   announceAccountChange(env,ctx,user.id,'quota-changed');
    return json({ok:true,...publicQuota(await readAgentQuota(env.DB,user.id,now))});
   }catch(error){return failure(error);}
  }

@@ -125,3 +125,32 @@ export function isTestCommand(check) {
   return Boolean(check && (check[0] === 'pytest' || ['test', '--test'].includes(check[1]) ||
     (check[1] === 'run' && check[2] === 'test') || (check[1] === '-m' && check[2] === 'pytest')));
 }
+
+// Agents rarely run a bare `npm test`: they change directory, add flags or pipe the output
+// through tail, which hides the exit code. This wider reading serves one purpose, knowing
+// that a check failed and has not passed since. It never proves that the work is verified.
+const TEST_STAGE = new RegExp('^(?:[A-Za-z_]\\w*=\\S*\\s+)*(?:(?:npx|bunx|uv run|poetry run|bundle exec|pnpm exec|yarn exec|python3? -m)\\s+)?(?:' + [
+  '(?:npm|pnpm|yarn|bun)\\s+(?:run\\s+)?(?:test|t)(?![\\w/.])\\S*', 'node\\s(?:.*\\s)?--test(?![\\w])', 'vitest', 'jest', 'mocha', 'pytest', 'unittest', 'rspec', 'phpunit', 'ctest',
+  '(?:go|swift|dotnet)\\s+test', 'cargo\\s+(?:nextest|test)', '(?:mvn|\\./mvnw|gradle|\\./gradlew)\\s(?:.*\\s)?test', 'make\\s+(?:test|check)', 'xcodebuild\\s(?:.*\\s)?test',
+].join('|') + ')(?=\\s|$)');
+const NOT_A_RUN = /\s(?:--help|-h|--version|--listTests|--collect-only|--dry-run|--no-run|--list)(?=\s|$)/;
+const FAILED_OUTPUT = /^(?:ℹ|#)\s+fail\s+[1-9]|^\s*✖ |^not ok \d|\b[1-9]\d* (?:tests? )?(?:failed|failing)\b|\bfailures?: [1-9]|^(?:FAIL|FAILED)\b|test result: FAILED|\*\* TEST FAILED \*\*|^npm (?:ERR!|error) /im;
+const PASSED_OUTPUT = /^(?:ℹ|#)\s+fail\s+0\b|\b[1-9]\d* (?:tests? )?pass(?:ed|ing)\b|test result: ok|\*\* TEST SUCCEEDED \*\*/im;
+
+/** @returns {null | { key: string, whole: boolean, status: 'failed'|'passed' }} */
+export function observedTestRun(command, output, ok) {
+  const text = String(command ?? '');
+  if (/<<|`|\$\(/.test(text)) return null;
+  const parts = text.split(/(&&|\|\||[;\n|])/).map(part => part.trim());
+  const at = parts.findLastIndex(part => TEST_STAGE.test(part.replace(/^\(+\s*/, '')) && !NOT_A_RUN.test(part));
+  if (at < 0) return null;
+  const stage = parts[at].replace(/^\(+\s*|\s*\)+$/g, '').replace(/\s*(?:\d?>&\d|&?\d?>>?\s*\S+)/g, '').replace(/\s+/g, ' ').trim();
+  const masked = parts.slice(at + 1).some(Boolean);
+  const body = String(output ?? '').replace(/\x1b\[[0-9;]*m/g, '');
+  if (!/^exit_code: -?\d+\n/.test(body)) return null;
+  // The exit code decides when it belongs to the test itself; otherwise only the printed summary can.
+  const status = !masked ? (ok ? 'passed' : 'failed') : FAILED_OUTPUT.test(body) ? 'failed' : PASSED_OUTPUT.test(body) ? 'passed' : null;
+  if (!status) return null;
+  const whole = !/\s(?:[^\s-]\S*[./]\S*|-t|-k|--grep|--testNamePattern|--filter|-run|-only-testing\S*)(?=\s|$)/.test(stage.replace(/^\S+\s+-m\s/, ''));
+  return { key: stage, whole, status };
+}

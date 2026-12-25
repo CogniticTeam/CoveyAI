@@ -34,19 +34,52 @@ enum L10n {
         let lock = NSLock()
         var language = AppLanguage.system
         var bundles: [String: Bundle] = [:]
+        /// The app's own words, looked up again for every row that is drawn. There are as many as there are phrases in the code.
+        var phrases: [AppLanguage: [String: String]] = [:]
+        var locales: [AppLanguage: Locale] = [:]
+        /// The language that following the system means now.
+        var system: AppLanguage?
+
+        init() {
+            NotificationCenter.default.addObserver(forName: NSLocale.currentLocaleDidChangeNotification, object: nil, queue: nil) { [weak self] _ in
+                guard let self else { return }
+                self.lock.withLock { self.system = nil }
+            }
+        }
     }
     private static let state = State()
     private static let formatTokens = try! NSRegularExpression(pattern: "%([1-9][0-9]*)\\$@|%%")
-    static var language: AppLanguage { state.lock.withLock { state.language.resolved() } }
-    static var locale: Locale { Locale(identifier: language.localeIdentifier) }
+    static var language: AppLanguage {
+        state.lock.withLock {
+            guard state.language == .system else { return state.language }
+            if let system = state.system { return system }
+            let system = AppLanguage.system.resolved()
+            state.system = system
+            return system
+        }
+    }
+    static var locale: Locale {
+        let language = self.language
+        return state.lock.withLock {
+            if let ready = state.locales[language] { return ready }
+            let locale = Locale(identifier: language.localeIdentifier)
+            state.locales[language] = locale
+            return locale
+        }
+    }
     static var isRTL: Bool { language.isRTL }
-    static func use(_ language: AppLanguage) { state.lock.withLock { state.language = language } }
+    static func use(_ language: AppLanguage) { state.lock.withLock { state.language = language; state.system = nil } }
 
     static func text(_ phrase: LocalizedPhrase) -> String {
         let language = self.language
-        let locale = Locale(identifier: language.localeIdentifier)
-        let translated = runtime(phrase.key, language: language)
+        let translated: String
+        if let ready = state.lock.withLock({ state.phrases[language]?[phrase.key] }) { translated = ready }
+        else {
+            translated = runtime(phrase.key, language: language)
+            state.lock.withLock { state.phrases[language, default: [:]][phrase.key] = translated }
+        }
         guard !phrase.arguments.isEmpty else { return translated }
+        let locale = Locale(identifier: language.localeIdentifier)
         let format = validFormat(translated, arguments: phrase.arguments.count) ? translated : phrase.key
         let range = NSRange(format.startIndex..<format.endIndex, in: format)
         var result = ""

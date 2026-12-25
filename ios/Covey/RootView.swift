@@ -1,6 +1,5 @@
 import CoreSpotlight
 import SwiftUI
-import ImagePlayground
 import UIKit
 import UserNotifications
 import Darwin
@@ -9,11 +8,11 @@ struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var push = PushNotifications.shared
+    @ObservedObject private var updateGate = AppUpdateGate.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.supportsImagePlayground) private var supportsImagePlayground
-    @ObservedObject private var intentRouter = AppleIntentRouter.shared
+    @ObservedObject private var openRouter = ConversationOpenRouter.shared
     @State private var presentation = AppPresentationState()
     @State private var sidebar = AppSidebarState()
     @State private var sidebarSearch: SidebarSearchOrigin?
@@ -21,14 +20,28 @@ struct RootView: View {
     @State private var pendingSubscription = false
     @State private var pendingSearchItem: String?
     @State private var pendingConversationLink: UUID?
+    @State private var pendingHome = false
     @State private var receivingShare = false
     @State private var historyNavigationBusy = false
     @State private var windowGeometry: AppWindowGeometry?
     @State private var voiceCancelling: Bool?
     @State private var composerBottomInset = CoveyLayout.composerBottomInset
+    @State private var homeTab = HomeTab.home
+    /// Pages that stay built behind the one on show, so changing tabs only changes which one is seen.
+    @State private var builtTabs: Set<HomeTab> = []
+    /// The conversation started on the image page has slid over it.
+    @State private var imagesShowChat = false
     @State private var sidebarSettleRequest = UUID()
     @State private var sidebarTransitioning = false
+    /// Held without observing it: only what moves with the drawer follows its frames.
+    @State private var drawerClock = SidebarDisplayClock()
     @StateObject private var chatScroll = ChatScrollController()
+    /// Whether the person collapsed the docked history column. Two columns are the default whenever the window is wide.
+    /// Plain defaults rather than @AppStorage: recording the choice must not re-render the root mid-slide.
+    private var dockedHistoryCollapsed: Bool {
+        get { UserDefaults.standard.bool(forKey: "covey.dockedHistoryCollapsed") }
+        nonmutating set { UserDefaults.standard.set(newValue, forKey: "covey.dockedHistoryCollapsed") }
+    }
 
     private var loginVisible: Bool {
         !model.isBootstrapping && model.regionConsentPage == nil && !model.networkRegionUnverified
@@ -43,7 +56,7 @@ struct RootView: View {
     }
 
     private var duoLogin: Bool { Self.isDuoHardware || windowGeometry?.hasDisplayFold == true }
-    private static let isDuoHardware: Bool = {
+    static let isDuoHardware: Bool = {
         #if targetEnvironment(simulator)
         ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] == "iPhone19,4"
         #else
@@ -92,6 +105,7 @@ struct RootView: View {
         .onOpenURL { url in
             if AppLink.opensSubscription(url) { pendingSubscription = true; return }
             if let id = AppLink.conversation(url) { pendingConversationLink = id; openPendingSearchItem(); return }
+            if AppLink.opensHome(url) { pendingHome = true; openPendingSearchItem(); return }
             if SharedInbox.id(from: url) != nil { Task { await receiveSharedItems() }; return }
             guard url.absoluteString == "cognitic-tora://event/iphone-duo" else { return }
             pendingDuoEvent = true
@@ -134,7 +148,17 @@ struct RootView: View {
             await model.registerDevice(name: UIDevice.current.model, pushToken: token, pushEnvironment: PushNotifications.environment)
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await push.refresh() } }
+            if phase == .active { model.returnedToForeground(); Task { await push.refresh() } }
+        }
+        // Forced update: checked at launch and on every return to the foreground.
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            await updateGate.check(serviceBases: AppUpdateGate.serviceBases(active: model.activeServiceURL))
+        }
+        .background {
+            AppUpdateWindowAnchor(requirement: updateGate.requirement)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
         .task(id: model.speechInputProvider.rawValue + model.speechLocale) {
             guard model.speechInputProvider == .onDevice else { model.localSpeechReady = false; return }
@@ -144,13 +168,31 @@ struct RootView: View {
         .onChange(of: loginVisible) { _, visible in
             if visible {
                 resetSidebar()
-                intentRouter.request = nil
+                openRouter.request = nil
             }
         }
         .onChange(of: model.requiresAuthentication) { _, required in
             if required && model.sheet != .login { model.sheet = .login }
         }
-        .onChange(of: model.owner) { _, _ in sidebarSearch = nil; resetSidebar() }
+        .onChange(of: model.owner) { _, _ in sidebarSearch = nil; homeTab = .home; resetSidebar() }
+        .onChange(of: model.conversation?.id) { _, _ in
+            // A picture just asked for opens over the image page; every other conversation belongs to the home page.
+            if homeTab == .images, model.openImageTask != nil { return }
+            homeTab = .home
+        }
+        .onChange(of: homeTab) { _, tab in
+            builtTabs.insert(tab)
+            if tab != .images { imagesShowChat = false }
+        }
+        // Built one at a time once the home page is up, before the first change of tabs needs them.
+        .task(id: model.owner + String(model.canUseAccount)) {
+            builtTabs = [homeTab]
+            guard model.canUseAccount else { return }
+            for tab in [HomeTab.more, .images] {
+                do { try await Task.sleep(for: .milliseconds(600)) } catch { return }
+                builtTabs.insert(tab)
+            }
+        }
         .onChange(of: model.canUseAccount) { _, available in
             if !available { sidebarSearch = nil; resetSidebar() }
         }
@@ -183,20 +225,12 @@ struct RootView: View {
         }
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
-            while !Task.isCancelled {
-                await model.refreshAppleIntelligence()
-                guard !Task.isCancelled else { return }
-                model.supportsWritingTools = UIWritingToolsCoordinator.isWritingToolsAvailable
-                model.supportsImageGeneration = supportsImagePlayground
-                CoveyAppleShortcuts.updateAppShortcutParameters()
-                await handleAppleIntent()
-                do { try await Task.sleep(for: .seconds(15)) } catch { break }
-            }
+            CoveyShortcuts.updateAppShortcutParameters()
+            await handleOpenRequest()
         }
-        .onChange(of: supportsImagePlayground, initial: true) { _, supported in model.supportsImageGeneration = supported }
-        .onChange(of: intentRouter.request?.id) { _, _ in Task { await handleAppleIntent() } }
+        .onChange(of: openRouter.request?.id) { _, _ in Task { await handleOpenRequest() } }
         .onChange(of: model.canUseAccount) { _, ready in
-            if ready { openPendingSearchItem(); Task { await handleAppleIntent(); await receiveSharedItems() } }
+            if ready { openPendingSearchItem(); Task { await handleOpenRequest(); await receiveSharedItems() } }
         }
         .onChange(of: model.isGenerating) { _, generating in if !generating { Task { await receiveSharedItems() } } }
         .onChange(of: scenePhase) { _, phase in
@@ -205,7 +239,7 @@ struct RootView: View {
                 sidebarSettleRequest = UUID()
 
                 sidebarTransitioning = false; chatScroll.cancelWidthReflow()
-                model.pauseAppleIntelligence()
+                model.cancelVoiceInput()
             } else if phase == .active {
                 Task { await receiveSharedItems() }
                 if model.isBootstrapping { Task { await restoreLoginWhenAvailable() } }
@@ -233,7 +267,7 @@ struct RootView: View {
         GeometryReader { safeViewport in
             let topInset = max(safeViewport.safeAreaInsets.top, CGFloat(windowGeometry?.topInset ?? 0))
             chatCanvas(topInset: topInset)
-                .ignoresSafeArea(.container, edges: windowGeometry?.isExpandedPhone == true ? [.top, .horizontal] : .top)
+                .ignoresSafeArea(.container, edges: windowGeometry?.isExpandedPhone == true || windowGeometry?.sideRail != nil ? [.top, .horizontal] : .top)
         }
         .background(CoveyColor.chatCanvas.ignoresSafeArea())
     }
@@ -247,7 +281,8 @@ struct RootView: View {
                 compactHeight: verticalSizeClass == .compact,
                 accessibilityText: dynamicTypeSize.isAccessibilitySize,
                 expandedHandset: expandedPhone,
-                headerTrailingInset: windowGeometry?.headerTrailingInset ?? 0
+                headerTrailingInset: windowGeometry?.headerTrailingInset ?? 0,
+                fold: DisplayFold.classify(DisplayFoldReader.activeDivisions(in: geometry), in: geometry.size)
             )
             let modalVisible = model.sheet?.isModalSheet == true || sidebarSearch != nil
             let historyBusy = sidebar.isOpen && historyNavigationBusy
@@ -258,13 +293,32 @@ struct RootView: View {
                 && !loginVisible && !modalVisible
             let bottomExtension: CGFloat = geometry.safeAreaInsets.bottom > 60 ? 0 : min(12, max(0, geometry.safeAreaInsets.bottom - 8))
             let columnHeight = geometry.size.height + bottomExtension
+            let screenBottom = CGFloat(windowGeometry?.bottomInset ?? 0)
+            // Independent of the keyboard, which only shortens the canvas above it.
+            let fullHeight = geometry.size.height + geometry.safeAreaInsets.bottom
+            let homeEmpty = model.canUseAccount && (model.conversation?.messages.isEmpty ?? true)
+            // With history on the left page of a book posture, a strip on the left is that page's.
+            let rail = windowGeometry?.sideRail.flatMap { layout.usesDockedSidebar && $0.isLeading ? nil : $0 }
+            // Always there on a phone; two columns show the same places in the sidebar.
+            let showsTabBar = model.canUseAccount && (rail != nil || !layout.usesDockedSidebar)
+            let restingInset: CGFloat? = rail != nil ? AppSideRail.margin - max(0, screenBottom - bottomExtension)
+                : showsTabBar ? CoveyLayout.aboveTabBar(bottomInset: screenBottom) - max(0, screenBottom - bottomExtension) : nil
+            let page = model.canUseAccount ? homeTab : .home
+            // The pages behind the tabs reach the edge of the screen themselves.
+            let overhang = max(0, screenBottom - bottomExtension)
+            let showsChat = page == .home || (page == .images && imagesShowChat)
+            let covered = loginVisible || model.sheet?.isModalSheet == true || sidebarSearch != nil || (!model.isAuthenticated && !model.isBootstrapping)
             let motionRequest = sidebarSettleRequest
             let historyContent = SessionsView(
                         onClose: { setHistoryOpen(false, in: layout) },
                         onSearch: { origin in sidebarSearch = origin },
+                        onOpenTab: { homeTab = $0 },
                         onNavigationBusyChange: { historyNavigationBusy = $0 },
+                        drawer: drawerClock,
                         isActive: sidebar.isOpen && sidebar.dragProgress == nil && model.canUseAccount && !loginVisible && !modalVisible,
-                        footerBottomInset: composerBottomInset,
+                        isOverlay: !layout.usesDockedSidebar,
+                        topInset: topInset,
+                        footerBottomInset: layout.usesDockedSidebar ? composerBottomInset + max(0, screenBottom - bottomExtension) : rail != nil ? AppSideRail.margin : max(16, screenBottom + 4),
                         contentClearance: directionalClearance(windowGeometry?.horizontalClearance(
                             columnStart: 0, columnWidth: layout.historyWidth)),
                         headerClearance: directionalClearance(windowGeometry?.headerClearance(
@@ -272,7 +326,7 @@ struct RootView: View {
                     )
             SidebarMotion(progress: sidebar.progress, isDragging: sidebar.dragProgress != nil,
                           isTransitioning: sidebarTransitioning, reduceMotion: reduceMotion,
-                          maximumFrameRate: chatScroll.maximumFrameRate,
+                          maximumFrameRate: chatScroll.maximumFrameRate, clock: drawerClock,
                           onSettled: {
                               guard sidebarSettleRequest == motionRequest, sidebar.dragProgress == nil else { return }
                               sidebarTransitioning = false
@@ -283,69 +337,126 @@ struct RootView: View {
                 let visible = progress > 0.001
                 let chatStart = layout.chatOffset(historyProgress: progress)
                 let chatWidth = layout.chatWidth(historyProgress: progress)
-                let chatClearance = directionalClearance(windowGeometry?.headerClearance(
+                let railClearance = rail?.clearance(columnStart: chatStart, columnWidth: chatWidth, windowWidth: canvasWidth)
+                let chatClearance = directionalClearance(railClearance ?? windowGeometry?.headerClearance(
                     columnStart: chatStart, columnWidth: chatWidth))
-                let contentClearance = directionalClearance(windowGeometry?.horizontalClearance(
+                let contentClearance = directionalClearance(railClearance ?? windowGeometry?.horizontalClearance(
                     columnStart: chatStart, columnWidth: chatWidth))
 
                 ZStack(alignment: .topLeading) {
-                    historyContent
-                    .environment(\.layoutDirection, contentDirection)
-                    .padding(.top, topInset)
-                    .frame(width: CGFloat(layout.historyWidth), height: columnHeight)
-                    .background(CoveyColor.paper.ignoresSafeArea())
-                    .clipped()
-                    .offset(x: -CGFloat(layout.historyWidth * (1 - progress)))
-                    .allowsHitTesting(sidebar.isOpen && sidebar.dragProgress == nil && model.canUseAccount && !loginVisible && !modalVisible)
-                    .accessibilityHidden(!sidebar.isOpen || loginVisible || modalVisible || !model.isAuthenticated)
-                    .accessibilityAddTraits(overlayHistory ? .isModal : [])
-
                     Rectangle()
                         .fill(CoveyColor.line.opacity(0.6))
                         .frame(width: 1, height: columnHeight)
                         .offset(x: CGFloat(layout.dockedSidebarWidth * progress))
-                        .opacity(layout.usesDockedSidebar ? progress : 0)
+                        .opacity(layout.usesDockedSidebar && layout.showsDockedDivider ? progress : 0)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
 
-                    ChatView(
-                        onToggleHistory: { setHistoryOpen(!sidebar.isOpen, in: layout) },
-                        usesOverlayHistory: !layout.usesDockedSidebar,
-                        showsHistoryToggle: !(layout.expandedHandset && layout.usesDockedSidebar && sidebar.isOpen),
-                        historyToggleLabel: sidebar.isOpen ? L10n.text("收起历史侧栏") : L10n.text("打开聊天历史"),
-                        sidebarInteractionActive: sidebar.dragProgress != nil,
-                        interactionAllowed: !overlayHistory && model.canUseAccount && !loginVisible && !modalVisible,
-                        headerClearance: chatClearance,
-                        contentClearance: contentClearance,
-                        topSystemInset: topInset,
-                        messageLayoutWidth: textWidth,
-                        layoutTransitionActive: sidebarTransitioning,
-                        onComposerBottomInsetChange: { composerBottomInset = $0 },
-                        scrollController: chatScroll
-                    )
-                    .environment(\.layoutDirection, contentDirection)
-                    .frame(width: CGFloat(layout.chatWidth(historyProgress: progress)), height: columnHeight)
-                    .disabled(historyBusy || !model.canUseAccount || loginVisible || modalVisible || sidebar.dragProgress != nil)
-                    .allowsHitTesting(!overlayHistory && model.canUseAccount && !loginVisible)
-                    .overlay {
-                        if overlayHistory {
-                            Button { setHistoryOpen(false, in: layout) } label: {
-                                CoveyColor.sheet.opacity(0.35 * progress)
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                    .contentShape(Rectangle())
+                    ImagePushLayout(showsChat: page != .images || imagesShowChat, width: CGFloat(chatWidth), back: page == .images ? { showImagePage() } : nil) {
+                        if page == .images || (builtTabs.contains(.images) && model.canUseAccount) {
+                            KeptPage(isShown: page == .images, model: model) {
+                                ImageHomePage(topInset: topInset, bottomInset: restingInset ?? 12, overhang: overhang, headerClearance: chatClearance,
+                                              showsHistoryToggle: !(layout.usesDockedSidebar && sidebar.isOpen), isShowing: page == .images && !imagesShowChat,
+                                              sidebarInteractionActive: sidebar.dragProgress != nil,
+                                              onToggleHistory: { setHistoryOpen(!sidebar.isOpen, in: layout) }) {
+                                    withAnimation(ImagePush.motion(reduceMotion: reduceMotion)) { imagesShowChat = true }
+                                }
                             }
-                            .buttonStyle(.plain)
-                            .disabled(historyBusy)
-                            .accessibilityLabel(L10n.text("关闭聊天历史"))
-                            .accessibilityIdentifier("chat-history-dismiss")
+                            .padding(.bottom, -overhang)
+                        }
+                    } chat: {
+                        ChatView(
+                            onToggleHistory: { setHistoryOpen(!sidebar.isOpen, in: layout) },
+                            onBack: page == .images ? { showImagePage() } : nil,
+                            usesOverlayHistory: !layout.usesDockedSidebar,
+                            // An open column has the same button of its own.
+                            showsHistoryToggle: !(layout.usesDockedSidebar && sidebar.isOpen),
+                            historyToggleLabel: sidebar.isOpen ? L10n.text("收起历史侧栏") : L10n.text("打开聊天历史"),
+                            sidebarInteractionActive: sidebar.dragProgress != nil,
+                            interactionAllowed: !overlayHistory && showsChat && model.canUseAccount && !loginVisible && !modalVisible,
+                            headerClearance: chatClearance,
+                            contentClearance: contentClearance,
+                            topSystemInset: topInset,
+                            messageLayoutWidth: textWidth,
+                            layoutTransitionActive: sidebarTransitioning,
+                            restingBottomInset: restingInset,
+                            onComposerBottomInsetChange: { composerBottomInset = $0 },
+                            layout: layout,
+                            scrollController: chatScroll
+                        )
+                        .equatable()
+                    }
+                    .environment(\.layoutDirection, contentDirection)
+                    .frame(width: CGFloat(chatWidth), height: columnHeight)
+                    .accessibilityHidden(page == .more || overlayHistory || covered)
+                    .overlay {
+                        if page == .more || (builtTabs.contains(.more) && model.canUseAccount) {
+                            KeptPage(isShown: page == .more, model: model) {
+                                HomeMorePage(topInset: topInset, bottomInset: restingInset ?? 12, overhang: overhang,
+                                             headerClearance: chatClearance, showsHistoryToggle: !(layout.usesDockedSidebar && sidebar.isOpen),
+                                             onToggleHistory: { setHistoryOpen(!sidebar.isOpen, in: layout) }, onSearch: { sidebarSearch = $0 })
+                            }
+                            .padding(.bottom, -overhang)
+                            .allowsHitTesting(page == .more)
+                            .accessibilityHidden(page != .more || overlayHistory || covered)
+                            // Pages swap at once; a fading page would swallow the next tap.
+                            .transition(.identity)
                         }
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: overlayHistory ? 30 * progress : 0, style: .continuous))
-                    .shadow(color: .black.opacity(overlayHistory ? 0.2 * progress : 0), radius: 24, x: -4)
-                    .offset(x: CGFloat(layout.chatOffset(historyProgress: progress)))
-                    .accessibilityHidden(overlayHistory || loginVisible || modalVisible
-                        || (!model.isAuthenticated && !model.isBootstrapping))
+                    .overlay(alignment: .top) {
+                        if showsTabBar {
+                            let railCenter = AppSideRail.margin + AppSideRail.controlSize / 2
+                            HomeTabBar(tabs: model.homeTabs, selection: $homeTab, onReselect: {
+                                if $0 == .home, !homeEmpty { returnHome() }
+                                if $0 == .images, imagesShowChat { showImagePage() }
+                            }, vertical: rail != nil)
+                                .position(x: CGFloat(rail.map { $0.isLeading ? railCenter : chatWidth - railCenter } ?? chatWidth / 2),
+                                          y: rail != nil ? fullHeight - AppSideRail.margin - HomeTabBar.railSize(model.homeTabs.count).height / 2
+                                              : fullHeight - CoveyLayout.tabBarCenter(bottomInset: screenBottom))
+                                .modifier(HidesWithKeyboard())
+                                .accessibilityHidden(overlayHistory || covered)
+                        }
+                    }
+                    .environment(\.sideRail, rail)
+                    // A plain value instead of `.disabled`, whose closure looks new each time and has every text below it checked again.
+                    .environment(\.isEnabled, !(historyBusy || !model.canUseAccount || loginVisible || modalVisible || sidebar.dragProgress != nil))
+                    .allowsHitTesting(!(overlayHistory && sidebar.isOpen) && model.canUseAccount && !loginVisible)
+                    // The drawer has no panel of its own: the chat recedes, blurs and pales behind the list.
+                    .scaleEffect(overlayHistory && !reduceMotion ? 1 - 0.054 * progress : 1)
+                    .blur(radius: overlayHistory ? 22 * progress : 0)
+                    .overlay {
+                        if overlayHistory {
+                            DrawerVeil(progress: progress)
+                                .padding(.bottom, -max(60, geometry.safeAreaInsets.bottom))
+                                .contentShape(Rectangle())
+                                .onTapGesture { if !historyBusy { setHistoryOpen(false, in: layout) } }
+                                // A drawer on its way out no longer catches taps meant for the chat.
+                                .allowsHitTesting(sidebar.isOpen || sidebar.dragProgress != nil)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .offset(x: CGFloat(chatStart))
 
+                    historyContent
+                    .environment(\.sideRail, rail)
+                    .environment(\.layoutDirection, contentDirection)
+                    .overlay(alignment: .topTrailing) {
+                        if !layout.usesDockedSidebar && sidebar.isOpen {
+                            // Beside the list only, so assistive technology never finds it on top of a row.
+                            Button { setHistoryOpen(false, in: layout) } label: { Color.clear.contentShape(Rectangle()) }
+                                .buttonStyle(.plain)
+                                .disabled(historyBusy)
+                                .frame(width: max(0, CGFloat(canvasWidth - layout.historyWidth)), height: max(0, fullHeight - topInset - 140 - max(0, screenBottom)))
+                                .padding(.top, topInset)
+                                .accessibilityLabel(L10n.text("关闭聊天历史"))
+                                .accessibilityIdentifier("chat-history-dismiss")
+                        }
+                    }
+                    .frame(width: layout.usesDockedSidebar ? CGFloat(layout.historyWidth) : CGFloat(canvasWidth), height: fullHeight)
+                    .offset(x: layout.usesDockedSidebar ? -CGFloat(layout.historyWidth * (1 - progress)) : 0)
+                    .opacity(!visible ? 0 : layout.usesDockedSidebar ? 1 : progress)
+                    .allowsHitTesting(sidebar.isOpen && sidebar.dragProgress == nil && model.canUseAccount && !loginVisible && !modalVisible)
+                    .accessibilityHidden(!sidebar.isOpen || loginVisible || modalVisible || !model.isAuthenticated)
                 }
                 .frame(width: CGFloat(canvasWidth), height: geometry.size.height, alignment: .topLeading)
                 .overlay(alignment: .bottomLeading) {
@@ -367,7 +478,10 @@ struct RootView: View {
             .gesture(SidebarPanGesture(
                 layout: layout,
                 isOpen: sidebar.isOpen,
-                isEnabled: model.canUseAccount && !model.isVoiceBusy && !historyBusy && !loginVisible && !modalVisible,
+                // Everywhere but in a conversation pushed over the image page, where the swipe leads back.
+                opensOnThisPage: !(page == .images && imagesShowChat),
+                isEnabled: model.canUseAccount && !model.isVoiceBusy && !historyBusy && !loginVisible && !modalVisible
+                    && !layout.requiresHistoryColumn,
                 onChange: { x in
                     sidebarSettleRequest = UUID()
                     beginSidebarMotion(in: layout)
@@ -395,15 +509,24 @@ struct RootView: View {
                 setHistoryOpen(true, in: layout)
                 pendingDuoEvent = false
             }
+            .onAppear { applyDockedHistoryPreference(in: layout) }
+            .onChange(of: model.canUseAccount && !loginVisible) { _, ready in
+                if ready { applyDockedHistoryPreference(in: layout) }
+            }
             .onChange(of: layout) { previous, next in
                 sidebar.cancelDrag()
                 if previous.usesDockedSidebar != next.usesDockedSidebar {
                     if !next.usesDockedSidebar { sidebar.setOpen(false) }
                     clearTransientHistory()
                 }
+                if previous.usesDockedSidebar != next.usesDockedSidebar
+                    || previous.requiresHistoryColumn != next.requiresHistoryColumn {
+                    // Unfolding, folding into a book, or widening a Split View window brings back two columns.
+                    applyDockedHistoryPreference(in: next)
+                }
                 sidebarSettleRequest = UUID()
 
-                sidebarTransitioning = false; chatScroll.cancelWidthReflow()
+                sidebarTransitioning = false; chatScroll.cancelSidebarReflow()
             }
             .onChange(of: model.sheet) { previous, destination in
                 let resolved = presentation.transition(from: previous, to: destination)
@@ -417,7 +540,6 @@ struct RootView: View {
             .fullScreenCover(item: modalBinding) { sheet in
                 SheetHost(sheet: sheet)
                     .environmentObject(model)
-                    .environment(\.workspaceSidebarAvailable, true)
                     .environment(\.appWindowLayout, layout)
                     .environment(\.layoutDirection, contentDirection)
             }
@@ -426,14 +548,11 @@ struct RootView: View {
                     sidebarSearch = nil
                     if !layout.usesDockedSidebar { setHistoryOpen(false, in: layout, afterNavigation: true) }
                 })
-                .workspaceSidebar()
                 .environmentObject(model)
-                .environment(\.workspaceSidebarAvailable, true)
                 .environment(\.appWindowLayout, layout)
                 .environment(\.layoutDirection, contentDirection)
                 .id(model.owner)
             }
-            .environment(\.workspaceSidebarAvailable, true)
         }
     }
 
@@ -441,10 +560,9 @@ struct RootView: View {
     private func restoreLoginWhenAvailable() async {
         // Do not mistake a locked device's unavailable Keychain for a missing login.
         guard UIApplication.shared.isProtectedDataAvailable else { return }
-        intentRouter.bind(model)
         await model.bootstrap()
         if model.requiresAuthentication { model.sheet = .login }
-        await handleAppleIntent()
+        await handleOpenRequest()
     }
 
     private var modalBinding: Binding<AppSheet?> {
@@ -463,6 +581,17 @@ struct RootView: View {
         }
     }
 
+    private func showImagePage() { withAnimation(ImagePush.motion(reduceMotion: reduceMotion)) { imagesShowChat = false } }
+
+    /// Leaves the open conversation for the empty home page; text that was not sent yet comes along.
+    private func returnHome() {
+        let text = model.draft
+        Task {
+            await model.newConversation()
+            if model.conversation == nil { model.draft = text }
+        }
+    }
+
     private func setHistoryOpen(_ open: Bool, in layout: AppWindowLayout, afterNavigation: Bool = false) {
         guard model.canUseAccount, afterNavigation || !sidebar.isOpen || !historyNavigationBusy else { return }
         let changed = sidebar.isOpen != open
@@ -470,9 +599,21 @@ struct RootView: View {
         sidebarSettleRequest = UUID()
         beginSidebarMotion(in: layout)
         sidebar.setOpen(open)
+        if layout.usesDockedSidebar && !layout.requiresHistoryColumn { dockedHistoryCollapsed = !open }
         if layout.usesDockedSidebar || !open { clearTransientHistory() }
         else { model.sheet = .history }
         if changed { CoveyHaptics.selection() }
+    }
+
+    /// Docked history follows the person's last choice; a book posture always keeps its own page.
+    private func applyDockedHistoryPreference(in layout: AppWindowLayout) {
+        guard layout.usesDockedSidebar, model.canUseAccount, !loginVisible else { return }
+        let open = layout.requiresHistoryColumn || !dockedHistoryCollapsed
+        guard sidebar.isOpen != open else { return }
+        sidebarSettleRequest = UUID()
+        beginSidebarMotion(in: layout)
+        sidebar.setOpen(open)
+        clearTransientHistory()
     }
 
     private func beginSidebarMotion(in layout: AppWindowLayout) {
@@ -499,14 +640,19 @@ struct RootView: View {
     private func openPendingSearchItem() {
         guard !model.isBootstrapping, model.canUseAccount else { return }
         if let id = pendingConversationLink {
-            // From the Live Activity: the conversation is looked up for the signed-in person only.
+            // From a notification: the conversation is looked up for the signed-in person only.
             pendingConversationLink = nil
-            intentRouter.enqueue(.open(id), owner: model.owner, requiresAppleIntelligence: false)
+            openRouter.enqueue(id, owner: model.owner)
+        }
+        if pendingHome {
+            pendingHome = false
+            // A message being written on the home page stays.
+            if model.conversation != nil || model.draft.isEmpty { openRouter.enqueue(.newConversation, owner: model.owner) }
         }
         guard let identifier = pendingSearchItem else { return }
         pendingSearchItem = nil
         guard let id = SystemSearch.conversation(from: identifier, scope: ChatPreferences.scope(model.owner)) else { return }
-        intentRouter.enqueue(.open(id), owner: model.owner, requiresAppleIntelligence: false)
+        openRouter.enqueue(id, owner: model.owner)
     }
 
     /// Picks up what the share extension left in the App Group whenever Covey becomes active.
@@ -524,24 +670,40 @@ struct RootView: View {
         await SharedInboxReceiver.receive(newest, root: root, model: model)
     }
 
-    private func handleAppleIntent() async {
+    private func handleOpenRequest() async {
         if loginVisible || (!model.isBootstrapping && model.requiresAuthentication) {
-            intentRouter.request = nil
+            openRouter.request = nil
             return
         }
-        guard let request = intentRouter.request, !model.isBootstrapping, model.canUseAccount,
-              !request.requiresAppleIntelligence || model.appleCapabilities.localModel else { return }
-        intentRouter.request = nil
-        guard Date().timeIntervalSince(request.createdAt) < 60,
-              request.owner == nil || request.owner == model.owner else { return }
+        guard let request = openRouter.request, !model.isBootstrapping, model.canUseAccount else { return }
+        openRouter.request = nil
+        guard Date().timeIntervalSince(request.createdAt) < 60, request.owner == model.owner else { return }
         switch request.action {
+        case .open(let id): await model.openConversation(id)
         case .newConversation: await model.newConversation()
         case .draft(let text):
             await model.newConversation()
-            guard model.canUseAccount, request.owner == nil || request.owner == model.owner else { return }
+            guard model.canUseAccount, request.owner == model.owner else { return }
             model.draft = text
-        case .open(let id): await model.openConversation(id)
         }
+    }
+}
+
+/// Pale wash over the receding chat, darkest along the edge the list hangs from.
+private struct DrawerVeil: View {
+    let progress: Double
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let dark = scheme == .dark
+        ZStack(alignment: .leading) {
+            (dark ? Color.black.opacity(0.62) : Color.white.opacity(0.72))
+            LinearGradient(colors: [dark ? .white.opacity(0.1) : .black.opacity(0.105), .clear], startPoint: .leading, endPoint: .trailing)
+                // 270 of 440 points on a phone, 580 of 951 across an unfolded iPhone Duo.
+                .containerRelativeFrame(.horizontal) { width, _ in width * 0.61 }
+        }
+        .opacity(progress)
+        .environment(\.layoutDirection, .leftToRight)
     }
 }
 
@@ -568,7 +730,7 @@ private struct NetworkRegionVerificationView: View {
         .defaultScrollAnchor(.center, for: .alignment)
         .accessibilityIdentifier("network-region-verification")
         .accessibilityAddTraits(.isModal)
-        .task { model.showError() }
+        .task { model.showError(L10n.text("暂时无法确认网络地区"), L10n.text("请检查网络连接，然后重新打开 Covey。")) }
     }
 }
 

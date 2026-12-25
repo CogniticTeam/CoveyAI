@@ -1,5 +1,6 @@
-import { contextLengthError, unsupportedToolsError, modelConnectionError, modelFetch, readModelResponse } from './model-transport.js';
-import { normalizeUsage, sanitizeLoneSurrogates } from './model.js';
+import { contextLengthError, emptyResponseError, invalidToolCallError, markRefusal, outputLimitError, unsupportedToolsError, modelConnectionError, modelFetch, readModelResponse } from './model-transport.js';
+import { normalizeUsage, sanitizeLoneSurrogates } from './model-utils.js';
+import { hoistToolImages } from './tool-images.js';
 
 const clean = value => sanitizeLoneSurrogates(String(value ?? ''));
 const reasoningModel = model => /^(?:o[1-9](?:[.-]|$)|gpt-[5-9](?:[.-]|$))/i.test(model);
@@ -11,7 +12,8 @@ function textContent(content) {
 
 export function openAIResponsesBody(client, messages, tools) {
   const input = [], instructions = [];
-  for (const message of messages) {
+  // function_call_output 只能是文本：截图挪进随后的用户消息（见 tool-images.js）。
+  for (const message of hoistToolImages(messages)) {
     if (message.role === 'system' || message.role === 'developer') {
       instructions.push(textContent(message.content));
       continue;
@@ -94,7 +96,7 @@ export async function openAIResponsesCompletion(client, { messages, tools, signa
     } catch { /* 非 JSON 错误正文 */ }
     const toolError = tools?.length && client.supportsTools !== false && unsupportedToolsError(response.status, detail);
     if (toolError) throw toolError;
-    throw new Error(`OpenAI Responses 错误 ${response.status}${shown ? `：${shown}` : ''}`);
+    throw markRefusal(new Error(`OpenAI Responses 错误 ${response.status}${shown ? `：${shown}` : ''}`), response, detail);
   }
 
   const message = { role: 'assistant', content: '' }, calls = new Set(), aliases = new Map(), indices = new Map();
@@ -127,6 +129,7 @@ export async function openAIResponsesCompletion(client, { messages, tools, signa
     }
   };
   const finish = result => {
+    if (result?.incomplete_details?.reason === 'max_output_tokens') throw outputLimitError('OpenAI Responses 回复达到输出上限，未完整生成');
     if (result?.status && result.status !== 'completed') throw new Error('OpenAI Responses 回复未完成');
     const output = result?.output || [];
     let text = null, reasoning = null;
@@ -168,6 +171,7 @@ export async function openAIResponsesCompletion(client, { messages, tools, signa
       if (call && typeof event.arguments === 'string' && event.arguments) call.arguments = event.arguments;
     } else if (event.type === 'response.completed') finish(event.response);
     else if (['response.failed', 'response.incomplete', 'error'].includes(event.type)) {
+      if (event.response?.incomplete_details?.reason === 'max_output_tokens') throw outputLimitError('OpenAI Responses 回复达到输出上限，未完整生成');
       throw new Error(event.error?.message || event.response?.error?.message || 'OpenAI Responses 回复失败或未完成');
     }
   };
@@ -185,10 +189,10 @@ export async function openAIResponsesCompletion(client, { messages, tools, signa
     try {
       const args = JSON.parse(call.arguments || '{}');
       if (!id || !call.name || !args || typeof args !== 'object' || Array.isArray(args)) throw Error();
-    } catch { throw new Error('Responses 工具调用参数不完整，已停止执行'); }
+    } catch { throw invalidToolCallError('Responses 工具调用参数不完整，已停止执行'); }
     return { id, type: 'function', function: { name: call.name, arguments: clean(call.arguments) } };
   });
   message.content = clean(message.content);
-  if (!message.content && !message.tool_calls?.length) throw new Error('OpenAI Responses 返回空响应');
+  if (!message.content && !message.tool_calls?.length) throw emptyResponseError('OpenAI Responses 返回空响应');
   return { message, usage };
 }

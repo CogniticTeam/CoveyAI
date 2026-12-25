@@ -8,6 +8,7 @@ import {
 } from './_shared';
 import { defaultRenderBody } from './DefaultRenderer';
 import { DiffPreview } from './DiffPreview';
+import { ToolText } from './ToolText';
 import type { ToolRenderer } from './types';
 import { getToolDisplayName } from '@/lib/toolDisplayName';
 
@@ -45,7 +46,7 @@ export const ReadRenderer: ToolRenderer = {
 
 	renderConfirmBody: (call) => (
 		<div className="w-full max-w-full overflow-hidden break-words">
-			<div className="text-secondary-foreground">{tryGetFilePath(call.input)}</div>
+			<div className="text-secondary-foreground"><ToolText text={tryGetFilePath(call.input) ?? ''} /></div>
 		</div>
 	),
 
@@ -56,7 +57,7 @@ export const ReadRenderer: ToolRenderer = {
 		return (
 			<>
 				<span className={toolLabelClass}>{getToolDisplayName(pair.call.name, t)}</span>
-				{fileName && <span className={toolArgClass}>{fileName}</span>}
+				{fileName && <span className={toolArgClass}><ToolText text={fileName} /></span>}
 				{pair.result?.state === 'success' && (
 					<span className={toolLabelClass}>{t('tool.read.lineCount', { count: lines, formatted: String(lines) })}</span>
 				)}

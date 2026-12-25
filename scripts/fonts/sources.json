@@ -1,0 +1,42 @@
+{
+  "IBMPlexSansSC-Medium.woff2": {
+    "url": "https://raw.githubusercontent.com/IBM/plex/73100777cf169aeaf7a71a2648dbc936d1defbaf/packages/plex-sans-sc/fonts/complete/woff2/hinted/IBMPlexSansSC-Medium.woff2",
+    "sha256": "e0b63393631466eaca682444a0734eac6f3d6e9667d133e50ae1eeafae525cb6"
+  },
+  "IBMPlexSansSC-Regular.woff2": {
+    "url": "https://raw.githubusercontent.com/IBM/plex/73100777cf169aeaf7a71a2648dbc936d1defbaf/packages/plex-sans-sc/fonts/complete/woff2/hinted/IBMPlexSansSC-Regular.woff2",
+    "sha256": "dc51399ce38f7200806df891476d7216a81c8aede47284e421a54413608c407c"
+  },
+  "IBMPlexSansSC-SemiBold.woff2": {
+    "url": "https://raw.githubusercontent.com/IBM/plex/73100777cf169aeaf7a71a2648dbc936d1defbaf/packages/plex-sans-sc/fonts/complete/woff2/hinted/IBMPlexSansSC-SemiBold.woff2",
+    "sha256": "31c2e2375deec6d2ea3d371bec2d3cb2bfe43a51a9e8af986d5b25cd7cb279d3"
+  },
+  "IBMPlexSansTC-Medium.woff2": {
+    "url": "https://raw.githubusercontent.com/IBM/plex/73100777cf169aeaf7a71a2648dbc936d1defbaf/packages/plex-sans-tc/fonts/complete/woff2/hinted/IBMPlexSansTC-Medium.woff2",
+    "sha256": "aa58ce5e18349fc1e46a1d2f8b54fae3a30cd70601c1f2f748dff4202d72613c"
+  },
+  "IBMPlexSansTC-Regular.woff2": {
+    "url": "https://raw.githubusercontent.com/IBM/plex/73100777cf169aeaf7a71a2648dbc936d1defbaf/packages/plex-sans-tc/fonts/complete/woff2/hinted/IBMPlexSansTC-Regular.woff2",
+    "sha256": "49312dc07daded0d15eb0a63dc4cfb52eead7d7c3b867908b80faa2876b2ec5a"
+  },
+  "IBMPlexSansTC-SemiBold.woff2": {
+    "url": "https://raw.githubusercontent.com/IBM/plex/73100777cf169aeaf7a71a2648dbc936d1defbaf/packages/plex-sans-tc/fonts/complete/woff2/hinted/IBMPlexSansTC-SemiBold.woff2",
+    "sha256": "603651c42210a379c7faf2e8ede13c050be90165b2fbf83602df356ba39450e6"
+  },
+  "InstrumentSans-Italic[wdth,wght].ttf": {
+    "url": "https://raw.githubusercontent.com/google/fonts/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/instrumentsans/InstrumentSans-Italic%5Bwdth,wght%5D.ttf",
+    "sha256": "a74203cc5066a3b2f8de1a7b0887ef897773c2319dc86c911f8e85350cde0d07"
+  },
+  "InstrumentSans[wdth,wght].ttf": {
+    "url": "https://raw.githubusercontent.com/google/fonts/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/instrumentsans/InstrumentSans%5Bwdth,wght%5D.ttf",
+    "sha256": "b24f1812584816958afcf22e22d08e44318c5e51651e25d2438efdde389b33b1"
+  },
+  "JetBrainsMono-Italic[wght].ttf": {
+    "url": "https://raw.githubusercontent.com/google/fonts/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/jetbrainsmono/JetBrainsMono-Italic%5Bwght%5D.ttf",
+    "sha256": "85ae2a5cd3f56baf1ce1c21a851322c58e3d8fbe8e8ad4a4d090a820dd7fe558"
+  },
+  "JetBrainsMono[wght].ttf": {
+    "url": "https://raw.githubusercontent.com/google/fonts/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/jetbrainsmono/JetBrainsMono%5Bwght%5D.ttf",
+    "sha256": "48715a42ec242c21e9f02692891e147d022299a52e48d5e413e1a942193ffeda"
+  }
+}

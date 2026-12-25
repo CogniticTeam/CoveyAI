@@ -4,6 +4,7 @@ import { API_PROTOCOLS, normalizeProtocol, protocolsForProvider } from '../src/a
 import { PROVIDER_PRESETS } from '../src/provider-presets.js';
 import { setModelFetcher } from '../src/model-transport.js';
 import { chatCompletion, createClient } from '../src/model.js';
+import { configuredIdentity } from '../src/model-identity.js';
 
 afterEach(() => setModelFetcher(null));
 
@@ -50,7 +51,8 @@ test('OpenAI Responses 转换流式文本、工具调用、历史与用量', asy
   });
   assert.equal(requests[0].url, 'https://api.openai.com/v1/responses');
   assert.equal(requests[0].headers.authorization, 'Bearer test-key');
-  assert.equal(requests[0].body.instructions, '系统提示');
+  // The model is told what was configured for this very request, after the caller's own system text.
+  assert.equal(requests[0].body.instructions, '系统提示\n\n' + configuredIdentity({ model: requests[0].body.model, baseURL: new URL(requests[0].url).origin + '/v1' }));
   assert.equal(requests[0].body.reasoning.effort, 'medium');
   assert.deepEqual(requests[0].body.tools[0], {
     type: 'function', name: 'Read', description: 'Read a file', parameters: tool.function.parameters, strict: false
@@ -99,7 +101,7 @@ test('Gemini 原生 GenerateContent 转换 SSE、工具、图片和思考签名'
   assert.equal(requests[0].url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse');
   assert.equal(requests[0].headers['x-goog-api-key'], 'google-key');
   assert.equal(requests[0].headers.authorization, undefined);
-  assert.equal(requests[0].body.systemInstruction.parts[0].text, '系统提示');
+  assert.equal(requests[0].body.systemInstruction.parts[0].text, '系统提示\n\n' + configuredIdentity({ model: 'gemini-2.5-flash', baseURL: 'https://generativelanguage.googleapis.com/v1beta' }));
   assert.equal(requests[0].body.contents[0].parts[1].inlineData.mimeType, 'image/png');
   assert.equal(requests[0].body.tools[0].functionDeclarations[0].name, 'Read');
   assert.equal(requests[0].body.generationConfig.thinkingConfig.thinkingBudget, 0);
@@ -279,4 +281,15 @@ test('Gemini 的提前 EOF 与非成功终帧不会提交半途收到的工具�
     { usageMetadata: { totalTokenCount: 9 } },
   ]));
   assert.equal((await chatCompletion(client, { messages: question })).usage.total_tokens, 9);
+});
+
+test('saved models keep a protocol the cloud list does not store', async () => {
+  const { resolveModelProtocol } = await import('../src/api-protocols.js');
+  assert.equal(resolveModelProtocol({ provider: 'anthropic' }), 'anthropic_messages');
+  assert.equal(resolveModelProtocol({ provider: 'google' }), 'gemini_generate');
+  assert.equal(resolveModelProtocol({ provider: 'deepseek' }), 'openai_chat');
+  assert.equal(resolveModelProtocol({ provider: 'custom' }, { protocol: 'anthropic_messages' }), 'anthropic_messages');
+  assert.equal(resolveModelProtocol({ provider: 'custom', protocol: 'openai_responses' }, { protocol: 'anthropic_messages' }), 'openai_responses');
+  // A stale OpenAI Chat fallback on an Anthropic model is corrected, not kept.
+  assert.equal(resolveModelProtocol({ provider: 'anthropic', protocol: 'openai_chat' }, { protocol: 'openai_chat' }), 'anthropic_messages');
 });

@@ -66,6 +66,7 @@ struct MessageMenuAction: Identifiable {
     let title: String
     let symbol: String
     let enabled: Bool
+    var role: ButtonRole? = nil
     let action: () -> Void
     var id: String { title }
 }
@@ -75,26 +76,50 @@ struct MessageLongPressMenu: ViewModifier {
     var isEnabled = true
     var timestamp: Date? = nil
     var actions: () -> [MessageMenuAction]
+    @State private var latest = Latest()
+
+    /// The actions of the newest update, for a menu that was built earlier.
+    fileprivate final class Latest { var actions: () -> [MessageMenuAction] = { [] } }
 
     func body(content: Content) -> some View {
-        content.contextMenu {
-            if isEnabled {
-                if let timestamp {
-                    Section(timestamp.formatted(.dateTime.weekday(.abbreviated).hour().minute().locale(L10n.locale))) {
-                        menuActions
-                    }
-                } else {
-                    menuActions
-                }
-            }
-        }
-        .menuOrder(.fixed)
+        let _ = { latest.actions = actions }()
+        content.modifier(SteadyMenu(isEnabled: isEnabled, timestamp: timestamp, languageID: L10n.locale.identifier,
+                                    items: actions().map { SteadyMenu.Item(title: $0.title, symbol: $0.symbol, enabled: $0.enabled, destructive: $0.role == .destructive) },
+                                    latest: latest))
     }
 
-    private var menuActions: some View {
-        ForEach(actions()) { item in
-            Button(item.title, systemImage: item.symbol, action: item.action)
+    /// Built again only when an item changes. The menu sets values for everything inside it, and built anew with each
+    /// piece of a reply it would have every finished paragraph check them.
+    private struct SteadyMenu: ViewModifier {
+        struct Item: Equatable { let title: String, symbol: String, enabled: Bool, destructive: Bool }
+        let isEnabled: Bool
+        let timestamp: Date?
+        let languageID: String
+        let items: [Item]
+        let latest: Latest
+
+        func body(content: Content) -> some View {
+            content.contextMenu {
+                if isEnabled {
+                    if let timestamp {
+                        Section(timestamp.formatted(.dateTime.weekday(.abbreviated).hour().minute().locale(L10n.locale))) {
+                            menuActions
+                        }
+                    } else {
+                        menuActions
+                    }
+                }
+            }
+            .menuOrder(.fixed)
+        }
+
+        private var menuActions: some View {
+            ForEach(items, id: \.title) { item in
+                Button(item.title, systemImage: item.symbol, role: item.destructive ? .destructive : nil) {
+                    latest.actions().first { $0.title == item.title }?.action()
+                }
                 .disabled(!item.enabled)
+            }
         }
     }
 }

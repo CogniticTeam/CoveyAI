@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
+import { readLocale } from './lib/locales.mjs';
 
 const chrome = [process.env.TORA_CHROME_PATH, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find((path) => path && existsSync(path));
 if (!chrome) throw new Error('找不到 Chrome/Chromium，请设置 TORA_CHROME_PATH');
@@ -15,7 +16,7 @@ const browser = await chromium.launch({ headless: true, executablePath: chrome, 
 const base = `http://127.0.0.1:${server.address().port}`;
 const languages = process.env.TORA_TEST_LANGUAGE === 'dynamic' ? [] : process.env.TORA_TEST_LANGUAGE ? [process.env.TORA_TEST_LANGUAGE]
   : ['zh', 'en-GB', 'en-US', 'zh-HK', 'zh-TW'];
-const locale = (name) => JSON.parse(readFileSync(new URL(`../packages/desktop/frontend/src/i18n/locales/${name}.json`, import.meta.url), 'utf8'));
+const locale = (name) => readLocale(name);
 
 try {
   for (const language of languages) {
@@ -46,7 +47,7 @@ try {
       await dialog.waitFor({ state: 'visible' });
       const search = dialog.getByRole('searchbox', { name: expected.languageDialog.search });
       assert.equal(await search.isVisible(), true);
-      assert.equal(await dialog.locator('button[aria-pressed]').count(), 5);
+      assert.equal(await dialog.locator('button[aria-pressed]').count(), 6, '5 种语言加「自动检测」');
       await search.fill('日本語');
       assert.equal(await dialog.locator('button[aria-pressed]').count(), 0, `${language} 的跨语言搜索失效`);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true,

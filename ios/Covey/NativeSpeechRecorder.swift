@@ -19,7 +19,7 @@ final class NativeSpeechAssets: ObservableObject {
             let module = SpeechTranscriber(locale: locale, preset: .progressiveTranscription)
             if let installation = try await AssetInventory.assetInstallationRequest(supporting: [module]) { try await installation.downloadAndInstall() }
             try Task.checkCancellation(); readyLocale = identifier
-        } catch { if !(error is CancellationError) { self.error = error.localizedDescription }; readyLocale = nil }
+        } catch { if !(error is CancellationError) { self.error = AppErrorText(error).inline }; readyLocale = nil }
     }
 }
 
@@ -59,10 +59,20 @@ final class NativeSpeechRecorder: MobileAudioRecording {
             if let installation = try await AssetInventory.assetInstallationRequest(supporting: [module]) { try await installation.downloadAndInstall() }
             guard operation == id else { return }
             let value = SpeechAnalyzer(modules: [module]); analyzer = value; transcriber = module
-            let audio = AVAudioSession.sharedInstance()
-            try audio.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker,.allowBluetoothHFP])
-            try audio.setAllowHapticsAndSystemSoundsDuringRecording(true); try audio.setActive(true)
-            if audio.isInputGainSettable { originalGain = audio.inputGain; try? audio.setInputGain(max(0.8,audio.inputGain)) }
+            // Away from the main thread, where switching the microphone on held up the animation that starts with the tap.
+            let gain = try await VoiceAudioSession.run { () -> Float? in
+                let audio = AVAudioSession.sharedInstance()
+                try audio.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker,.allowBluetoothHFP])
+                try audio.setAllowHapticsAndSystemSoundsDuringRecording(true); try audio.setActive(true)
+                guard audio.isInputGainSettable else { return nil }
+                let gain = audio.inputGain; try? audio.setInputGain(max(0.8,audio.inputGain)); return gain
+            }
+            guard operation == id else {
+                // Cancelled meanwhile: the session was switched off before this came back, only the gain is left to restore.
+                if let gain { VoiceAudioSession.later { try? AVAudioSession.sharedInstance().setInputGain(gain) } }
+                return
+            }
+            originalGain = gain
             let capture = AVAudioEngine(), natural = capture.inputNode.outputFormat(forBus: 0)
             guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module], considering: natural), natural.sampleRate > 0,
                   let converter = AVAudioConverter(from: natural, to: format) else { throw ChatError.invalidResponse(L10n.text("无法启动麦克风，请重试。")) }
@@ -120,15 +130,18 @@ final class NativeSpeechRecorder: MobileAudioRecording {
         }
     }
     func cancel() { cleanup() }
-    private func fail(_ error: Error) { cleanup(); failed?(error.localizedDescription) }
+    private func fail(_ error: Error) { cleanup(); failed?(AppErrorText(error).inline) }
     private func cleanup() {
         operation = nil; recording = false; preparing = false
         engine?.inputNode.removeTap(onBus: 0); engine?.stop(); engine = nil
         continuation?.finish(); continuation = nil
         resultTask?.cancel(); resultTask = nil; analysisTask?.cancel(); analysisTask = nil; timeoutTask?.cancel(); timeoutTask = nil
         if let analyzer { Task { await analyzer.cancelAndFinishNow() } }; analyzer = nil; transcriber = nil
-        if let originalGain { try? AVAudioSession.sharedInstance().setInputGain(originalGain) }; originalGain = nil
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        let gain = originalGain; originalGain = nil
+        VoiceAudioSession.later {
+            if let gain { try? AVAudioSession.sharedInstance().setInputGain(gain) }
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
         level = 0
     }
 }

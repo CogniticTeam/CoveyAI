@@ -4,7 +4,7 @@ import { PLAN_RANKS } from '../../core/src/model-access.js';
 import { appleStoreRoots, coveyStoreAppID, coveyStoreBundleID } from './apple-store-roots.js';
 import { authError, authJSON, authLimit, readBoundedJSONBody } from './auth-security.js';
 import { CREDIT_SCALE } from './subscription-plans.js';
-import { publishAccountEvent } from './account-events.js';
+import { announceAccountChange } from './account-events.js';
 import { readActiveSubscription } from './agent-credits.js';
 
 const environments = ['Production', 'Sandbox'];
@@ -213,9 +213,8 @@ async function saveTransaction(db, transaction, plan, requestedUserID, notificat
 }
 
 function publishSubscriptionChange(env, ctx, userID) {
-  if (!userID || !ctx || !env.ACCOUNT_EVENTS) return;
-  ctx.waitUntil(publishAccountEvent(env, userID, { type: 'subscription-changed' })
-    .catch(() => { /* The next account refresh reads the committed entitlement. */ }));
+  // The next account refresh reads the committed entitlement if this is missed.
+  if (ctx) announceAccountChange(env, ctx, userID, 'subscription-changed');
 }
 
 async function storeNotification(verifier, notification, transaction) {

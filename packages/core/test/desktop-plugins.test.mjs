@@ -205,7 +205,7 @@ test('the Desktop ASAPI adds selected skills to model input and offers MCP only 
     if (mode === 'tocode') {
       const echo = requests.find(item => item.messages.at(-1)?.tool_call_id === 'echo');
       assert.ok(echo, 'Desktop can execute the discovered plugin tool');
-      assert.equal(echo.messages.at(-1).content, 'from plugin: found on demand');
+      assert.match(echo.messages.at(-1).content, /^\[外部内容 (\w{8}) 开始[^\n]*\nfrom plugin: found on demand\n\[外部内容 \1 结束\]$/, 'marked as material for the model');
     }
     assert.doesNotMatch(JSON.stringify(loadSessionRecord(session).display), /PLUGIN_FIXTURE_HANDOFF_INSTRUCTIONS/);
     if (mode === 'tochat') {

@@ -14,6 +14,13 @@ import { useTranslation } from '@/i18n/useI18n.ts';
 import { requestPanel } from '@/lib/openPanel.ts';
 import { cn } from '@/lib/utils.ts';
 
+// Covey 模式的默认档：按 Covey 规则自动授权（见 core decidePermission 的 'auto'）。
+const AUTO_MODE = {
+	value: 'auto',
+	labelKey: 'permission-mode.auto',
+	descKey: 'permission-mode.auto-desc',
+} as const;
+
 const PERMISSION_MODES = [
 	{
 		value: 'default',
@@ -32,7 +39,7 @@ const PERMISSION_MODES = [
 	},
 ] as const;
 
-type SelectableMode = typeof PERMISSION_MODES[number]['value'];
+type SelectableMode = typeof PERMISSION_MODES[number]['value'] | typeof AUTO_MODE['value'];
 
 interface Props extends Omit<React.ComponentPropsWithoutRef<typeof Button>, 'onChange' | 'value'> {
 	className?: string;
@@ -41,6 +48,8 @@ interface Props extends Omit<React.ComponentPropsWithoutRef<typeof Button>, 'onC
 	disabled?: boolean;
 	/** 菜单头部显示「了解更多」，点击打开权限规则面板（聊天页用；表单里不传） */
 	learnMore?: boolean;
+	/** Covey 模式：把「自动授权」列为第一档。 */
+	covey?: boolean;
 	onChange?: (value: SelectableMode) => void;
 }
 
@@ -50,13 +59,15 @@ export function PermissionModeSelect({
 	value,
 	disabled,
 	learnMore,
+	covey = false,
 	onChange,
 	...props
 }: Props) {
 	const { t } = useTranslation();
 	const [open, setOpen] = useState(false);
+	const modes = covey || value === 'auto' ? [AUTO_MODE, ...PERMISSION_MODES] : PERMISSION_MODES;
 
-	const selectedMode = PERMISSION_MODES.find((mode) => mode.value === value);
+	const selectedMode = modes.find((mode) => mode.value === value);
 	const displayLabel = selectedMode
 		? t(selectedMode.labelKey)
 		: t(value === 'explore' ? 'permission-mode.explore'
@@ -106,11 +117,11 @@ export function PermissionModeSelect({
 				<DropdownMenuRadioGroup
 					value={selectedMode?.value ?? ''}
 					onValueChange={(value) => {
-						const mode = PERMISSION_MODES.find((item) => item.value === value);
+						const mode = modes.find((item) => item.value === value);
 						if (mode) onChange?.(mode.value);
 					}}
 				>
-					{PERMISSION_MODES.map((mode) => (
+					{modes.map((mode) => (
 						<DropdownMenuRadioItem
 							key={mode.value}
 							value={mode.value}

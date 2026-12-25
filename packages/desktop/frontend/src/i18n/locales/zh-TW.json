@@ -1,4 +1,11 @@
 {
+  "secretMask": {
+    "show": "顯示金鑰",
+    "hide": "隱藏金鑰",
+    "hiddenStatus": "已遮蔽 {{count}} 處疑似金鑰，傳送的仍是原文",
+    "shownStatus": "正在顯示金鑰，離開輸入框後重新遮蔽",
+    "linkHidden": "連結裡的金鑰已遮蔽，請先點「顯示金鑰」再開啟"
+  },
   "discovery": {
     "title": "探索",
     "indexSources": "索引來源",
@@ -52,7 +59,8 @@
     "unlinkApp": "取消連結",
     "serverDesc": "啟用後即可在工作對話中使用其工具。",
     "linkDesc": "應用程式與連結的 MCP 伺服器共用啟用狀態。",
-    "noApps": "尚無已連結的應用程式。選取「新增」以連結 MCP 服務。"
+    "noApps": "尚無已連結的應用程式。選取「新增」以連結 MCP 服務。",
+    "skillsHint": "符合時自動使用，也可輸入 /技能名 指定"
   },
   "desktopPlugins": {
     "title": "外掛程式",
@@ -107,8 +115,8 @@
   "codex": {
     "title": "使用你訂閱的Codex方案",
     "subtitle": "使用 ChatGPT 訂閱額度，無需 API Key。",
-    "privacy": "授權僅保存在此裝置，不同步至 Covey 雲端。請求直接傳送至 OpenAI，與官方 Codex 共用額度；可用模型依帳號權限而定。",
-    "deviceHint": "請先在 ChatGPT 安全設定中開啟裝置碼授權；工作區帳號可能需要管理員允許。僅在 OpenAI 官方頁面輸入驗證碼。",
+    "privacy": "授權只存在本機，請求直連 OpenAI，共用 Codex 額度",
+    "deviceHint": "先在 ChatGPT 安全設定中開啟裝置碼授權，只在 OpenAI 官方頁面輸入驗證碼",
     "login": "使用 ChatGPT 登入",
     "waiting": "等待瀏覽器授權…",
     "openBrowser": "開啟授權頁面",
@@ -116,7 +124,7 @@
     "localOnly": "僅此裝置",
     "connected": "已連接",
     "disconnect": "中斷 Codex 連線",
-    "disconnectHint": "移除此裝置的 Codex 授權與模型，不影響其他模型，也不會取消 ChatGPT 訂閱。",
+    "disconnectHint": "移除本機的 Codex 授權和模型，不影響訂閱",
     "copyCode": "複製驗證碼",
     "copyFailed": "複製失敗，請手動選取並複製驗證碼。",
     "loginExpired": "驗證碼已過期或授權已取消，請重新登入。",
@@ -127,7 +135,9 @@
   },
   "panelDock": {
     "toggle": "切換右側欄",
-    "close": "關閉側欄"
+    "close": "關閉側欄",
+    "tools": "工具",
+    "addTool": "新增工具"
   },
   "webPreview": {
     "title": "網頁預覽",
@@ -136,7 +146,8 @@
     "error": "預覽暫時無法使用，請檢查本機伺服器後重試。"
   },
   "conversationList": {
-    "title": "對話"
+    "title": "對話",
+    "pinned": "已置頂"
   },
   "releaseNotes": {
     "title": "更新內容",
@@ -146,12 +157,12 @@
     "empty": "此版本未提供版本說明。",
     "error": "暫時無法讀取更新內容。",
     "retry": "重試",
-    "open": "在 GitHub 查看完整版本說明",
+    "open": "在官網查看完整更新說明",
     "continue": "繼續使用 Covey",
     "view": "查看更新內容"
   },
   "languageDialog": {
-    "title": "選擇語言",
+    "title": "選擇您的語言",
     "subtitle": "選擇介面語言",
     "search": "搜尋語言",
     "noResults": "沒有符合的語言",
@@ -159,7 +170,9 @@
     "switch": "切換至{{language}}",
     "later": "暫不切換",
     "close": "關閉語言選擇",
-    "switchError": "切換語言失敗"
+    "switchError": "切換語言失敗",
+    "auto": "自動偵測",
+    "autoHint": "跟隨系統語言"
   },
   "usageMilestone": {
     "title": "Token 里程碑達成",
@@ -227,11 +240,30 @@
     "install": "重啟並安裝",
     "retry": "重試下載",
     "error": "自動更新失敗，請重試或前往官網下載。",
-    "quit": "退出 Covey"
+    "quit": "退出 Covey",
+    "manualHint": "請前往官網下載並安裝新版本，安裝後即可繼續使用。",
+    "badge": "必要更新",
+    "versionsLabel": "版本",
+    "currentVersion": "目前版本",
+    "newVersion": "新版本",
+    "summary": {
+      "preparing": "Covey {{version}} 已發佈，即將在背景下載。",
+      "downloading": "正在下載 Covey {{version}}，下載完成後重新啟動即可安裝。",
+      "ready": "Covey {{version}} 已準備就緒，重新啟動後完成安裝。",
+      "error": "更新至 {{version}} 未完成。請重試，或前往官網下載安裝檔。",
+      "manual": "目前版本已停止支援。請前往官網安裝 Covey {{version}} 後繼續使用。"
+    },
+    "preparing": "正在開始下載…",
+    "readyTitle": "下載完成",
+    "readyBody": "Covey 會關閉並以 {{version}} 重新開啟，只需幾秒鐘。",
+    "errorTitle": "下載失敗",
+    "manualTitle": "請從官網安裝",
+    "notesTitle": "更新內容",
+    "installAfterDownload": "重啟並安裝"
   },
   "sponsors": {
     "title": "本月贊助者名單",
-    "description": "感謝本月在愛發電支援 Covey 的使用者。這裡僅展示贊助者暱稱，不展示金額或其他賬戶資訊。",
+    "description": "感謝本月在愛發電支持 Covey 的朋友，僅顯示暱稱",
     "source": "資料來自愛發電",
     "total": "共 {{count}} 位贊助者",
     "loaded": "已顯示 {{count}} 位贊助者",
@@ -246,70 +278,6 @@
     "leaveDescription": "確認後將離開 Covey，在系統瀏覽器中開啟以下外部網站。",
     "confirmLeave": "確認並開啟"
   },
-  "polls": {
-    "title": "投票",
-    "subtitle": "參與投票，檢視活動與結果",
-    "all": "全部活動",
-    "history": "我的投票記錄",
-    "search": "搜尋",
-    "loadMore": "載入更多",
-    "from": "開始日期",
-    "to": "結束日期",
-    "starts": "開始",
-    "ends": "截止",
-    "forever": "永久有效",
-    "refresh": "重新整理投票",
-    "startsIn": "距開始 {{time}}",
-    "startingSoon": "即將開始，正在確認狀態…",
-    "dayUnit": "天",
-    "state": {
-      "draft": "未釋出",
-      "scheduled": "未開始",
-      "active": "進行中",
-      "ended": "已結束",
-      "archived": "已歸檔"
-    },
-    "type": {
-      "single": "單選",
-      "multiple": "多選",
-      "score": "百分制打分"
-    },
-    "frequency": {
-      "once": "每人一次",
-      "daily": "每日一次（北京時間）",
-      "unlimited": "不限次數"
-    },
-    "maxSelections": "最多選擇 {{count}} 項",
-    "voted": "已投票",
-    "votedCount": "已提交 {{count}} 次",
-    "available": "可參與",
-    "choose": "選擇左側活動檢視詳情",
-    "empty": "暫無投票活動",
-    "loading": "正在載入投票中",
-    "noHistory": "暫無投票記錄",
-    "results": "投票結果",
-    "participants": "{{count}} 次投票",
-    "countHidden": "參與人數未公開",
-    "detailsHidden": "選項明細未公開",
-    "resultsUnavailable": "結果暫未公開",
-    "autoRefresh": "每 5 秒自動更新",
-    "pieHint": "圓環顯示各選項份額；多選投票的選擇率之和可能超過 100%。",
-    "submit": "提交投票",
-    "submitting": "提交中…",
-    "confirmVote": "確認提交投票？提交後無法修改。",
-    "submitted": "投票已提交",
-    "queued": "離線投票已儲存，聯網後自動提交；服務端確認前不算投票成功。",
-    "pending": "待同步投票",
-    "waitingSync": "等待服務端確認",
-    "retry": "重試",
-    "remove": "移除",
-    "removePending": "移除這條待同步投票？",
-    "selectionRequired": "請選擇符合規則的選項",
-    "scoreRequired": "請為每個選項填寫 0–100 的整數分",
-    "submitError": "提交失敗",
-    "loadError": "投票載入失敗",
-    "disabled": "投票功能已由管理員關閉。"
-  },
   "common": {
     "coveyModels": "Covey 模型",
     "add": "新增",
@@ -317,8 +285,8 @@
     "cancel": "取消",
     "channel": "頻道",
     "chat": "聊天",
-    "new-task": "新任務",
-    "model-switch-warning": "在任務中途切換模型會造成對話上下文丟失，token 消耗上升，歷史對話內容容易被精簡處理，進而影響輸出效果。",
+    "new-task": "新對話",
+    "model-switch-warning": "任務中途換模型可能遺失上下文並增加用量",
     "automation": "自動化",
     "close": "關閉",
     "confirm": "確認",
@@ -332,7 +300,7 @@
     "error": "出錯了",
     "information": "資訊",
     "knowledge": "知識庫",
-    "loading": "載入中...",
+    "loading": "正在載入…",
     "shownCount": "已顯示 {{count}} 個",
     "selectedCount": "已選中 {{selected}} 個，共 {{total}} 個",
     "model": "模型",
@@ -379,6 +347,7 @@
     "home": "返回首頁"
   },
   "tool": {
+    "awaitingConfirm": "等待確認",
     "names": {
       "Bash": "執行命令",
       "Read": "讀取檔案",
@@ -415,7 +384,8 @@
       "TeamDocWrite": "寫入團隊文件",
       "TeamDocRead": "讀取團隊文件",
       "TeamDelete": "刪除團隊",
-      "TodoWrite": "更新待辦"
+      "TodoWrite": "更新待辦",
+      "Skill": "使用技能"
     },
     "input": "輸入",
     "output": "輸出",
@@ -445,7 +415,124 @@
       "todo": "{{count}} 項任務",
       "mcp": "{{count}} 次 MCP 呼叫",
       "separator": "、",
-      "fallback": "{{count}} 次工具呼叫"
+      "fallback": "{{count}} 次工具呼叫",
+      "skill": "{{count}} 個技能"
+    },
+    "media": {
+      "image": "圖片",
+      "enlarge": "放大檢視{{name}}",
+      "file": "檔案"
+    },
+    "skill": {
+      "loading": "正在使用技能 {{name}}",
+      "used": "已使用技能 {{name}}",
+      "failed": "無法載入技能 {{name}}",
+      "stopped": "已停止載入技能 {{name}}"
+    },
+    "display": {
+      "verbs": {
+        "shell": {
+          "done": "已執行",
+          "running": "正在執行"
+        },
+        "webSearch": {
+          "done": "已搜尋網頁：",
+          "running": "正在搜尋網頁："
+        },
+        "webFetch": {
+          "done": "已讀取網頁",
+          "running": "正在讀取網頁"
+        },
+        "create": {
+          "done": "已建立",
+          "running": "正在建立"
+        },
+        "write": {
+          "done": "已寫入",
+          "running": "正在寫入"
+        },
+        "edit": {
+          "done": "已編輯",
+          "running": "正在編輯"
+        },
+        "read": {
+          "done": "已讀取",
+          "running": "正在讀取"
+        },
+        "image": {
+          "done": "已檢視圖像",
+          "running": "正在檢視圖像"
+        }
+      },
+      "status": {
+        "success": "成功",
+        "error": "失敗",
+        "interrupted": "已中斷",
+        "denied": "已拒絕",
+        "running": "執行中",
+        "exitCode": "結束代碼 {{code}}"
+      },
+      "shell": "Shell",
+      "copy": "複製",
+      "copied": "已複製",
+      "arguments": "參數",
+      "result": "結果",
+      "noOutput": "沒有輸出",
+      "viewedImages_one": "已檢視 {{count}} 張圖像",
+      "viewedImages_other": "已檢視 {{count}} 張圖像",
+      "group": {
+        "shell_one": "執行了 {{count}} 條命令",
+        "shell_other": "執行了 {{count}} 條命令",
+        "read_one": "讀取了 {{count}} 個檔案",
+        "read_other": "讀取了 {{count}} 個檔案",
+        "edit_one": "編輯了 {{count}} 個檔案",
+        "edit_other": "編輯了 {{count}} 個檔案",
+        "webSearch_one": "搜尋了網頁",
+        "webSearch_other": "搜尋了 {{count}} 次網頁",
+        "webFetch_one": "讀取了 {{count}} 個網頁",
+        "webFetch_other": "讀取了 {{count}} 個網頁",
+        "image_one": "檢視了 {{count}} 張圖像",
+        "image_other": "檢視了 {{count}} 張圖像",
+        "search_one": "搜尋了 {{count}} 次程式碼",
+        "search_other": "搜尋了 {{count}} 次程式碼",
+        "mcp": "使用了 {{servers}} 整合",
+        "skill_one": "使用了 {{count}} 個技能",
+        "skill_other": "使用了 {{count}} 個技能",
+        "todo_one": "更新了任務",
+        "todo_other": "更新了任務",
+        "computer_one": "操作了 {{count}} 次電腦",
+        "computer_other": "操作了 {{count}} 次電腦",
+        "browser_one": "操作了 {{count}} 次瀏覽器",
+        "browser_other": "操作了 {{count}} 次瀏覽器",
+        "memory_one": "更新了記憶",
+        "memory_other": "更新了記憶",
+        "git_one": "執行了 {{count}} 次 Git 操作",
+        "git_other": "執行了 {{count}} 次 Git 操作",
+        "other_one": "呼叫了 {{count}} 個工具",
+        "other_other": "呼叫了 {{count}} 個工具",
+        "separator": "，",
+        "and": "和",
+        "failed_one": "{{count}} 項失敗",
+        "failed_other": "{{count}} 項失敗",
+        "active": {
+          "shell": "正在執行命令",
+          "webSearch": "正在搜尋網頁",
+          "webFetch": "正在讀取網頁",
+          "write": "正在寫入檔案",
+          "edit": "正在編輯檔案",
+          "read": "正在讀取檔案",
+          "image": "正在檢視圖像",
+          "search": "正在搜尋程式碼",
+          "mcp": "正在呼叫整合",
+          "skill": "正在載入技能",
+          "todo": "正在更新任務",
+          "computer": "正在操作電腦",
+          "browser": "正在操作瀏覽器",
+          "memory": "正在處理記憶",
+          "git": "正在執行 Git 操作",
+          "other": "正在呼叫工具"
+        }
+      }
     }
   },
   "textInput": {
@@ -459,13 +546,14 @@
     "sendWithSkills": "攜帶 {{count}} 個技能傳送",
     "selectedSkills": "已選技能",
     "removeSkill": "移除 {{name}}",
+    "removeImage": "移除圖片",
     "skillOnlyPrompt": "請使用我選擇的技能。",
     "selectedElements": "已選頁面元素",
     "removeElement": "移除元素 {{tag}}",
     "elementRefLine": "操作頁面元素 `{{selector}}`",
     "slashMenu": {
       "selectedLabel": "已選",
-      "hintSelect": "Enter 選擇，Space 多選",
+      "hintSelect": "Enter 選擇，也可直接輸入 /技能名 加任務",
       "hintSend": "按 Enter 傳送",
       "clear": "清除",
       "close": "關閉",
@@ -474,7 +562,7 @@
       "moreMatches": "還有 {{count}} 個匹配，輸入關鍵字繼續過濾",
       "selectedCount": "已選 {{count}} 個技能",
       "keyboardHighlight": "+ 鍵盤高亮項",
-      "clickToMulti": "點選行多選；Esc 關閉"
+      "clickToMulti": "輸入 /技能名 加任務，或點擊行多選；Esc 關閉"
     },
     "optimize": "最佳化提示詞",
     "optimizing": "最佳化中…",
@@ -512,8 +600,8 @@
     "openInBrowserHint": "在系統預設瀏覽器中開啟當前頁面",
     "urlPlaceholder": "輸入網址或搜尋內容後回車",
     "noTabPick": "還沒有開啟任何標籤頁。先在位址列輸入網址或搜尋內容並回車，再選擇元素。",
-    "noTabAction": "還沒有開啟任何標籤頁。點右上角 + 新建一個，或在位址列輸入網址或搜尋內容並回車。",
-    "iframeFallbackHint": "當前是瀏覽器兜底模式（<iframe>）：同源頁面可用，跨源站點大多會被 X-Frame-Options / CSP 拒絕嵌入、內容也讀不到。桌面端 App 裡用的是真正的內建瀏覽器（<webview>），沒有這些限制。"
+    "noTabAction": "點 + 新增分頁，或在網址列輸入網址",
+    "iframeFallbackHint": "備援模式（<iframe>）：多數跨站頁面無法嵌入。桌面版使用內建瀏覽器（<webview>），無此限制。"
   },
   "voice": {
     "micTooltip": "語音輸入",
@@ -522,13 +610,35 @@
     "micDenied": "無法訪問麥克風，請在系統設定中允許後重試",
     "transcribeFailed": "語音識別失敗",
     "emptyTranscript": "沒有識別到內容",
-    "keyMissing": "未配置語音識別 API Key（voice-config.json）"
+    "keyMissing": "未配置語音識別 API Key（voice-config.json）",
+    "micTooltipHold": "語音輸入（或按住 {{keys}} 說話）",
+    "listeningHold": "正在聆聽，放開結束"
   },
   "confirmCard": {
+    "caution": {
+      "planted": "「{{source}}」的內容裡有寫給 AI 的指令，可能在誘導 Covey。確認這是你要的操作嗎？",
+      "secretOut": "要傳給「{{source}}」的內容裡有疑似金鑰或密碼，確認傳送嗎？",
+      "secretTyped": "要輸入的內容裡有疑似金鑰或密碼，確認輸入嗎？",
+      "skill": "技能「{{source}}」沒有聲明要使用這個工具，允許嗎？",
+      "privateOut": "這個對話讀取過憑證，也看過外部內容。允許把資料傳到「{{source}}」嗎？"
+    },
     "toConfirm": "確認",
-    "yesWithRule": "是，且該次對話中都允許 {{toolName}} 執行 {{ruleContent}}"
+    "yesWithRule": "本次對話內都允許 {{toolName}} 執行 {{ruleContent}}",
+    "allow": "允許",
+    "alwaysAllowApp": "一律允許 Covey 使用「{{app}}」",
+    "cancel": "取消",
+    "useApp": "Covey 想使用「{{app}}」",
+    "useScreen": "Covey 想查看並操作你的螢幕",
+    "steps": "{{count}} 個步驟",
+    "title": "權限確認",
+    "allowOnce": "僅允許一次",
+    "deny": "拒絕",
+    "replyPlaceholder": "或告訴 Covey 該怎麼做",
+    "denyAndReply": "拒絕並回覆"
   },
   "messageBubble": {
+    "image": "圖片",
+    "imageFailed": "圖片載入失敗",
     "thinking": "深度思考",
     "thinkingFor": "深度思考 {{duration}}",
     "taskProcess": {
@@ -591,19 +701,34 @@
     "copy": "複製",
     "actions": "訊息操作",
     "deleteFailed": "刪除訊息失敗",
-    "deleteWait": "請等待回覆完成後刪除訊息"
+    "deleteWait": "請等待回覆完成後刪除訊息",
+    "readAloud": {
+      "start": "朗讀",
+      "stop": "停止朗讀",
+      "failed": "暫時無法朗讀這則回答"
+    },
+    "feedback": {
+      "good": "有幫助",
+      "bad": "沒有幫助",
+      "title": "告訴我們哪裡不好",
+      "description": "你的意見會幫助我們改進回答。",
+      "reasons": "原因",
+      "reason": {
+        "unsafe": "有害 / 不安全",
+        "inaccurate": "錯誤資訊",
+        "unhelpful": "沒有幫助",
+        "other": "其他"
+      },
+      "placeholder": "你認為更好的回答是什麼？（選填）",
+      "privacy": "意見會連同這則回答和你的問題一起傳送給 Covey 團隊。",
+      "submit": "提交",
+      "thanks": "感謝你的意見",
+      "failed": "意見沒有提交成功，請稍後重試"
+    }
   },
   "questionPanel": {
-    "supplementTitle": "是否有更多的補充資訊需要提供？",
-    "supplementPlaceholder": "新增補充資訊",
-    "optional": "可選",
-    "of": "of",
     "prev": "上一步",
-    "next": "下一步",
-    "submit": "提交",
-    "cancel": "取消",
-    "other": "其他",
-    "otherPlaceholder": "請輸入"
+    "next": "下一步"
   },
   "chat": {
     "inputPlaceholder": "隨心輸入",
@@ -618,9 +743,51 @@
     "greetingEvening": "晚上好",
     "greetingNight": "夜深了",
     "greetingWithName": "{{greeting}}，{{name}}",
+    "greetingLines": [
+      "今天想聊點什麼？",
+      "有什麼我可以幫你的？",
+      "從哪裡開始好呢？",
+      "說說你的想法吧",
+      "手邊在忙什麼？",
+      "有問題，儘管問",
+      "想寫點新的，還是改點舊的？",
+      "把難題交給我看看",
+      "慢慢說，我在聽",
+      "今天要搞定哪件事？",
+      "一起把它理清楚",
+      "有個想法？說來聽聽",
+      "準備好了，隨時開始",
+      "遇到卡住的地方了嗎？",
+      "先從一個小問題開始也行",
+      "想到哪裡，就從哪裡說起"
+    ],
+    "greetingMorningLines": [
+      "新的一天，先做哪件事？",
+      "今天有什麼計畫？",
+      "趁早上清醒，先啃最難的？"
+    ],
+    "greetingAfternoonLines": [
+      "下午了，進展如何？",
+      "喝口水，接著來",
+      "下午想推進點什麼？"
+    ],
+    "greetingEveningLines": [
+      "忙了一天，還有要收尾的嗎？",
+      "今晚想聊點什麼？",
+      "一天快結束了，理一理？"
+    ],
+    "greetingNightLines": [
+      "夜深了，別熬太晚",
+      "還沒睡？在想什麼",
+      "夜裡安靜，適合想事情"
+    ],
     "contextUsage": "上下文已用 {{used}} / {{total}}（{{percent}}%）",
     "contextUsageNoLimit": "上下文已用 {{used}}",
     "contextUsageEmpty": "回覆後顯示上下文用量",
+    "contextPanelTitle": "上下文視窗：",
+    "contextPanelPercent": "{{percent}}% 已用（剩餘 {{left}}%）",
+    "contextPanelTokens": "已用 {{used}} tokens，共 {{total}}",
+    "contextPanelUsedOnly": "已用 {{used}} tokens",
     "thinking": "思考中",
     "project": {
       "label": "專案",
@@ -636,6 +803,7 @@
       "title": "任務已中斷",
       "description": "繼續時會沿用原本的任務和已儲存的進度。"
     },
+    "modelRetry": "模型服務繁忙，{{seconds}} 秒後自動重試",
     "context": {
       "compact": {
         "title": "上下文已自動壓縮",
@@ -661,86 +829,6 @@
       "earlier": "更早"
     }
   },
-  "dialog-agent-create": {
-    "title": "建立智慧體",
-    "description": "定義新智慧體的身份與行為。"
-  },
-  "agent-form": {
-    "identity": {
-      "legend": "智慧體身份",
-      "description": "定義此智慧體行為的名稱和指令。",
-      "name": {
-        "label": "名稱",
-        "placeholder": "我的智慧體"
-      },
-      "system-prompt": {
-        "label": "系統提示詞"
-      }
-    },
-    "context-config": {
-      "legend": "上下文配置",
-      "description": "控制上下文視窗的管理和壓縮方式。",
-      "trigger-ratio": {
-        "label": "觸發比例"
-      },
-      "reserve-ratio": {
-        "label": "保留比例"
-      },
-      "tool-result-limit": {
-        "label": "工具結果限制"
-      },
-      "compression-prompt": {
-        "label": "壓縮提示詞"
-      },
-      "summary-template": {
-        "label": "摘要模板"
-      },
-      "max-image-num": {
-        "label": "最大圖片數"
-      }
-    },
-    "react-config": {
-      "legend": "ReAct 配置",
-      "description": "控制推理和行動迴圈的行為。",
-      "max-iters": {
-        "label": "最大迭代次數"
-      },
-      "stop-on-reject": {
-        "label": "拒絕時停止"
-      },
-      "structured-output-grace-iters": {
-        "label": "結構化輸出寬限輪數",
-        "description": "超過最大迭代次數後額外允許的輪數，讓已經到達上限的回覆仍能產出要求的結構化輸出。"
-      },
-      "interruption-message": {
-        "label": "中斷回覆",
-        "description": "使用者中斷回覆時，智慧體給出的回覆內容。"
-      },
-      "interruption-raise-cancelled-error": {
-        "label": "丟擲 CancelledError",
-        "description": "處理完中斷後重新丟擲 asyncio.CancelledError，而不是將其吞掉。"
-      }
-    },
-    "invite-config": {
-      "legend": "邀請配置",
-      "description": "控制此智慧體是否可被其他智慧體透過 AgentInvite 邀請。",
-      "invitable": {
-        "label": "允許被邀請"
-      },
-      "invite-description": {
-        "label": "邀請說明",
-        "placeholder": "簡要描述此智慧體的專長；允許被邀請時必填。"
-      }
-    }
-  },
-  "dialog-agent-edit": {
-    "title": "編輯智慧體",
-    "description": "更新此智慧體的配置。"
-  },
-  "dialog-agent-delete": {
-    "entity": "智慧體",
-    "confirm": "刪除"
-  },
   "dialog-session-delete": {
     "entity": "會話",
     "confirm": "刪除"
@@ -751,15 +839,14 @@
     "label": "名稱",
     "placeholder": "會話名稱"
   },
-  "dialog-project-rename": {
-    "title": "重新命名專案",
-    "description": "僅更改側邊欄與歡迎語中的專案顯示名，不會修改資料夾或會話標題。",
-    "label": "專案名稱",
-    "placeholder": "專案名稱"
-  },
   "session-menu": {
     "rename": "重新命名",
-    "delete": "刪除"
+    "delete": "刪除",
+    "pin": "置頂",
+    "unpin": "取消置頂",
+    "export": "匯出",
+    "exportMarkdown": "Markdown",
+    "exportPdf": "PDF"
   },
   "dialog-credential-create": {
     "title": "新增憑證",
@@ -940,21 +1027,21 @@
   },
   "llm-select": {
     "requiresPlan": "需要 {{plan}} 或以上",
+    "unlockHint": "{{plan}} 以上解鎖存取權限",
+    "unlock": "解鎖",
     "trialRemaining": "體驗剩餘 {{count}} 次",
-    "freeChatModelHint": "聊天永久免費。未訂閱用戶的工作模式每天最多免費 10 則；已訂閱用戶的工作模式消耗訂閱額度。",
-    "workCredits": "按額度",
-    "paidWorkModelHint": "已訂閱：工作模式按輸入、快取和輸出用量消耗訂閱額度，不受每日 10 則免費上限限制。",
-    "freeWorkModelHint": "今日可用 {{remaining}} / {{total}} 則。工作每天最多免費 10 則，複雜任務另受免費用量限制；GMT+8 零點重設，不消耗訂閱額度。",
+    "freeWorkModelHint": "今日剩餘 {{remaining}} / {{total}} 則，GMT+8 零點重設",
     "freeWorkRemaining": "今日可用 {{remaining}} / {{total}} 則",
-    "freeChatModel": "免費",
     "builtinModels": "內建模型",
-    "builtinQuotaHint": "Covey Chat 工作模式與 Covey Code 共用額度。",
+    "officialModels": "官方模型",
+    "customModels": "自訂模型",
     "placeholder": "選擇模型",
     "loading": "載入中…",
     "empty": {
       "title": "暫無可用模型",
       "description": "請先在設定中新增模型。"
     },
+    "chooseModel": "請先選擇一個模型。",
     "addCredential": "新增模型",
     "clear": "清除選擇",
     "noFallback": "無兜底模型",
@@ -982,21 +1069,19 @@
     "defaultSet": "預設",
     "recommendedSet": "推薦模型集",
     "resetThinking": "重設思考強度",
-    "maximumContext": "最大上下文"
-  },
-  "embedding-select": {
-    "placeholder": "選擇 Embedding 模型",
-    "loading": "載入中…",
-    "empty": {
-      "title": "暫無可用的 Embedding 模型",
-      "description": "請先在設定中新增支援 Embedding 的模型。"
-    },
-    "addCredential": "新增模型"
-  },
-  "chunker-select": {
-    "placeholder": "選擇分塊策略",
-    "loading": "載入中…",
-    "empty": "暫無可用分塊策略"
+    "maximumContext": "最大上下文",
+    "info": {
+      "label": "關於 {{name}}",
+      "deepseek": "DeepSeek 的快速通用模型，適合日常問答、寫作、程式設計和多步驟任務，能一次讀完很長的內容。",
+      "peakNow": "現在是尖峰時段",
+      "offPeakNow": "現在是離峰時段",
+      "multiple": "尖峰時段的額度消耗是離峰的 {{multiple}} 倍。",
+      "hours": "尖峰：工作日 {{hours}}，中國法定節假日除外。",
+      "hoursLocal": "尖峰（你的時區）：{{hours}}，僅限北京時間的工作日，中國法定節假日除外。",
+      "separator": "、",
+      "untilPeak": "{{time}} 進入尖峰。",
+      "untilOffPeak": "{{time}} 轉為離峰。"
+    }
   },
   "chunker-types": {
     "approx_token": {
@@ -1013,10 +1098,6 @@
       }
     }
   },
-  "dimension-select": {
-    "placeholder": "選擇維度",
-    "pickModelFirst": "請先選擇 Embedding 模型"
-  },
   "permission-mode": {
     "placeholder": "選擇許可權模式",
     "trigger-tooltip": "許可權模式",
@@ -1031,7 +1112,9 @@
     "bypass": "完全存取權限",
     "bypass-desc": "終端機可依系統權限存取本機檔案及網路",
     "dont_ask": "無人值守",
-    "dont_ask-desc": "需要詢問的操作一律拒絕，適合定時任務與後臺執行"
+    "dont_ask-desc": "需要詢問的操作一律拒絕，適合定時任務與後臺執行",
+    "auto": "自動授權",
+    "auto-desc": "連網、讀檔、在工作目錄內寫程式碼和執行一般指令無需確認；傳訊息、刪除、部署前會詢問"
   },
   "dialog-mcp-create": {
     "configLabel": "MCP 配置",
@@ -1047,7 +1130,7 @@
     "skillDescription": "確定要將該技能從工作區中移除嗎？"
   },
   "schedule": {
-    "subtitle": "配置和管理自動化任務，讓 Covey 按計劃執行工作流",
+    "subtitle": "讓 Covey 按排程自動執行任務",
     "calendar": "日曆",
     "createSchedule": {
       "description": "設定定時或一次性的自動化任務，讓智慧體按計劃執行工作流。",
@@ -1090,7 +1173,28 @@
     "thursday": "週四",
     "today": "今天",
     "tuesday": "週二",
-    "wednesday": "週三"
+    "wednesday": "週三",
+    "brief": {
+      "kind": "任務類型",
+      "kinds": {
+        "task": "自動化任務",
+        "brief": "定時簡報"
+      },
+      "kindsDesc": {
+        "task": "按你寫的說明執行任務",
+        "brief": "到點上網查資料，整理成附來源的簡報"
+      },
+      "topics": "簡報主題",
+      "topicsPlaceholder": "例如：AI 產業動態\n蘋果新聞\n電動車",
+      "topicsHint": "每行一個，或用逗號分隔，最多 8 個。",
+      "namePlaceholder": "可留空，自動按主題命名",
+      "defaultName": "{{topics}}簡報",
+      "weekdays": "工作日（週一至週五）",
+      "length": "篇幅",
+      "short": "簡短（每個主題 3～5 條）",
+      "long": "詳細（每個主題 5～8 條）",
+      "note": "只連網搜尋，不碰本機檔案；重點附來源，略過上期內容。錯過時 12 小時內補發。"
+    }
   },
   "model-parameters": {
     "title": "模型引數",
@@ -1215,121 +1319,6 @@
       "missingSession": "（無會話）"
     }
   },
-  "channel": {
-    "credentialBinding": {
-      "tab": "掃碼授權",
-      "manualTab": "手動填寫",
-      "scanHint": "用平臺 App 掃碼並確認，憑據將自動生成。",
-      "authorized": "已確認，憑據已就緒。",
-      "failed": "授權未能完成。",
-      "unsafeUrl": "平臺返回的連結無法安全展示。",
-      "retry": "重新生成"
-    },
-    "title": "頻道",
-    "subtitle": "接入飛書、Discord 等外部平臺，讓智慧體在群聊裡工作",
-    "status": "狀態",
-    "connected": "已連線",
-    "enable": "啟用",
-    "disable": "停用",
-    "deleteEntity": "頻道",
-    "routing": "路由",
-    "routingDesc": "將入站訊息匹配到某個智慧體和會話粒度。最後一條規則匹配其餘所有訊息。",
-    "sectionActive": "已接入",
-    "sectionAdd": "新增頻道",
-    "rules": "{{count}} 條規則",
-    "empty": {
-      "title": "暫無頻道",
-      "description": "建立一個頻道，將智慧體連線到飛書、釘釘等外部平臺。"
-    },
-    "create": {
-      "title": "建立頻道",
-      "titleFor": "接入 {{name}}",
-      "description": "將智慧體連線到外部訊息平臺。",
-      "channelType": "平臺",
-      "nameLabel": "名稱",
-      "namePlaceholder": "如：客服值班",
-      "nameDesc": "便於區分同平臺的多個頻道",
-      "modelDesc": "新會話建立時的初始模型",
-      "permissionMode": "許可權模式",
-      "permissionModeDesc": "新會話建立時的初始許可權模式",
-      "showToolMessages": "顯示工具訊息",
-      "showToolMessagesDesc": "在頻道中展示工具呼叫和返回訊息。",
-      "showThinking": "顯示思維過程",
-      "showThinkingDesc": "在頻道中展示模型推理過程。"
-    },
-    "fields": {
-      "app_id": {
-        "title": "應用 ID",
-        "description": "飛書應用 ID"
-      },
-      "app_secret": {
-        "title": "應用金鑰",
-        "description": "飛書應用金鑰"
-      },
-      "bot_token": {
-        "title": "機器人令牌"
-      },
-      "application_id": {
-        "title": "應用 ID"
-      },
-      "only_at_reply": {
-        "title": "僅在被提及時回覆",
-        "description": "在群聊中，僅當機器人被 @提及時回覆"
-      },
-      "show_tool_process": {
-        "title": "顯示工具過程",
-        "description": "在回覆中顯示工具呼叫和返回結果"
-      },
-      "show_thinking": {
-        "title": "顯示思考過程",
-        "description": "在回覆中顯示模型的推理過程"
-      }
-    },
-    "edit": {
-      "title": "編輯頻道",
-      "description": "修改路由、模型與回覆設定。平臺與憑據不可修改。"
-    },
-    "sessionScope": {
-      "per_chat": "按聊天",
-      "per_chat_user": "按聊天+使用者"
-    },
-    "sessions": {
-      "title": "派生會話",
-      "empty": "還沒有會話",
-      "openInChat": "在對話中開啟"
-    },
-    "detail": {
-      "config": "配置",
-      "configDesc": "新會話建立時應用的初始配置",
-      "configItem": "配置項",
-      "configValue": "值",
-      "condition": "條件",
-      "created": "建立時間",
-      "deleteChannel": "刪除頻道",
-      "routingDesc": "入站訊息如何匹配到智慧體與會話粒度",
-      "sessionsDesc": "該頻道派生出的會話",
-      "selectHint": "選擇一個頻道檢視詳情"
-    },
-    "state": {
-      "stopped": "已停止",
-      "connecting": "連線中",
-      "retrying": "重連中",
-      "connected": "已連線",
-      "failed": "連線失敗"
-    },
-    "binding": {
-      "rule": "匹配規則",
-      "matchKey": "匹配欄位",
-      "matchValue": "匹配值",
-      "matchValuePlaceholder": "如某個 chat_id",
-      "routeTo": "路由到",
-      "scope": "會話粒度",
-      "fallback": "兜底規則",
-      "fallbackDesc": "未命中上面任何規則的訊息，都路由到這裡",
-      "catchAll": "其餘所有訊息",
-      "addRule": "新增規則"
-    }
-  },
   "mcp": {
     "subtitle": "瀏覽並安裝 MCP 服務",
     "hubsLabel": "來源",
@@ -1424,11 +1413,10 @@
     "noReadme": "該技能沒有提供 SKILL.md 正文。",
     "loadFailedTitle": "無法連線服務",
     "loadFailedDescription": "請檢查服務地址，以及服務是否已啟動。",
-    "retry": "重試"
-  },
-  "agent-menu": {
-    "settings": "設定",
-    "delete": "刪除智慧體"
+    "retry": "重試",
+    "invokeLabel": "在對話中使用：",
+    "autoUseOn": "請求與描述相符時，Covey 會自動使用這個技能。",
+    "autoUseOff": "已停用：Covey 不會使用這個技能，/ 選單裡也不會出現。"
   },
   "workdir": {
     "title": "工作目錄",
@@ -1457,21 +1445,25 @@
       "general": "通用",
       "theme": "主題",
       "agent": "Agent Role",
-      "model": "模型",
+      "model": "自訂模型",
       "memory": "記憶",
       "data": "資料管理",
       "about": "關於",
       "usage": "使用統計",
-      "account": "賬號"
+      "account": "帳號",
+      "subscription": "訂閱與額度",
+      "appearance": "外觀",
+      "personalization": "個人化",
+      "privacy": "權限與隱私"
     },
     "memory": {
       "title": "記憶",
       "desc": "跨對話保留專案經驗與全域偏好。",
-      "inject": "會話注入",
-      "injectDesc": "Agent 每輪按需取用置頂記憶、全域偏好和與目前任務相關的項目。",
-      "distill": "自動提煉",
-      "distillDesc": "Covey Code 每輪正常完成後，由目前的模型根據使用者原話提煉最多 3 則記憶。",
-      "searchPh": "搜尋記憶（回車檢索）",
+      "inject": "使用記憶",
+      "injectDesc": "回答時參考相關記憶",
+      "distill": "自動記憶",
+      "distillDesc": "從對話中自動儲存有用的資訊",
+      "searchPh": "搜尋記憶",
       "contentPh": "記憶內容，例如：本專案測試統一用 node --test",
       "projectKeyPh": "專案絕對路徑",
       "scopeGlobal": "全域性",
@@ -1487,7 +1479,7 @@
       "dedupedToast": "這則記憶已存在",
       "projectGroup": "專案記憶",
       "globalGroup": "全域性記憶",
-      "empty": "還沒有記憶。對話中讓助手「記住…」或在此手動新增。",
+      "empty": "還沒有記憶。可以在對話中說「記住…」，或在這裡新增。",
       "emptySearch": "沒有匹配的記憶",
       "origin": "查看來源訊息",
       "originMissing": "來源訊息已無法查看。",
@@ -1501,7 +1493,17 @@
       "sources": {
         "manual": "手動",
         "tool": "工具",
-        "distill": "提煉"
+        "distill": "自動"
+      },
+      "clear": "清除全部記憶",
+      "clearTitle": "清除記憶？",
+      "clearBody": "選擇要清除的範圍。清除後無法復原。",
+      "clearConfirm": "清除",
+      "clearedToast": "已清除 {{count}} 則記憶",
+      "clearScopes": {
+        "all": "全部記憶",
+        "global": "只清除全域記憶",
+        "project": "只清除專案記憶"
       }
     },
     "theme": {
@@ -1580,6 +1582,10 @@
         "hi": "印地語",
         "lzh": "文言文"
       },
+      "streamMotion": {
+        "title": "回覆流動效果",
+        "desc": "系統已開啟「減少動態效果」"
+      },
       "chatWidth": {
         "title": "對話記錄寬度",
         "desc": "訊息和輸入框的顯示寬度",
@@ -1602,8 +1608,8 @@
         }
       },
       "systemNotifications": {
-        "title": "系統訊息通知",
-        "desc": "新訊息使用系統通知提醒；鎖屏通知不顯示標題和正文。系統設定也需允許 Covey 通知。",
+        "title": "任務系統通知",
+        "desc": "任務完成、失敗或需要你處理時提醒，不顯示對話內容",
         "test": "測試通知",
         "testing": "正在測試…",
         "shown": "系統已接收通知；若沒有橫幅，請檢查 macOS 通知設定或專注模式。",
@@ -1620,9 +1626,9 @@
         "needConfirmDesc": "彈出確認請求或向您提問時播放",
         "kindTitle": "音效",
         "kindDesc": "選擇提示音",
-        "kindDing": "叮",
-        "kindCrisp": "清脆",
-        "kindSoft": "柔和",
+        "kindDing": "水晶杯",
+        "kindCrisp": "鐘琴",
+        "kindSoft": "水滴",
         "kindCustom": "自定義",
         "preview": "試聽",
         "customTitle": "自定義音效",
@@ -1634,43 +1640,47 @@
         "tooLarge": "檔案過大（上限 10MB）",
         "saveFailed": "儲存失敗，請重試"
       },
-      "behavior": "行為"
+      "behavior": "行為",
+      "smartCompletion": {
+        "title": "智慧補全",
+        "desc": "輸入時提供文字補全和下一則訊息建議"
+      }
     },
     "behavior": {
       "presets": {
-        "title": "執行配置檔",
-        "desc": "一鍵應用經過驗證的執行配置；需要時仍可在下方逐項微調。",
+        "title": "執行深度",
+        "desc": "選一檔，再按需微調下面的數值",
         "fast": {
           "title": "快速",
-          "desc": "適合短任務，降低成本"
+          "desc": "適合短任務"
         },
         "balanced": {
           "title": "均衡",
-          "desc": "推薦用於日常開發"
+          "desc": "適合日常使用"
         },
         "deep": {
           "title": "深入",
-          "desc": "適合複雜任務，提供更多迭代空間"
+          "desc": "適合複雜任務，用量更多"
         }
       },
       "context": {
         "title": "上下文 token 上限",
-        "desc": "對話超此值時自動壓縮較早歷史（預設 24000）。越小越省 token，但會丟歷史細節。",
+        "desc": "超出後自動壓縮較早歷史（預設 24000）",
         "suffix": "tokens"
       },
       "toolOutput": {
         "title": "單工具輸出上限",
-        "desc": "單個工具呼叫返回的最大字元數（預設 6000），超過會被截斷。",
+        "desc": "超出即截斷（預設 6000）",
         "suffix": "字元"
       },
       "maxTurns": {
         "title": "最大 Agent 迭代輪數",
-        "desc": "單次任務最大 Agent 迴圈輪數（預設 40），超過會強制結束。",
+        "desc": "超出即停止（預設 40）",
         "suffix": "輪"
       },
       "shellSandbox": {
         "title": "命令程序沙箱",
-        "desc": "限制 Agent 的 Bash 和 Git 命令寫入工作目錄；關閉後命令擁有當前使用者的檔案許可權。"
+        "desc": "Bash 和 Git 指令只能寫入工作目錄"
       },
       "shellNetwork": {
         "title": "允許沙箱命令聯網",
@@ -1682,7 +1692,7 @@
       "subtitle": "清除本地與服務端的會話資料",
       "wipe": {
         "title": "清空所有會話",
-        "desc": "刪除全部會話記錄、智慧體與憑證，此操作不可撤銷",
+        "desc": "刪除本機全部會話、技能和憑證，無法復原",
         "button": "清空",
         "confirm": "確認清空",
         "cancel": "取消",
@@ -1692,18 +1702,18 @@
     },
     "about": {
       "title": "關於",
-      "tora": "本地 Agent 工作臺 · 版本 {{version}}",
       "runtime": "Electron 桌面端 · 本地 ASAPI 服務 · 自接入模型",
       "runtimeTitle": "執行方式",
       "update": {
         "title": "軟體更新",
-        "desc": "檢查 Covey 新版本。macOS 和 Windows 均會在後臺下載，並在下載完成後提示重啟安裝。",
+        "desc": "背景下載，完成後提示重新啟動安裝",
         "check": "檢查更新",
         "checking": "檢查中…",
         "uiReady": "介面更新已下載，將在閒置時自動套用。",
         "upToDate": "當前已是最新版本。",
         "available": "發現 Covey {{version}}，請按更新提示繼續。",
         "downloading": "發現 Covey {{version}}，正在後臺下載。",
+        "deferred": "發現 Covey {{version}}，目前任務完成後會提示更新。",
         "ready": "Covey {{version}} 已下載，等待重啟安裝。",
         "development": "開發環境無法檢測正式釋出版本。",
         "unavailable": "此平臺暫不支援自動更新。",
@@ -1713,7 +1723,19 @@
       "usagePolicy": "AI 模型使用準則",
       "viewPolicy": "查看準則",
       "website": "開啟官網",
-      "websiteTitle": "官網"
+      "websiteTitle": "官網",
+      "version": "版本 {{version}}",
+      "support": "支持 Covey",
+      "licenses": {
+        "title": "開源授權",
+        "view": "檢視",
+        "description": "Covey 使用了以下第三方軟體，感謝它們的作者。",
+        "search": "搜尋元件或授權條款",
+        "empty": "沒有符合的元件",
+        "error": "授權資訊載入失敗",
+        "retry": "重試",
+        "source": "原始碼"
+      }
     },
     "errors": {
       "backend": "後端返回 {{status}}",
@@ -1723,44 +1745,33 @@
     },
     "advanced": {
       "title": "高階",
-      "subtitle": "鉤子、程式碼索引與語言服務。改完即時生效，下次執行讀取新配置。",
+      "subtitle": "鉤子、索引與語言服務",
       "trace": {
         "title": "請求診斷",
-        "desc": "記錄模型請求的診斷資訊。"
+        "desc": "在本機記錄模型請求，便於排查問題"
       },
       "traceFull": {
         "title": "完整請求詳情",
-        "desc": "在診斷中包含請求與回應本文，可能含有敏感資訊。"
+        "desc": "記錄請求和回應正文，可能含敏感資訊"
       },
       "hooks": {
         "title": "生命週期鉤子",
-        "desc": "允許在 UserPromptSubmit / PreToolUse / PostToolUse / Stop 四個點執行你自己的命令。關閉後完全不跑鉤子。"
+        "desc": "在提交、呼叫工具和結束時執行你的命令"
       },
       "changes": {
         "title": "變更感知上下文",
-        "desc": "把「最近改動的檔案 + git 未提交檔案」注入系統提示詞，讓模型知道磁碟上的檔案可能已經變了。"
+        "desc": "讓模型知道最近改動和未提交的檔案"
       },
       "lsp": {
         "title": "語言服務（LSP）",
-        "desc": "配置後 Lsp 工具的跳定義/找引用/診斷走真 LSP，能拿到型別資訊；不配則用本地符號索引（夠用，但沒有型別）。",
-        "none": "未檢測到已安裝的 language server",
+        "desc": "為程式碼提供型別資訊",
         "enable": "啟用",
         "enabled": "已啟用",
-        "disable": "停用",
-        "probeFailed": "探測失敗：{{error}}"
-      },
-      "index": {
-        "title": "程式碼索引",
-        "desc": "符號索引與語義倒排索引（Search 工具用）。按檔案 mtime 增量更新，通常不需要手動重建。",
-        "rebuild": "重建索引",
-        "rebuilding": "重建中…",
-        "done": "索引已重建：{{files}} 個檔案 / {{symbols}} 個符號 / {{tokens}} 個詞條",
-        "noWorkspace": "先在一個會話裡選好工作目錄，才能重建索引",
-        "stats": "當前：{{files}} 個檔案 / {{symbols}} 個符號"
+        "disable": "停用"
       },
       "mcp": {
         "title": "MCP 伺服器",
-        "desc": "stdio 傳輸的 Model Context Protocol 伺服器。配置的工具會以 mcp__伺服器__工具 的名字進入會話。改動儲存後下次執行生效。",
+        "desc": "stdio 方式的 MCP 伺服器，工具名為 mcp__伺服器__工具，下次執行生效",
         "add": "新增",
         "namePlaceholder": "名稱（字母數字-_）",
         "commandPlaceholder": "命令，如 npx",
@@ -1774,9 +1785,9 @@
       },
       "trust": {
         "title": "信任專案鉤子",
-        "desc": "工作目錄裡的 .tora/hooks.json 來自倉庫內容。信任它等於允許該倉庫執行命令，請先看過裡面的內容再決定。",
+        "desc": "允許此目錄的 .tora/hooks.json 執行命令，請先查看內容",
         "trusted": "已信任此目錄的專案鉤子",
-        "trust": "信任當前工作目錄",
+        "trust": "信任",
         "revoke": "撤銷信任",
         "none": "還沒有工作目錄"
       },
@@ -1784,7 +1795,7 @@
     },
     "usage": {
       "title": "使用統計",
-      "desc": "基於本地會話與用量資料聚合（Token 用量、聊天時長、連續天數、工具使用）",
+      "desc": "根據本機會話統計",
       "cards": {
         "totalTokens": "累計 Token 數",
         "peakTokens": "峰值 Token 數",
@@ -1804,9 +1815,7 @@
       "insights": {
         "title": "活動洞察",
         "chats": "聊天總數",
-        "runs": "執行總數",
         "activeDays": "活躍天數",
-        "toolRuns": "工具執行總數",
         "topModel": "最常用的模型"
       },
       "topTools": {
@@ -1816,11 +1825,10 @@
       },
       "loading": "載入中…",
       "loadFailed": "讀取使用統計失敗：{{error}}",
-      "days": "{{count}} 天",
-      "refresh": "重新整理"
+      "days": "{{count}} 天"
     },
     "account": {
-      "title": "賬號",
+      "title": "帳號",
       "homeTitle": "登入 Covey",
       "homeDesc": "輸入使用者名稱或郵箱，我們來看看你是要登入還是註冊",
       "continue": "登入/註冊",
@@ -1828,7 +1836,7 @@
       "otherWays": "使用其他方式登入",
       "register": "註冊",
       "emailTitle": "登入或註冊",
-      "registerTitle": "建立賬號",
+      "registerTitle": "建立帳號",
       "emailDesc": "你將獲得更加智慧的回覆並使用雲端能力。",
       "emailLabel": "電子郵件地址",
       "emailPlaceholder": "電子郵件地址",
@@ -1837,7 +1845,7 @@
       "passwordLabel": "密碼（至少 8 位）",
       "confirmLabel": "確認密碼",
       "login": "登入",
-      "createAccount": "建立賬號",
+      "createAccount": "建立帳號",
       "or": "或",
       "terms": "繼續即表示你同意 Covey 的使用條款和隱私政策。",
       "back": "返回",
@@ -1849,7 +1857,7 @@
         "alreadyRegistered": "該郵箱已註冊，請直接登入",
         "invalidEmail": "郵箱格式不正確",
         "longPassword": "密碼過長",
-        "wrongCredentials": "賬號或密碼錯誤",
+        "wrongCredentials": "帳號或密碼錯誤",
         "wrongPassword": "當前密碼錯誤",
         "emailTaken": "該郵箱已被使用",
         "avatarTooLarge": "頭像過大，請換一張小圖",
@@ -1858,8 +1866,7 @@
         "usernameTaken": "該使用者名稱已被使用",
         "codeTooFrequent": "傳送過於頻繁，請稍後再試",
         "codeSendFailed": "驗證碼傳送失敗，請稍後重試",
-        "codeInvalid": "驗證碼錯誤或已過期",
-        "turnstileFailed": "人機驗證失敗，請重試"
+        "codeInvalid": "驗證碼錯誤或已過期"
       },
       "networkWarning": "認證服務暫時無法連線，請檢查網路後重試",
       "networkRetryHint": "登入資訊已保留。請在網路恢復後重試驗證。",
@@ -1868,39 +1875,73 @@
         "profileTitle": "個人資料",
         "securityTitle": "帳戶安全",
         "registeredAt": "註冊時間",
-        "passwordHint": "更新用於登入 Covey 的密碼",
         "emailPasswordHint": "輸入目前密碼以確認是你本人操作",
         "confirmNewPassword": "確認新密碼",
         "savePassword": "儲存密碼",
         "saveEmail": "儲存電郵",
-        "logoutTitle": "登出目前帳戶",
-        "logoutHint": "下次使用時需要重新登入。",
         "logoutConfirmTitle": "登出？",
         "logoutConfirmDescription": "登出後，你需要重新登入才能繼續使用 Covey。",
         "changeAvatar": "更換頭像",
-        "avatarHint": "點選頭像更換（支援 PNG / JPG / WebP，自動裁剪壓縮）",
         "avatarSaved": "頭像已更新",
         "changePassword": "修改密碼",
         "changeEmail": "修改郵箱",
-        "currentEmail": "當前郵箱：{{email}}",
         "newEmail": "新郵箱地址",
         "currentPassword": "當前密碼",
         "newPassword": "新密碼（至少 8 位）",
         "save": "儲存",
         "passwordSaved": "密碼已更新",
-        "emailSaved": "郵箱已更新"
+        "emailSaved": "郵箱已更新",
+        "statusTitle": "帳號狀態",
+        "actionsTitle": "登入與帳號",
+        "emailLabel": "電子郵件"
       },
       "accountLabel": "使用者名稱或郵箱",
       "accountPlaceholder": "使用者名稱或郵箱",
       "usernameLabel": "使用者名稱（2-32 位字母、數字或中文）",
       "codeLabel": "郵箱驗證碼",
-      "captchaTitle": "安全驗證",
-      "captchaLoginDesc": "完成人機驗證以登入",
-      "captchaRegisterDesc": "完成人機驗證以建立賬號",
       "showPassword": "顯示密碼",
       "hidePassword": "隱藏密碼",
       "sendCode": "傳送驗證碼",
-      "codeCooldown": "{{s}}s 後重發"
+      "codeCooldown": "{{s}}s 後重發",
+      "devices": {
+        "title": "已登入的裝置",
+        "thisDevice": "此裝置",
+        "activeNow": "目前在線",
+        "lastActive": "{{time}}活躍",
+        "unknown": "未命名裝置",
+        "signOut": "登出",
+        "signOutAll": "登出所有裝置",
+        "confirmTitle": "登出「{{name}}」？",
+        "confirmBody": "該裝置會立即登出，下次使用時需要重新登入。",
+        "confirmAllTitle": "登出所有裝置？",
+        "confirmAllBody": "所有裝置（包括這台電腦）都會立即登出。",
+        "failed": "操作沒有完成，請重試。",
+        "loadError": "無法載入裝置列表。"
+      },
+      "delete": {
+        "title": "刪除帳號",
+        "hint": "永久刪除帳號和伺服器上的所有資料",
+        "open": "刪除帳號…",
+        "body": "刪除後，帳號、模型設定、訂閱權益和伺服器上的紀錄都會被刪除，無法復原。本機的對話不會被刪除。",
+        "code": "寄到 {{email}} 的驗證碼",
+        "send": "傳送驗證碼",
+        "resend": "重新傳送",
+        "confirm": "我了解此操作無法復原，並確認永久刪除此帳號。",
+        "action": "永久刪除",
+        "useApp": "這個帳號透過 Apple 或 QQ 登入，需要在 Covey iOS App 的「設定 → 帳號管理」中完成身分確認後刪除。",
+        "loadError": "暫時無法檢查刪除條件，請稍後重試。",
+        "failed": "刪除沒有完成，請重試。"
+      }
+    },
+    "simplify": {
+      "notifications": "通知",
+      "alertDetails": "提醒細節",
+      "shortcuts": "快捷方式",
+      "developerOptions": "開發者選項",
+      "runtimeParams": "自訂參數",
+      "customRuntime": "自訂",
+      "importButton": "匯入",
+      "sharing": "分享"
     }
   },
   "agentSection": {
@@ -1958,67 +1999,64 @@
       "save": "儲存連線",
       "getKey": "取得 API 金鑰"
     },
-    "title": "模型",
-    "subtitle": "模型管理",
-    "desc": "配置 API key 新增更多可用模型，啟用的第一個模型為預設對話模型。",
+    "title": "自訂模型",
     "addModel": "新增模型",
-    "empty": "還沒有可用模型，點選「新增模型」接入你的第一個模型",
+    "empty": "還沒有自訂模型",
     "loading": "載入中…",
-    "tableHeaders": {
-      "model": "模型",
-      "provider": "服務商",
-      "actions": "操作"
-    },
     "aria": {
       "edit": "編輯",
       "delete": "刪除",
-      "close": "關閉",
-      "back": "返回"
+      "back": "返回",
+      "more": "{{model}} 的更多操作",
+      "enable": "啟用 {{model}}"
     },
     "errors": {
       "noModels": "服務商未返回任何模型",
-      "baseUrlPlaceholder": "請先將基礎位址中的 {account_id} 等佔位符替換為實際值。",
-      "submitFailed": "提交失敗：{{error}}",
-      "backend": "返回 {{status}}",
-      "loginRequired": "請先在「賬號」板塊登入，模型列表按賬號雲端同步"
+      "baseUrlPlaceholder": "請先將介面位址中的 {account_id} 換成你的實際值",
+      "submitFailed": "沒有儲存：{{error}}",
+      "backend": "服務傳回 {{status}}",
+      "loginRequired": "請先在「帳號」板塊登入，模型列表按帳號雲端同步",
+      "baseUrlInvalid": "介面位址需要以 http:// 或 https:// 開頭",
+      "changeFailed": "修改沒有儲存，請檢查網路後重試",
+      "offlineSave": "無法連線到 Covey，尚未儲存。請檢查網路後重試",
+      "sessionExpired": "登入已過期，尚未儲存。請重新登入後再試",
+      "deviceSync": "模型已儲存到帳號，但此裝置還沒有更新。重新啟動 Covey 後會再次同步"
     },
     "form": {
-      "titleEdit": "編輯模型",
-      "titleAdd": "透過服務商新增",
       "provider": "服務商",
       "apiKey": "API 金鑰",
-      "apiKeyPlaceholder": "請輸入 API Key",
-      "apiKeyKeepEmpty": "不修改則留空",
-      "getApiKey": "獲取 API 金鑰",
+      "apiKeyPlaceholder": "輸入 API 金鑰",
+      "getApiKey": "取得金鑰",
       "model": "模型",
-      "modelPlaceholder": "選擇模型",
-      "modelInputPlaceholder": "選擇或輸入模型 ID（如 glm-4.6）",
-      "fetchingModels": "正在獲取可用模型列表…",
-      "fetchHint": "輸入 API 金鑰後自動拉取模型列表；也可直接輸入模型 ID",
-      "manualModelOnly": "此服務商不提供模型列表，請手動填寫模型 ID。",
-      "advanced": "高階配置",
+      "modelInputPlaceholder": "例如 glm-4.6",
+      "manualModelOnly": "此服務商不提供模型列表，請直接填寫",
+      "advanced": "進階選項",
       "vision": {
-        "title": "視覺輸入",
+        "title": "圖片輸入",
         "auto": "自動",
         "on": "支援",
         "off": "不支援",
-        "hint": "自動 = 按模型名判斷；支援視覺輸入的模型（如 deepseek-flash、gpt-4o、qwen-vl）可上傳圖片"
+        "hint": "自動會依模型名稱判斷"
       },
-      "baseUrl": "介面地址（Base URL）",
-      "saveHint": "模型設定與 API 金鑰會同步至目前的 Covey 帳號，以供同一帳號跨裝置使用。",
-      "reset": "重置",
-      "saveEdit": "儲存修改",
-      "saveAdd": "新增模型",
+      "baseUrl": "介面位址",
+      "saveHint": "模型和金鑰會同步到你登入的其他裝置",
       "selectedCount": "已選 {{count}} 個",
       "selectAll": "全選",
       "deselectAll": "取消全選",
       "alreadyAdded": "已新增",
-      "apiKeyReused": "留空則複用已配置的 Key",
-      "keyReusedHint": "檢測到該供應商已配置過 API Key，留空即可複用，直接選模型新增。"
+      "connection": "連線",
+      "status": "連線狀態",
+      "protocol": "介面協定",
+      "apiKeySaved": "已儲存，留空則不變",
+      "modelId": "模型 ID",
+      "otherModel": "其他模型 ID",
+      "searchModels": "搜尋模型",
+      "noModelMatch": "沒有符合的模型",
+      "saveAddCount": "新增 {{count}} 個模型",
+      "movesModel": "「{{model}}」已用另一個位址新增過，繼續會改為使用這個位址"
     },
     "providers": {
       "custom": "自定義模型",
-      "volcengine": "火山引擎",
       "dashscope": "阿里雲",
       "siliconflow": "矽基流動",
       "stepfun": "階躍星辰（中國）",
@@ -2029,11 +2067,39 @@
       "sensenova": "商湯日日新",
       "hunyuan": "騰訊雲",
       "ollama": "Ollama（本地）"
+    },
+    "emptyHint": "使用你自己的 API 金鑰或 ChatGPT 訂閱接入，不佔用 Covey 額度",
+    "default": "預設",
+    "keyMissing": "缺少金鑰",
+    "manage": "管理",
+    "addTo": "在 {{name}} 下新增模型",
+    "customEndpoint": "自訂介面",
+    "customEndpointHint": "相容 OpenAI、Anthropic 或 Gemini 介面的服務",
+    "searchProviders": "搜尋服務商",
+    "noProviderMatch": "沒有符合的服務商，可以使用自訂介面",
+    "deleteTitle": "刪除「{{model}}」？",
+    "deleteHint": "模型和它儲存的金鑰會從你的所有裝置移除，此操作無法復原。",
+    "deleteLocalHint": "只從此裝置移除，ChatGPT 登入和訂閱不受影響。",
+    "problem": {
+      "offline": "無法連線到 Covey。以下是此裝置上儲存的模型，恢復連線後可以修改。",
+      "server": "Covey 服務暫時無法使用。以下是此裝置上儲存的模型，恢復後可以修改。",
+      "signedOut": "登入後可以新增自己的模型",
+      "expired": "登入已過期，請在「帳號」中重新登入"
+    },
+    "connection": {
+      "test": "測試連線",
+      "checking": "正在測試",
+      "ok": "連線正常",
+      "key": "金鑰無效或沒有權限，請檢查後重新填寫",
+      "noList": "已連上服務商，但沒有找到模型列表。請檢查介面位址，或直接填寫模型 ID",
+      "rateLimit": "服務商限制了請求頻率或額度，請稍後再試",
+      "provider": "服務商傳回錯誤，請稍後再試",
+      "network": "無法連線到服務商，請檢查介面位址和網路"
     }
   },
   "sessionImport": {
     "title": "匯入對話",
-    "description": "將本機 Codex 與 Claude Code 對話匯入 Covey。先預覽；現有對話與來源檔案會保留。",
+    "description": "匯入本機 Codex 和 Claude Code 會話，先預覽，不改動原始檔案",
     "codex": "掃描本機 Codex",
     "claude": "掃描本機 Claude Code",
     "files": "選擇 JSON / JSONL 檔案",
@@ -2111,7 +2177,7 @@
     "sourceHelp": "新 Covey Chat 對話生效，已有對話保留原模型；自訂模型不佔官方額度。",
     "official": "內建模型（預設）",
     "custom": "自訂模型",
-    "model": "DeepSeek Flash",
+    "model": "DeepSeek-V4.1-Flash-1214",
     "effort": "思考強度",
     "low": "低",
     "medium": "中",
@@ -2135,16 +2201,15 @@
     "usStorePrice": "美國區價格",
     "perYear": "/年",
     "localPricing": "其他地區的價格以 App Store 為準。",
-    "appStoreOnly": "請從 App Store 訂閱",
-    "appStoreAccount": "請在 iPhone 或 iPad 上使用同一個 Covey 帳號。",
+    "appStoreOnly": "在 iPhone 或 iPad 上訂閱",
     "workRequiresPro": "Pro 或更高方案可使用官方工作模型。",
     "title": "訂閱與額度",
     "none": "尚未訂閱",
     "remaining": "剩餘額度",
-    "fiveHour": "5 小時滾動額度",
-    "week": "7 天滾動額度",
-    "month": "30 天滾動額度",
-    "nextRelease": "下次額度釋放：{{time}}",
+    "fiveHour": "5 小時額度",
+    "week": "7 天額度",
+    "month": "30 天額度",
+    "nextRelease": "{{time}} 起恢復",
     "shared": "Covey Chat 工作模式與 Covey Code 共用額度。",
     "manage": "管理訂閱",
     "expires": "訂閱到期：{{time}}",
@@ -2173,33 +2238,45 @@
     "planmax5": "更高工作額度",
     "planmax20": "適合重度工作",
     "planultra": "建構大型專案",
-    "planultrax": "滿足超大專案"
-  },
-  "humanVerification": {
-    "loading": "正在載入驗證…",
-    "waiting": "請完成下方驗證",
-    "verified": "驗證已通過",
-    "failed": "驗證未完成，請重試",
-    "expired": "驗證已過期，請重試",
-    "timeout": "驗證已逾時，請重試",
-    "verifying": "正在驗證…",
-    "required": "請完成人機驗證後使用免費體驗",
-    "description": "完成驗證後即可繼續使用免費體驗。",
-    "continue": "繼續使用"
+    "planultrax": "滿足超大專案",
+    "included": {
+      "title": "Chat+ 及以上皆包含",
+      "context": "1M 上下文",
+      "attachments": "每則訊息 20 個附件，單個 30 MB",
+      "memories": "記憶不限條數",
+      "free": "免費版：128K 上下文、每則 5 個附件（單個 10 MB）、20 條記憶。"
+    },
+    "orYearly": "或 {{price}}/年",
+    "models": {
+      "basic": "DeepSeek、Claude Haiku",
+      "pro": "另含 Claude Sonnet、Opus",
+      "all": "全部官方模型，含 Claude Fable"
+    },
+    "allowance": {
+      "base": "基礎額度",
+      "times": "額度為 {{base}} 的 {{times}} 倍",
+      "atLeast": "額度為 {{base}} 的 {{times}} 倍以上"
+    },
+    "appStoreNote": "用同一個 Covey 帳號登入。價格為美國區，其他地區以 App Store 為準。"
   },
   "quotaSettings": {
+    "viewAll": "查看全部",
+    "returns": "{{time}} 起恢復",
+    "ringLabel": "{{name}}{{percent}}",
+    "ringSeparator": "，",
+    "low": "即將用完",
+    "empty": "已用完",
+    "offline": "目前離線，連線後顯示額度。",
+    "offlineStale": "目前離線，顯示的是 {{time}} 的額度。",
+    "stale": "暫時無法更新，顯示的是 {{time}} 的額度。",
     "viewQuota": "查看額度",
     "refresh": "重新整理額度",
     "signIn": "登入 Covey 後即可查看帳號額度。",
     "loadFailed": "暫時無法讀取最新額度，請重新整理後再試。",
-    "sharedWork": "網頁版和 Desktop 的官方工作模式共用帳號額度。",
-    "emptyUsage": "目前方案暫無可用的工作額度。",
+    "emptyUsage": "暫時沒有可用額度。",
     "remainingPercent": "剩餘 {{value}}%",
-    "creditBalance": "可用 {{available}} / {{limit}} Credits",
     "resetCards": "額度重置卡",
-    "cardCount_one": "{{count}} 張可用",
-    "cardCount_other": "{{count}} 張可用",
-    "resetConfirmation": "使用後將消耗一張重置卡，工作額度立即恢復。",
+    "resetConfirmation": "將使用一張重置卡，額度立即恢復。",
     "confirmReset": "確認使用",
     "cardUnavailable": "這張重置卡已使用或已過期。",
     "resetFailed": "額度重置失敗，請重新整理後再試。",
@@ -2210,16 +2287,13 @@
     "usage": "使用情況",
     "currentPlan": "目前方案",
     "viewPlans": "查看方案",
-    "allowance": "方案限額",
-    "cards": "使用限額重置",
-    "available": "可用",
     "history": "歷史紀錄",
     "use": "使用重置卡",
     "expired": "已過期",
-    "noCards": "沒有可用重置卡",
     "busy": "請先結束正在執行的內建模型工作，再使用重置卡",
     "resetSuccess": "額度已重置",
-    "cardsInfo": "管理員發放的重置卡有效期30天，使用後恢復所有滾動視窗額度並重新計時。"
+    "sharedPool": "DeepSeek 和 Claude 共用，各裝置同步",
+    "usedUp": "額度已用完，將從 {{time}} 起逐步恢復。可升級方案，或改用自訂模型。"
   },
   "authFlow": {
     "providerLogin": "透過 {{provider}} 登入",
@@ -2263,8 +2337,6 @@
     "and": "和",
     "privacy": "隱私政策",
     "minimumPassword": "至少 {{count}} 個字元",
-    "verifyIdentity": "確認你的身份",
-    "verifyDescription": "完成驗證後即可繼續。",
     "passwordReset": "密碼已更新，請使用新密碼登入。",
     "working": "正在處理…",
     "passkeyTitle": "使用通行金鑰繼續",
@@ -2284,18 +2356,17 @@
     "passkeyCreated": "通行金鑰已新增。",
     "passkeyRemoved": "通行金鑰已移除。",
     "errors": {
-      "network": "無法連線賬號服務，請檢查網路後重試。",
+      "network": "無法連線帳號服務，請檢查網路後重試。",
       "request_failed": "無法完成此操作，請重試。",
       "invalid_email": "請輸入有效的電子郵件地址。",
       "invalid_password": "密碼長度需為 8 至 128 位。",
       "invalid_username": "使用者名稱須為 2–32 個字母、數字、底線或連字號。",
       "username_taken": "此使用者名稱已被使用，請換一個。",
-      "wrong_password": "賬號或密碼不正確。",
+      "wrong_password": "帳號或密碼不正確。",
       "invalid_code": "驗證碼錯誤或已過期，請重試或重新獲取。",
       "email_registered": "該郵箱已註冊，請直接登入。",
       "email_unavailable": "無法傳送郵件，請稍後重試。",
       "email_cooldown": "請稍等片刻再獲取驗證碼。",
-      "human_verification_failed": "驗證失敗，請重試。",
       "rate_limited": "嘗試次數過多，請稍後重試。",
       "auth_rate_limited": "嘗試次數過多，請稍後重試。",
       "passkey_failed": "通行金鑰驗證失敗，請重試。",
@@ -2352,8 +2423,7 @@
       "continue": "繼續",
       "errorPassword": "密碼不正確。",
       "manageTitle": "通行密鑰",
-      "manageDescription": "使用指紋、面容或裝置密碼登入，無需輸入密碼。",
-      "empty": "還沒有通行密鑰。",
+      "manageDescription": "用指紋、面容或裝置密碼登入",
       "created": "新增於 {{date}}",
       "lastUsed": "上次使用 {{date}}",
       "neverUsed": "尚未使用",
@@ -2392,5 +2462,478 @@
     },
     "autoRestore": "本項自動限制將於期限屆滿時解除；其他獨立限制需另行審核。",
     "observing": "此帳戶處於觀察期，適用已公示的較低請求頻率限制。"
+  },
+  "conversationSearch": {
+    "nav": "搜尋",
+    "title": "搜尋對話",
+    "placeholder": "搜尋對話標題和內容",
+    "searching": "正在搜尋…",
+    "clear": "清除",
+    "empty": "還沒有對話",
+    "noResults": "沒有找到相符的對話",
+    "noResultsHint": "換個關鍵字試試，多個詞之間用空格分開。",
+    "navigate": "選擇",
+    "open": "開啟",
+    "close": "關閉",
+    "groups": {
+      "pinned": "置頂",
+      "today": "今天",
+      "yesterday": "昨天",
+      "week": "過去 7 天",
+      "month": "過去 30 天",
+      "older": "更早"
+    },
+    "matchCount": "{{count}} 則訊息符合"
+  },
+  "permissions": {
+    "onboarding": {
+      "title": "系統權限",
+      "desc": "按需開啟，之後可在設定中修改",
+      "later": "稍後",
+      "done": "完成"
+    },
+    "items": {
+      "notifications": {
+        "title": "通知",
+        "reason": "任務完成或需要你處理時提醒"
+      },
+      "microphone": {
+        "title": "麥克風",
+        "reason": "語音輸入時使用"
+      },
+      "accessibility": {
+        "title": "輔助使用",
+        "reason": "操作電腦時用來點擊和輸入"
+      },
+      "screen": {
+        "title": "螢幕錄製",
+        "reason": "操作電腦時用來查看螢幕"
+      },
+      "automation": {
+        "title": "管理視窗（可選）",
+        "reason": "用來移動和調整視窗"
+      }
+    },
+    "status": {
+      "granted": "已允許",
+      "denied": "未允許",
+      "notDetermined": "尚未詢問",
+      "restricted": "受系統限制",
+      "unknown": "未知"
+    },
+    "allow": "允許",
+    "openSettings": "開啟系統設定",
+    "section": {
+      "title": "權限"
+    },
+    "devNote": "開發版以 Electron 身分執行，通知和麥克風權限請在正式版中設定。",
+    "requesting": "正在請求…",
+    "outcome": {
+      "granted": "已允許。",
+      "denied": "已拒絕，可在系統設定中開啟",
+      "openedSettings": "已打開系統設定，開啟後會自動更新",
+      "settingsFailed": "無法開啟系統設定，請手動前往 系統設定 → 隱私權與安全性。",
+      "noPrompt": "系統沒有彈出請求視窗。請點「開啟系統設定」手動開啟。",
+      "devBuild": "開發版無法申請通知，請用已簽署的正式版測試",
+      "notAllowed": "macOS 拒絕了通知申請，請在系統設定中手動開啟",
+      "timeout": "系統一直沒有回應。請點「開啟系統設定」手動開啟。",
+      "failed": "請求失敗。請點「開啟系統設定」手動開啟。"
+    }
+  },
+  "conversationExport": {
+    "user": "你",
+    "assistant": "Covey",
+    "toolCall": "呼叫工具",
+    "toolResult": "工具結果",
+    "toolFailed": "工具出錯",
+    "exportedAt": "匯出於",
+    "image": "圖片",
+    "truncated": "（內容過長，已截斷）",
+    "fallbackName": "Covey 對話",
+    "saved": "已匯出「{{name}}」",
+    "failed": "匯出失敗，請重試"
+  },
+  "findInConversation": {
+    "placeholder": "在對話中尋找",
+    "noResults": "無結果",
+    "previous": "上一個",
+    "next": "下一個",
+    "close": "關閉"
+  },
+  "computerOverlay": {
+    "title": "操作電腦",
+    "showTitle": "顯示 Covey 的游標",
+    "showDesc": "操作電腦時顯示。點「停止」或按 {{shortcut}} 可停止操作"
+  },
+  "power": {
+    "title": "電源",
+    "preventSleepTitle": "任務執行時保持喚醒",
+    "preventSleepDesc": "螢幕照常熄滅，任務結束後恢復睡眠",
+    "lidTitle": "闔上螢幕後繼續工作",
+    "lidDesc": "僅接通電源時有效，首次需要管理員授權",
+    "lidStatus": {
+      "authorizing": "正在等待管理員授權…",
+      "denied": "沒有取得管理員授權，闔上螢幕後任務會暫停。關閉再開啟這個開關可以重新授權。",
+      "error": "無法開啟闔上螢幕繼續工作，闔上後任務會暫停。",
+      "system": "系統睡眠已在系統設定中關閉，闔上螢幕本來就不會睡眠。",
+      "battery": "正在使用電池：闔上螢幕後電腦仍會睡眠，接上電源後生效。",
+      "active": "任務執行中：現在闔上螢幕，任務會繼續。"
+    },
+    "leftover": "上次結束時沒來得及恢復系統的闔上螢幕睡眠設定，電腦現在闔上不會睡眠。",
+    "restore": "恢復"
+  },
+  "quickAccess": {
+    "title": "隨時喚起",
+    "desc": "在任何應用程式裡按快捷鍵，或點常駐圖示，直接打開 Covey 並新增對話。",
+    "shortcutTitle": "全域快捷鍵",
+    "shortcutDesc": "Covey 已在前景時再按一次會收起視窗。",
+    "keysTitle": "快捷鍵",
+    "keysDesc": "點擊後按下新的組合鍵。",
+    "recording": "請按下快捷鍵…",
+    "recordingHint": "至少包含一個修飾鍵（⌘、⌃、⌥ 或 Ctrl、Alt），按 Esc 取消。",
+    "change": "更改快捷鍵",
+    "reset": "恢復預設",
+    "problem": {
+      "conflict": "{{keys}} 已被其他應用程式佔用，換一個組合試試。",
+      "reserved": "{{keys}} 是系統或常用操作的快捷鍵，換一個組合試試。",
+      "invalid": "{{keys}} 不能用作全域快捷鍵：至少要有一個修飾鍵，且不能只按 Shift。"
+    },
+    "menuBarTitle": "在選單列顯示圖示",
+    "menuBarDesc": "點圖示可以新增對話、顯示 Covey 或結束。",
+    "trayTitle": "在系統匣顯示圖示",
+    "trayDesc": "關閉視窗後繼續在選單列執行，右鍵圖示可新增對話或結束"
+  },
+  "alertSettings": {
+    "title": "按事件提醒",
+    "desc": "為每種事件選擇提示音和系統通知",
+    "event": "事件",
+    "sound": "提示音",
+    "notification": "系統通知",
+    "noNotification": "沒有系統通知",
+    "mastersNote": "總開關關閉時，對應的一欄不生效",
+    "events": {
+      "completed": {
+        "title": "完成",
+        "desc": "任務或回覆完成"
+      },
+      "failed": {
+        "title": "出錯",
+        "desc": "任務失敗或訊息沒送出"
+      },
+      "needsAction": {
+        "title": "需要處理",
+        "desc": "等你核准操作或回答問題"
+      },
+      "send": {
+        "title": "傳送",
+        "desc": "你的訊息已送出（預設關閉）"
+      }
+    },
+    "quiet": {
+      "title": "勿擾時段",
+      "desc": "在設定的時間內不提醒",
+      "range": "每天 {{start}} 到 {{end}}",
+      "rangeOvernight": "每天 {{start}} 到隔天 {{end}}",
+      "activeNow": "現在處於勿擾時段",
+      "from": "從",
+      "to": "到",
+      "nextDay": "（隔天）",
+      "allowNeedsAction": "仍提醒「需要處理」",
+      "allowNeedsActionDesc": "任務等你處理時照常提醒"
+    }
+  },
+  "pushToTalk": {
+    "title": "按住說話",
+    "desc": "在 Covey 視窗裡按住快捷鍵錄音，放開後把辨識結果填入輸入框。",
+    "enabledTitle": "按住快捷鍵說話",
+    "enabledDesc": "只在 Covey 視窗位於前景時生效；按住期間不會因停頓自動結束。",
+    "keysTitle": "快捷鍵",
+    "keysDesc": "點擊後按下新的組合鍵。",
+    "recording": "請按下快捷鍵…",
+    "recordingHint": "需含 Shift 以外的輔助鍵（F1–F24 可單獨用），Esc 取消",
+    "change": "更改按住說話快捷鍵",
+    "reset": "恢復預設",
+    "problem": {
+      "invalid": "{{keys}} 不能用來按住說話：需要一個 Shift 以外的修飾鍵，否則打字時會誤觸。",
+      "system": "{{keys}} 是系統快捷鍵，換一個組合試試。",
+      "app": "{{keys}} 已是 Covey 的快捷鍵，換一個組合試試。",
+      "quickOpen": "{{keys}} 已用作「隨時喚起」的全域快捷鍵，換一個組合試試。"
+    }
+  },
+  "attachments": {
+    "reading": "正在讀取…",
+    "pages": "{{count}} 頁",
+    "sheets": "{{count}} 個工作表",
+    "ocr": "已辨識文字",
+    "truncated": "內容過長已截斷",
+    "tooMany": "一次最多加入 {{count}} 個檔案",
+    "failed": "無法加入「{{name}}」：{{reason}}",
+    "dropTitle": "放開即可加入對話",
+    "dropHint": "PDF、Office、文字和圖片，最多 {{count}} 個"
+  },
+  "shareLinks": {
+    "menu": "分享連結…",
+    "title": "分享這段對話",
+    "description": "產生一個唯讀網頁連結，別人無需登入就能查看。",
+    "pointSnapshot": "分享的是此刻的快照，之後的新訊息不會出現在連結裡。",
+    "pointHidden": "只包含你和 Covey 的文字訊息；思考過程、工具呼叫、檔案和附件不會分享，疑似金鑰會被遮蓋。",
+    "pointRevoke": "拿到連結的任何人都能看。可以隨時在這裡或 設定 → 資料管理 中撤銷，撤銷後內容從伺服器刪除。",
+    "create": "建立連結",
+    "copy": "複製連結",
+    "copied": "已複製連結",
+    "open": "開啟",
+    "done": "完成",
+    "revoke": "撤銷",
+    "confirmRevoke": "確認撤銷？",
+    "revoked": "連結已撤銷",
+    "createFailed": "無法建立分享連結：{{reason}}",
+    "listTitle": "分享的連結",
+    "listDescription": "撤銷後連結失效，伺服器副本同時刪除",
+    "empty": "暫無",
+    "meta": "{{date}} · {{count}} 則訊息 · 檢視 {{views}} 次"
+  },
+  "knowledgeLocal": {
+    "nav": "知識庫",
+    "createNote": "檔案在本機解析和索引，不上傳。在對話的知識庫面板選取後自動檢索並標註來源。",
+    "retrieval": "檢索方式",
+    "retrievalValue": "本機關鍵字檢索"
+  },
+  "nav": {
+    "more": "更多",
+    "moreGroup": "更多功能"
+  },
+  "workspaceMode": {
+    "label": "模式",
+    "covey": "Covey",
+    "coveyDesc": "聊天與工作",
+    "corvo": "Corvo",
+    "corvoDesc": "建置與寫程式碼",
+    "chatOnly": "本月 Covey 額度已用完，仍可一般聊天；工具和操作將於 {{date}} 恢復",
+    "quotaTitle": "Covey 額度",
+    "quotaResets": "{{time}} 重置",
+    "quotaChatFree": "用完後仍可免費普通聊天"
+  },
+  "questionCard": {
+    "title": "問題",
+    "replyPlaceholder": "或自行撰寫回覆",
+    "skip": "略過",
+    "send": "傳送",
+    "close": "關閉"
+  },
+  "computerAccess": {
+    "steps": {
+      "accessibility": "點按和輸入",
+      "screen": "查看螢幕"
+    },
+    "state": {
+      "granted": "已開啟",
+      "missing": "未開啟",
+      "waiting": "等待開啟",
+      "revoked": "已關閉",
+      "wrongApp": "開給了 Covey",
+      "restarting": "正在重新啟動…",
+      "restart": "需要重新啟動",
+      "unavailable": "檢測失敗"
+    },
+    "holder": "開啟對象：{{app}}",
+    "open": "去開啟",
+    "restart": "重新啟動",
+    "setUp": "設定",
+    "later": "稍後",
+    "reason": "看螢幕，替你點按和輸入",
+    "card": {
+      "label": "系統權限",
+      "title": "Covey 需要系統權限才能操作這台 Mac",
+      "revoked": "操作電腦的權限已關閉，重新開啟後繼續",
+      "waiting": "開啟後自動繼續"
+    },
+    "settings": {
+      "title": "操作電腦",
+      "needs": "開啟下面兩項後才能操作電腦",
+      "ready": "可以使用"
+    }
+  },
+  "images": {
+    "watermark": {
+      "title": "AI 生成浮水印管理",
+      "switch": "圖片浮水印",
+      "on": "儲存和複製的圖片會帶有「AI 生成」浮水印。",
+      "off": "儲存和複製的圖片不帶浮水印。公開發布時，請主動聲明由 AI 生成。",
+      "note": "在 Covey 裡查看時一律顯示浮水印。檔案資訊中的 AI 生成標識會保留。設定適用於此帳號的所有裝置。",
+      "confirm": "確認移除",
+      "readFailed": "無法讀取浮水印設定",
+      "changeFailed": "浮水印設定沒有變更，請檢查網路後重試",
+      "copiedMarked": "已複製。這張圖片較早產生，仍帶有浮水印。",
+      "savedMarked": "這張圖片較早產生，仍帶有浮水印。"
+    },
+    "title": "圖像",
+    "untitled": "沒有描述的圖片",
+    "aiGenerated": "AI 生成",
+    "report": {
+      "title": "檢舉圖片",
+      "note": "檢舉會連同圖片和描述一起交給團隊處理。",
+      "placeholder": "這張圖片有什麼問題？可以不填。",
+      "submit": "提交檢舉",
+      "done": "檢舉已提交"
+    },
+    "offlineSaved": "目前離線，顯示的是上次的內容",
+    "ideasNote": "範例圖片由 AI 生成",
+    "loadMore": "繼續載入",
+    "copied": "圖片已複製",
+    "promptCopied": "描述已複製",
+    "tab": {
+      "label": "圖像分類",
+      "mine": "我的",
+      "discover": "探索"
+    },
+    "search": {
+      "discover": "搜尋靈感",
+      "mine": "搜尋我的圖片",
+      "clear": "清除搜尋",
+      "searching": "正在尋找更早的圖片…",
+      "count": "{{count}} 個結果"
+    },
+    "empty": {
+      "mine": "你產生的圖片會出現在這裡",
+      "discover": "看看靈感",
+      "search": "找不到「{{query}}」",
+      "error": "載入失敗，請再試一次",
+      "offline": "目前離線，恢復網路後再試"
+    },
+    "tile": {
+      "open": "查看圖片：{{prompt}}",
+      "retry": "重新載入"
+    },
+    "action": {
+      "edit": "編輯",
+      "save": "儲存",
+      "copy": "複製圖片",
+      "copyPrompt": "複製描述",
+      "repeat": "重新產生",
+      "delete": "刪除圖片"
+    },
+    "fact": {
+      "model": "模型",
+      "size": "尺寸",
+      "created": "建立時間"
+    },
+    "viewer": {
+      "previous": "上一張",
+      "next": "下一張",
+      "zoomIn": "放大圖片",
+      "zoomOut": "還原大小",
+      "failed": "圖片載入失敗"
+    },
+    "template": {
+      "use": "使用這段描述",
+      "choosePhoto": "選擇照片",
+      "photoNote": "選一張自己的照片，傳送前還可以修改描述。",
+      "noSample": "這個範本還沒有範例圖"
+    },
+    "composer": {
+      "label": "描述想要的圖片",
+      "editLabel": "描述要修改的內容",
+      "add": "加入參考圖片",
+      "references": "參考圖片",
+      "editing": "要修改的圖片和參考圖片",
+      "base": "修改",
+      "send": "產生圖片",
+      "sending": "正在提交",
+      "listening": "正在聆聽…",
+      "drop": "放開即可加入圖片"
+    },
+    "service": {
+      "closed": "圖片生成暫未開放",
+      "unreachable": "無法連線到圖片服務"
+    },
+    "model": {
+      "title": "圖像模型",
+      "current": "圖像模型：{{model}}",
+      "requires": "需要 {{plan}} 方案",
+      "changed": "{{model}} 需要 {{plan}} 或以上方案，已改用 {{now}}。",
+      "aspect": "長寬比",
+      "resolution": "清晰度",
+      "auto": "自動",
+      "usage": "用量 {{times}} 倍"
+    },
+    "usage": {
+      "fiveHour": "5 小時額度剩餘 {{percent}}%",
+      "other": "總額度剩餘 {{percent}}%",
+      "each": "，每張約用 {{share}}%",
+      "empty": "額度已用完。",
+      "emptyUntil": "額度已用完，{{time}} 恢復。",
+      "upgrade": "升級方案",
+      "offline": "目前離線，恢復網路後可以繼續產生"
+    },
+    "job": {
+      "stopping": "正在停止",
+      "queued": "排隊中",
+      "generating": "正在產生",
+      "editing": "正在修改",
+      "reconnecting": "正在重新連線",
+      "about": "約 {{percent}}%",
+      "estimated": "依這類圖片通常的耗時估算",
+      "stop": "停止產生",
+      "retry": "重試",
+      "revise": "修改描述",
+      "dismiss": "移除提示"
+    },
+    "stop": {
+      "title": "停止產生這張圖片？",
+      "body": "圖片已經開始產生，停止後仍會計入額度。",
+      "keep": "繼續等待",
+      "charged": "已停止，本次計入額度",
+      "returned": "已停止，額度已退還"
+    },
+    "delete": {
+      "title": "刪除這張圖片？",
+      "body": "圖片會從所有對話和裝置中永久刪除，無法復原。",
+      "done": "圖片已刪除"
+    },
+    "consent": {
+      "title": "圖片由以下公司處理",
+      "maker": "{{name}}會接收圖片描述、參考圖片和要修改的圖片，用於產生或修改圖片。",
+      "carrier": "{{name}} 負責傳輸，圖片描述和圖片會經過它的伺服器。",
+      "agree": "同意並產生",
+      "policy": "查看隱私權政策"
+    },
+    "error": {
+      "generic": "操作沒有完成，請再試一次",
+      "connection": "連線中斷，請檢查網路後重新傳送",
+      "type": "請選擇 JPEG、PNG 或 WebP 圖片",
+      "size": "圖片不能超過 20 MB"
+    },
+    "hints": [
+      "雨後屋簷下的一隻蝸牛",
+      "飄在雲上的圖書館",
+      "幫奶奶畫一張生日卡片",
+      "用摺紙摺出一片森林",
+      "鯨魚游過城市的夜空",
+      "一碗熱騰騰的拉麵",
+      "火星上的第一間花店",
+      "老收音機的剖面圖",
+      "替球隊設計一枚隊徽",
+      "沙漠中央的旋轉木馬",
+      "毛線織成的早餐",
+      "螢火蟲照亮的營地",
+      "機器人第一天上學",
+      "一張飛往月球的登機證",
+      "恐龍排隊等公車",
+      "把星期一畫成一種天氣",
+      "玻璃瓶裡的一場風暴",
+      "把臥室改成北歐風",
+      "水母造型的吊燈",
+      "戴禮帽的刺蝟先生",
+      "像素風的海底城堡",
+      "十八世紀的太空人",
+      "印著彗星的紀念郵票",
+      "竹林深處的茶室",
+      "從熱氣球上俯瞰梯田",
+      "爵士樂團的唱片封面",
+      "螞蟻眼中的野餐",
+      "霓虹街頭的復古跑車",
+      "拼貼風的旅行手帳",
+      "凍在冰河裡的時鐘"
+    ]
   }
 }

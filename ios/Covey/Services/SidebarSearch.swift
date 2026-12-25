@@ -25,8 +25,10 @@ enum SidebarSearchCategory: String, CaseIterable, Identifiable, Sendable {
 }
 
 enum SidebarSearchOrigin: String, Identifiable, Sendable {
-    case search, recent, library
+    case search, recent, library, images
     var id: Self { self }
+    /// Files and media only; conversations are left out.
+    var isLibrary: Bool { self == .library || self == .images }
 }
 
 struct SidebarSearchQuery: Hashable, Sendable {
@@ -35,12 +37,11 @@ struct SidebarSearchQuery: Hashable, Sendable {
     var origin: SidebarSearchOrigin = .search
     var pinnedOnly = false
     var oldestFirst = false
-    var semantic = false
 
     var term: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
     var showsResults: Bool { !term.isEmpty || origin != .search }
     func includes(_ kind: SidebarSearchCategory) -> Bool {
-        (origin != .library || kind != .chats) && (category == .all || kind == category)
+        (!origin.isLibrary || kind != .chats) && (category == .all || kind == category)
     }
 }
 

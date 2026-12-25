@@ -2,6 +2,7 @@ import unidiff from 'unidiff';
 
 import { defaultRenderBody } from './DefaultRenderer';
 import { DiffPreview } from './DiffPreview';
+import { ToolText } from './ToolText';
 import type { ToolCallWithResult, ToolRenderer } from './types';
 import {
 	countDiffStats,
@@ -56,7 +57,7 @@ export const EditRenderer: ToolRenderer = {
 			? `:${start_line}–${end_line}` : '';
 		return (
 			<div className="w-full max-w-full overflow-hidden break-words">
-				<div className="text-secondary-foreground">{tryGetFilePath(call.input)}{range}</div>
+				<div className="text-secondary-foreground"><ToolText text={`${tryGetFilePath(call.input) ?? ''}${range}`} /></div>
 			</div>
 		);
 	},
@@ -70,7 +71,7 @@ export const EditRenderer: ToolRenderer = {
 		return (
 			<>
 				<span className={toolLabelClass}>{getToolDisplayName(pair.call.name, t)}</span>
-				<span className={toolArgClass}>{fileName}</span>
+				<span className={toolArgClass}><ToolText text={fileName} /></span>
 				{stats && <DiffStats {...stats} />}
 			</>
 		);

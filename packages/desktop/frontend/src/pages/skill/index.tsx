@@ -49,6 +49,7 @@ import {
 	SidebarMenuButton,
 	SidebarMenuItem,
 } from '@/components/ui/sidebar.tsx';
+import { Skeleton, SkeletonGroup } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner.tsx';
 import { useHubCategories } from '@/hooks/useHubCategories.ts';
 import { useResourceDrawer } from '@/hooks/useResourceDrawer.ts';
@@ -690,7 +691,6 @@ function MinePanel({ skills, loading, canImportLocal, onImportLocal, onRemove }:
 	return (
 		<ResourcePanel
 			title={t('common.my-skill')}
-			description={t('skill.mineDescription')}
 			icon={<Plug className="size-5 text-muted-foreground" />}
 			search={
 				// Hidden while there is nothing to search through.
@@ -879,12 +879,11 @@ export function SkillHubPage() {
 		// `app-no-drag` 逐块挖洞，在 Electron 里并不可靠（`SidebarContent` 还带
 		// `overflow-auto`，Chromium 不支持滚动区当拖拽区），会表现为侧栏按钮点不动。
 		<div className="flex size-full p-2 gap-2">
-			<Sidebar collapsible="none" className="rounded-[22px]">
+			<Sidebar collapsible="none" className="rounded-2xl">
 				<SidebarHeader className="app-drag flex flex-col p-[20px_18px_14px] gap-y-1">
-					<div className="text-xl font-medium tracking-[-0.02em] text-foreground">
+					<div className="covey-page-title">
 						{t('common.skill-hub')}
 					</div>
-					<div className="text-text-tertiary text-xs">{t('skill.subtitle')}</div>
 				</SidebarHeader>
 				<SidebarContent>
 					<SidebarGroup className="app-no-drag mt-6 px-2 py-0">
@@ -920,9 +919,11 @@ export function SkillHubPage() {
 						</SidebarGroupLabel>
 						<SidebarGroupContent>
 							{hubsLoading ? (
-								<div className="flex justify-center py-4">
-									<Spinner />
-								</div>
+								<SkeletonGroup className="flex flex-col">
+									{['w-[58%]', 'w-[72%]', 'w-[46%]'].map(width => (
+										<div key={width} className="flex h-8 items-center gap-2 px-2"><Skeleton className="size-4 shrink-0 rounded bg-foreground/6" /><Skeleton className={`h-3.5 bg-foreground/6 ${width}`} /></div>
+									))}
+								</SkeletonGroup>
 							) : hubsError ? (
 								// Distinct from the empty state on purpose: a
 								// failed request otherwise reads as "no hubs
@@ -989,7 +990,7 @@ export function SkillHubPage() {
 				</SidebarContent>
 			</Sidebar>
 
-			<main className="flex-1 min-w-0 min-h-0 overflow-hidden rounded-[22px] bg-card shadow-panel">
+			<main className="flex-1 min-w-0 min-h-0 overflow-hidden rounded-2xl bg-card shadow-panel">
 				{hubId ? (
 					// Remount on hub change so the panel's query box resets.
 					<HubPanel

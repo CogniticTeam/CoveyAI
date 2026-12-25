@@ -6,9 +6,7 @@ struct SessionsView: View {
     @Environment(\.appWindowLayout) private var layout
     @State private var openingID: UUID?
     @State private var creating = false
-    @State private var pendingRename: ConversationSummary?
-    @State private var renameTitle = ""
-    @State private var pendingDelete: ConversationSummary?
+    @State private var pendingAction: ConversationAction?
     @State private var localSearch: SidebarSearchOrigin?
     @State private var showsDesktopQR = false
 
@@ -16,231 +14,140 @@ struct SessionsView: View {
     var onSearch: ((SidebarSearchOrigin) -> Void)?
     var onChatNavigation: () -> Void = {}
     var onOpenPanel: ((AppSheet) -> Void)?
+    var onOpenTab: ((HomeTab) -> Void)?
     var onNavigationBusyChange: (Bool) -> Void = { _ in }
+    /// Moves the list while it lies over the chat.
+    var drawer: SidebarDisplayClock?
     var isActive = true
+    /// Lies over the blurred chat instead of on its own column.
+    var isOverlay = false
+    var topInset: CGFloat = 0
     var footerBottomInset = CoveyLayout.composerBottomInset
     var contentClearance = AppHeaderClearance()
     var headerClearance = AppHeaderClearance()
-
-    private static let recentConversationLimit = 5
+    @Environment(\.sideRail) private var rail
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var busy: Bool { openingID != nil || creating || model.isStopping || model.isSigningOut }
     private var background: Color { Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .init(white: 0.085, alpha: 1) : .init(white: 0.977, alpha: 1) }) }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            list
-            footer
+        ZStack(alignment: .topLeading) {
+            Group {
+                // The list slides in from the edge while the two buttons below only fade.
+                if let drawer { list.modifier(DrawerSlide(clock: drawer, distance: isOverlay && !reduceMotion ? 150 : 0)) } else { list }
+            }
+            .frame(maxWidth: isOverlay ? CGFloat(layout.historyWidth) : .infinity)
+            if !isOverlay && isActive && !layout.requiresHistoryColumn { collapseButton }
+            footer.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         }
         .padding(.leading, CGFloat(contentClearance.leading))
         .padding(.trailing, CGFloat(contentClearance.trailing))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .foregroundStyle(.primary).tint(.primary)
-        .background(background.ignoresSafeArea())
+        .foregroundStyle(CoveyColor.controlInk).tint(.primary)
+        .background { if !isOverlay { background.ignoresSafeArea() } }
         .onAppear { onNavigationBusyChange(busy) }
         .onChange(of: busy) { _, value in onNavigationBusyChange(value) }
         .onDisappear { onNavigationBusyChange(false) }
-        .onChange(of: model.owner) { _, _ in pendingRename = nil; pendingDelete = nil; openingID = nil; creating = false }
+        .onChange(of: model.owner) { _, _ in pendingAction = nil; openingID = nil; creating = false }
         .accessibilityAction(.escape) { if !busy { onClose() } }
-        .sheet(isPresented: $showsDesktopQR) {
-            DesktopQRScannerView().environmentObject(model)
-        }
         .fullScreenCover(item: $localSearch, onDismiss: model.finishSidebarSearchNavigation) { origin in
             SidebarSearchView(origin: origin, close: { localSearch = nil },
                               openedConversation: { localSearch = nil; onClose() })
-                .workspaceSidebar()
                 .environmentObject(model)
         }
-        .alert(L10n.text("重命名对话"), isPresented: Binding(get: { pendingRename != nil }, set: { if !$0 { pendingRename = nil } }), presenting: pendingRename) { item in
-            TextField(L10n.text("对话名称"), text: $renameTitle)
-                .onChange(of: renameTitle) { _, text in if text.count > 80 { renameTitle = String(text.prefix(80)) } }
-            Button(L10n.text("取消"), role: .cancel) {}
-            Button(L10n.text("保存")) {
-                let owner = model.owner, title = String(renameTitle.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80))
-                Task { if owner == model.owner { await model.renameConversation(item.id, title: title) } }
-            }
-            .disabled(renameTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy)
-        }
-        .confirmationDialog(L10n.text("删除这段对话？"), isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
-                            titleVisibility: .visible, presenting: pendingDelete) { item in
-            Button(L10n.text("删除"), role: .destructive) {
-                let owner = model.owner
-                Task { if owner == model.owner { await model.deleteConversation(item.id) } }
-            }
-            Button(L10n.text("取消"), role: .cancel) {}
-        } message: { item in
-            Text(L10n.text("「\(item.title)」将从此设备删除，无法撤销。\(model.generatingConversationID == item.id ? L10n.text("正在生成的回答也会停止。") : "")"))
-        }
+        .conversationActions($pendingAction)
     }
 
-    private var header: some View {
-        HStack {
-            Text("Covey")
-                .font(.system(size: 22, weight: .semibold))
-                .padding(.leading, 6)
-                .offset(y: 4)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("sidebar-wordmark")
-            Spacer()
-            if isActive {
-                SidebarHeaderButton(usesOverlay: false, title: L10n.text("收起历史侧栏"),
-                                    identifier: layout.usesDockedSidebar ? "chat-history-toggle" : "sidebar-close",
-                                    action: onClose)
-                    .disabled(busy)
-            }
-        }
-        .frame(height: CoveyLayout.headerControlSize)
-        .padding(.leading, 32 + CGFloat(max(0, headerClearance.leading - contentClearance.leading)))
-        .padding(.trailing, 24 + CGFloat(max(0, headerClearance.trailing - contentClearance.trailing)))
-        .padding(.top, CoveyLayout.headerTopInset).padding(.bottom, 6)
+    /// A docked column can be folded away; a book posture keeps history on its own page.
+    private var collapseButton: some View {
+        SidebarHeaderButton(usesOverlay: false, title: L10n.text("收起历史侧栏"),
+                            identifier: layout.usesDockedSidebar ? "chat-history-toggle" : "sidebar-close", action: onClose)
+            .disabled(busy)
+            .padding(.trailing, CoveyLayout.headerInset + CGFloat(max(0, headerClearance.trailing - contentClearance.trailing)))
+            .padding(.top, topInset + CoveyLayout.headerTopInset(systemInset: topInset))
+            .frame(maxWidth: .infinity, alignment: .trailing)
     }
+
+    /// On iPhone Duo both button groups sit together at the start instead of at the two ends.
+    private var besideNew: Bool { isOverlay && rail != nil }
 
     private var footer: some View {
         HStack(spacing: 0) {
             Button {
-                CoveyHaptics.tap()
-                if model.canUseAccount { showsDesktopQR = true }
-                else { model.sheet = .login }
+                CoveyHaptics.tap(); onOpenTab?(.home); newChat()
             } label: {
-                Image(systemName: "qrcode.viewfinder").font(.system(size: 19.5, weight: .medium))
-                    .frame(width: 48, height: 48).contentShape(Rectangle())
+                // A narrow column keeps the icon only.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        CoveyGlyph(name: .compose).frame(width: 20)
+                        Text(L10n.text("新建")).font(.body.weight(.medium)).lineLimit(1).fixedSize()
+                    }
+                    .padding(.leading, 20).padding(.trailing, 18)
+                    CoveyGlyph(name: .compose).frame(width: 48)
+                }
+                .foregroundStyle(CoveyColor.accentForeground)
+                .frame(height: 48)
+                .contentShape(Capsule())
             }
-            .accessibilityLabel(L10n.text("扫码登录")).accessibilityIdentifier("sidebar-desktop-qr")
-            Button { presentSearch(.search) } label: {
-                Image(systemName: "magnifyingglass").font(.system(size: 19.5, weight: .medium))
-                    .frame(width: 48, height: 48).contentShape(Rectangle())
+            .glassEffect(.regular.tint(CoveyColor.action).interactive(), in: Capsule())
+            .accessibilityLabel(L10n.text("新对话"))
+            .accessibilityIdentifier("sidebar-new-chat")
+            if besideNew { Spacer().frame(width: 20) } else { Spacer(minLength: 6) }
+            HStack(spacing: isOverlay ? 14 : 2) {
+                // Covey for desktop tells people to open the scanner from here.
+                Button { CoveyHaptics.tap(); showsDesktopQR = true } label: {
+                    CoveyGlyph(name: .scan).frame(width: 44, height: 48).contentShape(Rectangle())
+                }
+                .disabled(!model.canUseAccount)
+                .accessibilityLabel(L10n.text("扫码登录")).accessibilityIdentifier("sidebar-desktop-qr")
+                Button { presentSearch(.search) } label: {
+                    CoveyGlyph(name: .search).frame(width: 44, height: 48).contentShape(Rectangle())
+                }
+                .accessibilityLabel(L10n.text("搜索")).accessibilityIdentifier("sidebar-search")
+                Button {
+                    CoveyHaptics.tap()
+                    openPanel(.settings)
+                } label: {
+                    CoveyGlyph(name: .settings, size: 25.2).frame(width: 44, height: 48).contentShape(Rectangle())
+                }
+                .accessibilityLabel(L10n.text("打开设置"))
+                .accessibilityValue(model.account?.displayName ?? "")
+                .accessibilityIdentifier("sidebar-account")
+                .keyboardShortcut(",", modifiers: .command)
             }
-            .accessibilityLabel(L10n.text("搜索")).accessibilityIdentifier("sidebar-search")
-            Button {
-                CoveyHaptics.tap()
-                openPanel(.settings)
-            } label: {
-                AccountAvatar(profile: model.account).frame(width: 48, height: 48).contentShape(Rectangle())
-            }
-            .accessibilityLabel(L10n.text("打开设置"))
-            .accessibilityValue(model.account?.displayName ?? "")
-            .accessibilityIdentifier("sidebar-account")
-            .keyboardShortcut(",", modifiers: .command)
+            .padding(.leading, 2).padding(.trailing, 4)
+            .glassEffect(.regular, in: Capsule())
+            if besideNew { Spacer(minLength: 0) }
         }
         .buttonStyle(.plain)
-        .background {
-            Color.clear
-                .glassEffect(.regular, in: Capsule())
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
-        .frame(maxWidth: .infinity, alignment: .trailing)
-        .padding(.horizontal, 24)
-        .padding(.top, 8).padding(.bottom, footerBottomInset)
+        .padding(.horizontal, besideNew ? AppSideRail.margin : isOverlay ? 38 : 16)
+        .padding(.bottom, footerBottomInset)
         .disabled(busy || !isActive)
+        .fullScreenCover(isPresented: $showsDesktopQR) { DesktopQRScannerView().environmentObject(model) }
     }
 
     private var list: some View {
         let pinnedIDs = Set(model.pinnedConversations.map(\.id))
-        let recentConversations = model.summaries.filter { !pinnedIDs.contains($0.id) }
-        let showsViewAll = recentConversations.count > Self.recentConversationLimit || model.hasMoreHistory
-        return List {
-            shortcut("square.and.pencil", L10n.text("新对话"), id: "sidebar-new-chat", action: newChat)
-            shortcut("doc.on.doc", L10n.text("资料空间"), id: "sidebar-library") { presentSearch(.library) }
-            shortcut("circle.grid.2x2", L10n.text("智能体"), id: "sidebar-agents") { openPanel(.agents) }
-            if !model.pinnedConversations.isEmpty {
-                Text(L10n.text("置顶")).font(.callout.weight(.semibold)).accessibilityAddTraits(.isHeader)
-                    .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
-                    .padding(.leading, 32).padding(.top, 16).sidebarListRow()
-                ForEach(model.pinnedConversations) { row in conversationRow(row, pinned: true) }
-            }
-            if !recentConversations.isEmpty || showsViewAll {
-                Rectangle()
-                    .fill(CoveyColor.line)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 1)
-                    .padding(.horizontal, 32)
-                    .padding(.vertical, model.pinnedConversations.isEmpty ? 16 : 24)
-                    .accessibilityHidden(true)
-                    .sidebarListRow()
-                ForEach(recentConversations.prefix(Self.recentConversationLimit)) { row in
-                    conversationRow(row, pinned: false)
-                }
-            }
-            if showsViewAll {
-                Button {
-                    presentSearch(.recent)
-                } label: {
-                    Text(L10n.text("查看全部…"))
-                        .font(.body)
-                        .foregroundStyle(CoveyColor.stone)
-                        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                        .padding(.horizontal, 32)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityIdentifier("sidebar-view-all")
-                .disabled(busy || !isActive)
-                .sidebarListRow()
-            } else if model.isLoadingHistory && model.summaries.isEmpty && !busy {
-                ProgressView().frame(maxWidth: .infinity, minHeight: 44).sidebarListRow()
-            }
-        }
-        .listStyle(.plain)
-        .buttonStyle(.plain)
-        .listRowSpacing(0)
-        .environment(\.defaultMinListRowHeight, 0)
-        .scrollContentBackground(.hidden)
-        .contentMargins(.horizontal, 0, for: .scrollContent)
-        .contentMargins(.top, 0, for: .scrollContent)
-        .contentMargins(.bottom, 8, for: .scrollContent)
-        .refreshable { if !busy { await model.loadHistory(reset: true) } }
-        .accessibilityIdentifier("sidebar-list")
-    }
-
-    private func shortcut(_ icon: String, _ title: String, id: String,
-                          action: @escaping () -> Void) -> some View {
-        Button {
-            guard isActive, !busy else { return }
-            CoveyHaptics.tap(); action()
-        } label: {
-            HStack(spacing: 14) {
-                Image(systemName: icon).font(.system(size: 19, weight: .medium)).frame(width: 21)
-                    .accessibilityHidden(true)
-                Text(title).font(.body).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .padding(.leading, 33).padding(.trailing, 16).padding(.vertical, 6)
-            .frame(minHeight: 48)
-            .contentShape(Rectangle())
-        }
-        .disabled(busy || !isActive)
-        .accessibilityIdentifier(id)
-        .sidebarListRow()
-    }
-
-    private func conversationRow(_ row: ConversationSummary, pinned: Bool) -> some View {
-        let selected = model.conversation?.id == row.id
-        return Button { open(row) } label: {
-            Text(row.title)
-                .font(.body).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                .padding(.leading, 22).padding(.trailing, 16)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .background(selected ? Color.primary.opacity(0.045) : .clear, in: RoundedRectangle(cornerRadius: 14))
-                .contentShape(RoundedRectangle(cornerRadius: 14))
-                .padding(.horizontal, 10).padding(.vertical, 2)
-        }
-        .disabled(busy)
-        .accessibilityLabel(row.title)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .contextMenu { rowActions(row, pinned: pinned) }
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) { rowActions(row, pinned: pinned) }
-        .sidebarListRow()
-    }
-
-    @ViewBuilder
-    private func rowActions(_ row: ConversationSummary, pinned: Bool) -> some View {
-        Button(pinned ? L10n.text("取消置顶") : L10n.text("置顶"), systemImage: pinned ? "pin.slash" : "pin") {
-            let owner = model.owner
-            Task { if model.owner == owner { await model.setSidebarPin(!pinned, id: row.id) } }
-        }
-        Button(L10n.text("重命名"), systemImage: "pencil") { renameTitle = row.title; pendingRename = row }
-        Button(L10n.text("删除"), systemImage: "trash", role: .destructive) { pendingDelete = row }
+        return HistoryList(pinned: model.pinnedConversations, conversations: model.summaries.filter { !pinnedIDs.contains($0.id) },
+                           tabs: model.homeTabs, selected: model.conversation?.id, loaded: model.summaries.count,
+                           showsProgress: model.hasMoreHistory || (model.isLoadingHistory && model.summaries.isEmpty && !busy),
+                           shares: model.canUseAccount, busy: busy, isActive: isActive, isOverlay: isOverlay,
+                           topInset: topInset, footerBottomInset: footerBottomInset, layout: layout,
+                           openTab: { tab in
+                               guard isActive, !busy else { return }
+                               CoveyHaptics.tap()
+                               onOpenTab?(tab)
+                               // A column beside the page stays; only a drawer over it gets out of the way.
+                               if tab == .home { newChat() } else if isOverlay { onClose() }
+                           },
+                           open: { open($0) }, ask: { pendingAction = $0 },
+                           pin: { row, pinned in
+                               let owner = model.owner
+                               Task { if model.owner == owner { await model.setSidebarPin(pinned, id: row.id) } }
+                           },
+                           loadMore: { await model.loadHistory() }, reload: { if !busy { await model.loadHistory(reset: true) } })
+            .equatable()
     }
 
     private func openPanel(_ destination: AppSheet) {
@@ -273,6 +180,161 @@ struct SessionsView: View {
             defer { creating = false }
             if owner == model.owner { await model.newConversation() }
         }
+    }
+}
+
+/// The rows of the history. It is there behind the chat even while closed, so it is drawn again only when its rows or
+/// their state change, not with every letter typed or received.
+private struct HistoryList: View, Equatable {
+    let pinned: [ConversationSummary], conversations: [ConversationSummary]
+    let tabs: [HomeTab]
+    let selected: UUID?
+    let loaded: Int
+    let showsProgress: Bool, shares: Bool, busy: Bool, isActive: Bool, isOverlay: Bool
+    let topInset: CGFloat, footerBottomInset: CGFloat
+    /// The actions below were made for this layout.
+    let layout: AppWindowLayout
+    let openTab: (HomeTab) -> Void
+    let open: (ConversationSummary) -> Void
+    let ask: (ConversationAction) -> Void
+    let pin: (ConversationSummary, Bool) -> Void
+    let loadMore: () async -> Void
+    let reload: () async -> Void
+    private let languageID = L10n.language.rawValue
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .title3) private var navigationSize: CGFloat = 18
+
+    init(pinned: [ConversationSummary], conversations: [ConversationSummary], tabs: [HomeTab], selected: UUID?, loaded: Int,
+         showsProgress: Bool, shares: Bool, busy: Bool, isActive: Bool, isOverlay: Bool, topInset: CGFloat, footerBottomInset: CGFloat,
+         layout: AppWindowLayout, openTab: @escaping (HomeTab) -> Void, open: @escaping (ConversationSummary) -> Void,
+         ask: @escaping (ConversationAction) -> Void, pin: @escaping (ConversationSummary, Bool) -> Void,
+         loadMore: @escaping () async -> Void, reload: @escaping () async -> Void) {
+        self.pinned = pinned; self.conversations = conversations; self.tabs = tabs; self.selected = selected; self.loaded = loaded
+        self.showsProgress = showsProgress; self.shares = shares; self.busy = busy; self.isActive = isActive; self.isOverlay = isOverlay
+        self.topInset = topInset; self.footerBottomInset = footerBottomInset; self.layout = layout
+        self.openTab = openTab; self.open = open; self.ask = ask; self.pin = pin; self.loadMore = loadMore; self.reload = reload
+    }
+
+    nonisolated static func == (a: Self, b: Self) -> Bool {
+        a.pinned == b.pinned && a.conversations == b.conversations && a.tabs == b.tabs && a.selected == b.selected && a.loaded == b.loaded
+            && a.showsProgress == b.showsProgress && a.shares == b.shares && a.busy == b.busy && a.isActive == b.isActive
+            && a.isOverlay == b.isOverlay && a.topInset == b.topInset && a.footerBottomInset == b.footerBottomInset
+            && a.layout == b.layout && a.languageID == b.languageID
+    }
+
+    var body: some View {
+        List {
+            HStack(spacing: 9) {
+                CoveyMark(size: 24)
+                Text(verbatim: "Covey").font(.title2.weight(.semibold))
+            }
+            .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("sidebar-wordmark")
+            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+            .padding(.leading, 28).padding(.bottom, 6).sidebarListRow()
+            ForEach(tabs) { tab in navigationRow(tab) }
+            if !pinned.isEmpty {
+                sectionTitle(L10n.text("置顶"))
+                ForEach(pinned) { row in conversationRow(row, pinned: true) }
+            }
+            if !conversations.isEmpty {
+                sectionTitle(L10n.text("聊天"))
+                ForEach(conversations) { row in conversationRow(row, pinned: false) }
+            }
+            if showsProgress {
+                // Titles on their way, in the rows they will take.
+                SkeletonGroup {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach([168, 212, 132] as [CGFloat], id: \.self) { width in
+                            SkeletonLine(width: width, height: 16).frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                        }
+                    }
+                    .padding(.horizontal, 28)
+                }
+                    .task(id: loaded) { await loadMore() }
+                    .sidebarListRow()
+            }
+        }
+        .listStyle(.plain)
+        .buttonStyle(.plain)
+        .listRowSpacing(0)
+        .environment(\.defaultMinListRowHeight, 0)
+        .scrollContentBackground(.hidden)
+        .contentMargins(.horizontal, 0, for: .scrollContent)
+        .contentMargins(.top, topInset + (isOverlay ? 24 : 24 + CoveyLayout.headerTopInset(systemInset: topInset)), for: .scrollContent)
+        .contentMargins(.bottom, footerBottomInset + 72, for: .scrollContent)
+        .scrollIndicators(.hidden)
+        .refreshable { await reload() }
+        .accessibilityIdentifier("sidebar-list")
+        .mask {
+            VStack(spacing: 0) {
+                LinearGradient(colors: [.black.opacity(0), .black], startPoint: .top, endPoint: .bottom).frame(height: max(12, topInset))
+                Color.black
+                LinearGradient(colors: [.black, .black.opacity(0)], startPoint: .top, endPoint: .bottom).frame(height: footerBottomInset + 34)
+            }
+        }
+    }
+
+    private func sectionTitle(_ title: String) -> some View {
+        Text(title).font(.body.weight(.medium)).accessibilityAddTraits(.isHeader)
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .padding(.leading, 28).padding(.top, 24).sidebarListRow()
+    }
+
+    private func navigationRow(_ tab: HomeTab) -> some View {
+        Button { openTab(tab) } label: {
+            HStack(spacing: 14) {
+                CoveyGlyph(name: tab.glyph).frame(width: 24)
+                Text(tab.title).font(.system(size: navigationSize, weight: .medium)).lineLimit(1)
+            }
+            .padding(.leading, 28).padding(.trailing, 16)
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .disabled(busy || !isActive)
+        .accessibilityIdentifier(tab == .home ? "sidebar-home" : tab == .images ? "sidebar-images" : "sidebar-more")
+        .sidebarListRow()
+    }
+
+    private func conversationRow(_ row: ConversationSummary, pinned: Bool) -> some View {
+        let selected = selected == row.id
+        return Button { open(row) } label: {
+            Text(row.title)
+                .font(.body).lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(SidebarRowStyle(selected: selected))
+        .disabled(busy)
+        .accessibilityLabel(row.title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .contextMenu { rowActions(row, pinned: pinned) }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) { rowActions(row, pinned: pinned) }
+        .sidebarListRow()
+    }
+
+    @ViewBuilder
+    private func rowActions(_ row: ConversationSummary, pinned: Bool) -> some View {
+        Button(pinned ? L10n.text("取消置顶") : L10n.text("置顶"), systemImage: pinned ? "pin.slash" : "pin") { pin(row, !pinned) }
+        Button(L10n.text("重命名"), systemImage: "pencil") { ask(.rename(row.id, row.title)) }
+        Button(L10n.text("分享链接"), systemImage: "link") { ask(.share(row.id, row.title)) }
+            .disabled(!shares)
+        Button(L10n.text("删除"), systemImage: "trash", role: .destructive) { ask(.delete(row.id, row.title)) }
+    }
+}
+
+/// The highlight is one bar across the list, the same length for every title.
+private struct SidebarRowStyle: ButtonStyle {
+    let selected: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.horizontal, 18)
+            .background {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Color.primary.opacity(configuration.isPressed ? 0.1 : selected ? 0.06 : 0))
+                    .padding(.vertical, 2)
+            }
+            .padding(.horizontal, 10)
     }
 }
 

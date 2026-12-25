@@ -1,6 +1,6 @@
 import type { ToolResultBlock } from '@agentscope-ai/agentscope/message';
-import { Ban, Check, ChevronRight, LoaderCircle, Minus, Plus, X } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { Ban, Check, ChevronDown, LoaderCircle, Minus, Plus, X } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
 
 import type { ToolCallWithResult } from './types';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
@@ -55,10 +55,11 @@ export const toolArgClass =
 
 /**
  * One collapsible tool-call row — the single shared shell every tool renders
- * through. The trigger line is ``{header}  <state-icon>  <chevron>``; the
- * chevron only appears on hover and stays visible (rotated down) while open.
- * When ``body`` is provided the row expands to reveal it; without a body the
- * row is a plain, non-expandable line (no chevron, no pointer cursor).
+ * through. The trigger line is ``<kind-icon> {header} <status> <chevron>``:
+ * the icon turns into a spinner while the call runs, a failed / cancelled call
+ * says so in words, a successful one needs no mark. The chevron appears on
+ * hover and stays visible while open. Without a ``body`` the row is a plain,
+ * non-expandable line (no chevron, no pointer cursor).
  *
  * ``header`` should be a fragment of inline flex children (the parent supplies
  * ``gap-x-2``); tools never touch the Collapsible / state icon themselves.
@@ -67,52 +68,62 @@ export function ToolCallRow({
 	pair,
 	header,
 	body,
+	media,
+	icon,
+	status,
+	defaultOpen = false,
 }: {
 	pair: ToolCallWithResult;
 	header: ReactNode;
 	body?: ReactNode;
+	/** Always-visible output under the row, such as a screenshot the tool returned. */
+	media?: ReactNode;
+	/** Leading icon (already switched to a spinner while running). */
+	icon?: ReactNode;
+	/** Status note after the header (failed, cancelled, awaiting approval). */
+	status?: ReactNode;
+	defaultOpen?: boolean;
 }) {
+	const [open, setOpen] = useState(defaultOpen);
 	const expandable = body != null && body !== false;
 	const Row = expandable ? 'button' : 'div';
 	// NOTE: never put the ``shimmer`` util on this row wrapper. It is a
 	// text-clip effect that sets ``-webkit-text-fill-color: transparent`` and
 	// paints the glyphs with an animated gradient — and that property is
-	// **inherited**. On a wrapper there is no text of its own to paint, so the
-	// gradient lands on nothing while every descendant label turns invisible,
-	// leaving a blank slot next to the chevron (an SVG, drawn with stroke, so it
-	// stays visible). The running state is carried by ``ToolStateIcon`` below,
-	// which already spins — that is the cue, not a shimmer.
+	// **inherited**, so every descendant label would turn invisible. The
+	// running state is carried by the spinning icon instead.
 	const row = (
 		<Row
 			type={expandable ? 'button' : undefined}
 			data-tool-call-id={pair.call.id}
 			className={cn(
-				'group flex min-h-7 w-full min-w-0 flex-row items-center gap-x-2 text-left',
+				'group flex min-h-7 w-full min-w-0 flex-row items-center gap-x-2 rounded-md text-left',
 				expandable && 'cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
 			)}
 		>
+			{icon ?? <ToolStateIcon state={pair.result?.state} />}
 			{header}
-			<ToolStateIcon state={pair.result?.state} />
+			{status}
 			{expandable && (
-				<ChevronRight
-					className={
-						'size-3 shrink-0 transition-transform text-transparent group-hover:text-current group-data-[state=open]:flex group-data-[state=open]:rotate-90'
-					}
+				<ChevronDown
+					aria-hidden="true"
+					className="size-3.5 shrink-0 -rotate-90 text-transparent transition-[transform,color] duration-200 group-hover:text-current group-focus-visible:text-current group-data-[state=open]:rotate-0 group-data-[state=open]:text-current"
 				/>
 			)}
 		</Row>
 	);
 
-	if (!expandable) return row;
+	if (!expandable) return media ? <div>{row}{media}</div> : row;
 
 	return (
-		<Collapsible>
+		<Collapsible open={open} onOpenChange={setOpen} data-tool-call-row>
 			<CollapsibleTrigger asChild>{row}</CollapsibleTrigger>
 			{/* 用 grid-template-rows 0fr ↔ 1fr 做高度 auto 的平滑过渡（CSS 动画对 height:auto 无效）。
 			    容器必须设 display:grid，CollapsibleContent 内部子元素溢出隐藏。 */}
 			<CollapsibleContent className="grid grid-rows-[0fr] transition-[grid-template-rows] duration-200 ease-out data-[state=open]:grid-rows-[1fr] [&[data-state=open]>div]:overflow-visible [&>div]:overflow-hidden">
 				<div className="min-h-0">{body}</div>
 			</CollapsibleContent>
+			{!open && media}
 		</Collapsible>
 	);
 }

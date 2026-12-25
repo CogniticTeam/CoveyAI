@@ -7,7 +7,9 @@ struct MediaCapabilities: Equatable, Sendable {
     var videos = false
     var files = false
     var documentParsing = false
-    var canUpload: Bool { images || videos || files }
+    /// Documents and images read on this device (text extraction, OCR) for any model that takes text.
+    var localDocuments = false
+    var canUpload: Bool { images || videos || files || localDocuments }
     func accepts(_ kind: AttachmentKind) -> Bool {
         switch kind { case .image: images; case .video: videos; case .file: files }
     }
@@ -79,13 +81,31 @@ struct WireAttachment: Equatable, Sendable {
     var isTextDocument: Bool { kind == .file && (mimeType.hasPrefix("text/") || mimeType == "application/json") }
 }
 
+/// Plan limits the server reports in /tochat/quota `limits` (official models). Older servers send none.
+struct PlanLimits: Decodable, Sendable, Equatable {
+    var contextTokens: Int
+    var maxAttachments: Int
+    var maxFileBytes: Int
+    var memories: Int?
+    /// Before the server reports limits, and for custom models: the app's long-standing limits.
+    static let standard = PlanLimits(contextTokens: 1_048_576, maxAttachments: 10, maxFileBytes: 10 * 1024 * 1024, memories: nil)
+}
+
 enum MediaInputPolicy {
-    static let maximumCount = 6
-    static let maximumBytes = 10 * 1024 * 1024
+    private final class Box: @unchecked Sendable { let lock = NSLock(); var limits = PlanLimits.standard }
+    private static let box = Box()
+    /// The limits for the model the composer currently uses; AppModel keeps this in step.
+    static var limits: PlanLimits {
+        get { box.lock.withLock { box.limits } }
+        set { box.lock.withLock { box.limits = newValue } }
+    }
+    static var maximumCount: Int { limits.maxAttachments }
+    static var maximumBytes: Int { limits.maxFileBytes }
+    static var maximumMegabytes: Int { maximumBytes / (1024 * 1024) }
     static let allowedFiles = ["application/pdf", "text/plain", "text/markdown", "text/csv", "application/json"]
 
     static func validate(_ attachments: [ChatAttachment], capabilities: MediaCapabilities, limitCount: Bool = true) throws {
-        guard !limitCount || attachments.count <= maximumCount else { throw ChatError.invalidResponse(L10n.text("每次最多添加 6 个附件。")) }
+        guard !limitCount || attachments.count <= maximumCount else { throw ChatError.invalidResponse(L10n.text("每次最多添加 \(maximumCount) 个附件。")) }
         guard attachments.count <= 20 else { throw ChatError.invalidResponse(L10n.text("当前对话中的附件过多，请新建对话后继续上传。")) }
         var bytes = 0
         for attachment in attachments {
@@ -94,10 +114,10 @@ enum MediaInputPolicy {
             }
             let textDocument = attachment.kind == .file && (attachment.mimeType.hasPrefix("text/") || attachment.mimeType == "application/json")
             guard capabilities.accepts(attachment.kind) || (textDocument && capabilities.canUpload) else { throw ChatError.invalidResponse(L10n.text("当前模型不支持这类附件。请移除附件、选择兼容模型，或新建对话。")) }
-            guard attachment.byteCount > 0, attachment.byteCount <= maximumBytes else { throw ChatError.invalidResponse(L10n.text("单个附件最大 10 MB。")) }
+            guard attachment.byteCount > 0, attachment.byteCount <= maximumBytes else { throw ChatError.invalidResponse(L10n.text("单个附件最大 \(maximumMegabytes) MB。")) }
             bytes += attachment.byteCount
         }
-        guard bytes <= maximumBytes else { throw ChatError.invalidResponse(L10n.text("此次对话需发送的附件总量超过 10 MB，请减少附件或新建对话。")) }
+        guard bytes <= maximumBytes else { throw ChatError.invalidResponse(L10n.text("此次对话需发送的附件总量超过 \(maximumMegabytes) MB，请减少附件或新建对话。")) }
     }
 }
 
@@ -127,8 +147,12 @@ struct DraftInputContext: Equatable, Sendable {
     let modelID: String?
 }
 
+/// Which text field spoken words go into.
+enum VoiceInputTarget: Equatable, Sendable { case chat, image }
+
 struct VoiceInputContext: Equatable, Sendable {
     let id: UUID
     let draft: String
     let input: DraftInputContext
+    var target = VoiceInputTarget.chat
 }

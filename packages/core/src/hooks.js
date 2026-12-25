@@ -41,6 +41,7 @@ import { buildChildEnv, redact } from './security.js';
 import { TORA_DIR } from './config.js';
 import { resolveProjectDataPath } from './legacy-migration.js';
 import { runAutomations } from './tools/automations.js';
+import { matcherMatches } from './hook-matcher.js';
 
 export const HOOK_EVENTS = ['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop'];
 
@@ -121,15 +122,6 @@ export function loadHooks(cwd, cfg = {}) {
   return { events: merged, errors, projectHooksPresent, projectHooksTrusted, paths };
 }
 
-/** matcher 匹配工具名：支持 `*`、`Bash|Write`、`Bash*` */
-export function matcherMatches(matcher, toolName) {
-  if (!matcher || matcher === '*') return true;
-  const name = String(toolName || '');
-  const pattern = '^(' + matcher.split('|').map((s) => s.trim()
-    .replace(/[.+^${}()|[\]\\]/g, '\\$&')
-    .replace(/\*/g, '.*')).join('|') + ')$';
-  try { return new RegExp(pattern).test(name); } catch { return false; }
-}
 
 function runCommand(command, payload, { cwd, timeout, signal, repair }) {
   return new Promise((resolve) => {
@@ -312,3 +304,5 @@ export function describeHooks(cwd, cfg = {}) {
   }
   return { rows, errors, projectHooksPresent, projectHooksTrusted, paths };
 }
+
+export { matcherMatches };

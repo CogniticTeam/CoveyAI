@@ -1,6 +1,5 @@
 import { authError, authJSON, authLimit, digest, randomToken, readAuthBody } from './auth-security.js';
-import { gateOfficialRequest } from './enforcement.js';
-import { handleToChat } from './tochat.js';
+import { channelApiKey, secretChannel } from './official-model-catalog.js';
 
 const modelBase = '/mobile/official-models';
 const standardEfforts = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -14,15 +13,27 @@ const definition = (id, name, { deepSeek = false, efforts = standardEfforts } = 
     protocol: deepSeek ? 'chat' : 'responses', adapter: 'openai', channel: { enabled: true, secretRef: secret },
   };
 };
-const deepSeekPro = definition('deepseek-v4-pro', 'DeepSeek V4 Pro', { deepSeek: true, efforts: ['high', 'max'] });
 const china = [];
 const global = [
-  deepSeekPro,
   definition('gpt-6.1-sol', 'GPT-6.1 Sol'),
   definition('gpt-6.2-sol', 'GPT-6.2 Sol'), definition('gpt-6.2-astra', 'GPT-6.2 Astra'),
   definition('gpt-6.1-terra', 'GPT-6.1 Terra', { efforts: ['none', ...standardEfforts] }),
   definition('gpt-6-luna', 'GPT-6 Luna'),
 ];
+// Keys follow the /admin channel that owns each secret (DeepSeek channel, or a channel with id
+// tora_ios_openai_api_key), so rotating it there applies to iOS too; the env variable is the fallback.
+async function withRotatedKeys(env, list) {
+  const owners = new Map();
+  for (const secret of new Set(list.map(model => model.secret))) owners.set(secret, await secretChannel(env, secret));
+  return list.map(model => {
+    const owner = owners.get(model.secret);
+    return { ...model, channel: owner ? { ...owner, enabled: true, deleted: undefined } : model.channel };
+  });
+}
+async function keyAvailable(env, model) {
+  try { if (await channelApiKey(env, model.channel)) return true; } catch { return false; }
+  return !!env[model.secret];
+}
 const opaque = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 
 export async function ensureMobileModelAccess(db) {
@@ -56,14 +67,22 @@ export async function overseasEnrollmentAllowed(request, env) {
 }
 
 export async function handleMobileOfficialModels(request, env, ctx, user) {
+  // Closed 2026-12-24: its replies were never charged to the allowance. iOS chat uses /tochat/v1/chat/completions.
+  if (new URL(request.url).pathname.startsWith(modelBase + '/chat/completions')) {
+    return authError('model_retired', '此模型已下架，请在模型菜单中改选 DeepSeek Flash。/ This model has been retired. Please choose DeepSeek Flash in the model menu.', 410);
+  }
   if (!user) return authError('session_expired', '请先登录', 401);
   if (user.banned) return authError('account_unavailable', '此账号目前不可用。', 403);
   const edition = await mobileEdition(request, env);
   if (!edition) return authError('mobile_region_unavailable', '此版本无法访问官方模型。', 403);
-  const models = Object.fromEntries((edition === 'china' ? china : global).map(model => [model.id, model]));
+  const listed = edition === 'china' ? china : global;
   const path = new URL(request.url).pathname;
+  const needsKeys = path === modelBase && request.method === 'GET';
+  const models = Object.fromEntries((needsKeys ? await withRotatedKeys(env, listed) : listed).map(model => [model.id, model]));
   if (path === modelBase && request.method === 'GET') {
-    return authJSON({ models: Object.values(models).filter(model => env.MOBILE_APP_ATTEST && env[model.secret]).map(model => ({
+    const available = [];
+    for (const model of Object.values(models)) if (env.MOBILE_APP_ATTEST && await keyAvailable(env, model)) available.push(model);
+    return authJSON({ models: available.map(model => ({
       id: model.id, name: model.name, efforts: model.efforts, input_modalities: model.inputModalities,
       allowed: true, enabled: true, modes: model.modes,
     })) });
@@ -105,18 +124,5 @@ export async function handleMobileOfficialModels(request, env, ctx, user) {
     return authJSON({ grant, expiresAt });
   }
 
-  if (path !== modelBase + '/chat/completions') return authError('not_found', 'Not Found', 404);
-  const grant = request.headers.get('x-tora-ios-model-grant');
-  if (!opaque(grant) || !await env.DB.prepare('SELECT 1 FROM mobile_model_grants WHERE session_hash = ? AND grant_hash = ? AND edition = ? AND expires_at > ?')
-    .bind(sessionHash, await digest(grant), edition, now).first()) {
-    return authError('mobile_model_grant_required', '请先验证 iOS App。', 403);
-  }
-  if (request.headers.get('x-tochat-mode') !== 'chat' || request.headers.get('x-tora-feature')) {
-    return authError('unsupported_mobile_mode', '此入口仅提供 iOS 聊天模型。', 403);
-  }
-  const gate = await gateOfficialRequest(request, env, ctx, user);
-  if (gate) return gate;
-  const url = new URL(request.url);
-  url.pathname = '/tochat/v1/chat/completions';
-  return handleToChat(new Request(url, request), env, ctx, user, { mobileModels: models });
+  return authError('not_found', 'Not Found', 404);
 }

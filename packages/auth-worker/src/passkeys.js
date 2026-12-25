@@ -7,7 +7,7 @@ export const decodeBytes=text=>Uint8Array.from(atob(text.replaceAll('-','+').rep
 const LEGACY_PASSKEY = Object.freeze({origin:'https://tora.ohfun.online',rpID:'ohfun.online'});
 export function passkeyConfig(env){
  const origin=env.PASSKEY_ORIGIN||'https://api.cogniticteam.com',rpID=env.PASSKEY_RP_ID||'cogniticteam.com',url=new URL(origin);
- if(url.origin!==origin||!(url.hostname===rpID||url.hostname.endsWith('.'+rpID))||(url.protocol!=='https:'&&!(env.TURNSTILE_DEV_BYPASS==='1'&&url.protocol==='http:'&&['localhost','127.0.0.1'].includes(url.hostname))))throw new Error('PASSKEY_CONFIG_INVALID');
+ if(url.origin!==origin||!(url.hostname===rpID||url.hostname.endsWith('.'+rpID))||(url.protocol!=='https:'&&!(env.PASSKEY_DEV_HTTP==='1'&&url.protocol==='http:'&&['localhost','127.0.0.1'].includes(url.hostname))))throw new Error('PASSKEY_CONFIG_INVALID');
  return{origin,rpID};
 }
 const profile=(user,token)=>({token,email:user.email,username:user.username,createdAt:user.created_at,avatar:user.avatar??null});

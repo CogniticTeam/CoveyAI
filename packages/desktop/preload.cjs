@@ -1,6 +1,6 @@
 // 预加载桥：向渲染层暴露窗口状态（是否最大化），用于 Covey 标题动态让位红绿灯。
 // sandbox 模式下 preload 仅可使用 electron 白名单模块（contextBridge/ipcRenderer）。
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 // 隔离世界和页面共享同一 origin 的 localStorage。先完成连接初始化，
 // 再运行页面模块，避免第一次挂载请求错误端口以及启动后整页 reload。
@@ -27,6 +27,8 @@ contextBridge.exposeInMainWorld('toraWindow', {
 	// 弹出系统文件夹选择对话框（macOS NSOpenPanel / Windows IFileOpenDialog）。
 	// 返回用户选中的绝对路径；用户取消返回 null。浏览器环境无此 API，需调用方判空。
 	openFolderDialog: () => ipcRenderer.invoke('dialog:open-folder'),
+	// 拖入或选择的文件在本机的绝对路径（Electron 32 起 File.path 已移除）；粘贴的截图没有路径，返回空串。
+	getPathForFile: (file) => { try { return webUtils.getPathForFile(file) || ''; } catch { return ''; } },
 	// 上报当前实际深浅，同步窗口原生背景（加载页/首帧前那块底色）。
 	reportTheme: (isDark) => ipcRenderer.send('win:set-background', Boolean(isDark)),
 	// 更新检查由主进程完成：macOS / Windows 均使用 electron-updater 后台下载。
@@ -60,13 +62,70 @@ contextBridge.exposeInMainWorld('toraWindow', {
 	getAccountService: () => ipcRenderer.sendSync('account:service'),
 	refreshAccount: () => ipcRenderer.invoke('account:refresh'),
 	reportLanguage: (language) => ipcRenderer.send('app:language', language),
-	// 固定文案的系统消息通知：渲染层不能指定系统通知标题或正文。
-	notifyNewMessage: () => ipcRenderer.invoke('notifications:new-message'),
+	// Covey / Corvo 模式：原生菜单据此显示或隐藏「打开浏览器」。
+	reportWorkspaceMode: (mode) => ipcRenderer.send('app:workspace-mode', mode),
+	// 账户消息的系统通知：渲染层给出消息标题和正文，由主进程清理、截断后显示。
+	notifyNewMessage: (message) => ipcRenderer.invoke('notifications:new-message', message && {
+		title: String(message.title ?? '').slice(0, 200), body: String(message.body ?? '').slice(0, 4000),
+	}),
 	testMessageNotification: () => ipcRenderer.invoke('notifications:test'),
 	onOpenMessagesFromNotification: (cb) => {
 		const handler = () => cb();
 		ipcRenderer.on('notifications:open-messages', handler);
 		return () => ipcRenderer.removeListener('notifications:open-messages', handler);
+	},
+	// 任务通知：标题和正文由主进程从会话内容生成，渲染层只报开关和当前会话。
+	setTaskNotificationsEnabled: (enabled) => ipcRenderer.send('notifications:task-prefs', { enabled: enabled !== false }),
+	// 细分设置：{ enabled, kinds: { completed, failed, needs_action }, quietHours: { enabled, start, end, allowNeedsAction } }。
+	setTaskNotificationPreferences: (prefs) => ipcRenderer.send('notifications:task-prefs', {
+		enabled: prefs?.enabled !== false,
+		kinds: prefs?.kinds && typeof prefs.kinds === 'object' ? { ...prefs.kinds } : undefined,
+		quietHours: prefs?.quietHours && typeof prefs.quietHours === 'object' ? { ...prefs.quietHours } : undefined,
+	}),
+	reportVisibleSession: (sessionId) => ipcRenderer.send('notifications:visible-session', typeof sessionId === 'string' ? sessionId : null),
+	takePendingTaskOpen: () => ipcRenderer.sendSync('notifications:take-pending-task'),
+	onOpenTaskFromNotification: (cb) => {
+		const handler = (_event, target) => cb(target);
+		ipcRenderer.on('notifications:open-task', handler);
+		return () => ipcRenderer.removeListener('notifications:open-task', handler);
+	},
+	// 系统权限：状态、请求、打开系统设置。只传权限 id。
+	listPermissions: () => ipcRenderer.invoke('permissions:list'),
+	requestPermission: (id) => ipcRenderer.invoke('permissions:request', String(id)),
+	openPermissionSettings: (id) => ipcRenderer.invoke('permissions:open-settings', String(id)),
+	// 随时唤起：全局快捷键与菜单栏 / 托盘图标的设置。返回 { settings, shortcutStatus, trayActive, platform, rejected? }。
+	getQuickAccess: () => ipcRenderer.invoke('quick-access:get'),
+	setQuickAccess: (patch) => ipcRenderer.invoke('quick-access:set', patch),
+	// 电源：运行时禁止睡眠 / 合盖后继续。返回 { settings, platform, lidSupported, working, blocking, lid, onBattery }。
+	getComputerOverlay: () => ipcRenderer.invoke('computer-overlay:get'),
+	// 电脑控制的系统权限：状态（含正在等权限的对话）、打开引导、稍后再说。
+	openComputerPermissionGuide: () => ipcRenderer.invoke('permission-guide:open'),
+	getComputerAccess: (check) => ipcRenderer.invoke('computer-access:get', check === true),
+	restartComputerAccess: () => ipcRenderer.invoke('computer-access:restart'),
+	postponeComputerAccess: () => ipcRenderer.invoke('computer-access:postpone'),
+	onComputerAccess: (cb) => {
+		const handler = (_event, state) => cb(state);
+		ipcRenderer.on('computer-access:state', handler);
+		return () => ipcRenderer.removeListener('computer-access:state', handler);
+	},
+	setComputerOverlay: (patch) => ipcRenderer.invoke('computer-overlay:set', { enabled: patch?.enabled === true }),
+	getPower: () => ipcRenderer.invoke('power:get'),
+	setPower: (patch) => ipcRenderer.invoke('power:set', {
+		...(typeof patch?.preventSleep === 'boolean' ? { preventSleep: patch.preventSleep } : {}),
+		...(typeof patch?.lidClosed === 'boolean' ? { lidClosed: patch.lidClosed } : {}),
+	}),
+	restoreSystemSleep: () => ipcRenderer.invoke('power:restore-sleep'),
+	onPowerChange: (cb) => {
+		const handler = (_event, state) => cb(state);
+		ipcRenderer.on('power:changed', handler);
+		return () => ipcRenderer.removeListener('power:changed', handler);
+	},
+	// 导出单个对话（Markdown 或 PDF）：主进程弹保存框，返回 { status, name? }。
+	exportConversation: (payload) => ipcRenderer.invoke('conversation:export', payload),
+	onNotificationSound: (cb) => {
+		const handler = (_event, sound) => cb(sound);
+		ipcRenderer.on('notifications:play-sound', handler);
+		return () => ipcRenderer.removeListener('notifications:play-sound', handler);
 	},
 	onMenuCommand: (cb) => {
 		const handler = (_event, action) => cb(action);
@@ -134,7 +193,7 @@ contextBridge.exposeInMainWorld('toraBrowserHost', {
 	},
 });
 
-// 语音识别桥（GLM-ASR-2512 云端转写）。
+// 语音识别桥（DeepSeek 云端转写，失败回退智谱）。
 // 浏览器环境无此桥，前端需判 window.toraVoice 是否存在来决定语音入口是否可用。
 contextBridge.exposeInMainWorld('toraVoice', {
 	// 资源状态 { dir, installed, cloud } —— 云端方案 = 配好 Key 即 installed

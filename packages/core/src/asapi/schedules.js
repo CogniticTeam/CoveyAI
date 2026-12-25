@@ -11,6 +11,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { TORA_DIR } from '../config.js';
+import { missedSlot, sanitizeBrief } from './briefs.js';
+import { validateCron, cronMatches, tzParts } from './cron.js';
 
 const SCHEDULES_PATH = join(TORA_DIR, 'schedules.json');
 const RUNS_PATH = join(TORA_DIR, 'schedule-runs.json');
@@ -31,104 +33,6 @@ function genId() {
   return 'sch_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 }
 
-// ---------------- cron 解析 / 匹配 ----------------
-
-const FIELD_BOUNDS = [
-  [0, 59], // minute
-  [0, 23], // hour
-  [1, 31], // day of month
-  [1, 12], // month
-  [0, 6],  // day of week（0=周日；兼容写法 7 → 0）
-];
-
-/** 解析单个 cron 字段为数值集合。非法时抛 Error（中文信息）。 */
-function parseField(raw, min, max, label) {
-  const out = new Set();
-  for (const part of String(raw).split(',')) {
-    let step = 1;
-    let body = part;
-    if (body.includes('/')) {
-      const [b, s] = body.split('/');
-      if (!/^\d+$/.test(s)) throw new Error(`${label}：步长 "${s}" 非法`);
-      step = Number(s);
-      if (step < 1) throw new Error(`${label}：步长必须 ≥ 1`);
-      body = b;
-    }
-    let lo = min, hi = max;
-    if (body !== '*') {
-      if (body.includes('-')) {
-        const [a, b] = body.split('-');
-        if (!/^\d+$/.test(a) || !/^\d+$/.test(b)) throw new Error(`${label}：范围 "${body}" 非法`);
-        lo = Number(a); hi = Number(b);
-      } else {
-        if (!/^\d+$/.test(body)) throw new Error(`${label}："${body}" 不是合法值`);
-        lo = Number(body); hi = lo;
-      }
-      if (lo < min || hi > max || lo > hi) throw new Error(`${label}：值超出范围 ${min}-${max}`);
-    }
-    for (let v = lo; v <= hi; v += step) out.add(v);
-  }
-  return out;
-}
-
-/** 校验 5 段 cron；非法抛错。 */
-export function validateCron(expr) {
-  const seg = String(expr ?? '').trim().split(/\s+/);
-  if (seg.length !== 5) throw new Error('cron 表达式必须为 5 段（分 时 日 月 周）');
-  const labels = ['分钟', '小时', '日期', '月份', '星期'];
-  seg.forEach((s, i) => parseField(s, FIELD_BOUNDS[i][0], FIELD_BOUNDS[i][1], labels[i]));
-}
-
-/**
- * 标准 cron 语义匹配。parts：{minute,hour,day,month,dow}（均为时区下的本地值）。
- * 日期与星期同时被限制（都不是 *）时取「或」，其余取「与」（vixie cron 行为）。
- */
-export function cronMatches(expr, parts) {
-  const seg = String(expr).trim().split(/\s+/);
-  if (seg.length !== 5) return false;
-  let fields;
-  try {
-    fields = seg.map((s, i) => parseField(s, FIELD_BOUNDS[i][0], FIELD_BOUNDS[i][1], ''));
-  } catch { return false; }
-  const [minutes, hours, doms, months, dows] = fields;
-  if (fields[4].has(7)) { fields[4].delete(7); fields[4].add(0); }
-  if (!minutes.has(parts.minute) || !hours.has(parts.hour) || !months.has(parts.month)) return false;
-  const domMatch = doms.has(parts.day);
-  const dowMatch = dows.has(parts.dow);
-  const domRestricted = seg[2] !== '*';
-  const dowRestricted = seg[4] !== '*';
-  return (domRestricted && dowRestricted) ? (domMatch || dowMatch) : (domMatch && dowMatch);
-}
-
-const WEEKDAY_TO_NUM = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
-
-/** 取某时刻在指定时区下的 cron 时间部件。时区非法时回退 UTC。 */
-export function tzParts(date, timeZone) {
-  let tz = timeZone;
-  const fmt = () => new Intl.DateTimeFormat('en-US', {
-    timeZone: tz, hour12: false,
-    year: 'numeric', month: 'numeric', day: 'numeric',
-    hour: 'numeric', minute: 'numeric', weekday: 'short',
-  });
-  let out;
-  try {
-    out = fmt().formatToParts(date);
-  } catch {
-    tz = 'UTC';
-    out = fmt().formatToParts(date);
-  }
-  const map = {};
-  for (const p of out) if (p.type !== 'literal') map[p.type] = p.value;
-  const hour = Number(map.hour);
-  return {
-    year: Number(map.year),
-    month: Number(map.month),
-    day: Number(map.day),
-    hour: hour === 24 ? 0 : hour,
-    minute: Number(map.minute),
-    dow: WEEKDAY_TO_NUM[map.weekday] ?? 0,
-  };
-}
 
 // ---------------- 持久化 CRUD ----------------
 
@@ -170,6 +74,8 @@ export function createSchedule(body = {}) {
       chat_model_config: body.chat_model_config || null,
       stateful: !!body.stateful,
       permission_mode: String(body.permission_mode || 'dont_ask'),
+      // 定时简报（briefs.js）：有值时到点生成简报指令、只读运行、错过可补跑
+      brief: sanitizeBrief(body.brief),
       source: 'USER',
       source_session_id: '',
     },
@@ -180,7 +86,7 @@ export function createSchedule(body = {}) {
   return record;
 }
 
-const UPDATABLE = ['name', 'description', 'enabled', 'timezone', 'cron_expression', 'stateful', 'permission_mode', 'ended_at'];
+const UPDATABLE = ['name', 'description', 'enabled', 'timezone', 'cron_expression', 'stateful', 'permission_mode', 'ended_at', 'brief'];
 
 /** 更新任务（patch 为 data 层字段）。返回新记录；不存在返回 null。 */
 export function updateSchedule(id, patch = {}) {
@@ -189,7 +95,7 @@ export function updateSchedule(id, patch = {}) {
   if (idx < 0) return null;
   if (patch.cron_expression !== undefined) validateCron(patch.cron_expression);
   for (const key of UPDATABLE) {
-    if (patch[key] !== undefined) list[idx].data[key] = patch[key];
+    if (patch[key] !== undefined) list[idx].data[key] = key === 'brief' ? sanitizeBrief(patch[key]) : patch[key];
   }
   list[idx].updated_at = new Date().toISOString();
   saveSchedules(list);
@@ -244,10 +150,36 @@ let schedulePaused=()=>false;
 const deferredSchedules=new Map();
 export function setSchedulePauseProvider(fn){schedulePaused=typeof fn==='function'?fn:()=>false;}
 
+let lastEvaluation = null;
+
+/**
+ * 定时简报的补跑：启动后第一轮、或距上一轮超过 90 秒（电脑睡眠、Covey 没开）时，
+ * 找出 12 小时内错过且之后没有运行过的一次，补跑一次。普通自动化任务不补跑。
+ */
+function catchUps(schedules, now) {
+  const gap = lastEvaluation === null || now - lastEvaluation > 90_000;
+  lastEvaluation = now.getTime();
+  if (!gap) return [];
+  const out = [];
+  for (const sched of schedules) {
+    if (!sched.data?.enabled || !sched.data.brief) continue;
+    const lastRun = listRuns(sched.id)[0]?.at;
+    const since = [lastRun, sched.data.started_at, sched.created_at].filter(Boolean).sort().at(-1);
+    const slot = missedSlot(sched.data.cron_expression, sched.data.timezone || 'UTC', since, now);
+    if (slot) out.push({ key: `${sched.id}:catch-up:${slot.toISOString()}`, sched, slot });
+  }
+  return out;
+}
+
 /** 评估一轮：匹配到点的任务并触发（供定时器与测试调用）。 */
 export async function evaluateSchedules(now = new Date()) {
   const fired = [];
-  const current=listSchedules(),due=new Map();
+  const current=listSchedules(),due=new Map(),catchUpOf=new Map();
+  for (const { key, sched, slot } of catchUps(current, now)) {
+    if (firedKeys.has(key)) continue;
+    due.set(key, sched);
+    catchUpOf.set(key, slot);
+  }
   for(const [key,id] of deferredSchedules){const sched=current.find(item=>item.id===id&&item.data?.enabled);if(sched&&!firedKeys.has(key))due.set(key,sched);else deferredSchedules.delete(key);}
   for (const sched of current) {
     if (!sched.data?.enabled) continue;
@@ -264,7 +196,7 @@ export async function evaluateSchedules(now = new Date()) {
     firedKeys.add(key);
     let sessionId = null;
     try {
-      sessionId = fireHandler ? await fireHandler(sched) : null;
+      sessionId = fireHandler ? await fireHandler(sched, { catchUpFrom: catchUpOf.get(key) || null, now }) : null;
     } catch {
       // 触发失败不重试（分钟键已标记），避免失败风暴；历史里留 null 可审计
     }
@@ -292,3 +224,5 @@ export function startScheduler() {
 export function stopScheduler() {
   if (timer) { clearInterval(timer); timer = null; }
 }
+
+export { validateCron, cronMatches, tzParts };

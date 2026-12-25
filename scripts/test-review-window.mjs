@@ -5,8 +5,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import vm from 'node:vm';
 import { createWindowIpc } from '../packages/desktop/window-ipc.js';
+import { codexOwnerFor, createCodexAccountLink } from '../packages/desktop/codex-account.js';
 
 test('macOS 关闭并重开窗口不重复 IPC，不改变服务端口，不泄漏监听', async () => {
+  const service = () => new Proxy({}, { get: () => () => {} });
   const source = readFileSync(new URL('../packages/desktop/main.js', import.meta.url), 'utf8');
   const windowCode = source.slice(source.indexOf('async function createWindow()'), source.indexOf('\n/**\n * 把 Browser 工具'));
   const handlers = new Map(), ipcMain = new EventEmitter(), pages = [];
@@ -33,9 +35,12 @@ test('macOS 关闭并重开窗口不重复 IPC，不改变服务端口，不泄�
     localServer: null, windowCreation: null, readCachedDark: () => false, nativeTheme, BrowserWindow: Window,
     storageEdition: null, coveyService: { edition: null, origin: 'https://api.cogniticteam.com' },
     winBackgroundFor: () => '', __dirname: '/fixture', join, ipcMain, createWindowIpc,
+    codexAccount: null, localAccessToken: 'fixture', attachLocalAccess() {}, requestSigner: { enroll() {} }, signedFetch: next => next, createRequestSigner() {}, createCodexAccountLink, codexOwnerFor, setCodexOwner() {},
     dialog: {}, voiceStatus() {}, transcribeSamples() {}, optimizePrompt() {}, existsSync: () => false,
-    readFileSync: () => '', writeFileSync() {}, safeStorage: {},
+    readFileSync: () => '', writeFileSync() {}, safeStorage: { isEncryptionAvailable: () => false },
     clearBrowserDriver() {}, attachBrowserDriver() {}, win: null, serverUrl: '', notificationLanguage: '', reportedDark: false,
+    // Services created at module scope; the window code only forwards events to them.
+    taskNotifier: service(), quickAccess: service(), power: service(),
   });
   vm.runInContext(windowCode, context);
   for (let i = 0; i < 3; i++) {

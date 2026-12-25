@@ -63,14 +63,11 @@ Covey is for people who want one assistant for everyday questions and for real w
 | **Web** | Chat in the browser, nothing to install | A current browser |
 | **Command line** | The same engine in your terminal | Node.js, run from this repository |
 
-One account keeps your plan and allowance in step across devices. Chat sync between Desktop and iPhone is off until you turn it on. It is end-to-end encrypted and covers text only.
+One account keeps your plan and allowance in step across devices. Chats stay on the device they were started on.
 
 The Windows installer is not code-signed yet, and the command sandbox and computer control are not available on Windows. See the [Windows notes](https://cogniticteam.com/products/tora/#windows).
 
 ## Run from source
-
-> [!NOTE]
-> The source here is Covey Desktop 1.1.3. The released app is newer, so some of what you see above, such as the Covey and Corvo modes, is not in the source yet.
 
 You need Git and [Node.js 24](https://nodejs.org/).
 
@@ -126,7 +123,7 @@ The desktop app starts a small service on your own computer, reachable only at `
 | [`packages/core`](packages/core) | The agent engine: model protocols, tools, permissions, context, checkpoints. No npm dependencies |
 | [`packages/desktop`](packages/desktop) | The Electron app, with a React and Vite interface in `frontend` |
 | [`packages/cli`](packages/cli) | The command line |
-| [`packages/auth-worker`](packages/auth-worker) | The account service: sign-in, plans, sync, official models |
+| [`packages/auth-worker`](packages/auth-worker) | The account service: sign-in, plans, official models. The hosted service runs a newer version that is not included here |
 | [`ios`](ios) | The SwiftUI app |
 | [`scripts`](scripts) | Tests, checks and packaging |
 | [`docs`](docs) | Guides and design notes |

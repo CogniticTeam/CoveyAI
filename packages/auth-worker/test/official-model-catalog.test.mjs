@@ -11,7 +11,7 @@ function fixture(){
  for(const file of ['0003_subscriptions.sql','0004_quota_resets.sql','0017_app_store_subscriptions.sql','0019_subscription_promotions.sql','0008_model_access_trials.sql','0010_doubao_work.sql','0011_official_model_catalog.sql'])sqlite.exec(readFileSync(new URL('../migrations/'+file,import.meta.url),'utf8'));
  sqlite.prepare('INSERT INTO user_subscription VALUES(?,?,?,?,?,?,?)').run(1,'plus',Date.now()+86400000,500000000,1600000000,7000000000,Date.now());
  const db={prepare(sql){return{bind(...args){return{run(){return{meta:{changes:sqlite.prepare(sql).run(...args).changes}};},first(){return sqlite.prepare(sql).get(...args)||null;},all(){return{results:sqlite.prepare(sql).all(...args)};}};}};},async batch(statements){sqlite.exec('BEGIN');try{const results=statements.map(statement=>statement.run());sqlite.exec('COMMIT');return results;}catch(e){sqlite.exec('ROLLBACK');throw e;}}};
- const env={DB:db,DEEPSEEK_API_KEY:'existing-synthetic-key',MODEL_CATALOG_ENCRYPTION_KEY:randomBytes(32).toString('base64'),TURNSTILE_DEV_BYPASS:'1'},tasks=[],ctx={waitUntil(p){tasks.push(p);}};
+ const env={DB:db,DEEPSEEK_API_KEY:'existing-synthetic-key',MODEL_CATALOG_ENCRYPTION_KEY:randomBytes(32).toString('base64'),},tasks=[],ctx={waitUntil(p){tasks.push(p);}};
  return {sqlite,env,ctx,tasks};
 }
 const admin=(env,path,method,body)=>handleAdminModels(new Request('https://test/admin/'+path,{method,body:body?JSON.stringify(body):undefined}),env);

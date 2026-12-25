@@ -1,5 +1,5 @@
 import { format } from 'date-fns';
-import { ChevronDownIcon, CircleAlert, Loader2, PlusCircle } from 'lucide-react';
+import { Bot, ChevronDownIcon, CircleAlert, Loader2, Newspaper, PlusCircle } from 'lucide-react';
 import * as React from 'react';
 
 import type { ChatModelConfig, PermissionMode } from '@/api';
@@ -38,13 +38,17 @@ interface Props {
 	onCreated?: () => void;
 }
 
-type FreqType = 'once' | 'daily' | 'weekly' | 'monthly';
+type FreqType = 'once' | 'daily' | 'weekdays' | 'weekly' | 'monthly';
+type Kind = 'task' | 'brief';
 
 function getDefaultForm() {
 	const now = new Date();
 	const hh = String(now.getHours()).padStart(2, '0');
 	const mm = String(now.getMinutes()).padStart(2, '0');
 	return {
+		kind: 'task' as Kind,
+		topics: '',
+		briefLength: 'short' as 'short' | 'long',
 		name: '',
 		description: '',
 		freq: 'daily' as FreqType,
@@ -64,6 +68,8 @@ function buildCronExpr(freq: FreqType, time: string, date: Date | undefined): st
 	switch (freq) {
 		case 'daily':
 			return `${m} ${h} * * *`;
+		case 'weekdays':
+			return `${m} ${h} * * 1-5`;
 		case 'weekly': {
 			const weekday = date ? date.getDay() : 1;
 			return `${m} ${h} * * ${weekday}`;
@@ -138,8 +144,17 @@ export function CreateScheduleDialog({ open, onOpenChange, onCreated }: Props) {
 		value: ReturnType<typeof getDefaultForm>[K],
 	) => setForm((prev) => ({ ...prev, [key]: value }));
 
+	const brief = form.kind === 'brief';
+	const topics = form.topics.split(/[\n,，、;；]+/).map((topic) => topic.trim()).filter(Boolean);
 	const isValid =
-		form.name.trim() && !!form.date && !!form.time && !!form.agentId && !!form.chatModelConfig;
+		(brief ? topics.length > 0 : !!form.name.trim()) && !!form.date && !!form.time && !!form.agentId && !!form.chatModelConfig;
+
+	const switchKind = (kind: Kind) => setForm((prev) => ({
+		...prev,
+		kind,
+		// 简报默认每天早上 8 点；“仅一次”和“每月”对简报没有意义。
+		...(kind === 'brief' ? { freq: prev.freq === 'once' || prev.freq === 'monthly' ? 'daily' as FreqType : prev.freq, time: '08:00' } : {}),
+	}));
 
 	const handleSubmit = async () => {
 		setError('');
@@ -159,8 +174,9 @@ export function CreateScheduleDialog({ open, onOpenChange, onCreated }: Props) {
 			}
 
 			await create({
-				name: form.name.trim(),
-				description: form.description.trim(),
+				name: form.name.trim() || (brief ? t('schedule.brief.defaultName', { topics: topics.slice(0, 2).join('、') }) : ''),
+				description: brief ? '' : form.description.trim(),
+				...(brief ? { brief: { topics, range: form.freq === 'weekly' ? 'week' : 'day', length: form.briefLength } } : {}),
 				cron_expression: cronExpression,
 				timezone: form.timezone,
 				agent_id: form.agentId,
@@ -190,16 +206,50 @@ export function CreateScheduleDialog({ open, onOpenChange, onCreated }: Props) {
 
 				<div className="no-scrollbar -mx-4 max-h-[75vh] overflow-y-auto px-4">
 					<FieldGroup className="[&>[data-orientation=horizontal]>:last-child]:w-48">
+						<div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label={t('schedule.brief.kind')}>
+							{(['task', 'brief'] as const).map((kind) => (
+								<button
+									key={kind}
+									type="button"
+									role="radio"
+									aria-checked={form.kind === kind}
+									data-testid={`schedule-kind-${kind}`}
+									onClick={() => switchKind(kind)}
+									className={`rounded-lg border p-3 text-left transition-colors ${form.kind === kind ? 'border-primary bg-primary/5' : 'hover:bg-muted/50'}`}
+								>
+									<div className="flex items-center gap-1.5 text-sm font-medium">
+										{kind === 'brief' ? <Newspaper className="size-3.5" /> : <Bot className="size-3.5" />}
+										{t(`schedule.brief.kinds.${kind}`)}
+									</div>
+									<div className="mt-0.5 text-xs text-muted-foreground">{t(`schedule.brief.kindsDesc.${kind}`)}</div>
+								</button>
+							))}
+						</div>
+
+						{brief && (
+							<Field>
+								<FieldLabel>{t('schedule.brief.topics')}</FieldLabel>
+								<Textarea
+									value={form.topics}
+									onChange={(e) => set('topics', e.target.value)}
+									placeholder={t('schedule.brief.topicsPlaceholder')}
+									className="min-h-[88px]"
+									data-testid="schedule-brief-topics"
+								/>
+								<span className="text-xs text-muted-foreground">{t('schedule.brief.topicsHint')}</span>
+							</Field>
+						)}
+
 						<Field>
 							<FieldLabel>{t('common.name')}</FieldLabel>
 							<Input
 								value={form.name}
 								onChange={(e) => set('name', e.target.value)}
-								placeholder={t('schedule.createSchedule.namePlaceholder')}
+								placeholder={brief ? t('schedule.brief.namePlaceholder') : t('schedule.createSchedule.namePlaceholder')}
 							/>
 						</Field>
 
-						<Field>
+						{!brief && <Field>
 							<FieldLabel>{t('schedule.createSchedule.descriptionLabel')}</FieldLabel>
 							<Textarea
 								value={form.description}
@@ -207,7 +257,7 @@ export function CreateScheduleDialog({ open, onOpenChange, onCreated }: Props) {
 								placeholder={t('schedule.createSchedule.descriptionPlaceholder')}
 								className="min-h-[150px]"
 							/>
-						</Field>
+						</Field>}
 
 						<div className="flex gap-3">
 							<Field className="flex-1">
@@ -248,14 +298,15 @@ export function CreateScheduleDialog({ open, onOpenChange, onCreated }: Props) {
 									<SelectValue />
 								</SelectTrigger>
 								<SelectContent>
-									<SelectItem value="once">{t('schedule.freqOnce')}</SelectItem>
+									{!brief && <SelectItem value="once">{t('schedule.freqOnce')}</SelectItem>}
 									<SelectItem value="daily">{t('schedule.freqDaily')}</SelectItem>
+									<SelectItem value="weekdays">{t('schedule.brief.weekdays')}</SelectItem>
 									<SelectItem value="weekly">
 										{t('schedule.freqWeekly')}
 									</SelectItem>
-									<SelectItem value="monthly">
+									{!brief && <SelectItem value="monthly">
 										{t('schedule.freqMonthly')}
-									</SelectItem>
+									</SelectItem>}
 								</SelectContent>
 							</Select>
 						</Field>
@@ -283,6 +334,23 @@ export function CreateScheduleDialog({ open, onOpenChange, onCreated }: Props) {
 							/>
 						</Field>
 
+						{brief ? (
+							<>
+								<Field orientation={'horizontal'}>
+									<FieldLabel>{t('schedule.brief.length')}</FieldLabel>
+									<Select value={form.briefLength} onValueChange={(v) => set('briefLength', v === 'long' ? 'long' : 'short')}>
+										<SelectTrigger><SelectValue /></SelectTrigger>
+										<SelectContent>
+											<SelectItem value="short">{t('schedule.brief.short')}</SelectItem>
+											<SelectItem value="long">{t('schedule.brief.long')}</SelectItem>
+										</SelectContent>
+									</Select>
+								</Field>
+								<p className="rounded-lg bg-muted/50 p-3 text-xs leading-5 text-muted-foreground" data-testid="schedule-brief-note">
+									{t('schedule.brief.note')}
+								</p>
+							</>
+						) : <>
 						<Field orientation={'horizontal'}>
 							<FieldLabel>{t('schedule.permissionMode')}</FieldLabel>
 							<PermissionModeSelect
@@ -306,6 +374,7 @@ export function CreateScheduleDialog({ open, onOpenChange, onCreated }: Props) {
 								/>
 							</div>
 						</Field>
+						</>}
 
 						{error && <p className="text-sm text-destructive">{error}</p>}
 					</FieldGroup>

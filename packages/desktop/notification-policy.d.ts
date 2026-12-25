@@ -1,0 +1,12 @@
+export type NotificationKind = 'completed' | 'failed' | 'needs_action';
+export type QuietHours = { enabled: boolean; start: string; end: string; allowNeedsAction: boolean };
+export type NotificationKinds = Record<NotificationKind, boolean>;
+export const NOTIFICATION_KINDS: NotificationKind[];
+export const DEFAULT_QUIET_HOURS: Readonly<QuietHours>;
+export const DEFAULT_NOTIFICATION_KINDS: Readonly<NotificationKinds>;
+export function parseClock(value: unknown): number | null;
+export function sanitizeQuietHours(raw: unknown): QuietHours;
+export function sanitizeNotificationKinds(raw: unknown): NotificationKinds;
+export function isQuietTime(date: Date, quietHours: unknown): boolean;
+export function passesQuietHours(event: string, quietHours: unknown, date?: Date): boolean;
+export function shouldShowTaskNotification(kind: string, prefs: { kinds?: unknown; quietHours?: unknown } | null | undefined, date?: Date): boolean;

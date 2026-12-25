@@ -13,6 +13,7 @@ import { redact, resolveInRoots, cachedRoots } from '../security.js';
 import { loadEditableText, rememberText, savedSyntaxDiagnostic, textWriteFailure, writeTextAtomically } from './text-write.js';
 import { readTextPage, rememberDisplayedPage } from './text-read.js';
 import { acquireShell, installShellExitHook, runOnce, releaseShell } from './shell.js';
+import { toolFailure } from './registry.js';
 import { sandboxOptionsForContext } from './shell-sandbox.js';
 import { gitIsWrite } from './git.js';
 import { gitTools } from './git.js';
@@ -68,7 +69,7 @@ export function toolCategory(name, args = {}) {
   switch (canonicalToolName(name)) {
     case 'Read': case 'Glob': case 'Grep': case 'WebFetch': case 'WebSearch': case 'RepoMap':
     case 'Lsp': case 'Search': case 'WebPreview':
-    case 'ToolSearch': case 'ToolOutput':
+    case 'ToolSearch': case 'ToolOutput': case 'Skill':
       return 'read';
     case 'Write': case 'Edit':
       return 'write';
@@ -80,7 +81,7 @@ export function toolCategory(name, args = {}) {
       return browserIsWrite(String(args.action ?? '')) ? 'write' : 'read';
     case 'Computer':
       // 看屏幕算读；点/输/拖/滚/按键/动窗口都算写（见 computerIsWrite）
-      return computerIsWrite(String(args.action ?? '')) ? 'write' : 'read';
+      return computerIsWrite(String(args.action ?? ''), args) ? 'write' : 'read';
     case 'Checkpoint':
       return args.action === 'restore' ? 'write' : 'read';
     case 'TaskCreate': case 'TaskUpdate':
@@ -266,10 +267,16 @@ export const bashTool = {
   async execute({ command, timeout = 120000, reset = false }, ctx) {
     if (!ctx?.cwd) return '工具不可用：未选择工作目录。';
     const limit = ctx.toolOutputLimit ?? 6000;
-    if (reset) releaseShell(ctx.cwd, ctx.shellOwner);
+    const root = ctx.sandboxRoots?.[0] ?? ctx.cwd;
+    if (reset) {
+      releaseShell(ctx.cwd, ctx.shellOwner);
+      // Starting over means back in the project, not wherever the old shell had wandered.
+      if (ctx.cwd !== root) { ctx.onCwdChange?.(root); ctx.cwd = root; }
+    }
     const sandbox = sandboxOptionsForContext(ctx);
 
-    const persistent = ctx.persistentShell !== false;
+    // An approved look at a credential runs on its own, so the permission ends with the command.
+    const persistent = ctx.persistentShell !== false && !(sandbox.enabled && sandbox.credentialAccess);
     let res;
     if (persistent) {
       const sh = acquireShell(ctx.cwd, sandbox, ctx.shellOwner);
@@ -289,13 +296,20 @@ export const bashTool = {
     }
 
     // cd 会改变后续所有工具的工作目录（这是持久 shell 的核心价值）
+    const moved = res.cwd && res.cwd !== ctx.cwd;
     if (res.cwd && ctx.onCwdChange) ctx.onCwdChange(res.cwd);
 
     const note = res.truncated ? '[输出超过捕获上限，仅保留开头和结尾]\n' : '';
     let out = `exit_code: ${res.exitCode}\n${note}${res.output ?? ''}`;
     if (res.aborted) out = `命令已被用户中止。\n` + out;
-    if (res.timedOut) out = `命令超时（${timeout}ms）已终止。\n` + out;
+    if (res.timedOut) out = `命令超时（${timeout}ms）已终止。命令可能已部分执行，重试前先核对状态。\n` + out;
     if (res.executionUnknown) out = '命令执行结果未知。请核对实际状态后再试。\n' + out;
+    // File tools keep resolving relative paths from the project root, whatever the shell does.
+    const away = res.cwd && res.cwd !== root;
+    const outside = away && !(res.cwd + '/').startsWith(root + '/');
+    if (outside) out += `\n[终端现在位于 ${res.cwd}，不在项目目录里。项目目录是 ${root}]`;
+    else if (away && (moved || /no such file or directory/i.test(res.output ?? ''))) out += `\n[终端${moved ? '已进入' : '现在位于'} ${rel(ctx, res.cwd)}；Read、Write、Edit 的相对路径仍从项目根目录算起]`;
+    if (sandbox.enabled && /operation not permitted/i.test(res.output ?? '')) out += '\n[沙箱只允许写入工作目录和 $TMPDIR，临时文件请放在 $TMPDIR 下；登录凭证和私钥不可读，确实需要时请在命令里直接写出路径，让用户确认]';
     const safeOutput = redact(out);
     return ctx.archiveToolOutput ? safeOutput : truncate(safeOutput, limit);
   }
@@ -360,22 +374,22 @@ export const readTool = {
     },
     required: ['path']
   },
-  async execute({ path, offset = 1, limit = 300 }, ctx) {
+  async execute({ path, offset = 1, limit = 300 }, ctx, options) {
     const r = safePath(path, ctx);
-    if (!r.ok) return r.reason;
+    if (!r.ok) return toolFailure(options, 'outside-workspace', r.reason);
     const abs = r.path;
     let st;
     try { st = statSync(abs); } catch (e) {
       if (e.code === 'ENOENT') rememberText(ctx.fileRevisions, abs, null);
-      return `读取失败: ${e.message}`;
+      return toolFailure(options, e.code === 'ENOENT' ? 'not-found' : 'read-failed', `读取失败: ${e.message}${e.code === 'ENOENT' ? '。可用 Glob 按文件名查找。' : ''}`);
     }
     if (st.isDirectory()) {
       let entries;
-      try { entries = readdirSync(abs); } catch (e) { return `读取失败: ${e.message}`; }
+      try { entries = readdirSync(abs); } catch (e) { return toolFailure(options, 'read-failed', `读取失败: ${e.message}`); }
       const shown = entries.length > 300 ? '，显示前 300 项' : '';
       return `这是一个目录，共 ${entries.length} 项${shown}：\n${entries.slice(0, 300).join('\n')}`;
     }
-    if (!st.isFile()) return '读取失败: 只支持普通文件或目录。';
+    if (!st.isFile()) return toolFailure(options, 'read-failed', '读取失败: 只支持普通文件或目录。');
 
     // ---- 图片：给模型真正的视觉输入 ----
     const mime = IMAGE_MIME[extOf(abs)];
@@ -399,7 +413,7 @@ export const readTool = {
     } catch (e) {
       if (ctx.signal?.aborted) throw e;
       if (e.code === 'FILE_CHANGED') return { ok: false, text: e.message, meta: { failure: { kind: 'file-changed', retryable: true } } };
-      return `读取失败: ${e.message}`;
+      return toolFailure(options, 'read-failed', `读取失败: ${e.message}`);
     }
     if (!page) {
       return `${rel(ctx, abs)} 是二进制文件（${(st.size / 1024).toFixed(1)}KB），无法按文本读取。`;
@@ -651,9 +665,9 @@ export const globTool = {
     },
     required: ['pattern']
   },
-  async execute({ pattern, path = '.' }, ctx) {
+  async execute({ pattern, path = '.' }, ctx, options) {
     const r = safePath(path, ctx);
-    if (!r.ok) return r.reason;
+    if (!r.ok) return toolFailure(options, 'outside-workspace', r.reason);
     const root = r.path;
     const re = globToRegex(pattern.startsWith('/') ? pattern.slice(1) : pattern);
     const results = [];
@@ -675,7 +689,8 @@ export const globTool = {
       }
     };
     let rootIsFile = false;
-    try { rootIsFile = statSync(root).isFile(); } catch { /* ignore */ }
+    try { rootIsFile = statSync(root).isFile(); }
+    catch (e) { return toolFailure(options, 'not-found', `搜索失败: ${e.message}`); }
     if (rootIsFile) {
       results.push({ p: root, m: statSync(root).mtimeMs });
     } else {
@@ -708,9 +723,9 @@ export const grepTool = {
     },
     required: ['pattern']
   },
-  async execute({ pattern, path = '.', glob, ignore_case = false }, ctx) {
+  async execute({ pattern, path = '.', glob, ignore_case = false }, ctx, options) {
     const r = safePath(path, ctx);
-    if (!r.ok) return r.reason;
+    if (!r.ok) return toolFailure(options, 'outside-workspace', r.reason);
     const root = r.path;
     const re = buildRegex(pattern, ignore_case);
     const gRe = glob ? globToRegex(glob) : null;
@@ -754,7 +769,7 @@ export const grepTool = {
         scan(root, readFileSync(root, 'utf8'));
       } else walk(root, 0);
     } catch (e) {
-      return `搜索失败: ${e.message}`;
+      return toolFailure(options, e.code === 'ENOENT' ? 'not-found' : 'read-failed', `搜索失败: ${e.message}`);
     }
     if (!results.length) return `无匹配: ${pattern}`;
     return redact(results.join('\n') + (results.length >= MAX ? `\n…结果已达 ${MAX} 条上限` : ''));

@@ -1,178 +1,150 @@
 import SwiftUI
 import UIKit
 
+/// The root list holds only what people come here for. Everything else sits one level down, grouped by purpose.
 struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
     @State private var isClearingHistory = false
 
     var body: some View {
         SettingsPage(maxContentWidth: 900) {
-            NavigationLink { SubscriptionQuotaView() } label: {
-                SettingsRow(icon: "creditcard", title: L10n.text("订阅与额度"))
-            }
-            .padding(.horizontal, 4)
-            .background(CoveyColor.settingsPlanSurface, in: RoundedRectangle(cornerRadius: 24))
-            .accessibilityIdentifier("settings-subscription-quota")
-
             SettingsGroup(outlined: true) {
                 NavigationLink {
                     AccountSettingsView(isClearingHistory: $isClearingHistory)
                 } label: {
-                    SettingsRow(icon: "person.crop.circle", title: L10n.text("账号管理"),
-                                value: model.account?.displayName ?? L10n.text("未登录"), avatar: model.account)
+                    SettingsAccountRow(account: model.account)
                 }
                 .accessibilityIdentifier("settings-account")
-                if model.canUseAccount {
+                SettingsDivider()
+                NavigationLink { SubscriptionQuotaView() } label: {
+                    SettingsRow(icon: "creditcard", title: L10n.text("订阅与额度"))
+                }
+                .accessibilityIdentifier("settings-subscription-quota")
+                // Messages live in the account page and surface here only while something is unread.
+                if model.canUseAccount, model.unreadMessages > 0 {
                     SettingsDivider()
-                    NavigationLink {
-                        AccountDevicesView()
-                    } label: {
-                        SettingsRow(icon: "iphone.and.arrow.forward", title: L10n.text("设备管理"))
-                    }
-                    .accessibilityIdentifier("settings-devices")
+                    SettingsInboxRow()
                 }
             }
 
-            SettingsGroup(L10n.text("对话与语音"), outlined: true) {
-                if !model.isSpecialEdition {
-                    SettingsPickerRow(icon: "cpu", title: L10n.text("选择模型"), selection: chatModelSelection,
-                                      selectionDescription: model.composerModelOptions.first { $0.id == model.composerModelSelectionID }?.name) {
-                        if model.composerModelSelectionID == nil { Text(L10n.text("未选择")).tag("") }
-                        ForEach(model.composerModelOptions) { option in Text(option.name).tag(option.id) }
-                    }
-                    .disabled(mutationsUnavailable || !model.canUseAccount || model.isVoiceBusy)
-                    .accessibilityIdentifier("settings-chat-model")
-                    SettingsDivider()
-                    NavigationLink {
-                        CustomModelsSettingsView(isClearingHistory: $isClearingHistory)
-                    } label: {
-                        SettingsRow(icon: "slider.horizontal.3", title: L10n.text("模型管理"))
-                    }
-                    .disabled(!model.canUseAccount || model.isStopping || model.isBootstrapping || model.isSigningOut || isClearingHistory)
-                    SettingsDivider()
-                }
-                NavigationLink { MobileAgentsView() } label: {
-                    SettingsRow(icon: "person.crop.square", title: L10n.text("智能体"))
-                }
-                .accessibilityIdentifier("settings-agents")
-                .disabled(!model.canUseAccount)
-                SettingsDivider()
+            SettingsGroup(outlined: true) {
                 NavigationLink { MemorySettingsView() } label: {
                     SettingsRow(icon: "brain.head.profile", title: L10n.text("记忆与偏好"))
                 }
                 .accessibilityIdentifier("settings-memory")
                 SettingsDivider()
                 NavigationLink { VoiceSettingsView() } label: {
-                    SettingsRow(icon: "waveform", title: L10n.text("语音设置"))
+                    SettingsRow(icon: "waveform", title: L10n.text("语音"))
                 }
+                .accessibilityIdentifier("settings-voice")
             }
 
-            SettingsGroup(L10n.text("通用"), outlined: true) {
+            SettingsGroup(outlined: true) {
                 SettingsPickerRow(icon: "circle.lefthalf.filled", title: L10n.text("外观"), selection: $model.appearance,
                                   selectionDescription: model.appearance.title) {
                     ForEach(AppAppearance.allCases, id: \.self) { appearance in Text(appearance.title).tag(appearance) }
                 }
                 SettingsDivider()
-                Button {
-                    CoveyHaptics.tap()
-                    guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
-                    UIApplication.shared.open(url)
-                } label: {
-                    SettingsRow(icon: "globe", title: L10n.text("语言"), value: model.language.nativeName)
+                NavigationLink { GeneralSettingsView() } label: {
+                    SettingsRow(icon: "gearshape", title: L10n.text("通用"))
                 }
-                .accessibilityIdentifier("app-language-settings")
+                .accessibilityIdentifier("settings-general")
                 SettingsDivider()
-                NavigationLink { NotificationSettingsView() } label: {
-                    SettingsRow(icon: "bell.badge", title: L10n.text("通知"))
-                }
-                .accessibilityIdentifier("settings-notifications")
-                SettingsDivider()
-                NavigationLink { SystemIntegrationSettingsView() } label: {
-                    SettingsRow(icon: "capsule.portrait", title: L10n.text("灵动岛与系统搜索"))
-                }
-                .accessibilityIdentifier("settings-system-integration")
-            }
-
-            SettingsGroup(L10n.text("数据与隐私"), outlined: true) {
                 NavigationLink {
                     DataSettingsView(isClearingHistory: $isClearingHistory)
                 } label: {
-                    SettingsRow(icon: "externaldrive", title: L10n.text("数据管理"))
+                    SettingsRow(icon: "hand.raised", title: L10n.text("数据与隐私"))
                 }
                 .accessibilityIdentifier("settings-data-management")
                 SettingsDivider()
-                Button {
-                    CoveyHaptics.tap()
-                    model.reviewAIDataSharingInSettings()
-                } label: {
-                    SettingsRow(icon: "hand.raised", title: L10n.text("第三方 AI 数据授权"),
-                                value: model.canUseAccount ? model.aiDataSharingStatus : nil)
+                NavigationLink { AboutSettingsView() } label: {
+                    SettingsRow(icon: "info.circle", title: L10n.text("关于"))
                 }
-                .accessibilityIdentifier("settings-ai-data-sharing")
-                .disabled(!model.canUseAccount)
-            }
-
-            if model.account != nil {
-                SettingsGroup(outlined: true) { SettingsSignOutRow(isUnavailable: mutationsUnavailable) }
+                .accessibilityIdentifier("settings-about")
             }
         }
         .navigationTitle(L10n.text("设置"))
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Link(destination: SettingsLinks.feedback) {
-                        Label(L10n.text("前往 GitHub Issues"), systemImage: "questionmark.circle")
-                    }
-                    Link(destination: SettingsLinks.terms) {
-                        Label(L10n.text("服务协议"), systemImage: "doc.text")
-                    }
-                    Link(destination: SettingsLinks.privacy) {
-                        Label(L10n.text("隐私政策"), systemImage: "lock.shield")
-                    }
-                    Divider()
-                    Button {
-                        UIPasteboard.general.string = "Covey \(appVersion)"
-                        CoveyHaptics.tap()
-                    } label: {
-                        Label("Covey \(appVersion)", systemImage: "doc.on.doc")
-                    }
-                    .accessibilityHint(L10n.text("复制"))
-                } label: {
-                    Label(L10n.text("关于"), systemImage: "info.circle").labelStyle(.iconOnly)
-                }
-                .accessibilityIdentifier("settings-information")
-            }
-        }
         .interactiveDismissDisabled(isClearingHistory || model.isSigningOut)
-        .navigationDestination(isPresented: showsSharingDisclosure) {
-            if let disclosure = model.aiDataDisclosure, disclosure.presentation == .settings {
-                AIDataSharingView(disclosure: disclosure)
-            }
-        }
         .onChange(of: model.appearance) { _, _ in CoveyHaptics.selection() }
     }
+}
 
-    private var showsSharingDisclosure: Binding<Bool> {
-        Binding(get: {
-            model.aiDataDisclosure?.presentation == .settings
-        }, set: { isPresented in
-            if !isPresented, let disclosure = model.aiDataDisclosure, disclosure.presentation == .settings {
-                model.dismissAIDataDisclosure(disclosure.id)
+private struct SettingsAccountRow: View {
+    var account: AccountProfile?
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if let account {
+                AccountAvatar(profile: account, size: 44)
+            } else {
+                Image(systemName: "person.crop.circle").font(.system(size: 36)).frame(width: 44, height: 44)
+                    .foregroundStyle(CoveyColor.settingsSecondary).accessibilityHidden(true)
             }
-        })
+            VStack(alignment: .leading, spacing: 2) {
+                Text(account?.displayName ?? L10n.text("登录 Covey")).font(.body.weight(.semibold))
+                if let account, !account.email.isEmpty {
+                    Text(account.email).font(.subheadline).foregroundStyle(CoveyColor.settingsSecondary)
+                        .lineLimit(1).truncationMode(.middle)
+                }
+            }
+            Spacer(minLength: 8)
+            Image(systemName: "chevron.forward")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(CoveyColor.settingsSecondary)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct SettingsInboxRow: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        NavigationLink { InboxView() } label: {
+            SettingsRow(icon: model.unreadMessages > 0 ? "envelope.badge" : "envelope", title: L10n.text("消息"),
+                        value: model.unreadMessages > 0 ? L10n.text("\(model.unreadMessages) 条未读") : nil)
+        }
+        .accessibilityIdentifier("settings-inbox")
+    }
+}
+
+private struct AboutSettingsView: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        SettingsPage {
+            SettingsGroup {
+                Button {
+                    UIPasteboard.general.string = "Covey \(appVersion)"
+                    CoveyHaptics.tap()
+                    model.banner = L10n.text("已复制")
+                } label: {
+                    SettingsRow(icon: "info.circle", title: "Covey", value: appVersion, showsChevron: false)
+                }
+                .accessibilityHint(L10n.text("复制"))
+                .accessibilityIdentifier("settings-version")
+            }
+            SettingsGroup {
+                link("questionmark.circle", L10n.text("帮助与反馈"), SettingsLinks.feedback)
+                SettingsDivider()
+                link("doc.text", L10n.text("服务协议"), SettingsLinks.terms)
+                SettingsDivider()
+                link("lock.shield", L10n.text("隐私政策"), SettingsLinks.privacy)
+            }
+        }
+        .navigationTitle(L10n.text("关于"))
+        .navigationBarTitleDisplayMode(.inline)
     }
 
-    private var chatModelSelection: Binding<String> {
-        Binding(get: { model.composerModelSelectionID ?? "" }, set: { id in
-            guard id != model.composerModelSelectionID,
-                  let option = model.composerModelOptions.first(where: { $0.id == id }) else { return }
-            Task { await model.chooseModel(option) }
-        })
-    }
-
-    private var mutationsUnavailable: Bool {
-        model.isGenerating || model.isStopping || model.isBootstrapping || model.isSigningOut || isClearingHistory
+    private func link(_ icon: String, _ title: String, _ url: URL) -> some View {
+        Link(destination: url) { SettingsRow(icon: icon, title: title) }
+            .simultaneousGesture(TapGesture().onEnded { CoveyHaptics.tap() })
     }
 
     private var appVersion: String {
@@ -183,36 +155,22 @@ struct SettingsView: View {
     }
 }
 
+/// A menu that opens from the whole row, so the value never has to fit a fixed-height control at large text sizes.
 struct SettingsPickerRow<Selection: Hashable, Choices: View>: View {
     let icon: String
     let title: String
     @Binding var selection: Selection
-    let accessibilityName: String?
-    let selectionDescription: String?
-    private let choices: Choices
-
-    init(icon: String, title: String, selection: Binding<Selection>, accessibilityName: String? = nil, selectionDescription: String? = nil, @ViewBuilder choices: () -> Choices) {
-        self.icon = icon
-        self.title = title
-        self._selection = selection
-        self.accessibilityName = accessibilityName
-        self.selectionDescription = selectionDescription
-        self.choices = choices()
-    }
+    let selectionDescription: String
+    @ViewBuilder var choices: () -> Choices
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 20))
-                .frame(width: 24, height: 24)
-                .accessibilityHidden(true)
-            Text(title).font(.body)
-            Spacer(minLength: 12)
-            SettingsMenuPicker(selection: $selection, accessibilityName: accessibilityName ?? title, selectionDescription: selectionDescription) { choices }
+        Menu {
+            Picker(title, selection: $selection) { choices() }.pickerStyle(.inline)
+        } label: {
+            SettingsRow(icon: icon, title: title, value: selectionDescription, accessory: "chevron.up.chevron.down")
         }
-        .padding(.horizontal, 16)
-        .frame(maxWidth: .infinity, minHeight: 54)
-        .accessibilityElement(children: .contain)
+        .accessibilityLabel(title)
+        .accessibilityValue(selectionDescription)
         .accessibilityIdentifier("settings-picker-row-" + title)
     }
 }
@@ -244,100 +202,88 @@ private struct AccountSettingsView: View {
     @EnvironmentObject private var model: AppModel
     @Binding var isClearingHistory: Bool
     @State private var refreshTask: Task<Void, Never>?
-    @State private var showsPolls = false
     @StateObject private var appleAuthorization = AppleAccountAuthorization()
 
     var body: some View {
         SettingsPage {
             if let account = model.account {
-                SettingsGroup(L10n.text("个人资料")) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(account.displayName)
-                            .font(.body.weight(.medium))
-                        Text(account.email.isEmpty ? L10n.text("未绑定邮箱") : account.email)
-                            .font(.subheadline)
-                            .foregroundStyle(CoveyColor.stone)
-                            .textSelection(.enabled)
+                SettingsGroup {
+                    HStack(spacing: 12) {
+                        AccountAvatar(profile: account, size: 44)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(account.displayName).font(.body.weight(.semibold))
+                            Text(account.email.isEmpty ? L10n.text("未绑定邮箱") : account.email)
+                                .font(.subheadline)
+                                .foregroundStyle(CoveyColor.settingsSecondary)
+                                .textSelection(.enabled)
+                        }
                     }
-                    .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
-                    .padding(18)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
                 }
 
-                SettingsGroup("Apple") {
-                    SettingsRow(icon: "apple.logo", title: "Apple", value: model.appleAccountLink?.linked == true ? L10n.text("已连接") : L10n.text("未连接"), showsChevron: false)
-                    if model.appleAccountLink?.linked != true {
+                if model.canUseAccount {
+                    SettingsGroup {
+                        NavigationLink { AccountDevicesView() } label: {
+                            SettingsRow(icon: "iphone.and.arrow.forward", title: L10n.text("设备管理"))
+                        }
+                        .accessibilityIdentifier("settings-devices")
+                        SettingsDivider()
+                        SettingsInboxRow()
+                    }
+                }
+
+                // The account refreshes by itself whenever Covey comes to the front; only a session that could not be verified needs a hand.
+                if account.banned != true && !model.sessionVerified {
+                    SettingsGroup {
+                        Button {
+                            CoveyHaptics.tap()
+                            let owner = model.owner
+                            refreshTask?.cancel()
+                            refreshTask = Task { @MainActor in
+                                guard !Task.isCancelled, owner == model.owner else { return }
+                                await model.refreshAccount(reportConnectionFailure: true)
+                            }
+                        } label: {
+                            SettingsRow(icon: "arrow.clockwise", title: L10n.text("刷新账号连接"),
+                                        showsChevron: false, isLoading: model.isRefreshingModels)
+                        }
+                        .disabled(mutationsUnavailable || model.isRefreshingModels)
+                        SettingsDivider()
+                        Button { CoveyHaptics.tap(); model.sheet = .login } label: {
+                            SettingsRow(icon: "person.crop.circle.badge.checkmark", title: L10n.text("重新登录"))
+                        }
+                        .disabled(mutationsUnavailable || model.isRefreshingModels)
+                    }
+                }
+
+                SettingsGroup(footer: model.isGenerating ? L10n.text("请先停止当前回答，再更改账号设置。") : nil) {
+                    if model.appleAccountLink?.linked == true {
+                        SettingsRow(icon: "apple.logo", title: "Apple", value: L10n.text("已连接"), showsChevron: false)
+                    } else {
                         AppleAccountButton(authorization: appleAuthorization, model: model, linking: true,
                                            enabled: !mutationsUnavailable)
-                            .frame(height: 48).padding(14)
+                            .frame(height: 48).padding(16)
                     }
                 }
                 .task { await model.refreshAppleAccountLink() }
 
-                SettingsGroup(L10n.text("账号连接"), footer: model.isGenerating ? L10n.text("请先停止当前回答，再更改账号设置。") : nil) {
-                    if account.banned != true && !model.sessionVerified && !model.isRefreshingModels {
-                        Button { CoveyHaptics.tap(); model.sheet = .login } label: {
-                            SettingsRow(icon: "person.crop.circle.badge.checkmark", title: L10n.text("重新登录"))
-                        }
-                        .disabled(mutationsUnavailable)
-                        SettingsDivider()
-                    }
-                    Button {
-                        CoveyHaptics.tap()
-                        let owner = model.owner
-                        refreshTask?.cancel()
-                        refreshTask = Task { @MainActor in
-                            guard !Task.isCancelled, owner == model.owner else { return }
-                            await model.refreshAccount(reportConnectionFailure: true)
-                        }
-                    } label: {
-                        SettingsRow(icon: "arrow.clockwise", title: model.isRefreshingModels ? L10n.text("正在刷新…") : L10n.text("刷新账号与官方模型"),
-                                    showsChevron: false, isLoading: model.isRefreshingModels)
-                    }
-                    .disabled(mutationsUnavailable || model.isRefreshingModels)
-                    if model.needsVerification {
-                        SettingsDivider()
-                        Button { CoveyHaptics.tap(); model.sheet = .verification } label: {
-                            SettingsRow(icon: "checkmark.shield", title: L10n.text("完成账号验证"))
-                        }
-                        .disabled(mutationsUnavailable)
-                    }
-                }
-
-                if showsPolls {
-                    SettingsGroup {
-                        NavigationLink { AccountPollsView() } label: {
-                            SettingsRow(icon: "checklist", title: L10n.text("投票"))
-                        }
-                    }
-                }
-
                 SettingsGroup {
                     SettingsSignOutRow(isUnavailable: mutationsUnavailable)
+                    SettingsDivider()
+                    NavigationLink { DeleteAccountView() } label: {
+                        SettingsRow(icon: "person.crop.circle.badge.xmark", title: L10n.text("注销账号"), isDestructive: true)
+                    }
+                    .accessibilityIdentifier("settings-delete-account")
                 }
             } else {
-                SettingsGroup(L10n.text("账户")) {
-                    SettingsNotice(L10n.text("请先登录 Covey 并确认账号连接，再使用官方、自定义或 ChatGPT 账户模型。"))
-                    SettingsDivider()
+                SettingsGroup {
                     Button { CoveyHaptics.tap(); model.sheet = .login } label: {
                         SettingsRow(icon: "person.crop.circle", title: L10n.text("登录 Covey"))
                     }
                     .disabled(mutationsUnavailable)
                 }
-            }
-        }
-            .safeAreaInset(edge: .bottom) {
-                NavigationLink { DeleteAccountView() } label: {
-                    Text(L10n.text("注销账号")).font(.footnote).foregroundStyle(.red).frame(minHeight: 44)
-                }
-                .frame(maxWidth: .infinity).background(CoveyColor.paper)
-            }
-        .task(id: model.owner + String(model.canUseAccount)) {
-            showsPolls = false
-            guard model.canUseAccount else { return }
-            let owner = model.owner
-            let config = try? await model.accountDataService().pollConfig()
-            if !Task.isCancelled, owner == model.owner {
-                showsPolls = config?.enabled == true && config?.entryVisible == true
             }
         }
         .navigationTitle(L10n.text("账号管理"))
@@ -362,9 +308,39 @@ private struct DataSettingsView: View {
     var body: some View {
         SettingsPage {
             SettingsGroup {
+                NavigationLink { ShareLinksView() } label: {
+                    SettingsRow(icon: "link", title: L10n.text("分享的链接"))
+                }
+                .accessibilityIdentifier("settings-share-links")
+                .disabled(!model.canUseAccount)
+                SettingsDivider()
                 NavigationLink { ConversationTransferView() } label: { SettingsRow(icon: "square.and.arrow.up", title: L10n.text("导入与导出")) }
+                    .accessibilityIdentifier("settings-transfer")
             }
-            SettingsGroup(L10n.text("本机聊天记录")) {
+            SettingsGroup {
+                Button {
+                    CoveyHaptics.tap()
+                    model.reviewAIDataSharingInSettings()
+                } label: {
+                    SettingsRow(icon: "hand.raised", title: L10n.text("第三方 AI 数据授权"),
+                                value: model.canUseAccount ? model.aiDataSharingStatus : nil)
+                }
+                .accessibilityIdentifier("settings-ai-data-sharing")
+                .disabled(!model.canUseAccount)
+                if let watermark = model.imageWatermark {
+                    SettingsDivider()
+                    NavigationLink { ImageWatermarkView() } label: {
+                        SettingsRow(icon: "checkmark.seal", title: L10n.text("AI 生成水印管理"), value: watermark.visible ? L10n.text("带水印") : L10n.text("无水印"))
+                    }
+                    .accessibilityIdentifier("settings-image-watermark")
+                }
+                if model.canUseAccount, model.hasManageableChatGPTAccount || model.customModels.contains(where: { !$0.option.isGPTModel }) {
+                    SettingsDivider()
+                    NavigationLink { ConnectedModelsView() } label: { SettingsRow(icon: "key", title: L10n.text("已连接的模型")) }
+                        .accessibilityIdentifier("settings-connected-models")
+                }
+            }
+            SettingsGroup {
                 if model.storageError != nil {
                     Button {
                         CoveyHaptics.tap()
@@ -391,8 +367,13 @@ private struct DataSettingsView: View {
                 .disabled(isClearingHistory || model.isSigningOut || model.isBootstrapping)
             }
         }
-        .navigationTitle(L10n.text("数据管理"))
+        .navigationTitle(L10n.text("数据与隐私"))
         .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(isPresented: showsSharingDisclosure) {
+            if let disclosure = model.aiDataDisclosure, disclosure.presentation == .settings {
+                AIDataSharingView(disclosure: disclosure)
+            }
+        }
         .interactiveDismissDisabled(isClearingHistory || model.isSigningOut)
         .preference(key: CoveyPanelBusyKey.self, value: isClearingHistory)
         .onChange(of: model.owner) { _, _ in
@@ -412,222 +393,82 @@ private struct DataSettingsView: View {
             }
             Button(L10n.text("取消"), role: .cancel) { CoveyHaptics.tap() }
         } message: {
-            Text(L10n.text("将永久清除当前身份在此服务下的本机聊天记录，无法撤销。\(model.isGenerating ? L10n.text("正在生成的回答也会停止。") : "")"))
+            Text(L10n.text("此设备上当前账号的聊天记录将永久清除，无法撤销。\(model.isGenerating ? L10n.text("正在生成的回答也会停止。") : "")"))
         }
+    }
+
+    private var showsSharingDisclosure: Binding<Bool> {
+        Binding(get: {
+            model.aiDataDisclosure?.presentation == .settings
+        }, set: { isPresented in
+            if !isPresented, let disclosure = model.aiDataDisclosure, disclosure.presentation == .settings {
+                model.dismissAIDataDisclosure(disclosure.id)
+            }
+        })
     }
 }
 
-private struct CustomModelsSettingsView: View {
+/// Models and accounts connected before 1.1.3, when Covey could still add them. They keep working in the
+/// composer; this is where their saved keys can be deleted.
+private struct ConnectedModelsView: View {
     @EnvironmentObject private var model: AppModel
-    @Binding var isClearingHistory: Bool
+    @Environment(\.dismiss) private var dismiss
     @State private var removing: CustomModel?
     @State private var removalOwner: String?
-    @State private var pageOwner: String?
-    @State private var destination: ModelSettingsDestination?
 
-    private enum ModelSettingsDestination: Hashable {
-        case editor(String), providers, chatGPT
+    private var saved: [CustomModel] { model.customModels.filter { !$0.option.isGPTModel } }
+    private var locked: Bool {
+        !model.canUseAccount || model.isGenerating || model.isStopping || model.isBootstrapping || model.isSigningOut
     }
 
     var body: some View {
-        List {
-            if !canManage {
-                SettingsAuthenticationSection()
-            } else {
-                if model.isGenerating {
-                    Section {
-                        Text(L10n.text("请先停止当前回答，再添加、编辑或启用模型。"))
-                            .font(.subheadline)
-                            .foregroundStyle(CoveyColor.stone)
-                    }
-                    .listRowBackground(CoveyColor.settingsCard)
-                }
-                Section {
-                    let availableModels = model.customModels.filter { !$0.option.isGPTModel }
-                    if availableModels.isEmpty {
-                        Text(L10n.text("选择服务商，读取模型目录后多选添加，也可以手填准确的模型 ID。"))
-                            .font(.subheadline)
-                            .foregroundStyle(CoveyColor.stone)
-                            .padding(.vertical, 6)
-                    }
-                    ForEach(availableModels) { custom in
-                        SettingsNavigationButton {
-                            CoveyHaptics.tap(); destination = .editor(custom.id)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(custom.name)
-                                    .font(.body)
-                                    .foregroundStyle(CoveyColor.ink)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                Text(customDescription(custom))
-                                    .font(.footnote)
-                                    .foregroundStyle(CoveyColor.stone)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
+        SettingsPage {
+            if !saved.isEmpty {
+                SettingsGroup {
+                    ForEach(saved) { custom in
+                        if custom.id != saved.first?.id { SettingsDivider() }
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(custom.name).font(.body)
+                                Text(URL(string: custom.baseURL)?.host ?? custom.baseURL)
+                                    .font(.footnote).foregroundStyle(CoveyColor.settingsSecondary).lineLimit(1).truncationMode(.middle)
                             }
-                            .padding(.vertical, 4)
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                            .contentShape(Rectangle())
-                            .accessibilityElement(children: .combine)
-                        }
-                        .disabled(mutationsUnavailable)
-                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Spacer(minLength: 8)
                             Button(L10n.text("移除"), role: .destructive) {
                                 removalOwner = model.owner
                                 removing = custom
                                 CoveyHaptics.warning()
                             }
-                            .disabled(mutationsUnavailable)
+                            .frame(minHeight: 44)
+                            .disabled(locked)
                         }
+                        .padding(.horizontal, 16).padding(.vertical, 8)
                     }
-                    SettingsNavigationButton {
-                        CoveyHaptics.tap(); destination = .providers
-                    } label: {
-                        Label(L10n.text("添加模型"), systemImage: "plus")
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                            .contentShape(Rectangle())
-                    }
-                    .accessibilityIdentifier("model-management-add")
-                    .disabled(mutationsUnavailable)
-                } header: {
-                    Text(L10n.text("自定义模型")).font(.footnote)
                 }
-                .listRowBackground(CoveyColor.settingsCard)
-
-                if model.hasManageableChatGPTAccount {
-                    Section {
-                        SettingsNavigationButton {
-                            CoveyHaptics.tap(); destination = .chatGPT
-                        } label: {
-                            HStack(spacing: 12) {
-                                Label(L10n.text("ChatGPT 账户额度"), systemImage: "person.crop.circle.badge.checkmark")
-                                Spacer(minLength: 8)
-                                Text(chatGPTSummary)
-                                    .font(.footnote)
-                                    .foregroundStyle(CoveyColor.stone)
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                            .contentShape(Rectangle())
-                        }
-                        .accessibilityIdentifier("model-management-chatgpt")
-                        .disabled(model.isStopping || model.isSigningOut || model.isBootstrapping || isClearingHistory)
+            }
+            if model.hasManageableChatGPTAccount {
+                SettingsGroup {
+                    NavigationLink { ChatGPTAccountSettingsView() } label: {
+                        SettingsRow(icon: "person.crop.circle.badge.checkmark", title: L10n.text("ChatGPT 账户额度"))
                     }
-                    .listRowBackground(CoveyColor.settingsCard)
+                    .accessibilityIdentifier("connected-chatgpt")
                 }
             }
         }
-        .settingsList()
-        .navigationTitle(L10n.text("模型管理"))
+        .navigationTitle(L10n.text("已连接的模型"))
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(item: $destination) { target in
-            switch target {
-            case .editor(let id):
-                if let custom = model.customModels.first(where: { $0.id == id }) {
-                    CustomModelEditor(provider: ModelProvider.find(custom.providerID), original: custom)
-                }
-            case .providers: ModelProviderPicker()
-            case .chatGPT: ChatGPTAccountSettingsView()
-            }
-        }
-        .onAppear { if pageOwner == nil { pageOwner = model.owner } }
-        .onChange(of: model.owner) { _, _ in clearRemoval() }
-        .onChange(of: model.canUseAccount) { _, canUse in if !canUse { clearRemoval() } }
-        .confirmationDialog(L10n.text("移除自定义模型？"), isPresented: removalPresented,
+        .onChange(of: model.owner) { _, _ in removing = nil }
+        .confirmationDialog(L10n.text("移除自定义模型？"), isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                             titleVisibility: .visible, presenting: removing) { custom in
             Button(L10n.text("移除模型"), role: .destructive) {
-                guard removalOwner == model.owner, canManage, !mutationsUnavailable else { return }
-                do {
-                    try model.removeCustomModel(custom)
-                    CoveyHaptics.success()
-                } catch { model.show(error) }
-                clearRemoval()
+                guard removalOwner == model.owner, !locked else { return }
+                do { try model.removeCustomModel(custom); CoveyHaptics.success() } catch { model.show(error) }
+                if saved.isEmpty, !model.hasManageableChatGPTAccount { dismiss() }
             }
-            Button(L10n.text("取消"), role: .cancel) { CoveyHaptics.tap(); clearRemoval() }
+            Button(L10n.text("取消"), role: .cancel) {}
         } message: { custom in
-            Text(L10n.text("将移除「\(custom.name)」。未被其他模型使用的密钥会一并移除，聊天记录保留；使用它的对话需要重新选择模型。"))
+            Text(L10n.text("将移除「\(custom.name)」及不再使用的密钥，聊天记录保留。"))
         }
-    }
-
-    private var canManage: Bool {
-        model.canUseAccount && (pageOwner == nil || pageOwner == model.owner)
-    }
-
-    private var mutationsUnavailable: Bool {
-        !canManage || model.isGenerating || model.isStopping || model.isBootstrapping || model.isSigningOut || isClearingHistory
-    }
-
-    private var chatGPTSummary: String {
-        guard let status = model.chatGPTStatus else { return L10n.text("查看连接") }
-        if status.needsReauth { return L10n.text("未连接") }
-        return status.connected ? L10n.text("\(status.selectedModelIDs.count) 个已启用") : L10n.text("未连接")
-    }
-
-    private func customDescription(_ custom: CustomModel) -> String {
-        let provider = ModelProvider.find(custom.providerID)
-        let source = provider.id == "custom" ? (URL(string: custom.baseURL)?.host ?? custom.baseURL) : provider.title
-        return source + (custom.enabled == false ? L10n.text(" · 已停用") : "")
-    }
-
-    private func clearRemoval() {
-        removing = nil
-        removalOwner = nil
-    }
-
-    private var removalPresented: Binding<Bool> {
-        Binding { removing != nil } set: { if !$0 { removing = nil } }
-    }
-}
-
-private struct ModelProviderPicker: View {
-    @EnvironmentObject private var model: AppModel
-    @State private var pageOwner: String?
-    @State private var providerID: String?
-
-    var body: some View {
-        List {
-            if !canManage {
-                SettingsAuthenticationSection()
-            } else {
-                Section {
-                    ForEach(ModelProvider.all) { provider in
-                        SettingsNavigationButton {
-                            CoveyHaptics.tap(); providerID = provider.id
-                        } label: {
-                            HStack(spacing: 12) {
-                                Text(provider.title)
-                                    .font(.body)
-                                Spacer(minLength: 8)
-                                if provider.id == "ollama" {
-                                    Text(L10n.text("手机可达 HTTPS"))
-                                        .font(.footnote)
-                                        .foregroundStyle(CoveyColor.stone)
-                                }
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                            .contentShape(Rectangle())
-                        }
-                        .accessibilityIdentifier("model-provider-" + provider.id)
-                        .disabled(model.isGenerating || model.isStopping || model.isBootstrapping)
-                    }
-                } header: {
-                    Text(L10n.text("API 服务商"))
-                } footer: {
-                    Text(L10n.text("服务商地址与桌面端一致。自建网关请选择“自定义”；Ollama 需填写手机能够访问的 HTTPS 地址。"))
-                }
-                .listRowBackground(CoveyColor.settingsCard)
-            }
-        }
-        .settingsList()
-        .navigationTitle(L10n.text("选择服务商"))
-        .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(item: $providerID) { id in
-            CustomModelEditor(provider: ModelProvider.find(id))
-        }
-        .onAppear { if pageOwner == nil { pageOwner = model.owner } }
-    }
-
-    private var canManage: Bool {
-        model.canUseAccount && (pageOwner == nil || pageOwner == model.owner)
     }
 }
 
@@ -670,7 +511,7 @@ private struct SettingsAuthenticationSection: View {
         .listRowBackground(CoveyColor.settingsCard)
         .task {
             if model.account?.banned == true { model.presentAccountSuspension() }
-            else if model.canUseAccount { model.showError() }
+            else if model.canUseAccount { model.showError(L10n.text("当前账号已切换"), L10n.text("请返回后重新打开此页。")) }
         }
         .onDisappear { refreshTask?.cancel(); refreshTask = nil }
         .onChange(of: model.owner) { _, _ in refreshTask?.cancel(); refreshTask = nil }
@@ -712,7 +553,7 @@ private struct SettingsSignOutRow: View {
             }
             Button(L10n.text("取消"), role: .cancel) { CoveyHaptics.tap(); signOutOwner = nil }
         } message: {
-            Text(L10n.text("此设备上当前账号的聊天记录会保留。重新登录同一账号后可以再次查看；退出后需先登录才能继续聊天。"))
+            Text(L10n.text("此设备上的聊天记录会保留，重新登录后可继续查看。"))
         }
     }
 }
@@ -735,7 +576,7 @@ struct AppHelpView: View {
 enum SettingsLinks {
     static let terms = URL(string: "https://cogniticteam.com/terms/")!
     static let privacy = URL(string: "https://cogniticteam.com/privacy/")!
-    static let feedback = URL(string: "https://github.com/CogniticTeam/ToraAI/issues")!
+    static let feedback = URL(string: "https://github.com/CogniticTeam/CoveyAI/issues")!
 }
 
 /// Own the complete row, including the chevron and padding, as a single native button.
@@ -753,7 +594,7 @@ private struct SettingsNavigationButton<Label: View>: View {
                     .accessibilityHidden(true)
             }
             .foregroundStyle(CoveyColor.ink)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 20)
             .frame(maxWidth: .infinity, minHeight: 54)
             .contentShape(Rectangle())
         }
@@ -783,6 +624,7 @@ struct SettingsPage<Content: View>: View {
             .frame(maxWidth: .infinity)
         }
         .buttonStyle(.plain)
+        .sidewaysSwipesDoNotTap()
         .tint(CoveyColor.ink)
         .settingsPanel()
     }
@@ -825,19 +667,21 @@ struct SettingsGroup<Content: View>: View {
                     .font(.footnote)
                     .foregroundStyle(CoveyColor.settingsSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 18)
+                    .padding(.horizontal, 16)
             }
         }
     }
 }
 
 struct SettingsRow: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.isEnabled) private var isEnabled
     var icon: String
     var title: String
     var value: String? = nil
     var avatar: AccountProfile? = nil
     var showsChevron = true
+    var accessory = "chevron.forward"
     var isDestructive = false
     var isLoading = false
 
@@ -852,22 +696,28 @@ struct SettingsRow: View {
             }
             .frame(width: 24, height: 24)
             .accessibilityHidden(true)
-            Text(title)
-                .font(.body)
-                .fixedSize(horizontal: false, vertical: true)
-                .layoutPriority(1)
-            Spacer(minLength: 8)
-            if let value {
-                Text(value)
-                    .font(.body)
-                    .foregroundStyle(CoveyColor.settingsSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+            if value == nil {
+                titleText
+                Spacer(minLength: 8)
+            } else {
+                // The value drops under the title when both do not fit on one line.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        titleText
+                        Spacer(minLength: 8)
+                        valueText
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        titleText
+                        valueText
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
             if isLoading {
                 ProgressView()
             } else if showsChevron {
-                Image(systemName: "chevron.forward")
+                Image(systemName: accessory)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(CoveyColor.settingsSecondary)
                     .accessibilityHidden(true)
@@ -880,6 +730,20 @@ struct SettingsRow: View {
         .contentShape(Rectangle())
         .opacity(isEnabled ? 1 : 0.45)
         .accessibilityElement(children: .combine)
+    }
+
+    private var titleText: some View {
+        Text(title).font(.body).fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private var valueText: some View {
+        if let value {
+            Text(value)
+                .font(.body)
+                .foregroundStyle(CoveyColor.settingsSecondary)
+                .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                .truncationMode(.middle)
+        }
     }
 }
 
@@ -894,478 +758,23 @@ struct SettingsDivider: View {
     }
 }
 
-private struct SettingsNotice: View {
-    var text: String
-    var isWarning = false
-
-    init(_ text: String, isWarning: Bool = false) {
-        self.text = text
-        self.isWarning = isWarning
-    }
+/// A switch with the same icon column, padding and height as SettingsRow.
+struct SettingsToggleRow: View {
+    var icon: String
+    var title: String
+    @Binding var isOn: Bool
 
     var body: some View {
-        Text(text)
-            .font(.subheadline)
-            .foregroundStyle(isWarning ? CoveyColor.danger : CoveyColor.stone)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(18)
-    }
-}
-
-private struct CustomModelEditor: View {
-    @EnvironmentObject private var model: AppModel
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let provider: ModelProvider
-    let original: CustomModel?
-    @State private var value: CustomModel
-    @State private var apiKey = ""
-    @State private var catalogIDs: [String] = []
-    @State private var catalogInputTypes: [String: [String]] = [:]
-    @State private var inputPreset: MediaInputPreset
-    @State private var selectedIDs = Set<String>()
-    @State private var catalogQuery = ""
-    @State private var readingTask: Task<Void, Never>?
-    @State private var readingID: UUID?
-    @State private var confirmsRemoval = false
-    @State private var removalOwner: String?
-    @State private var editorOwner: String?
-    @State private var isVisible = false
-    @State private var isSaving = false
-    @FocusState private var focusedField: Field?
-
-    private enum Field { case address, key, filter, name, modelID }
-
-    init(provider: ModelProvider, original: CustomModel? = nil) {
-        self.provider = provider
-        self.original = original
-        var initial = original ?? CustomModel(name: "", model: "", baseURL: provider.baseURL)
-        initial.providerID = provider.id
-        _value = State(initialValue: initial)
-        _inputPreset = State(initialValue: .matching(initial.inputTypes))
-    }
-
-    var body: some View {
-        Form {
-            if !canEdit {
-                SettingsAuthenticationSection()
-            } else {
-                if model.isGenerating {
-                    Section {
-                        Text(L10n.text("请先停止当前回答，再修改模型配置。"))
-                            .font(.subheadline)
-                            .foregroundStyle(CoveyColor.stone)
-                    }
-                    .listRowBackground(CoveyColor.settingsCard)
-                }
-                providerSection
-                inputCapabilitySection
-                credentialSection
-                catalogSection
-                manualSection
-                if let original {
-                    Section {
-                        Button(L10n.text("移除此模型"), role: .destructive) {
-                            removalOwner = model.owner
-                            confirmsRemoval = true
-                            CoveyHaptics.warning()
-                        }
-                        .frame(minWidth: 44, minHeight: 44)
-                        .disabled(fieldsDisabled)
-                    }
-                    .listRowBackground(CoveyColor.settingsCard)
-                    .confirmationDialog(L10n.text("移除「\(original.name)」？"), isPresented: $confirmsRemoval, titleVisibility: .visible) {
-                        Button(L10n.text("移除模型"), role: .destructive) { remove(original) }
-                        Button(L10n.text("取消"), role: .cancel) { CoveyHaptics.tap(); removalOwner = nil }
-                    } message: {
-                        Text(L10n.text("模型配置会从此设备移除，未被其他模型使用的密钥会一并移除。聊天记录保留，使用它的对话需要重新选择模型。"))
-                    }
-                }
+        Toggle(isOn: $isOn) {
+            HStack(spacing: 12) {
+                Image(systemName: icon).font(.system(size: 20)).frame(width: 24, height: 24).accessibilityHidden(true)
+                Text(title).font(.body).fixedSize(horizontal: false, vertical: true)
             }
         }
-        .formStyle(.grouped)
-        .settingsList()
-        .scrollDismissesKeyboard(.interactively)
-        .accessibilityIdentifier("custom-model-editor-form")
-        .navigationTitle(original == nil ? provider.title : L10n.text("编辑模型"))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button(action: save) {
-                    HStack(spacing: 6) {
-                        if isSaving { ProgressView().controlSize(.mini) }
-                        Text(isSaving ? L10n.text("正在保存…") : original == nil ? L10n.text("添加") : L10n.text("保存"))
-                    }
-                }
-                    .frame(minWidth: 44, minHeight: 44)
-                    .disabled(!canSave)
-            }
-        }
-        .preference(key: CoveyPanelConfirmationKey.self, value: true)
-        .preference(key: CoveyPanelBusyKey.self, value: readingID != nil || isSaving)
-        .interactiveDismissDisabled(readingID != nil || isSaving)
-        .animation(CoveyMotion.page(reduceMotion: reduceMotion), value: catalogIDs)
-        .onAppear {
-            isVisible = true
-            if editorOwner == nil { editorOwner = model.owner }
-        }
-        .onChange(of: value) { previous, updated in
-            if previous.baseURL != updated.baseURL { invalidateCatalog() }
-            if updated.name.count > 80 { value.name = String(updated.name.prefix(80)) }
-            if updated.model.count > 200 { value.model = String(updated.model.prefix(200)) }
-        }
-        .onChange(of: apiKey) { _, _ in invalidateCatalog() }
-        .onChange(of: model.owner) { _, _ in invalidateIdentity() }
-        .onChange(of: model.canUseAccount) { _, allowed in if !allowed { invalidateIdentity() } }
-        .onDisappear {
-            isVisible = false
-            cancelReading()
-            isSaving = false
-            apiKey = ""
-            confirmsRemoval = false
-            removalOwner = nil
-        }
-    }
-
-    private var providerSection: some View {
-        Section {
-            LabeledContent(L10n.text("服务商"), value: provider.title)
-                .frame(minHeight: 44)
-            if provider.allowsCustomAddress {
-                TextField(L10n.text("手机可访问的 HTTPS 基础地址"), text: $value.baseURL, axis: .vertical)
-                    .focused($focusedField, equals: .address)
-                    .keyboardType(.URL)
-                    .textContentType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .lineLimit(1...3)
-                    .settingsTextInput()
-                    .accessibilityLabel(L10n.text("HTTPS 服务基础地址"))
-            } else {
-                Text(value.baseURL)
-                    .font(.system(.footnote, design: .monospaced))
-                    .foregroundStyle(CoveyColor.stone)
-                    .textSelection(.enabled)
-                    .frame(minHeight: 44, alignment: .leading)
-            }
-        } header: {
-            Text(L10n.text("服务地址"))
-        } footer: {
-            Text(provider.id == "ollama"
-                 ? L10n.text("填写手机能够访问的 HTTPS 基础地址及 /v1 前缀。127.0.0.1 只指向手机，不会连接电脑上的 Ollama；此处不代建代理或证书。")
-                 : provider.allowsCustomAddress
-                 ? L10n.text("填写兼容 Chat Completions 的 HTTPS 基础地址及所需前缀（如 /v1），不要附加 /chat/completions。")
-                 : L10n.text("使用此服务商的预设地址，不可编辑。若使用自建网关，请返回并选择“自定义”。"))
-        }
-        .disabled(fieldsDisabled)
-        .listRowBackground(CoveyColor.settingsCard)
-    }
-
-    private var credentialSection: some View {
-        Section {
-            SecureField(hasReusableCredential ? L10n.text("留空复用已保存的密钥") : provider.requiresKey ? L10n.text("输入 API Key") : L10n.text("API Key（可选）"), text: $apiKey)
-                .focused($focusedField, equals: .key)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .textContentType(.password)
-                .privacySensitive()
-                .settingsTextInput()
-                .accessibilityLabel(L10n.text("API Key，不会回显已保存的密钥"))
-            if hasReusableCredential {
-                Label(L10n.text("已保存同源密钥，为安全起见不回显。"), systemImage: "lock")
-                    .font(.footnote)
-                    .foregroundStyle(CoveyColor.stone)
-                    .frame(minHeight: 44, alignment: .leading)
-            }
-            if let keyURL = provider.keyURL {
-                Link(L10n.text("前往服务商获取 API Key"), destination: keyURL)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .simultaneousGesture(TapGesture().onEnded { CoveyHaptics.tap() })
-            }
-        } header: {
-            Text(L10n.text("API 密钥"))
-        } footer: {
-            if !provider.requiresKey {
-                Text(L10n.text("此服务商不强制要求 API Key；若网关需要认证，可在此填写。留空仅复用当前身份已保存的同源密钥，密钥不会回显。"))
-            }
-        }
-        .disabled(fieldsDisabled)
-        .listRowBackground(CoveyColor.settingsCard)
-    }
-
-    private var inputCapabilitySection: some View {
-        Section {
-            Picker(L10n.text("输入能力"), selection: $inputPreset) {
-                ForEach(MediaInputPreset.allCases, id: \.self) { preset in Text(preset.title).tag(preset) }
-            }
-            .onChange(of: inputPreset) { _, preset in CoveyHaptics.selection(); value.inputTypes = preset.types }
-        } header: { Text(L10n.text("附件支持")) }
-        .disabled(fieldsDisabled)
-        .listRowBackground(CoveyColor.settingsCard)
-    }
-
-    private var catalogSection: some View {
-        Section {
-            Button(action: readModels) {
-                HStack(spacing: 8) {
-                    if readingID != nil { ProgressView() }
-                    Text(readingID == nil ? L10n.text("读取模型目录") : L10n.text("正在读取模型目录…"))
-                }
-                .frame(minWidth: 44, minHeight: 44)
-            }
-            .disabled(fieldsDisabled)
-            if readingID != nil {
-                Button(L10n.text("取消读取")) {
-                    CoveyHaptics.tap()
-                    cancelReading()
-                }
-                .frame(minWidth: 44, minHeight: 44)
-            }
-            if !catalogIDs.isEmpty {
-                if original == nil {
-                    HStack {
-                        Text(L10n.text("已选 \(selectedIDs.count) 个"))
-                            .font(.footnote)
-                            .foregroundStyle(CoveyColor.stone)
-                        Spacer(minLength: 8)
-                        Button(selectedIDs.count == catalogIDs.count ? L10n.text("取消全选") : L10n.text("全选")) {
-                            CoveyHaptics.selection()
-                            withAnimation(CoveyMotion.page(reduceMotion: reduceMotion)) {
-                                selectedIDs = selectedIDs.count == catalogIDs.count ? [] : Set(catalogIDs)
-                            }
-                        }
-                        .frame(minWidth: 44, minHeight: 44)
-                        .disabled(fieldsDisabled || catalogIDs.count > 200)
-                        if !selectedIDs.isEmpty {
-                            Button(L10n.text("清除勾选")) {
-                                CoveyHaptics.selection()
-                                withAnimation(CoveyMotion.page(reduceMotion: reduceMotion)) { selectedIDs = [] }
-                            }
-                            .frame(minWidth: 44, minHeight: 44)
-                            .disabled(fieldsDisabled)
-                        }
-                    }
-                }
-                TextField(L10n.text("筛选目录中的模型 ID"), text: $catalogQuery)
-                    .focused($focusedField, equals: .filter)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .settingsTextInput()
-                    .accessibilityLabel(L10n.text("筛选模型目录"))
-                    .disabled(fieldsDisabled)
-                ForEach(filteredCatalog, id: \.self) { id in
-                    Button { chooseCatalogID(id) } label: {
-                        SettingsModelCheckRow(title: id, isSelected: original == nil ? selectedIDs.contains(id) : value.model == id,
-                                              badge: alreadyAdded(id) ? L10n.text("已添加") : nil)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(fieldsDisabled)
-                }
-                if filteredCatalog.isEmpty {
-                    Text(L10n.text("目录中没有匹配的模型 ID。可以更改筛选条件，或在下方手填。"))
-                        .font(.footnote)
-                        .foregroundStyle(CoveyColor.stone)
-                }
-            }
-        } header: {
-            Text(original == nil ? L10n.text("从目录多选") : L10n.text("从目录选择模型 ID"))
-        }
-        .listRowBackground(CoveyColor.settingsCard)
-    }
-
-    private var manualSection: some View {
-        Section {
-            if original != nil {
-                TextField(L10n.text("显示名称"), text: $value.name)
-                    .focused($focusedField, equals: .name)
-                    .settingsTextInput()
-                    .accessibilityLabel(L10n.text("显示名称，最多 80 个字符"))
-            }
-            TextField(L10n.text("服务提供的准确模型 ID"), text: $value.model)
-                .focused($focusedField, equals: .modelID)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .settingsTextInput()
-                .accessibilityLabel(L10n.text("手填模型 ID"))
-            if original != nil {
-                Toggle(L10n.text("在模型选择中启用"), isOn: Binding {
-                    value.enabled != false
-                } set: { enabled in
-                    CoveyHaptics.selection()
-                    value.enabled = enabled
-                })
-                .frame(minHeight: 44)
-            }
-        } header: {
-            Text(original == nil ? L10n.text("或手填模型 ID") : L10n.text("模型信息"))
-        } footer: {
-            if original == nil {
-                Text(selectedIDs.isEmpty
-                     ? L10n.text("未勾选目录时，添加此处手填的一个模型。不会填入示例模型。")
-                     : L10n.text("将优先添加目录中勾选的 \(selectedIDs.count) 个模型，手填内容不会一起保存。若要使用手填 ID，请先清除所有勾选。"))
-            }
-        }
-        .disabled(fieldsDisabled)
-        .listRowBackground(CoveyColor.settingsCard)
-    }
-
-    private var canEdit: Bool {
-        model.canUseAccount && (editorOwner == nil || editorOwner == model.owner)
-            && (original == nil || model.customModels.contains { $0.id == original?.id })
-    }
-
-    private var fieldsDisabled: Bool {
-        !canEdit || model.isGenerating || model.isStopping || model.isBootstrapping || model.isSigningOut || readingID != nil || isSaving
-    }
-
-    private var canSave: Bool {
-        !fieldsDisabled && (original == nil || !value.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            && (!selectedIDs.isEmpty || !value.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-    }
-
-    private var hasReusableCredential: Bool {
-        guard canEdit, let base = try? HTTPClient.httpsURL(value.baseURL) else { return false }
-        if let original, let previous = try? HTTPClient.httpsURL(original.baseURL), HTTPClient.sameOrigin(previous, base) {
-            return model.hasCredential(for: original)
-        }
-        guard original == nil, let saved = model.customModels.first(where: {
-            $0.providerID == provider.id && $0.baseURL == base.absoluteString
-        }) else { return false }
-        return model.hasCredential(for: saved)
-    }
-
-    private var filteredCatalog: [String] {
-        let query = catalogQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        return query.isEmpty ? catalogIDs : catalogIDs.filter { $0.localizedCaseInsensitiveContains(query) }
-    }
-
-    private func alreadyAdded(_ id: String) -> Bool {
-        guard let base = try? HTTPClient.httpsURL(value.baseURL) else { return false }
-        return model.customModels.contains { $0.providerID == provider.id && $0.baseURL == base.absoluteString && $0.model == id }
-    }
-
-    private func validateConnection() throws {
-        guard !value.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw ChatError.invalidResponse(L10n.text("请填写手机能够访问的 HTTPS 服务基础地址。"))
-        }
-        _ = try HTTPClient.httpsURL(value.baseURL)
-        guard !provider.requiresKey || !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || hasReusableCredential else {
-            throw ChatError.invalidResponse(L10n.text("请填写此服务商的 API Key，再读取目录或添加模型。"))
-        }
-    }
-
-    private func chooseCatalogID(_ id: String) {
-        guard !fieldsDisabled else { return }
-        if original == nil && !selectedIDs.contains(id) && selectedIDs.count >= 200 {
-            model.showError()
-            CoveyHaptics.warning()
-            return
-        }
-        CoveyHaptics.selection()
-        withAnimation(CoveyMotion.page(reduceMotion: reduceMotion)) {
-            if original != nil { value.model = id }
-            else if !selectedIDs.insert(id).inserted { selectedIDs.remove(id) }
-        }
-    }
-
-    private func save() {
-        guard canSave, isVisible, editorOwner == model.owner else { return }
-        focusedField = nil
-        isSaving = true
-        do {
-            try validateConnection()
-            if original != nil {
-                var saved = value
-                if inputPreset == .automatic { saved.inputTypes = catalogInputTypes[value.model] ?? value.inputTypes }
-                try model.saveCustomModel(saved, apiKey: apiKey)
-            } else {
-                let ids = selectedIDs.isEmpty ? [value.model] : catalogIDs.filter { selectedIDs.contains($0) }
-                var types: [String: [String]] = [:]
-                for id in ids { types[id] = inputPreset.types ?? catalogInputTypes[id] }
-                try model.saveProviderModels(providerID: provider.id, baseURL: value.baseURL, modelIDs: ids, apiKey: apiKey, inputTypes: types)
-            }
-            apiKey = ""
-            CoveyHaptics.success()
-            dismiss()
-        } catch {
-            isSaving = false
-            model.show(error)
-            CoveyHaptics.warning()
-        }
-    }
-
-    private func remove(_ original: CustomModel) {
-        guard isVisible, canEdit, !fieldsDisabled, removalOwner == model.owner, editorOwner == model.owner else { return }
-        do {
-            try model.removeCustomModel(original)
-            apiKey = ""
-            CoveyHaptics.success()
-            dismiss()
-        } catch {
-            model.show(error)
-        }
-        removalOwner = nil
-    }
-
-    private func readModels() {
-        guard !fieldsDisabled, isVisible, let owner = editorOwner, owner == model.owner else { return }
-        do { try validateConnection() }
-        catch {
-            model.show(error)
-            CoveyHaptics.warning()
-            return
-        }
-        CoveyHaptics.tap()
-        let snapshot = value
-        let key = apiKey
-        let request = UUID()
-        readingID = request
-
-        readingTask = Task { @MainActor in
-            defer {
-                if readingID == request { readingID = nil; readingTask = nil }
-            }
-            do {
-                let entries = try await model.fetchModelCatalog(snapshot, apiKey: key)
-                try Task.checkCancellation()
-                guard isCurrentRead(request, owner: owner), value == snapshot, apiKey == key else { return }
-                catalogIDs = entries.map(\.id)
-                catalogInputTypes = [:]
-                for item in entries { if let types = item.declaredTypes { catalogInputTypes[item.id] = types } }
-                selectedIDs.formIntersection(Set(catalogIDs))
-                CoveyHaptics.success()
-            } catch {
-                guard isCurrentRead(request, owner: owner), !(error is CancellationError) else { return }
-                model.show(error)
-            }
-        }
-    }
-
-    private func isCurrentRead(_ request: UUID, owner: String) -> Bool {
-        !Task.isCancelled && isVisible && canEdit && owner == model.owner && editorOwner == owner && readingID == request
-    }
-
-    private func cancelReading() {
-        readingID = nil
-        readingTask?.cancel()
-        readingTask = nil
-    }
-
-    private func invalidateCatalog() {
-        cancelReading()
-        catalogIDs = []
-        catalogInputTypes = [:]
-        selectedIDs = []
-        catalogQuery = ""
-
-    }
-
-    private func invalidateIdentity() {
-        invalidateCatalog()
-        apiKey = ""
-        confirmsRemoval = false
-        removalOwner = nil
+        .tint(.green)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, minHeight: 54)
     }
 }
 
@@ -1441,13 +850,13 @@ struct ChatGPTAccountSettingsView: View {
             else if isVisible && pageOwner == model.owner { refreshConnection(userInitiated: false) }
         }
         .onChange(of: model.chatGPTStatus?.needsReauth == true, initial: true) { _, needsReauth in
-            if needsReauth { model.showError() }
+            if needsReauth { model.showChatGPTExpired() }
         }
         .confirmationDialog(L10n.text("断开 ChatGPT 连接？"), isPresented: $confirmsDisconnect, titleVisibility: .visible) {
             Button(L10n.text("断开连接"), role: .destructive, action: disconnect)
             Button(L10n.text("取消"), role: .cancel) { CoveyHaptics.tap(); clearDisconnect() }
         } message: {
-            Text(L10n.text("将移除此设备上当前身份的 ChatGPT 授权。若正在使用 ChatGPT 生成回答，该回答会停止，已收到的内容会保留。"))
+            Text(L10n.text("此设备上的 ChatGPT 授权将移除，正在生成的回答会停止。"))
         }
     }
 
@@ -1490,7 +899,7 @@ struct ChatGPTAccountSettingsView: View {
                 .frame(minWidth: 44, minHeight: 44)
             }
         } header: {
-            Text(L10n.text("ChatGPT 订阅"))
+            Text(L10n.text("ChatGPT 订阅")).settingsCaption()
         }
         .listRowBackground(CoveyColor.settingsCard)
     }
@@ -1498,11 +907,10 @@ struct ChatGPTAccountSettingsView: View {
     private var catalogSection: some View {
         Section {
             if operation == .loadingCatalog {
-                ProgressView(L10n.text("正在读取账户模型目录…"))
-                    .frame(minHeight: 44)
+                SkeletonGroup(label: L10n.text("正在读取账户模型目录…")) { ModelRowsSkeleton() }
             }
             if catalog.isEmpty && operation != .loadingCatalog {
-                Text(L10n.text("尚未读取到可选模型。请刷新真实账户目录；不会使用示例模型或自动替换模型。"))
+                Text(L10n.text("还没有可选的模型。"))
                     .font(.subheadline)
                     .foregroundStyle(CoveyColor.stone)
             }
@@ -1512,22 +920,14 @@ struct ChatGPTAccountSettingsView: View {
                         .font(.footnote)
                         .foregroundStyle(CoveyColor.stone)
                     Spacer(minLength: 8)
-                    Button(selectedIDs.count == catalog.count ? L10n.text("取消全选") : L10n.text("全选")) {
+                    Button(selectedIDs.isEmpty ? L10n.text("全选") : L10n.text("清除勾选")) {
                         CoveyHaptics.selection()
                         withAnimation(CoveyMotion.page(reduceMotion: reduceMotion)) {
-                            selectedIDs = selectedIDs.count == catalog.count ? [] : Set(catalog.map(\.id))
+                            selectedIDs = selectedIDs.isEmpty ? Set(catalog.map(\.id)) : []
                         }
                     }
                     .frame(minWidth: 44, minHeight: 44)
-                    .disabled(operation != nil || mutationUnavailable || catalog.count > 200)
-                    if !selectedIDs.isEmpty {
-                        Button(L10n.text("清除勾选")) {
-                            CoveyHaptics.selection()
-                            withAnimation(CoveyMotion.page(reduceMotion: reduceMotion)) { selectedIDs = [] }
-                        }
-                        .frame(minWidth: 44, minHeight: 44)
-                        .disabled(operation != nil || mutationUnavailable)
-                    }
+                    .disabled(operation != nil || mutationUnavailable || (selectedIDs.isEmpty && catalog.count > 200))
                 }
                 TextField(L10n.text("筛选账户模型"), text: $catalogQuery)
                     .textInputAutocapitalization(.never)
@@ -1543,16 +943,13 @@ struct ChatGPTAccountSettingsView: View {
                     .disabled(operation != nil || mutationUnavailable)
                 }
                 if filteredCatalog.isEmpty {
-                    Text(L10n.text("账户目录中没有匹配的模型。请更改筛选条件。"))
+                    Text(L10n.text("没有匹配的模型。"))
                         .font(.footnote)
                         .foregroundStyle(CoveyColor.stone)
                 }
             }
-            Button(L10n.text("重新读取账户目录"), action: fetchCatalog)
-                .frame(minWidth: 44, minHeight: 44)
-                .disabled(operation != nil || connectionUnavailable)
         } header: {
-            Text(L10n.text("选择启用的模型"))
+            Text(L10n.text("选择启用的模型")).settingsCaption()
         }
         .listRowBackground(CoveyColor.settingsCard)
     }
@@ -1609,16 +1006,6 @@ struct ChatGPTAccountSettingsView: View {
         }
     }
 
-    private func fetchCatalog() {
-        guard !connectionUnavailable, operation == nil, model.chatGPTStatus?.connected == true else { return }
-        CoveyHaptics.tap()
-        run(.loadingCatalog) { owner, request in
-            let items = try await model.fetchChatGPTModels()
-            try checkCurrent(request, owner: owner)
-            adoptCatalog(items)
-        }
-    }
-
     private func adoptCatalog(_ items: [ChatGPTCatalogModel]) {
         catalog = items
         selectedIDs = Set(model.chatGPTStatus?.selectedModelIDs ?? []).intersection(Set(items.map(\.id)))
@@ -1627,7 +1014,7 @@ struct ChatGPTAccountSettingsView: View {
     private func toggleModel(_ id: String) {
         guard !mutationUnavailable, operation == nil else { return }
         if !selectedIDs.contains(id) && selectedIDs.count >= 200 {
-            model.showError()
+            model.showError(L10n.text("选择的模型过多"), L10n.text("每个服务最多添加 200 个模型。"))
             CoveyHaptics.warning()
             return
         }
@@ -1759,24 +1146,34 @@ private struct SettingsModelCheckRow: View {
     }
 }
 
-private extension View {
+extension View {
     func settingsPanel() -> some View {
         background(CoveyColor.settingsBackground)
             .foregroundStyle(CoveyColor.ink)
             .toolbarBackground(CoveyColor.settingsBackground, for: .navigationBar)
     }
 
+    /// One look for every List and Form in Settings, matching SettingsPage. The panel clears list margins for its full-width
+    /// lists, which would square off grouped sections, so the margin is set again here.
     func settingsList() -> some View {
         font(.body)
             .listStyle(.insetGrouped)
             .environment(\.defaultMinListRowHeight, 54)
             .listRowSpacing(0)
-            .listSectionSpacing(24)
+            .listSectionSpacing(22)
             .listRowSeparatorTint(CoveyColor.settingsSeparator)
             .scrollContentBackground(.hidden)
+            .contentMargins(.horizontal, 15, for: .scrollContent)
+            // A list that touches the safe area extends under the unfolded Duo's side rail, which cuts the cards off there.
+            .padding(.horizontal, 1)
             .frame(maxWidth: CoveyLayout.contentWidth)
             .frame(maxWidth: .infinity)
             .settingsPanel()
+    }
+
+    /// Section headers and footers; `settingsList()` would otherwise give them the row font and colour.
+    func settingsCaption() -> some View {
+        font(.footnote).foregroundStyle(CoveyColor.settingsSecondary)
     }
 
     func settingsTextInput() -> some View {

@@ -19,7 +19,7 @@ let electronApp;
 try {
 	electronApp = await _electron.launch({
 		executablePath: electronBinary,
-		args: [fileURLToPath(new URL('./browser-electron-harness.cjs', import.meta.url))],
+		args: [fileURLToPath(new URL('./browser-electron-harness.cjs', import.meta.url)), '--use-mock-keychain'],
 		env: { ...process.env, TORA_BROWSER_TEST_USER_DATA: testHome },
 	});
 	const page = await electronApp.firstWindow();
@@ -75,7 +75,7 @@ try {
 	await page.waitForURL(/\/browser$/);
 	await page.waitForFunction(() => document.querySelector('[data-browser-host="true"]')?.style.visibility === 'visible');
 	assert.equal(await page.locator('[data-browser-host="true"] webview').evaluate(element => element.getURL()), `${base}/health`);
-	await page.getByRole('button', { name: /新任务/ }).first().click();
+	await page.getByRole('button', { name: /新对话/ }).first().click();
 	await page.waitForURL(/\/chat(?:\/|$)/);
 	await page.waitForFunction(() => document.querySelector('[data-browser-host="true"]')?.style.visibility === 'hidden');
 	await page.locator('button:has(svg.lucide-panel-right)').first().click();

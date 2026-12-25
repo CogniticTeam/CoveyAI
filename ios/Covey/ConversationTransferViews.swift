@@ -13,33 +13,38 @@ struct ConversationTransferView: View {
     private var contentType: UTType { format == "pdf" ? .pdf : format == "md" ? UTType(filenameExtension: "md") ?? .plainText : .json }
     var body: some View {
         Form {
-            Section {
-                Toggle(L10n.text("导出全部会话"), isOn: $all)
-                Picker(L10n.text("格式"), selection: $format) {
-                    Text("JSON").tag("json"); Text("Markdown").tag("md"); Text("PDF").tag("pdf")
-                }
-                Button {
-                    busy = true
-                    Task { @MainActor in
-                        defer { busy = false }
-                        do {
-                            let records = try await model.exportConversationRecords(all: all)
-                            let data: Data
-                            if format == "json" { data = try await model.exportConversationArchive(records) }
-                            else if format == "pdf" { data = TranscriptPDF.render(ConversationTransfer.markdown(records)) }
-                            else { data = Data(ConversationTransfer.markdown(records).utf8) }
-                            document = BinaryExportDocument(data: data); exporting = true
-                        } catch { model.show(error) }
+            Group {
+                Section {
+                    Toggle(L10n.text("导出全部会话"), isOn: $all).tint(.green)
+                    Picker(L10n.text("格式"), selection: $format) {
+                        Text("JSON").tag("json"); Text("Markdown").tag("md"); Text("PDF").tag("pdf")
                     }
-                } label: { Label(L10n.text("导出聊天记录"), systemImage: "square.and.arrow.up") }
-                .disabled(busy || (!all && model.conversation == nil))
+                    Button {
+                        busy = true
+                        Task { @MainActor in
+                            defer { busy = false }
+                            do {
+                                let records = try await model.exportConversationRecords(all: all)
+                                let data: Data
+                                if format == "json" { data = try await model.exportConversationArchive(records) }
+                                else if format == "pdf" { data = TranscriptPDF.render(ConversationTransfer.markdown(records)) }
+                                else { data = Data(ConversationTransfer.markdown(records).utf8) }
+                                document = BinaryExportDocument(data: data); exporting = true
+                            } catch { model.show(error) }
+                        }
+                    } label: { Label(L10n.text("导出聊天记录"), systemImage: "square.and.arrow.up") }
+                    .disabled(busy || (!all && model.conversation == nil))
+                }
+                Section {
+                    Button { importing = true } label: { Label(L10n.text("导入聊天记录"), systemImage: "square.and.arrow.down") }.disabled(busy)
+                }
+                if busy { ProgressView() }
             }
-            Section {
-                Button { importing = true } label: { Label(L10n.text("导入聊天记录"), systemImage: "square.and.arrow.down") }.disabled(busy)
-            }
-            if busy { ProgressView() }
+            .listRowBackground(CoveyColor.settingsCard)
         }
+        .settingsList()
         .navigationTitle(L10n.text("导入与导出"))
+        .navigationBarTitleDisplayMode(.inline)
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json, .plainText, UTType(filenameExtension: "jsonl") ?? .data]) { result in
             guard case .success(let url) = result else {
                 if case .failure(let error) = result, (error as NSError).code != NSUserCancelledError { model.show(error) }

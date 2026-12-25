@@ -29,7 +29,7 @@ async function test(name, fn) {
 console.log('--- Memory 存储层 ---');
 
 await test('初始状态：默认 config / 空库注入空串 / MEMORY_GUIDE 可用', async () => {
-  assert.deepEqual(loadMemoryConfig(), { distill_enabled: false, inject_enabled: true });
+  assert.deepEqual(loadMemoryConfig(), { distill_enabled: false, inject_enabled: true, plan_memory_limit: null });
   assert.equal(renderMemoryContext('/tmp'), '', '空库应返回空串、不加占位标题');
   assert.ok(MEMORY_GUIDE.includes('MemorySave') && MEMORY_GUIDE.includes('MemorySearch'));
 });
@@ -165,7 +165,7 @@ await test('memory-config 读写与损坏 fallback', async () => {
   assert.equal(loadMemoryConfig().distill_enabled, true);
   assert.equal(loadMemoryConfig().inject_enabled, true, '未指定字段保持原值');
   writeFileSync(join(TORA_DIR, 'asapi', 'memory-config.json'), 'not json');
-  assert.deepEqual(loadMemoryConfig(), { distill_enabled: false, inject_enabled: true }, '坏 config 走默认值');
+  assert.deepEqual(loadMemoryConfig(), { distill_enabled: false, inject_enabled: true, plan_memory_limit: null }, '坏 config 走默认值');
 });
 
 console.log('--- Memory 工具层 ---');
@@ -354,9 +354,9 @@ console.log('--- Memory HTTP API ---');
 
   await test('API：GET/POST /memory-config 白名单读写；未匹配子路径 404 JSON 非 HTML', async () => {
     let r = await api('/memory-config');
-    assert.deepEqual(r.data, { distill_enabled: false, inject_enabled: true });
+    assert.deepEqual(r.data, { distill_enabled: false, inject_enabled: true, plan_memory_limit: null });
     r = await jsonPost('/memory-config', { distill_enabled: true, inject_enabled: false, evil: '应被忽略' });
-    assert.deepEqual(r.data, { distill_enabled: true, inject_enabled: false }, '只认白名单字段');
+    assert.deepEqual(r.data, { distill_enabled: true, inject_enabled: false, plan_memory_limit: null }, '只认白名单字段');
     await jsonPost('/memory-config', { distill_enabled: false, inject_enabled: true });
     const nf = await api('/memories/deadbeef');
     assert.equal(nf.status, 404);

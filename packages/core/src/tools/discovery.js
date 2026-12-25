@@ -2,7 +2,7 @@ import { toolRequiresWorkspace } from './registry.js';
 
 const CORE_TOOLS = new Set([
   'Bash', 'Read', 'Write', 'Edit', 'Glob', 'Grep',
-  'WebSearch', 'WebFetch', 'AskUserQuestion', 'ToolSearch', 'ToolOutput',
+  'WebSearch', 'WebFetch', 'AskUserQuestion', 'ToolSearch', 'ToolOutput', 'Skill',
 ]);
 const SEARCH_LIMIT = 4;
 

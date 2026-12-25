@@ -10,6 +10,6 @@ export async function authRequest<T>(path:string,body?:object,options:{authentic
  const result=await response.json().catch(()=>null);
  // A canceled response may finish parsing after navigation or an account switch.
  if(options.signal?.aborted)throw new DOMException('Canceled','AbortError');
- if(!response.ok||!result)throw new AuthFlowError(result?.code??(response.status===429?'rate_limited':response.status===401?'wrong_password':response.status===403?'human_verification_failed':'request_failed'));
+ if(!response.ok||!result)throw new AuthFlowError(result?.code??(response.status===429?'rate_limited':response.status===401?'wrong_password':'request_failed'));
  return result;
 }

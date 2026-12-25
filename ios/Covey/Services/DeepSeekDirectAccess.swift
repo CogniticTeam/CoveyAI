@@ -1,31 +1,21 @@
 import Foundation
 
+/// Official DeepSeek features go through the Covey server with the user's session; the DeepSeek key never
+/// leaves the server. Chat uses the metered /tochat gateway (thinking counts, plan limits), the tools a proxy.
 enum DeepSeekEndpoint {
-    static let chat = URL(string: "https://api.deepseek.com/chat/completions")!
-    static let asr = URL(string: "https://api.deepseek.com/v1/tools/asr")!
-    static let tts = URL(string: "https://api.deepseek.com/v1/tools/tts")!
-    static let search = URL(string: "https://api.deepseek.com/v1/tools/search")!
-    static let files = URL(string: "https://api.deepseek.com/files")!
-}
+    static func chat(_ origin: URL) -> URL { origin.appending(path: "tochat/v1/chat/completions") }
+    static func asr(_ origin: URL) -> URL { origin.appending(path: "tochat/deepseek/proxy/v1/tools/asr") }
+    static func tts(_ origin: URL) -> URL { origin.appending(path: "tochat/deepseek/proxy/v1/tools/tts") }
+    static func search(_ origin: URL) -> URL { origin.appending(path: "tochat/deepseek/proxy/v1/tools/search") }
+    static func files(_ origin: URL) -> URL { origin.appending(path: "tochat/deepseek/proxy/files") }
 
-struct DeepSeekDirectAccess: Decodable {
-    let api_key: String
-
-    static func load(client: HTTPClient, baseURL: URL, sessionToken: String) async throws -> String {
-        let result = try await client.response(at: baseURL.appending(path: "tochat/deepseek/direct"), token: sessionToken,
-                                               maxBytes: 16_384, rejectRedirects: true)
-        switch result.response.statusCode {
-        case 200: break
-        case 401: throw ChatError.http(401, nil, L10n.text("登录已过期，请重新登录。"))
-        case 403: throw ChatError.http(403, nil, L10n.text("此账号暂时无法使用官方服务。"))
-        default: throw ChatError.invalidResponse(L10n.text("无法获取 DeepSeek 直连凭证，请稍后重试。"))
+    /// A failed proxy call: an expired session asks for sign-in, a server answer keeps its own message.
+    static func failure(_ response: HTTPURLResponse, data: Data, fallback: String) -> ChatError {
+        if response.statusCode == 401 { return .http(401, nil, L10n.text("登录已过期，请重新登录。")) }
+        let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        if let detail = object?["detail"] as? String, !detail.isEmpty {
+            return .http(response.statusCode, object?["code"] as? String, String(detail.prefix(500)))
         }
-        guard result.response.value(forHTTPHeaderField: "Content-Type")?.lowercased().contains("application/json") == true,
-              let access = try? JSONDecoder().decode(Self.self, from: result.data),
-              !access.api_key.isEmpty, access.api_key.utf8.count <= 8192,
-              access.api_key.rangeOfCharacter(from: .controlCharacters.union(.whitespacesAndNewlines)) == nil else {
-            throw ChatError.invalidResponse(L10n.text("DeepSeek 直连凭证无效，请稍后重试。"))
-        }
-        return access.api_key
+        return .http(response.statusCode, nil, fallback)
     }
 }

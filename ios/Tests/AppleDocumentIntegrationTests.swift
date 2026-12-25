@@ -22,7 +22,7 @@ final class AppleDocumentIntegrationTests: XCTestCase {
     func testDocumentPurposePrecedesFileAndTheReplyContainsOnlyTheReturnedFileID() async throws {
         let bytes = Data("%PDF-fixture".utf8)
         TestURLProtocol.install { request in
-            XCTAssertEqual(request.url?.absoluteString, "https://api.deepseek.com/files")
+            XCTAssertEqual(request.url?.absoluteString, "https://api.fixture.invalid/tochat/deepseek/proxy/files")
             XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer document-fixture-key")
             let data = try fixtureRawRequestBody(request)
             let text = String(decoding: data, as: UTF8.self)
@@ -34,7 +34,7 @@ final class AppleDocumentIntegrationTests: XCTestCase {
             return HTTPFixture(chunks: [Data(#"{"id":"file-api-fixture","purpose":"rich_layout_recognition","expires_at":4102444800}"#.utf8)])
         }
         var attachment = WireAttachment(kind: .file, mimeType: "application/pdf", name: "报告.pdf", data: bytes)
-        let file = try await DeepSeekDocumentService(client: TestURLProtocol.client()).upload(attachment, apiKey: "document-fixture-key")
+        let file = try await DeepSeekDocumentService(client: TestURLProtocol.client()).upload(attachment, apiKey: "document-fixture-key", origin: URL(string: "https://api.fixture.invalid")!)
         attachment.deepSeekFileID = file.id
         let message = WireMessage(role: .user, content: "总结文件", attachments: [attachment])
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(message)) as? [String: Any])
@@ -74,7 +74,7 @@ final class AppleDocumentIntegrationTests: XCTestCase {
                 XCTAssertFalse(multipart.contains("name=\"language\""))
                 return HTTPFixture(chunks: [try JSONSerialization.data(withJSONObject: ["text": text])])
             }
-            let actual = try await VoiceTranscriptionService(client: TestURLProtocol.client()).transcribe(wav: root, apiKey: "asr-fixture-key")
+            let actual = try await VoiceTranscriptionService(client: TestURLProtocol.client()).transcribe(wav: root, apiKey: "asr-fixture-key", origin: URL(string: "https://api.fixture.invalid")!)
             XCTAssertEqual(actual, text)
         }
     }

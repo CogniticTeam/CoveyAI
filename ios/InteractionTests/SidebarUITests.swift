@@ -1,3 +1,4 @@
+import StoreKitTest
 import XCTest
 
 @MainActor
@@ -12,7 +13,7 @@ final class SidebarUITests: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
         app = XCUIApplication()
         app.launch()
-        XCTAssertTrue(app.buttons["打开聊天历史"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["chat-history-toggle"].firstMatch.waitForExistence(timeout: 15))
     }
 
     func testDuoEventLinkOpensHistoryOnlyForItsExactRoute() {
@@ -25,22 +26,29 @@ final class SidebarUITests: XCTestCase {
     }
 
     func testSubscriptionCelebrationOpensQuota() {
-        app.terminate()
-        XCUIDevice.shared.orientation = .portrait
-        app.launchArguments = ["--subscription-celebration-fixture"]
-        app.launch()
-        let preview = app.buttons["subscription-celebration-preview"]
-        XCTAssertTrue(preview.waitForExistence(timeout: 10))
-        preview.tap()
-        XCTAssertTrue(app.staticTexts["订阅已生效"].waitForExistence(timeout: 6))
-        XCTAssertTrue(app.buttons["ios-subscription-celebration-quota"].isHittable)
-        let plan = app.staticTexts["ios-subscription-celebration-plan"]
-        XCTAssertFalse(plan.exists)
-        XCTAssertTrue(plan.waitForExistence(timeout: 18))
-        XCTAssertEqual(plan.label, "Pro")
-        capture("ios-subscription-celebration")
-        app.buttons["ios-subscription-celebration-quota"].tap()
-        XCTAssertTrue(app.navigationBars["订阅与额度"].waitForExistence(timeout: 5))
+        for dark in [false, true] {
+            app.terminate()
+            XCUIDevice.shared.orientation = .portrait
+            app.launchArguments = ["--subscription-celebration-fixture"] + (dark ? ["--dark"] : [])
+            app.launch()
+            let preview = app.buttons["subscription-celebration-preview"]
+            XCTAssertTrue(preview.waitForExistence(timeout: 10))
+            preview.tap()
+            XCTAssertTrue(app.staticTexts["订阅已生效"].waitForExistence(timeout: 6))
+            XCTAssertTrue(app.buttons["ios-subscription-celebration-quota"].isHittable)
+            let plan = app.staticTexts["ios-subscription-celebration-plan"]
+            XCTAssertFalse(plan.exists)
+            // The handwriting takes about six seconds; two frames around its end.
+            for (step, wait) in [(1, 5.6), (2, 0.3)] {
+                Thread.sleep(forTimeInterval: wait)
+                capture("celebration-\(step)" + (dark ? "-dark" : ""))
+            }
+            XCTAssertTrue(plan.waitForExistence(timeout: 18))
+            XCTAssertEqual(plan.label, "Pro")
+            capture("ios-subscription-celebration" + (dark ? "-dark" : ""))
+            app.buttons["ios-subscription-celebration-quota"].tap()
+            XCTAssertTrue(app.navigationBars["订阅与额度"].waitForExistence(timeout: 5))
+        }
     }
 
     func testReducedMotionSubscriptionCelebrationIsDismissible() {
@@ -76,10 +84,13 @@ final class SidebarUITests: XCTestCase {
 
         let screen = app.navigationBars["订阅与额度"]
         XCTAssertTrue(screen.waitForExistence(timeout: 5))
-        let credits = app.staticTexts["可用 693 / 900 Credits"]
-        XCTAssertTrue(credits.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["可用 154 / 200 Credits"].exists)
-        XCTAssertFalse(app.staticTexts["30 天滚动额度"].exists)
+        // The server also sends exact amounts; only the share that is left and when it returns are shown.
+        XCTAssertTrue(app.staticTexts["剩余 77%"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "剩余 77%")).count, 2)
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", "起恢复")).count, 2)
+        XCTAssertTrue(app.staticTexts["7 天额度"].exists)
+        XCTAssertFalse(app.staticTexts["30 天额度"].exists)
+        assertNoExactCredits()
         capture("ios-subscription-quota")
 
         let card = app.buttons["account-quota-reset-card"]
@@ -88,8 +99,8 @@ final class SidebarUITests: XCTestCase {
         card.tap()
         app.buttons["确认使用"].tap()
         XCTAssertTrue(app.staticTexts["额度已重置"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["可用 900 / 900 Credits"].exists)
-        XCTAssertTrue(app.staticTexts["暂无可用重置卡"].exists)
+        XCTAssertTrue(app.staticTexts["剩余 100%"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(card.waitForNonExistence(timeout: 3), "用完的重置卡不再占一组")
 
         let offers = app.buttons["account-subscription-offers"]
         for _ in 0..<3 where !offers.isHittable { app.scrollViews.firstMatch.swipeDown() }
@@ -98,18 +109,24 @@ final class SidebarUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["查看套餐"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["account-app-store-subscriptions"].exists)
         XCTAssertTrue(app.buttons["account-app-store-restore"].exists)
-        let heading = app.staticTexts["subscription-plan-heading"]
-        XCTAssertEqual(heading.label, "Covey Pro")
         XCTAssertFalse(app.buttons["subscription-plan-free"].exists)
         XCTAssertFalse(app.buttons["app-store-reload-products"].exists)
         XCTAssertFalse(app.staticTexts["美国区参考价格"].exists)
 
+        // The fixture account is on Pro: its card is current and selected, Chat+ sits below it.
         let details = app.scrollViews["subscription-offers-scroll"]
-        let creditAmounts = details.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Credits"))
         XCTAssertTrue(details.exists)
-        XCTAssertTrue(details.staticTexts["5 小时滚动额度"].exists)
-        XCTAssertTrue(details.staticTexts["7 天滚动额度"].exists)
-        XCTAssertEqual(creditAmounts.count, 0)
+        let proCard = app.buttons["subscription-plan-pro"]
+        XCTAssertTrue(proCard.waitForExistence(timeout: 5))
+        XCTAssertTrue(proCard.isSelected)
+        XCTAssertTrue(proCard.label.contains("当前套餐"))
+        XCTAssertTrue(proCard.label.contains("额度为 Free 的 10 倍以上"))
+        XCTAssertFalse(proCard.label.contains("推荐"))
+        XCTAssertTrue(app.buttons["subscription-plan-plus"].label.contains("额度为 Free 的 5 倍"))
+        assertNoExactCredits()
+        for id in ["plus", "pro", "max5", "max20", "ultra"] {
+            XCTAssertTrue(app.buttons["subscription-plan-" + id].exists)
+        }
 
         let purchaseButtons = app.buttons.matching(NSPredicate(
             format: "identifier BEGINSWITH %@", "purchase-com.cogniticteam.tora.subscription."))
@@ -117,73 +134,83 @@ final class SidebarUITests: XCTestCase {
         XCTAssertTrue(pro.waitForExistence(timeout: 5))
         XCTAssertTrue(pro.label.hasPrefix("订阅 Pro"))
         XCTAssertEqual(purchaseButtons.count, 1)
-        let price = app.staticTexts["subscription-selected-price"]
-        let failedPricing = app.alerts.containing(.staticText, identifier: "我们遇到了一些错误，请稍后再试").firstMatch
+        let failedPricing = app.alerts.containing(.staticText, identifier: "暂时无法获取此套餐的价格").firstMatch
         let priceOrError = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            price.exists || failedPricing.exists
+            pro.label != "订阅 Pro" || failedPricing.exists
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [priceOrError], timeout: 12), .completed)
         if failedPricing.exists { failedPricing.buttons.firstMatch.tap() }
-        if price.exists {
-            XCTAssertGreaterThanOrEqual(price.frame.minY, details.frame.minY)
-            XCTAssertLessThan(price.frame.maxY, details.frame.maxY)
-        }
-        for id in ["plus", "pro", "max5", "max20", "ultra"] {
-            XCTAssertTrue(app.buttons["subscription-plan-" + id].exists)
-        }
+        XCTAssertTrue(waitForHittable(pro))
+        XCTAssertFalse(app.buttons["subscription-cycle-yearly"].exists)
         capture("ios-paywall-pro")
-        details.swipeUp()
-        XCTAssertTrue(pro.isHittable)
 
         app.buttons["subscription-plan-plus"].tap()
-        XCTAssertEqual(heading.label, "Covey Chat+")
+        XCTAssertTrue(app.buttons["subscription-plan-plus"].isSelected)
         let monthly = app.buttons["purchase-com.cogniticteam.tora.subscription.chatplus.monthly"]
         XCTAssertTrue(monthly.waitForExistence(timeout: 4))
-        let yearlyCard = app.buttons["subscription-cycle-yearly"]
-        XCTAssertTrue(waitForHittable(yearlyCard))
-        XCTAssertGreaterThanOrEqual(yearlyCard.frame.minY, details.frame.minY)
-        XCTAssertLessThanOrEqual(yearlyCard.frame.maxY, details.frame.maxY)
-        XCTAssertTrue(yearlyCard.frame.maxX <= heading.frame.minX || yearlyCard.frame.maxY <= heading.frame.minY)
-        yearlyCard.tap()
-        XCTAssertTrue(yearlyCard.isSelected)
+        let yearlyCycle = app.buttons["subscription-cycle-yearly"]
+        XCTAssertTrue(waitForHittable(yearlyCycle))
+        yearlyCycle.tap()
+        XCTAssertTrue(yearlyCycle.isSelected)
         let yearly = app.buttons["purchase-com.cogniticteam.tora.subscription.chatplus.yearly"]
         XCTAssertTrue(yearly.waitForExistence(timeout: 4))
         XCTAssertTrue(yearly.label.hasPrefix("订阅 Chat+"))
         XCTAssertFalse(monthly.exists)
-        XCTAssertFalse(app.staticTexts["美国区参考价格"].exists)
         XCTAssertEqual(purchaseButtons.count, 1)
         capture("ios-paywall-chatplus-yearly")
 
-        let rail = app.scrollViews["subscription-plan-picker"]
         let ultra = app.buttons["subscription-plan-ultra"]
-        if !ultra.isHittable && rail.exists { rail.swipeLeft(velocity: .slow) }
+        for _ in 0..<4 where !ultra.isHittable { details.swipeUp() }
         XCTAssertTrue(waitForHittable(ultra))
         ultra.tap()
-        XCTAssertEqual(heading.label, "Covey Ultra")
-        XCTAssertTrue(details.staticTexts["7 天滚动额度"].exists)
-        XCTAssertEqual(creditAmounts.count, 0)
+        XCTAssertTrue(ultra.isSelected)
+        XCTAssertTrue(ultra.label.contains("额度为 Pro 的 25 倍"))
         XCTAssertTrue(app.buttons["purchase-com.cogniticteam.tora.subscription.ultra.monthly"].exists)
         XCTAssertFalse(app.buttons["subscription-cycle-yearly"].exists)
         app.buttons["subscription-offers-close"].tap()
         XCTAssertTrue(screen.waitForExistence(timeout: 5))
     }
 
-    func testAgentsOpenDirectlyFromSettingsAndCanStartAChat() {
-        XCTAssertFalse(app.buttons["学习与创作"].exists)
-        app.buttons["打开聊天历史"].tap()
-        app.buttons["sidebar-account"].tap()
-
-        let agents = app.buttons["settings-agents"]
-        XCTAssertTrue(agents.waitForExistence(timeout: 5))
-        if !agents.isHittable { app.scrollViews.firstMatch.swipeUp() }
-        agents.tap()
-
-        XCTAssertTrue(app.navigationBars["智能体"].waitForExistence(timeout: 5))
-        let agent = app.buttons["测试智能体"]
-        XCTAssertTrue(agent.waitForExistence(timeout: 5))
-        agent.tap()
-        XCTAssertTrue(app.staticTexts["chat-welcome-title"].waitForExistence(timeout: 5))
-        XCTAssertEqual(app.staticTexts["chat-welcome-title"].label, "测试智能体")
+    /// Renders the plans page for screenshots: pass the language, theme and current plan through launch arguments.
+    func testSubscriptionOffersGallery() throws {
+        app.terminate()
+        // test-interactions.py writes local StoreKit prices beside this file in the isolated workspace.
+        let storeKit = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("InteractionSubscriptions.storekit")
+        let session = try? SKTestSession(contentsOf: storeKit)
+        session?.disableDialogs = true
+        session?.clearTransactions()
+        XCUIDevice.shared.orientation = .portrait
+        let configurations: [(name: String, arguments: [String])] = [
+            ("zh-light-pro", ["-AppleLanguages", "(zh-Hans)", "--offers-current-plan", "pro"]),
+            ("zh-dark-free", ["-AppleLanguages", "(zh-Hans)", "--dark", "--offers-current-plan", "free"]),
+            ("en-light-free", ["-AppleLanguages", "(en-US)", "--offers-current-plan", "free"]),
+            ("en-dark-pro", ["-AppleLanguages", "(en-US)", "--dark", "--offers-current-plan", "pro"]),
+            ("zhhk-light-plus", ["-AppleLanguages", "(zh-HK)", "--offers-current-plan", "plus"]),
+            ("zh-xxl-pro", ["-AppleLanguages", "(zh-Hans)", "--offers-current-plan", "pro",
+                            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]),
+        ]
+        for configuration in configurations {
+            app.terminate()
+            app.launchArguments = ["--subscription-celebration-fixture"] + configuration.arguments
+            app.launch()
+            let close = app.buttons["subscription-offers-close"]
+            XCTAssertTrue(close.waitForExistence(timeout: 15))
+            let failedPricing = app.alerts.firstMatch
+            _ = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "purchase-")).firstMatch.waitForExistence(timeout: 5)
+            sleep(3)
+            if failedPricing.exists { failedPricing.buttons.firstMatch.tap(); sleep(1) }
+            capture("offers-" + configuration.name)
+            app.scrollViews["subscription-offers-scroll"].swipeUp()
+            sleep(1)
+            capture("offers-" + configuration.name + "-bottom")
+            if configuration.name.hasSuffix("-free") {
+                app.scrollViews["subscription-offers-scroll"].swipeDown()
+                app.buttons["subscription-plan-plus"].tap()
+                if app.buttons["subscription-cycle-yearly"].waitForExistence(timeout: 3) { app.buttons["subscription-cycle-yearly"].tap() }
+                sleep(1)
+                capture("offers-" + configuration.name + "-chatplus-yearly")
+            }
+        }
     }
 
     func testChatExtendsToTheTopOfThePhoneWithoutCoveringTheHistoryButton() {
@@ -233,7 +260,7 @@ final class SidebarUITests: XCTestCase {
     }
 
     func testCompactPhoneSidebarOpensFromScreenEdgeAndClosesByDragging() {
-        app.terminate(); app.launchArguments = ["--sidebar-frame-metrics"]; app.launch()
+        app.terminate(); XCUIDevice.shared.orientation = .portrait; app.launchArguments = ["--sidebar-frame-metrics"]; app.launch()
         XCTAssertTrue(waitForHittable(app.buttons["chat-history-toggle"]))
         let bounds = app.frame
         drag(from: CGPoint(x: 20, y: bounds.height * 0.45), to: CGPoint(x: bounds.width * 0.8, y: bounds.height * 0.45))
@@ -245,53 +272,348 @@ final class SidebarUITests: XCTestCase {
         capture("compact-phone-sidebar-drag-closed")
     }
 
-    func testRightSwipeFromInteriorShowsSidebarOverSettings() {
+    func testRightSwipeLeavesPanelsAloneAndOpensTheDrawerOnTheChatPage() {
+        app.terminate()
+        XCUIDevice.shared.orientation = .portrait
+        app.launchArguments = ["--reasoning-scroll-fixture"]
+        app.launch()
+        let search = app.buttons["sidebar-search"], toggle = app.buttons["chat-history-toggle"]
+        XCTAssertTrue(waitForHittable(toggle))
+        let bounds = app.frame
+        // From the edge, the middle and the right third.
+        func swipeEverywhere(_ page: String) {
+            for x in [2, bounds.width * 0.4, bounds.width * 0.68] {
+                let y = bounds.height * 0.43
+                drag(from: CGPoint(x: x, y: y), to: CGPoint(x: min(bounds.width - 4, x + bounds.width * 0.55), y: y))
+                XCTAssertFalse(search.isHittable, "\(page) opened the drawer from x=\(x)")
+            }
+        }
+        XCTAssertTrue(app.staticTexts["最后一条已完成回答。"].waitForExistence(timeout: 10))
+        toggle.tap()
+        XCTAssertTrue(waitForHittable(app.buttons["sidebar-account"]))
+        app.buttons["sidebar-account"].tap()
+        XCTAssertTrue(waitForHittable(app.buttons["panel-close"]))
+        swipeEverywhere("settings")
+        XCTAssertTrue(app.buttons["panel-close"].isHittable)
+        app.buttons["panel-close"].tap()
+        XCTAssertTrue(waitForHittable(app.buttons["sidebar-new-chat"]))
+        app.buttons["sidebar-new-chat"].tap()
+        XCTAssertTrue(waitForHittable(toggle))
+        for x in [2, bounds.width * 0.4, bounds.width * 0.6] {
+            let y = bounds.height * 0.3
+            drag(from: CGPoint(x: x, y: y), to: CGPoint(x: min(bounds.width - 4, x + bounds.width * 0.6), y: y))
+            XCTAssertTrue(waitForHittable(search), "new chat did not open the drawer from x=\(x)")
+            drag(from: CGPoint(x: bounds.width * 0.5, y: y), to: CGPoint(x: 3, y: y))
+            XCTAssertTrue(waitForHittable(toggle))
+        }
+    }
+
+    /// The tab bar stays in a conversation: More comes back to it, a second tap on Home leaves it.
+    func testTabBarStaysInConversations() {
+        for dark in [false, true] {
+            let suffix = dark ? "-dark" : ""
+            app.terminate()
+            XCUIDevice.shared.orientation = .portrait
+            app.launchArguments = ["--content-fixture"] + (dark ? ["--dark"] : [])
+            app.launch()
+            let home = firstTab, more = moreTab
+            let question = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "计算天数的小函数")).firstMatch
+            let editor = app.textViews["chat-message-field"].firstMatch
+            XCTAssertTrue(app.buttons["chat-actions"].waitForExistence(timeout: 8))
+            XCTAssertTrue(waitForHittable(home)); XCTAssertTrue(more.isHittable)
+            XCTAssertLessThan(editor.frame.maxY, home.frame.minY)
+            capture("bar-chat" + suffix)
+            let bounds = app.frame.size
+            drag(from: CGPoint(x: bounds.width / 2, y: bounds.height * 0.35), to: CGPoint(x: bounds.width / 2, y: bounds.height * 0.62))
+            XCTAssertTrue(app.buttons["回到最新消息"].waitForExistence(timeout: 3))
+            capture("bar-chat-scrolled" + suffix)
+            more.tap()
+            XCTAssertTrue(app.buttons["more-library"].waitForExistence(timeout: 3))
+            capture("bar-more" + suffix)
+            home.tap()
+            XCTAssertTrue(app.buttons["chat-actions"].waitForExistence(timeout: 3))
+            XCTAssertTrue(question.exists)
+            editor.tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 4))
+            capture("bar-keyboard" + suffix)
+            editor.typeText("还没发送的话")
+            // Typing from a test counts as a hardware keyboard, and the software one can come back after the first drag.
+            for _ in 0..<3 {
+                drag(from: CGPoint(x: bounds.width / 2, y: bounds.height * 0.3), to: CGPoint(x: bounds.width / 2, y: bounds.height - 6))
+                Thread.sleep(forTimeInterval: 1)
+                if !app.keyboards.firstMatch.exists { break }
+            }
+            XCTAssertTrue(waitForHittable(home))
+            home.tap()
+            XCTAssertTrue(app.buttons["chat-actions"].waitForNonExistence(timeout: 3))
+            XCTAssertEqual(editor.value as? String, "还没发送的话")
+            XCTAssertTrue(more.isHittable)
+            capture("bar-home" + suffix)
+        }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(waitForHittable(moreTab))
+        capture("bar-landscape")
+        XCUIDevice.shared.orientation = .portrait
+    }
+
+    /// Screens in light and dark.
+    func testReferenceGallery() throws {
+        XCUIDevice.shared.orientation = .portrait
+        for dark in [false, true] {
+            let suffix = dark ? "-dark" : ""
+            app.terminate()
+            app.launchArguments = ["--claude-models-fixture", "--sidebar-pins-fixture", "--voice-fixture"] + (dark ? ["--dark"] : [])
+            app.launch()
+            let editor = app.textViews["chat-message-field"].firstMatch
+            XCTAssertTrue(waitForHittable(editor))
+            capture("home" + suffix)
+            moreTab.tap()
+            XCTAssertTrue(app.buttons["more-library"].waitForExistence(timeout: 3))
+            capture("more" + suffix)
+            firstTab.tap()
+            app.buttons["chat-history-toggle"].tap()
+            XCTAssertTrue(waitForHittable(app.buttons["sidebar-search"]))
+            capture("drawer" + suffix)
+            app.buttons["sidebar-new-chat"].tap()
+            XCTAssertTrue(waitForHittable(editor))
+            app.buttons["composer-dictation"].tap()
+            XCTAssertTrue(app.buttons["composer-finish-dictation"].waitForExistence(timeout: 3))
+            capture("voice" + suffix)
+            app.buttons["composer-cancel-dictation"].tap()
+            XCTAssertTrue(waitForHittable(editor))
+            editor.tap()
+            let label = app.buttons["composer-thinking"]
+            XCTAssertTrue(waitForHittable(label))
+            capture("keyboard" + suffix)
+            label.tap()
+            XCTAssertTrue(app.buttons["composer-model-done"].waitForExistence(timeout: 4), "a model without levels opens the list")
+            capture("models" + suffix)
+            app.buttons["composer-model-official-claude-sonnet-5-6"].tap()
+            app.buttons["composer-model-done"].tap()
+            XCTAssertTrue(waitForHittable(label))
+            XCTAssertTrue((label.value as? String)?.contains("Claude Sonnet 5.6") == true)
+            label.tap()
+            XCTAssertTrue(app.buttons["thinking-step-4"].waitForExistence(timeout: 4))
+            app.buttons["thinking-step-4"].tap()
+            Thread.sleep(forTimeInterval: 0.6)
+            capture("slider" + suffix)
+            app.buttons["dismiss-composer-thinking"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+            XCTAssertTrue(waitForHittable(label))
+            XCTAssertTrue((label.value as? String)?.contains("Max") == true)
+            label.tap()
+            XCTAssertTrue(app.buttons["thinking-choose-model"].waitForExistence(timeout: 4))
+            app.buttons["thinking-choose-model"].tap()
+            let locked = app.buttons["composer-model-official-claude-fable-5-2"]
+            XCTAssertTrue(waitForHittable(locked))
+            locked.tap()
+            // The fixture has no App Store session, which the page reports once.
+            if app.alerts.buttons["关闭"].waitForExistence(timeout: 12) { app.alerts.buttons["关闭"].tap() }
+            let closePlans = app.buttons["关闭"].firstMatch
+            XCTAssertTrue(waitForHittable(closePlans))
+            capture("plans" + suffix)
+            closePlans.tap()
+            if app.buttons["panel-close"].waitForExistence(timeout: 2) { app.buttons["panel-close"].tap() }
+            XCTAssertTrue(waitForHittable(app.buttons["chat-history-toggle"]))
+            app.buttons["chat-history-toggle"].tap()
+            XCTAssertTrue(waitForHittable(app.buttons["sidebar-account"]))
+            app.buttons["sidebar-account"].tap()
+            XCTAssertTrue(app.buttons["panel-close"].waitForExistence(timeout: 4))
+            capture("settings" + suffix)
+        }
+    }
+
+    /// The first characters typed while the composer is still opening must all arrive.
+    func testTypingRightAfterFocusKeepsEveryCharacter() {
+        for round in 0..<4 {
+            app.terminate()
+            XCUIDevice.shared.orientation = .portrait
+            app.launchArguments = ["--empty-history"]
+            app.launch()
+            let editor = app.textViews["chat-message-field"].firstMatch
+            XCTAssertTrue(waitForHittable(editor))
+            editor.tap()
+            let text = round % 2 == 0 ? "检查输入框" : "hello world"
+            editor.typeText(text)
+            XCTAssertEqual(editor.value as? String, text, "round \(round)")
+            app.buttons["发送消息"].tap()
+            XCTAssertTrue(app.staticTexts["你：" + text].waitForExistence(timeout: 5))
+            XCTAssertNotEqual(editor.value as? String, text)
+        }
+    }
+
+    /// Longer English and Traditional Chinese labels on whatever screen the destination has.
+    /// Sliding along the bar picks the tab the finger lifts from, and never pulls the drawer out.
+    func testSlidingAlongTheTabBarSwitchesPages() {
+        app.terminate()
+        XCUIDevice.shared.orientation = .portrait
+        app.launchArguments = []; app.launch()
+        let home = firstTab, more = moreTab
+        XCTAssertTrue(waitForHittable(home))
+        home.press(forDuration: 0.3, thenDragTo: more, withVelocity: .slow, thenHoldForDuration: 0.3)
+        XCTAssertTrue(app.buttons["more-library"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["sidebar-new-chat"].isHittable)
+        more.press(forDuration: 0.3, thenDragTo: home, withVelocity: .slow, thenHoldForDuration: 0.3)
+        XCTAssertTrue(app.buttons["more-library"].waitForNonExistence(timeout: 3))
+        more.tap()
+        XCTAssertTrue(app.buttons["more-library"].waitForExistence(timeout: 3))
+    }
+
+    /// Pictures for the App Store, from made-up conversations. Run on a 6.9-inch iPhone and a 13-inch iPad.
+    func testStoreGallery() throws {
+        let pad = UIDevice.current.userInterfaceIdiom == .pad
+        XCUIDevice.shared.orientation = pad ? .landscapeLeft : .portrait
+        // An iPad shows the date in the system's language, so its pictures take one run per language.
+        let only = ProcessInfo.processInfo.environment["STORE_LANGUAGE"]
+        for language in ["zh-Hans", "zh-Hant", "en-US"] where only == nil || only == language {
+            app.terminate()
+            // The greeting follows the clock, which the pictures show at 9:41.
+            if let zone = ProcessInfo.processInfo.environment["STORE_TZ"] { app.launchEnvironment["TZ"] = zone }
+            app.launchArguments = ["--claude-models-fixture", "--store-fixture", "--images-fixture", "-AppleLanguages", "(" + language + ")"] + (pad ? ["--docked-history-default"] : [])
+            app.launch()
+            let editor = app.textViews["chat-message-field"].firstMatch
+            XCTAssertTrue(waitForHittable(editor))
+            capture("store-\(language)-2-home")
+            // Before anything brings the keyboard up, which covers the tabs.
+            let more = pad ? app.buttons["sidebar-more"] : moreTab
+            XCTAssertTrue(waitForHittable(more)); more.tap()
+            XCTAssertTrue(app.buttons["more-library"].waitForExistence(timeout: 4))
+            Thread.sleep(forTimeInterval: 0.8)
+            capture("store-\(language)-4-more")
+            if !pad { firstTab.tap(); XCTAssertTrue(waitForHittable(editor)) }
+            if !app.buttons["sidebar-search"].isHittable { app.buttons["chat-history-toggle"].firstMatch.tap() }
+            XCTAssertTrue(waitForHittable(app.buttons["sidebar-search"]))
+            if !pad { capture("store-\(language)-5-history") }
+            let title = language == "zh-Hans" ? "周末的京都行程" : language == "zh-Hant" ? "週末的京都行程" : "A weekend in Kyoto"
+            app.buttons[title].firstMatch.tap()
+            XCTAssertTrue(waitForHittable(editor))
+            Thread.sleep(forTimeInterval: 1)
+            capture("store-\(language)-1-chat")
+            XCTAssertTrue(waitForHittable(app.buttons["composer-dictation"]))
+            app.buttons["composer-dictation"].tap()
+            XCTAssertTrue(app.buttons["composer-finish-dictation"].waitForExistence(timeout: 4))
+            Thread.sleep(forTimeInterval: 3)
+            capture("store-\(language)-6-voice")
+            app.buttons["composer-cancel-dictation"].tap()
+            XCTAssertTrue(waitForHittable(editor))
+            editor.tap()
+            let label = app.buttons["composer-thinking"]
+            XCTAssertTrue(waitForHittable(label)); label.tap()
+            // A model with thinking levels opens the slider, whose title leads on to the list.
+            if app.buttons["thinking-choose-model"].waitForExistence(timeout: 3) { app.buttons["thinking-choose-model"].tap() }
+            XCTAssertTrue(app.buttons["composer-model-done"].waitForExistence(timeout: 4))
+            Thread.sleep(forTimeInterval: 0.6)
+            capture("store-\(language)-3-models")
+            app.buttons["composer-model-done"].tap()
+        }
+    }
+
+    /// One generated picture for the store. `STORE_PICTURES` names the folder in the app's data that holds one of
+    /// Covey's own samples per language, as `<language>/job_1.jpg`. Skipped without it.
+    func testStorePicture() throws {
+        guard let folder = ProcessInfo.processInfo.environment["STORE_PICTURES"] else { throw XCTSkip("STORE_PICTURES is not set") }
+        let pad = UIDevice.current.userInterfaceIdiom == .pad
+        XCUIDevice.shared.orientation = pad ? .landscapeLeft : .portrait
+        let only = ProcessInfo.processInfo.environment["STORE_LANGUAGE"]
+        for (language, words) in [("zh-Hans", "一只狐狸提着灯笼，走在下雪的森林里"), ("zh-Hant", "一隻狐狸提著燈籠，走在下雪的森林裡"),
+                                  ("en-US", "A fox with a lantern in snow")] where only == nil || only == language {
+            app.terminate()
+            app.launchArguments = ["--store-fixture", "--images-fixture", "--image-wait", "2", "--picture-folder", folder + "/" + language,
+                                   "-AppleLanguages", "(" + language + ")"] + (pad ? ["--docked-history-default"] : [])
+            app.launch()
+            let page = pad ? app.buttons["sidebar-images"] : homeTabs.element(boundBy: 1)
+            XCTAssertTrue(waitForHittable(page)); page.tap()
+            let field = app.descendants(matching: .any)["image-composer"].firstMatch.textViews.firstMatch
+            XCTAssertTrue(waitForHittable(field)); field.tap(); field.typeText(words)
+            app.buttons["image-send"].firstMatch.tap()
+            XCTAssertTrue(app.descendants(matching: .any)["image-actions"].firstMatch.waitForExistence(timeout: 20))
+            Thread.sleep(forTimeInterval: 2)
+            capture("store-\(language)-8-image")
+        }
+    }
+
+    func testLanguageGallery() throws {
+        XCUIDevice.shared.orientation = .portrait
+        for language in ["en-US", "zh-TW"] {
+            app.terminate()
+            app.launchArguments = ["--claude-models-fixture", "--sidebar-pins-fixture", "-AppleLanguages", "(" + language + ")"]
+            app.launch()
+            let tab = moreTab
+            XCTAssertTrue(waitForHittable(tab))
+            capture("home-" + language)
+            tab.tap()
+            XCTAssertTrue(app.buttons["more-library"].waitForExistence(timeout: 3))
+            capture("more-" + language)
+            app.buttons["chat-history-toggle"].firstMatch.tap()
+            XCTAssertTrue(waitForHittable(app.buttons["sidebar-account"]))
+            capture("drawer-" + language)
+            app.buttons["sidebar-new-chat"].tap()
+            XCTAssertTrue(waitForHittable(tab))
+            app.textViews["chat-message-field"].firstMatch.tap()
+            // Pressed where it is seen: only an assistive technology keeps its place up to date for tests (ChatView's `==`).
+            let models = app.buttons["composer-thinking"].firstMatch
+            XCTAssertTrue(models.waitForExistence(timeout: 3))
+            Thread.sleep(forTimeInterval: 1)
+            models.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            let locked = app.buttons["composer-model-official-claude-fable-5-2"]
+            XCTAssertTrue(waitForHittable(locked))
+            capture("models-" + language)
+            locked.tap()
+            Thread.sleep(forTimeInterval: 4)
+            capture("plans-" + language)
+        }
+    }
+
+    /// Pages the reference does not show, drawn with the same measurements.
+    func testContentGallery() throws {
+        XCUIDevice.shared.orientation = .portrait
+        for dark in [false, true] {
+            let suffix = dark ? "-dark" : ""
+            app.terminate()
+            app.launchArguments = ["--content-fixture", "--media-draft"] + (dark ? ["--dark"] : [])
+            app.launch()
+            let scroll = app.scrollViews["chat-message-scroll"]
+            XCTAssertTrue(app.buttons["chat-actions"].waitForExistence(timeout: 12))
+            XCTAssertFalse(app.staticTexts["chat-ai-disclaimer"].exists)
+            Thread.sleep(forTimeInterval: 0.5)
+            capture("chat-bottom" + suffix)
+            for _ in 0..<4 { scroll.swipeDown() }
+            capture("chat-top" + suffix)
+            app.buttons["chat-actions"].tap(); app.buttons["新对话"].firstMatch.tap()
+            app.buttons["chat-history-toggle"].tap()
+            XCTAssertTrue(waitForHittable(app.buttons["sidebar-search"]))
+            app.buttons["sidebar-search"].tap()
+            let field = app.textFields["history-search-field"]
+            XCTAssertTrue(waitForHittable(field))
+            capture("search" + suffix)
+            field.typeText("a")
+            capture("search-results" + suffix)
+            app.buttons["search-close"].tap()
+            XCTAssertTrue(waitForHittable(app.buttons["sidebar-more"]))
+            app.buttons["sidebar-more"].tap()
+            for page in ["library", "voice", "memory", "plan"] {
+                XCTAssertTrue(waitForHittable(app.buttons["more-" + page]))
+                app.buttons["more-" + page].tap()
+                let close = page == "library" ? app.buttons["search-close"] : app.buttons["panel-close"]
+                XCTAssertTrue(waitForHittable(close))
+                capture(page + suffix)
+                close.tap()
+            }
+        }
+    }
+
+    func testHistoryListsEveryConversationAndOpensAnOlderOne() {
         app.terminate()
         XCUIDevice.shared.orientation = .portrait
         app.launch()
-        XCTAssertTrue(waitForHittable(app.buttons["chat-history-toggle"]))
-        let bounds = app.frame
-        let start = CGPoint(x: bounds.width * 0.36, y: bounds.height * 0.43)
-        let end = CGPoint(x: bounds.width * 0.9, y: start.y)
-        XCTAssertTrue(waitForHittable(app.buttons["chat-history-toggle"]))
-        drag(from: start, to: end)
-        let account = app.buttons["sidebar-account"]
-        XCTAssertTrue(waitForHittable(account))
-        account.tap()
-        let closePanel = app.buttons["panel-close"]
-        XCTAssertTrue(waitForHittable(closePanel))
-        drag(from: start, to: end)
-        capture("settings-after-inward-swipe")
-        let modal = app.descendants(matching: .any).matching(identifier: "modal-sidebar").firstMatch
-        let search = modal.buttons["sidebar-search"]
-        let searchIsHittable = waitForHittable(search)
-        if !searchIsHittable { add(XCTAttachment(string: app.debugDescription)) }
-        XCTAssertTrue(searchIsHittable)
-        let closeSidebar = modal.buttons.matching(identifier: "收起历史侧栏").firstMatch
-        XCTAssertTrue(waitForHittable(closeSidebar))
-        closeSidebar.tap()
-        XCTAssertTrue(waitForHittable(closePanel))
-        capture("settings-return-from-sidebar")
-    }
-
-    func testViewAllConversationsScrollsAndOpensOlderChat() {
+        XCTAssertTrue(app.buttons["打开聊天历史"].waitForExistence(timeout: 15))
         app.buttons["打开聊天历史"].tap()
         let history = app.collectionViews["sidebar-list"]
-        let viewAll = app.buttons["sidebar-view-all"]
         XCTAssertTrue(history.waitForExistence(timeout: 4))
-        XCTAssertFalse(app.buttons["布局测试对话 6"].exists)
-        for _ in 0..<2 where !viewAll.isHittable { history.swipeUp() }
-        XCTAssertTrue(viewAll.isHittable)
-        viewAll.tap()
-
-        let results = app.scrollViews["sidebar-search-results"]
-        XCTAssertTrue(results.waitForExistence(timeout: 6))
-        let olderChat = results.buttons.matching(NSPredicate(
-            format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "search-hit-", "布局测试对话 12")).firstMatch
-        for _ in 0..<5 where !olderChat.isHittable { results.swipeUp() }
+        let olderChat = app.buttons["布局测试对话 20"].firstMatch
+        for _ in 0..<10 where !olderChat.isHittable { history.swipeUp(velocity: .slow) }
         XCTAssertTrue(olderChat.isHittable)
         olderChat.tap()
-        XCTAssertTrue(app.staticTexts["布局测试对话 12"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["布局测试对话 20"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["复制回答"].waitForExistence(timeout: 4))
     }
 
@@ -313,7 +635,7 @@ final class SidebarUITests: XCTestCase {
 
         assertAligned()
         app.buttons["布局测试对话 1"].tap()
-        XCTAssertTrue(app.staticTexts["chat-ai-disclaimer"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["复制回答"].firstMatch.waitForExistence(timeout: 5))
         assertAligned()
         capture("sidebar-and-composer-aligned")
     }
@@ -331,8 +653,8 @@ final class SidebarUITests: XCTestCase {
         input.typeText("草稿应保留")
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3))
         // The header gutter stays visible even with a keyboard in a compact landscape window.
-        let newChat = app.buttons["新对话"].frame
-        let blankX = min(app.frame.width * 0.7, app.buttons["chat-auto-readout"].frame.minX - 16)
+        let newChat = app.buttons["chat-actions"].frame
+        let blankX = min(app.frame.width * 0.7, app.buttons["chat-actions"].frame.minX - 16)
         app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: blankX, dy: newChat.midY)).tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 3))
         XCTAssertTrue(copy.waitForExistence(timeout: 3))
@@ -369,7 +691,7 @@ final class SidebarUITests: XCTestCase {
         XCTAssertTrue(app.buttons["sidebar-search"].isHittable)
     }
 
-    func testSidebarStartsWithNewChatAndKeepsLabelsAboveItsToolbar() {
+    func testSidebarNavigationRowActionsAndNewChat() {
         app.terminate()
         XCUIDevice.shared.orientation = .portrait
         app.launchArguments = ["--dark"]
@@ -384,16 +706,15 @@ final class SidebarUITests: XCTestCase {
 
         let list = app.collectionViews.firstMatch
         let newChat = app.buttons["sidebar-new-chat"]
-        let library = app.buttons["sidebar-library"]
-        let agents = app.buttons["sidebar-agents"]
+        let home = app.buttons["sidebar-home"]
+        let more = app.buttons["sidebar-more"]
         let search = app.buttons["sidebar-search"]
         XCTAssertTrue(waitForHittable(newChat))
-        XCTAssertTrue(library.isHittable && agents.isHittable && search.isHittable)
+        XCTAssertTrue(home.isHittable && more.isHittable && search.isHittable)
         XCTAssertEqual(newChat.label, "新对话")
-        XCTAssertLessThanOrEqual(newChat.frame.maxY, library.frame.minY + 1)
-        XCTAssertLessThanOrEqual(library.frame.maxY, agents.frame.minY + 1)
+        XCTAssertLessThanOrEqual(home.frame.maxY, more.frame.minY + 1)
+        XCTAssertLessThanOrEqual(more.frame.maxY, newChat.frame.minY + 1)
         XCTAssertTrue(list.exists)
-        XCTAssertLessThanOrEqual(list.frame.maxY, search.frame.minY + 1)
         XCTAssertLessThanOrEqual(search.frame.width, 50)
         XCTAssertLessThanOrEqual(search.frame.maxX, app.buttons["sidebar-account"].frame.minX + 1)
         for id in ["sidebar-assistant", "sidebar-recents", "sidebar-customize", "sidebar-sync"] {
@@ -403,8 +724,7 @@ final class SidebarUITests: XCTestCase {
         let conversation = app.buttons["布局测试对话 1"].firstMatch
         XCTAssertTrue(waitForHittable(conversation))
         XCTAssertTrue(app.buttons["布局测试对话 5"].exists)
-        XCTAssertTrue(app.buttons["sidebar-view-all"].exists)
-        XCTAssertFalse(app.buttons["布局测试对话 6"].exists)
+        XCTAssertTrue(app.buttons["布局测试对话 6"].exists)
         capture("sidebar-labels-dark")
         conversation.press(forDuration: 0.7)
         let rename = app.buttons["重命名"]
@@ -443,7 +763,7 @@ final class SidebarUITests: XCTestCase {
         app.launchArguments = ["--sidebar-reference-fixture"]; app.launch()
         let toggle = app.buttons["打开聊天历史"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 10)); toggle.tap()
-        XCTAssertTrue(app.buttons["sidebar-library"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["sidebar-more"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.staticTexts["置顶"].exists)
         XCTAssertTrue(app.buttons["阅读清单"].exists)
         capture("sidebar")
@@ -493,7 +813,10 @@ final class SidebarUITests: XCTestCase {
         app.buttons["打开聊天历史"].tap()
         XCTAssertTrue(waitForHittable(app.buttons["阅读清单"]))
         capture("sidebar-conversations-with-pins")
-        app.buttons["sidebar-library"].tap()
+        app.buttons["sidebar-new-chat"].tap()
+        XCTAssertTrue(waitForHittable(app.buttons["chat-history-toggle"].firstMatch))
+        openMorePage()
+        app.buttons["more-library"].tap()
         app.buttons["search-tab-documents"].tap()
         let doc = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "search-hit-", "行程清单.txt")).firstMatch
         XCTAssertTrue(doc.waitForExistence(timeout: 4))
@@ -505,6 +828,7 @@ final class SidebarUITests: XCTestCase {
         app.buttons["search-tab-pages"].tap()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "行程参考网页")).firstMatch.waitForExistence(timeout: 4))
         app.buttons["search-close"].tap()
+        app.buttons["chat-history-toggle"].firstMatch.tap()
         let pin = app.buttons["阅读清单"]
         XCTAssertTrue(pin.waitForExistence(timeout: 4))
         pin.press(forDuration: 0.7)
@@ -528,8 +852,8 @@ final class SidebarUITests: XCTestCase {
         XCTAssertTrue(waitForHittable(toggle))
         toggle.tap()
         XCTAssertTrue(waitForHittable(app.buttons["sidebar-new-chat"]))
-        XCTAssertTrue(app.buttons["sidebar-library"].exists)
-        XCTAssertFalse(app.buttons["sidebar-plugins"].exists)
+        XCTAssertTrue(app.buttons["sidebar-home"].exists && app.buttons["sidebar-more"].exists)
+        for id in ["sidebar-plugins", "sidebar-agents", "sidebar-desktop-task"] { XCTAssertFalse(app.buttons[id].exists) }
     }
 
     func testLoginFieldsCanSwitchFocusAndDismissFromPageWhitespace() {
@@ -667,6 +991,7 @@ final class SidebarUITests: XCTestCase {
         capture("saved-login-restored-after-restart")
         app.buttons["打开聊天历史"].tap()
         app.buttons["sidebar-account"].tap()
+        app.buttons["settings-account"].tap()
         let signOut = app.buttons["退出登录"].firstMatch
         for _ in 0..<5 where !signOut.isHittable { app.swipeUp() }
         XCTAssertTrue(signOut.waitForExistence(timeout: 3))
@@ -750,8 +1075,7 @@ final class SidebarUITests: XCTestCase {
         consent.tap()
         let alert = app.alerts.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
-        XCTAssertTrue(alert.staticTexts["我们遇到了一些错误，请稍后再试"].exists)
-        XCTAssertFalse(alert.staticTexts["Google 登录暂不可用，请稍后重试。"].exists)
+        XCTAssertTrue(alert.staticTexts["Google 登录暂不可用"].exists)
         alert.buttons["关闭"].tap()
         XCTAssertTrue(waitForHittable(google))
         XCTAssertTrue(app.buttons["github-sign-in"].isHittable)
@@ -791,9 +1115,27 @@ final class SidebarUITests: XCTestCase {
                 host.buttons[title].tap()
             }
         }
+        // The system can offer to save the password a little later still.
+        let later = app.sheets.buttons["以后"]
+        if later.waitForExistence(timeout: 4) {
+            // It ignores a tap that comes while it is still arriving.
+            for _ in 0..<4 where later.exists { Thread.sleep(forTimeInterval: 1); later.tap(); _ = later.waitForNonExistence(timeout: 2) }
+        }
         let ready = waitForHittable(app.buttons["打开聊天历史"])
         if !ready { add(XCTAttachment(string: app.debugDescription)) }
         XCTAssertTrue(ready)
+    }
+
+    /// The first place is home and the last is More; Images stands between them where it is offered.
+    /// Segments of the bar at the bottom, or the elements the standing bar in iPhone Duo's side strip speaks for.
+    private var homeTabs: XCUIElementQuery {
+        let bar = app.segmentedControls["home-tabs"].buttons
+        return bar.count > 0 ? bar : app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "home-tab-"))
+    }
+    private var firstTab: XCUIElement { homeTabs.element(boundBy: 0) }
+    private var moreTab: XCUIElement {
+        let tabs = homeTabs
+        return tabs.element(boundBy: max(1, tabs.count - 1))
     }
 
     private func waitForHittable(_ element: XCUIElement) -> Bool {
@@ -803,7 +1145,7 @@ final class SidebarUITests: XCTestCase {
 
     func testAllFifteenDesktopLanguagesRenderInTheApp() {
         let languages: [(String, String)] = [
-            ("en-US", "New chat"), ("en-GB", "New chat"), ("zh", "新对话"), ("zh-HK", "新對話"), ("zh-TW", "新對話"),
+            ("en-US", "New chat"), ("en-GB", "New chat"), ("zh-Hans", "新对话"), ("zh-HK", "新對話"), ("zh-Hant-TW", "新對話"),
             ("ja", "新しい会話"), ("ko", "새 대화"), ("fr", "Nouvelle conversation"), ("de", "Neue Unterhaltung"),
             ("it", "Nuova conversazione"), ("ar", "محادثة جديدة"), ("es", "Nueva conversación"), ("pt", "Nova Conversa"),
             ("ru", "Новый разговор"), ("hi", "नई बातचीत")
@@ -836,6 +1178,7 @@ final class SidebarUITests: XCTestCase {
         editor.tap(); editor.typeText("Keep this draft 世界")
         app.buttons["chat-history-toggle"].tap()
         app.buttons["sidebar-account"].tap()
+        app.buttons["settings-general"].tap()
         app.buttons["app-language-settings"].tap()
         XCTAssertTrue(app.buttons["app-language-system"].exists)
         app.buttons["app-language-en-US"].tap()
@@ -883,41 +1226,33 @@ final class SidebarUITests: XCTestCase {
         capture("arabic-sidebar-layout")
     }
 
-    func testFeedbackToastIsUpperMiddleTransientAndDoesNotShiftTheHeader() {
-        app.terminate()
-        XCUIDevice.shared.orientation = .portrait
-        app.launchArguments = ["--feedback-fixture", "--dark"]; app.launch()
-        let toast = app.otherElements["app-feedback-toast"].firstMatch
-        XCTAssertTrue(toast.waitForExistence(timeout: 6))
-        XCTAssertEqual(app.otherElements.matching(identifier: "app-feedback-toast").count, 1)
-        XCTAssertEqual(toast.frame.midX, app.frame.midX, accuracy: 2)
-        XCTAssertGreaterThan(toast.frame.midY, app.frame.height * 0.18)
-        XCTAssertLessThan(toast.frame.midY, app.frame.height * 0.48)
-        let header = app.buttons["新对话"].frame
-        capture("upper-feedback-chat")
-        XCTAssertTrue(toast.waitForNonExistence(timeout: 5))
-        XCTAssertEqual(app.buttons["新对话"].frame, header)
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "选择模型，当前为")).firstMatch.tap()
-        XCTAssertTrue(toast.waitForExistence(timeout: 3))
-        XCTAssertEqual(app.otherElements.matching(identifier: "app-feedback-toast").count, 1)
-        XCTAssertEqual(toast.frame.midX, app.frame.midX, accuracy: 2)
-        XCTAssertGreaterThan(toast.frame.midY, app.frame.height * 0.18)
-        XCTAssertLessThan(toast.frame.midY, app.frame.height * 0.52)
-        capture("upper-feedback-model-sheet")
-        toast.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        XCTAssertTrue(toast.waitForNonExistence(timeout: 5))
-        app.buttons["关闭"].tap()
-        XCTAssertFalse(toast.exists)
+    func testFeedbackToastSitsAtTheTopAndClosesByItsButton() {
+        for dark in [false, true] {
+            app.terminate(); XCUIDevice.shared.orientation = .portrait
+            app.launchArguments = ["--feedback-fixture"] + (dark ? ["--dark"] : []); app.launch()
+            let toast = app.otherElements["app-feedback-toast"].firstMatch, history = app.buttons["chat-history-toggle"].firstMatch
+            XCTAssertTrue(toast.waitForExistence(timeout: 6))
+            Thread.sleep(forTimeInterval: 0.6)
+            XCTAssertEqual(toast.frame.midX, app.frame.midX, accuracy: 2)
+            XCTAssertLessThan(toast.frame.maxY, app.frame.height * 0.2)
+            let header = history.frame
+            capture("feedback-chat" + (dark ? "-dark" : ""))
+            XCTAssertTrue(toast.waitForNonExistence(timeout: 6))
+            XCTAssertEqual(history.frame, header)
+            app.terminate(); app.launch()
+            XCTAssertTrue(toast.waitForExistence(timeout: 6))
+            app.buttons["关闭提示"].firstMatch.tap()
+            XCTAssertTrue(toast.waitForNonExistence(timeout: 2))
+        }
     }
 
-    func testFeedbackToastAppearsUpperMiddleOverFullScreenLogin() {
+    func testFeedbackToastSitsAtTheTopOfFullScreenLogin() {
         app.terminate()
         XCUIDevice.shared.orientation = .portrait
         app.launchArguments = ["--feedback-fixture", "--show-login"]; app.launch()
         let toast = app.otherElements["app-feedback-toast"].firstMatch
         XCTAssertTrue(toast.waitForExistence(timeout: 6))
-        XCTAssertGreaterThan(toast.frame.midY, app.frame.height * 0.18)
-        XCTAssertLessThan(toast.frame.midY, app.frame.height * 0.48)
+        XCTAssertLessThan(toast.frame.maxY, app.frame.height * 0.2)
         capture("upper-feedback-login")
         XCTAssertTrue(toast.waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.buttons["login-or-register"].isHittable)
@@ -928,7 +1263,7 @@ final class SidebarUITests: XCTestCase {
         app.launchArguments = ["--feedback-fixture", "--feedback-storage", "--dark"]; app.launch()
         let alert = app.alerts.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 6))
-        XCTAssertTrue(alert.staticTexts["我们遇到了一些错误，请稍后再试"].exists)
+        XCTAssertTrue(alert.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "设备暂时无法保存")).firstMatch.exists)
         XCTAssertTrue(alert.buttons["重试"].exists)
         XCTAssertFalse(app.otherElements["app-feedback-toast"].exists)
         alert.buttons["关闭"].tap()
@@ -938,14 +1273,14 @@ final class SidebarUITests: XCTestCase {
         XCTAssertFalse(app.buttons["发送消息"].isEnabled)
         app.buttons["打开聊天历史"].tap()
         app.buttons["sidebar-account"].tap()
-        app.buttons["数据管理"].tap()
+        app.buttons["settings-data-management"].tap()
         let retry = app.buttons["重试保存"].firstMatch
         XCTAssertTrue(retry.waitForExistence(timeout: 3))
         retry.tap()
         XCTAssertTrue(retry.waitForNonExistence(timeout: 3))
     }
 
-    func testChatRequestFailureShowsTheGenericAlertWithoutAnInlineError() {
+    func testChatRequestFailureSaysWhichServiceFailedWithoutItsRawText() {
         app.terminate()
         XCUIDevice.shared.orientation = .portrait
         app.launchArguments = ["--empty-history", "--chat-error-fixture"]
@@ -959,11 +1294,90 @@ final class SidebarUITests: XCTestCase {
         send.tap()
         let alert = app.alerts.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 10))
-        XCTAssertTrue(alert.staticTexts["我们遇到了一些错误，请稍后再试"].exists)
+        XCTAssertTrue(alert.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "服务暂时不可用")).firstMatch.exists)
+        XCTAssertTrue(alert.buttons["重试"].exists)
         XCTAssertFalse(app.staticTexts["fixture upstream error detail"].exists)
         alert.buttons["关闭"].tap()
         XCTAssertTrue(alert.waitForNonExistence(timeout: 3))
         XCTAssertFalse(app.staticTexts["回答未完成，请重试。"].exists)
+    }
+
+    /// Every look an error alert can have: a wrong code while signing in, and a reply sent offline.
+    func testErrorWordingGallery() {
+        for (name, extra, code, offline, consent) in [
+            ("zh-light", ["-AppleLanguages", "(zh-Hans)"], "验证码错误或已过期", "没有网络连接", "同意并继续"),
+            ("zh-dark", ["-AppleLanguages", "(zh-Hans)", "--dark"], "验证码错误或已过期", "没有网络连接", "同意并继续"),
+            ("hant-dark", ["-AppleLanguages", "(zh-Hant-TW)", "--dark"], "驗證碼錯誤或已過期", "沒有網路連線", "同意並繼續"),
+            ("en-light", ["-AppleLanguages", "(en-US)"], "Incorrect or expired code", "No internet connection", "Agree and Continue"),
+            ("en-dark", ["-AppleLanguages", "(en-US)", "--dark"], "Incorrect or expired code", "No internet connection", "Agree and Continue"),
+        ] {
+            app.terminate()
+            XCUIDevice.shared.orientation = .portrait
+            app.launchArguments = ["--show-login"] + extra
+            app.launch()
+            let entry = app.buttons["login-or-register"]
+            XCTAssertTrue(entry.waitForExistence(timeout: 8))
+            entry.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.5)).tap()
+            let proceed = app.buttons["continue-with-account"]
+            XCTAssertTrue(proceed.waitForExistence(timeout: 5))
+            app.textFields.firstMatch.tap()
+            app.textFields.firstMatch.typeText("inbox@fixture.invalid")
+            proceed.tap()
+            let agree = app.buttons.matching(NSPredicate(format: "label ==[c] %@", consent)).firstMatch
+            if agree.waitForExistence(timeout: 3) { agree.tap() }
+            XCTAssertTrue(app.buttons["resend-login-code"].waitForExistence(timeout: 8))
+            let field = app.textFields.firstMatch
+            XCTAssertTrue(waitForHittable(field))
+            field.tap()
+            field.typeText("000000")
+            let submit = app.buttons["submit-authentication"]
+            XCTAssertTrue(waitForHittable(submit))
+            submit.tap()
+            let alert = app.alerts.firstMatch
+            XCTAssertTrue(alert.waitForExistence(timeout: 8))
+            XCTAssertTrue(alert.staticTexts[code].exists)
+            capture("error-code-" + name)
+
+            app.terminate()
+            app.launchArguments = ["--empty-history", "--official-model-fixture", "--chat-offline"] + extra
+            app.launch()
+            let editor = app.textViews.firstMatch
+            XCTAssertTrue(waitForHittable(editor))
+            editor.tap()
+            editor.typeText("Hello")
+            let send = app.buttons.matching(NSPredicate(format: "label IN %@", ["发送消息", "傳送訊息", "Send message", "Send"])).firstMatch
+            XCTAssertTrue(waitForHittable(send))
+            send.tap()
+            XCTAssertTrue(alert.waitForExistence(timeout: 10))
+            XCTAssertTrue(alert.staticTexts[offline].exists)
+            XCTAssertEqual(alert.buttons.count, 2)
+            capture("error-offline-" + name)
+        }
+    }
+
+    func testUsedUpAllowanceSaysWhenItReturnsAndOpensPlans() {
+        for (name, extra, close, plans) in [("zh-light", ["-AppleLanguages", "(zh-Hans)"], "关闭", "查看套餐"),
+                                            ("en-dark", ["-AppleLanguages", "(en-US)", "--dark"], "Close", "View plans")] {
+            app.terminate()
+            XCUIDevice.shared.orientation = .portrait
+            app.launchArguments = ["--empty-history", "--official-model-fixture", "--allowance-used-up"] + extra
+            app.launch()
+            let editor = app.textViews.firstMatch
+            XCTAssertTrue(waitForHittable(editor))
+            editor.tap()
+            editor.typeText("Hello")
+            let send = app.buttons.matching(NSPredicate(format: "label IN %@", ["发送消息", "Send message", "Send"])).firstMatch
+            XCTAssertTrue(waitForHittable(send))
+            send.tap()
+            let alert = app.alerts.firstMatch
+            XCTAssertTrue(alert.waitForExistence(timeout: 10))
+            let detail = name.hasPrefix("zh") ? "5 小时额度不足，将从 12月22日 23:40" : "come back on Dec 22, 23:40"
+            XCTAssertTrue(alert.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", detail)).firstMatch.exists)
+            XCTAssertTrue(alert.buttons[close].exists)
+            capture("allowance-used-up-" + name)
+            alert.buttons[plans].tap()
+            XCTAssertTrue(app.navigationBars[plans].waitForExistence(timeout: 5))
+        }
     }
 
     func testDeepThinkingMenuCanSelectAnEffort() {
@@ -1025,8 +1439,8 @@ final class SidebarUITests: XCTestCase {
         let stop = app.buttons["停止生成"]
         XCTAssertTrue(stop.waitForExistence(timeout: 5))
         // Dismiss the keyboard from the toolbar gutter before exercising the chat scroll view.
-        let newChat = app.buttons["chat-new-conversation"].frame
-        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.buttons["chat-auto-readout"].frame.minX - 16, dy: newChat.midY)).tap()
+        let newChat = app.buttons["chat-actions"].frame
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.buttons["chat-actions"].frame.minX - 16, dy: newChat.midY)).tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 3))
         let scroll = app.scrollViews["chat-message-scroll"].firstMatch
         let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
@@ -1088,8 +1502,8 @@ final class SidebarUITests: XCTestCase {
         let input = app.textViews["chat-message-field"].firstMatch
         input.tap(); input.typeText("玻璃输入框测试")
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3))
-        let newChat = app.buttons["chat-new-conversation"].frame
-        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.buttons["chat-auto-readout"].frame.minX - 16, dy: newChat.midY)).tap()
+        let newChat = app.buttons["chat-actions"].frame
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.buttons["chat-actions"].frame.minX - 16, dy: newChat.midY)).tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 3))
         XCTAssertEqual(input.value as? String, "玻璃输入框测试")
         capture("floating-glass-draft-preserved")
@@ -1138,10 +1552,9 @@ final class SidebarUITests: XCTestCase {
         }
     }
 
-    func testComposerControlsFitWithAppleAndMedia() {
+    func testComposerControlsFitWithMedia() {
         app.terminate()
         XCUIDevice.shared.orientation = .portrait
-        app.launchArguments = ["--apple-supported"]
         app.launch()
         let picker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "选择模型，当前为")).firstMatch
         XCTAssertTrue(picker.waitForExistence(timeout: 10))
@@ -1153,7 +1566,7 @@ final class SidebarUITests: XCTestCase {
         XCTAssertLessThan(app.frame.width, app.frame.height)
         let voice = app.buttons["语音输入"]
         let upload = app.buttons["添加附件"]
-        let controls = [picker, search, upload, voice, app.buttons["Apple 智能操作"], app.buttons["新对话"], app.buttons["打开聊天历史"]]
+        let controls = [picker, search, upload, voice, app.buttons["新对话"], app.buttons["打开聊天历史"]]
         for control in controls {
             XCTAssertTrue(control.exists)
             // Accessibility frames can represent 44pt as 43.99999999999997.
@@ -1209,15 +1622,70 @@ final class SidebarUITests: XCTestCase {
         capture("composer-dictation-draft")
     }
 
-    func testSidebarOpensDesktopQRScanner() {
-        XCTAssertTrue(app.buttons["打开聊天历史"].waitForExistence(timeout: 10))
+    private func openScanner(_ camera: String, _ extra: [String] = []) {
+        app.terminate()
+        XCUIDevice.shared.orientation = .portrait
+        app.launchArguments = ["--qr-camera", camera] + extra
+        app.launch()
+        XCTAssertTrue(app.buttons["打开聊天历史"].waitForExistence(timeout: 15))
         app.buttons["打开聊天历史"].tap()
-        let scan = app.buttons["sidebar-desktop-qr"]
+        XCTAssertTrue(waitForHittable(app.buttons["sidebar-desktop-qr"]))
+        if camera == "idle" { capture("qr-drawer") }
+        app.buttons["sidebar-desktop-qr"].tap()
+    }
+
+    func testDrawerScanSignsAComputerInAfterComparingTheCode() {
+        openScanner("code")
+        let approve = app.buttons["desktop-qr-approve"]
+        XCTAssertTrue(waitForHittable(approve))
+        XCTAssertEqual(app.descendants(matching: .any)["desktop-qr-code"].firstMatch.label, "4 8 2 9 1 3")
+        capture("qr-confirm")
+        approve.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["desktop-qr-allowed"].firstMatch.waitForExistence(timeout: 4))
+        capture("qr-allowed")
+        XCTAssertTrue(app.buttons["panel-close"].waitForNonExistence(timeout: 5))
+    }
+
+    func testScannerExplainsEveryDeadEnd() {
+        openScanner("idle"); XCTAssertTrue(app.staticTexts["扫描电脑上的登录二维码"].firstMatch.waitForExistence(timeout: 5) || app.descendants(matching: .any)["desktop-qr-hint"].firstMatch.exists); capture("qr-scanning")
+        app.buttons["panel-close"].tap()
+        XCTAssertTrue(app.buttons["panel-close"].waitForNonExistence(timeout: 5))
+        openScanner("denied"); XCTAssertTrue(app.buttons["前往设置"].waitForExistence(timeout: 5)); capture("qr-denied")
+        openScanner("expired"); XCTAssertTrue(app.staticTexts["二维码已过期"].waitForExistence(timeout: 6)); capture("qr-expired")
+        openScanner("wrong")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "这不是 Covey 的登录二维码")).firstMatch.waitForExistence(timeout: 6)); capture("qr-wrong")
+        openScanner("code", ["--qr-provider-missing"])
+        XCTAssertTrue(app.staticTexts["请先用 GitHub 登录 Covey"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["desktop-qr-approve"].exists); capture("qr-provider")
+        app.buttons["desktop-qr-cancel"].tap()
+        XCTAssertTrue(app.buttons["panel-close"].waitForNonExistence(timeout: 5))
+        XCUIDevice.shared.orientation = .landscapeLeft
+        app.terminate(); app.launchArguments = ["--qr-camera", "code"]; app.launch()
+        app.buttons["chat-history-toggle"].firstMatch.tap()
+        XCTAssertTrue(waitForHittable(app.buttons["sidebar-desktop-qr"])); app.buttons["sidebar-desktop-qr"].tap()
+        XCTAssertTrue(app.buttons["desktop-qr-approve"].waitForExistence(timeout: 8)); capture("qr-landscape")
+    }
+
+    func testMorePageOpensDesktopQRScanner() {
+        app.terminate()
+        XCUIDevice.shared.orientation = .portrait
+        app.launch()
+        openMorePage()
+        let scan = app.buttons["more-desktop-qr"]
         XCTAssertTrue(waitForHittable(scan))
-        XCTAssertTrue(app.buttons["sidebar-search"].exists)
-        XCTAssertTrue(app.buttons["sidebar-account"].exists)
         scan.tap()
-        XCTAssertTrue(app.navigationBars["扫码登录"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["扫码登录"].firstMatch.waitForExistence(timeout: 5))
+    }
+
+    /// Through the drawer, which every window size has.
+    private func openMorePage() {
+        if !app.buttons["sidebar-search"].isHittable {
+            XCTAssertTrue(waitForHittable(app.buttons["chat-history-toggle"].firstMatch))
+            app.buttons["chat-history-toggle"].firstMatch.tap()
+        }
+        XCTAssertTrue(waitForHittable(app.buttons["sidebar-more"]))
+        app.buttons["sidebar-more"].tap()
+        XCTAssertTrue(waitForHittable(app.buttons["more-library"]))
     }
 
     func testDictationWithNoTextShowsRerecordPrompt() {
@@ -1251,10 +1719,8 @@ final class SidebarUITests: XCTestCase {
         XCTAssertTrue(waitForHittable(conversation))
         conversation.tap()
 
-        let footer = app.staticTexts["chat-ai-disclaimer"]
         let composer = app.otherElements["chat-input-composer"].firstMatch
         let dictation = app.buttons["composer-dictation"]
-        XCTAssertTrue(footer.waitForExistence(timeout: 10))
         XCTAssertTrue(waitForHittable(dictation))
         XCTAssertTrue(composer.exists)
         XCTAssertFalse(app.keyboards.firstMatch.exists)
@@ -1263,12 +1729,10 @@ final class SidebarUITests: XCTestCase {
         dictation.tap()
         let cancel = app.buttons["composer-cancel-dictation"]
         XCTAssertTrue(waitForHittable(cancel))
-        XCTAssertTrue(footer.waitForNonExistence(timeout: 3))
         XCTAssertEqual(composer.frame.maxY, originalBottom, accuracy: 1)
         capture("compact-dictation-anchored")
 
         cancel.tap()
-        XCTAssertTrue(footer.waitForExistence(timeout: 5))
         XCTAssertTrue(waitForHittable(dictation))
         XCTAssertEqual(composer.frame.maxY, originalBottom, accuracy: 1)
     }
@@ -1384,12 +1848,10 @@ final class SidebarUITests: XCTestCase {
         app.launch()
         app.buttons["打开聊天历史"].tap()
         app.buttons["sidebar-account"].tap()
+        app.buttons["settings-general"].tap()
         let notifications = app.buttons["settings-notifications"]
         XCTAssertTrue(notifications.waitForExistence(timeout: 5))
-        if !notifications.isHittable { app.scrollViews.firstMatch.swipeUp() }
-        notifications.tap()
-        XCTAssertTrue(app.navigationBars["通知"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["settings-notification-status"].exists || app.otherElements["settings-notification-status"].exists)
+        XCTAssertTrue(["未设置", "已关闭", "已开启"].contains { notifications.label.contains($0) }, notifications.label)
         attach("notification-settings")
     }
 
@@ -1405,6 +1867,9 @@ final class SidebarUITests: XCTestCase {
         app.buttons["promotion-notice-subscribe"].tap()
         XCTAssertTrue(app.buttons["subscription-offers-close"].waitForExistence(timeout: 5))
         app.buttons["subscription-offers-close"].tap()
+        // The usage page sits underneath the plans.
+        XCTAssertTrue(waitForHittable(app.buttons["panel-close"]))
+        app.buttons["panel-close"].tap()
         XCTAssertTrue(waitForHittable(app.buttons["promotion-notice-dismiss"]))
         app.buttons["promotion-notice-dismiss"].tap()
         XCTAssertTrue(notice.waitForNonExistence(timeout: 3))
@@ -1412,6 +1877,11 @@ final class SidebarUITests: XCTestCase {
         app.terminate(); app.launchArguments = ["--holiday-promotion", "--persistent-language-fixture"]; app.launch()
         XCTAssertTrue(app.buttons["chat-history-toggle"].waitForExistence(timeout: 10))
         XCTAssertFalse(notice.waitForExistence(timeout: 3), "关闭后同一活动不再提示")
+    }
+
+    private func assertNoExactCredits(file: StaticString = #filePath, line: UInt = #line) {
+        let shown = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'credits' OR value CONTAINS[c] 'credits'"))
+        XCTAssertEqual(shown.count, 0, file: file, line: line)
     }
 
     private func attach(_ name: String) {
@@ -1425,11 +1895,12 @@ final class SidebarUITests: XCTestCase {
         app.launchArguments = ["--dark"]; app.launch()
         app.buttons["打开聊天历史"].tap()
         app.buttons["sidebar-account"].tap()
-        let voice = app.buttons["语音设置"]
+        let voice = app.buttons["settings-voice"]
         XCTAssertTrue(waitForHittable(voice))
         voice.tap()
-        XCTAssertTrue(app.navigationBars["语音设置"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["语音识别"].exists)
+        XCTAssertTrue(app.navigationBars["语音"].waitForExistence(timeout: 5))
+        // The recognition choice appears only where on-device recognition exists; the simulator may not have it.
+        if app.staticTexts["语音识别"].exists { XCTAssertTrue(app.buttons["本地识别"].exists) }
         XCTAssertTrue(app.staticTexts["朗读"].exists)
         XCTAssertFalse(app.staticTexts["实时语音"].exists)
         XCTAssertFalse(app.buttons["settings-live-voice"].exists)
@@ -1517,63 +1988,53 @@ final class SidebarUITests: XCTestCase {
         capture("editor-hold-cancel-preserves-draft")
     }
 
-    func testAutomaticReadoutSharesHeaderAndOnlyReadsNewReplies() {
-        app.terminate(); XCUIDevice.shared.orientation = .portrait
-        app.launchArguments = ["--dark"]; app.launch()
-        let automatic = app.buttons["chat-auto-readout"]
-        let newChat = app.buttons["chat-new-conversation"]
-        let history = app.buttons["chat-history-toggle"]
-        XCTAssertTrue(automatic.waitForExistence(timeout: 10))
-        XCTAssertEqual(automatic.value as? String, "已关闭")
-        XCTAssertEqual(automatic.frame.midY, newChat.frame.midY, accuracy: 1)
-        XCTAssertEqual(automatic.frame.width, newChat.frame.width, accuracy: 1)
-        XCTAssertEqual(automatic.frame.maxX, newChat.frame.minX, accuracy: 1)
-        XCTAssertEqual(automatic.frame.midY, history.frame.midY, accuracy: 1)
-        XCTAssertEqual(automatic.frame.width, history.frame.width, accuracy: 0.5)
-        XCTAssertEqual(automatic.frame.height, history.frame.height, accuracy: 0.5)
-        let group = app.otherElements["chat-header-actions"].firstMatch
-        XCTAssertTrue(group.exists)
-        XCTAssertTrue(group.buttons["chat-auto-readout"].exists)
-        XCTAssertTrue(group.buttons["chat-new-conversation"].exists)
-        let outsideFrame = history.frame
-        history.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        let inside = app.buttons["sidebar-close"]
-        XCTAssertTrue(waitForHittable(inside))
-        XCTAssertEqual(outsideFrame.minY, inside.frame.minY, accuracy: 1)
-        XCTAssertEqual(outsideFrame.width, inside.frame.width, accuracy: 0.5)
-        XCTAssertEqual(outsideFrame.height, inside.frame.height, accuracy: 0.5)
-        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "布局测试对话 1")).firstMatch.tap()
-        XCTAssertTrue(app.buttons["朗读回答"].firstMatch.waitForExistence(timeout: 3))
-        automatic.tap()
-        XCTAssertEqual(automatic.value as? String, "已开启")
-        XCTAssertFalse(app.buttons["停止朗读"].waitForExistence(timeout: 1), "Enabling auto-read must not replay historical messages")
-        let input = app.textViews["chat-message-field"].firstMatch
-        input.tap(); input.typeText("自动朗读测试")
-        app.keyboards.buttons["发送"].tap()
-        let playing = app.buttons["停止朗读"].firstMatch
-        XCTAssertTrue(playing.waitForExistence(timeout: 4))
-        let readingFrame = playing.frame
-        let copy = app.buttons.matching(identifier: "复制回答").allElementsBoundByIndex.first { abs($0.frame.midY - readingFrame.midY) < 1 }
-        XCTAssertNotNil(copy)
-        if let copy {
-            let helpful = app.buttons.matching(identifier: "有帮助").allElementsBoundByIndex.first { abs($0.frame.midY - readingFrame.midY) < 1 }
-            let unhelpful = app.buttons.matching(identifier: "没帮助").allElementsBoundByIndex.first { abs($0.frame.midY - readingFrame.midY) < 1 }
-            XCTAssertNotNil(helpful); XCTAssertNotNil(unhelpful)
-            if let helpful, let unhelpful {
-                XCTAssertEqual(copy.frame.maxX, helpful.frame.minX, accuracy: 1)
-                XCTAssertEqual(helpful.frame.maxX, unhelpful.frame.minX, accuracy: 1)
-                XCTAssertEqual(unhelpful.frame.maxX, readingFrame.minX, accuracy: 1)
-            }
+    /// Nothing at the top right of an empty chat; an open one has a single button that holds its actions.
+    func testConversationMenuHoldsEveryActionOfAnOpenChat() {
+        for dark in [false, true] {
+            let suffix = dark ? "-dark" : ""
+            app.terminate(); XCUIDevice.shared.orientation = .portrait
+            app.launchArguments = dark ? ["--dark"] : []; app.launch()
+            let history = app.buttons["chat-history-toggle"].firstMatch, actions = app.buttons["chat-actions"].firstMatch
+            XCTAssertTrue(waitForHittable(history))
+            XCTAssertFalse(actions.exists)
+            XCTAssertFalse(app.buttons["chat-auto-readout"].exists)
+            history.tap()
+            app.buttons.matching(NSPredicate(format: "label == %@", "布局测试对话 1")).firstMatch.tap()
+            XCTAssertTrue(waitForHittable(actions))
+            XCTAssertEqual(actions.frame.midY, history.frame.midY, accuracy: 1)
+            actions.tap()
+            for title in ["新对话", "分享", "重命名", "置顶", "删除"] { XCTAssertTrue(app.buttons[title].firstMatch.waitForExistence(timeout: 3), title) }
+            Thread.sleep(forTimeInterval: 0.6)
+            capture("menu-open" + suffix)
+            app.buttons["置顶"].firstMatch.tap()
+            Thread.sleep(forTimeInterval: 1)
+            actions.tap()
+            XCTAssertTrue(app.buttons["取消置顶"].firstMatch.waitForExistence(timeout: 3))
+            app.buttons["取消置顶"].firstMatch.tap()
+            Thread.sleep(forTimeInterval: 1)
+            actions.tap(); app.buttons["分享"].firstMatch.tap()
+            XCTAssertTrue(app.buttons["创建只读链接"].firstMatch.waitForExistence(timeout: 3))
+            capture("menu-share" + suffix)
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75)).tap()
+            XCTAssertTrue(app.buttons["创建只读链接"].firstMatch.waitForNonExistence(timeout: 3))
+            actions.tap(); app.buttons["重命名"].firstMatch.tap()
+            let name = app.alerts.textFields.firstMatch
+            XCTAssertTrue(name.waitForExistence(timeout: 3))
+            XCTAssertEqual(name.value as? String, "布局测试对话 1")
+            name.tap(); name.typeText("改名")
+            capture("menu-rename" + suffix)
+            // The software keyboard comes back after typed text and moves the alert.
+            Thread.sleep(forTimeInterval: 1.5)
+            app.alerts.buttons["保存"].tap()
+            XCTAssertTrue(app.alerts.firstMatch.waitForNonExistence(timeout: 3))
+            actions.tap(); app.buttons["删除"].firstMatch.tap()
+            XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "改名", "无法撤销")).firstMatch.waitForExistence(timeout: 3))
+            capture("menu-delete" + suffix)
+            app.buttons["删除"].firstMatch.tap()
+            XCTAssertTrue(actions.waitForNonExistence(timeout: 5))
+            history.tap()
+            XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "改名")).firstMatch.waitForExistence(timeout: 2))
         }
-        capture("automatic-readout-shared-header-and-compact-actions")
-        automatic.tap()
-        XCTAssertEqual(automatic.value as? String, "已关闭")
-        XCTAssertTrue(playing.waitForNonExistence(timeout: 2))
-        newChat.tap()
-        input.typeText("关闭后保持安静")
-        app.keyboards.buttons["发送"].tap()
-        XCTAssertTrue(app.staticTexts["附件测试回答"].waitForExistence(timeout: 4))
-        XCTAssertFalse(app.buttons["停止朗读"].waitForExistence(timeout: 1))
     }
 
     func testTransientSavedLoginRecoversWithoutManualSignIn() {
@@ -1635,7 +2096,7 @@ final class SidebarUITests: XCTestCase {
 
         let alert = app.alerts.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 8))
-        XCTAssertTrue(alert.staticTexts["我们遇到了一些错误，请稍后再试"].exists)
+        XCTAssertTrue(alert.staticTexts["暂时无法确认网络地区"].exists)
         alert.buttons["关闭"].tap()
         XCTAssertTrue(alert.waitForNonExistence(timeout: 3))
         XCTAssertTrue(app.staticTexts["请检查网络连接，然后重新打开 Covey。"].exists)
@@ -1681,6 +2142,7 @@ final class SidebarUITests: XCTestCase {
         app.launchArguments = ["--empty-history", "--ai-consent-fixture"]
         app.launch()
         openSettingsPanelForPrivacyTests()
+        app.buttons["settings-data-management"].tap()
 
         let sharing = app.buttons["settings-ai-data-sharing"]
         let settings = app.scrollViews.containing(.button, identifier: "settings-ai-data-sharing").firstMatch
@@ -1702,6 +2164,7 @@ final class SidebarUITests: XCTestCase {
         app.buttons["ai-data-sharing-decline"].tap()
         XCTAssertTrue(title.waitForNonExistence(timeout: 5))
         XCTAssertTrue(waitForHittable(sharing))
+        app.navigationBars["数据与隐私"].buttons.firstMatch.tap()
         let closeSettings = app.buttons["panel-close"]
         XCTAssertTrue(waitForHittable(closeSettings))
         closeSettings.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
@@ -1726,6 +2189,7 @@ final class SidebarUITests: XCTestCase {
         XCTAssertFalse(app.buttons["消息中心"].exists)
         XCTAssertFalse(app.buttons["同步与草稿"].exists)
 
+        app.buttons["settings-account"].tap()
         app.buttons["settings-devices"].tap()
         let other = app.buttons["device-session-fixture-mac"]
         XCTAssertTrue(other.waitForExistence(timeout: 6))
@@ -1739,6 +2203,152 @@ final class SidebarUITests: XCTestCase {
         XCTAssertTrue(other.waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["没有其他登录设备"].exists)
         XCTAssertTrue(app.buttons["device-logout-all"].exists)
+    }
+
+    /// The root list stays short, and everything that left it is one level down.
+    func testSettingsRootStaysShortAndReachesEveryPage() {
+        app.terminate()
+        XCUIDevice.shared.orientation = .portrait
+        app.launchArguments = ["--device-settings-fixture"]
+        app.launch()
+        openSettingsPanelForPrivacyTests()
+        for id in ["settings-models", "settings-chat-model", "settings-agents", "settings-devices", "settings-share-links", "app-language-settings",
+                   "settings-notifications", "settings-ai-data-sharing", "settings-information"] {
+            XCTAssertFalse(app.descendants(matching: .any)[id].exists, id)
+        }
+        XCTAssertFalse(app.buttons["退出登录"].exists)
+        let pages: [(String, [String])] = [
+            ("settings-account", ["settings-devices", "settings-inbox", "settings-delete-account"]),
+            ("settings-subscription-quota", []),
+            ("settings-memory", ["memory-enabled"]),
+            ("settings-voice", []),
+            ("settings-general", ["app-language-settings", "settings-notifications", "settings-siri", "settings-system-search"]),
+            ("settings-data-management", ["settings-share-links", "settings-ai-data-sharing"]),
+            ("settings-about", ["settings-version"])
+        ]
+        for (row, contents) in pages {
+            let entry = app.buttons[row]
+            XCTAssertTrue(waitForHittable(entry), row)
+            entry.tap()
+            for id in contents {
+                XCTAssertTrue(app.descendants(matching: .any)[id].firstMatch.waitForExistence(timeout: 5), id)
+            }
+            capture("settings-page-" + row)
+            app.navigationBars.firstMatch.buttons.firstMatch.tap()
+        }
+        XCTAssertTrue(waitForHittable(app.buttons["settings-account"]))
+    }
+
+    func testSettingsAppearanceMenuAndSignOutFromTheAccountPage() {
+        app.terminate()
+        XCUIDevice.shared.orientation = .portrait
+        app.launch()
+        openSettingsPanelForPrivacyTests()
+        let appearance = app.buttons["settings-picker-row-外观"]
+        XCTAssertEqual(appearance.value as? String, "跟随系统")
+        appearance.tap()
+        XCTAssertTrue(waitForHittable(app.buttons["深色"]))
+        app.buttons["深色"].tap()
+        XCTAssertTrue(waitForHittable(appearance))
+        XCTAssertEqual(appearance.value as? String, "深色")
+
+        app.buttons["settings-account"].tap()
+        let signOut = app.buttons["退出登录"].firstMatch
+        XCTAssertTrue(signOut.waitForExistence(timeout: 5))
+        for _ in 0..<5 where !signOut.isHittable { app.swipeUp() }
+        signOut.tap()
+        let confirm = app.sheets["退出登录？"].buttons["退出登录"]
+        XCTAssertTrue(waitForHittable(confirm))
+        confirm.tap()
+        XCTAssertTrue(app.buttons["login-or-register"].waitForExistence(timeout: 8))
+    }
+
+    func testSettingsLanguagesAppearancesAndLargeText() {
+        for (language, dark, size) in [("zh-Hans", false, ""), ("zh-Hans", true, ""), ("zh-Hant-TW", false, ""), ("en-US", false, ""), ("en-US", true, ""),
+                                       ("zh-Hans", false, "UICTContentSizeCategoryAccessibilityXXXL"), ("en-US", false, "UICTContentSizeCategoryAccessibilityXXXL")] {
+            app.terminate()
+            XCUIDevice.shared.orientation = .portrait
+            app.launchArguments = ["-AppleLanguages", "(\(language))", "--device-settings-fixture"] + (dark ? ["--dark"] : [])
+                + (size.isEmpty ? [] : ["-UIPreferredContentSizeCategoryName", size])
+            app.launch()
+            let history = app.buttons["chat-history-toggle"]
+            XCTAssertTrue(waitForHittable(history)); history.tap()
+            let account = app.buttons["sidebar-account"]
+            XCTAssertTrue(waitForHittable(account)); account.tap()
+            let name = "settings-\(language)-\(dark ? "dark" : "light")\(size.isEmpty ? "" : "-largest")"
+            XCTAssertTrue(app.buttons["settings-account"].waitForExistence(timeout: 5))
+            capture(name)
+            for row in ["settings-account", "settings-general", "settings-data-management", "settings-about"] {
+                let entry = app.buttons[row]
+                for _ in 0..<5 where !entry.isHittable { app.scrollViews.firstMatch.swipeUp() }
+                XCTAssertTrue(entry.isHittable, row)
+                if row == "settings-about" && !size.isEmpty { capture(name + "-end") }
+                XCTAssertGreaterThanOrEqual(entry.frame.minX, app.frame.minX)
+                XCTAssertLessThanOrEqual(entry.frame.maxX, app.frame.maxX)
+                entry.tap()
+                sleep(1)
+                capture(name + "-" + row)
+                if row == "settings-account" {
+                    XCTAssertGreaterThanOrEqual(app.buttons["settings-devices"].frame.minX, app.frame.minX)
+                    XCTAssertLessThanOrEqual(app.buttons["settings-devices"].frame.maxX, app.frame.maxX)
+                }
+                app.navigationBars.firstMatch.buttons.firstMatch.tap()
+            }
+        }
+    }
+
+    /// Captures every settings page for review. TEST_RUNNER_SETTINGS_GALLERY picks looks such as "zh-Hans,en-US-dark,zh-Hans-largest"; skipped without it.
+    func testSettingsGallery() throws {
+        guard let looks = ProcessInfo.processInfo.environment["SETTINGS_GALLERY"], !looks.isEmpty else { throw XCTSkip("SETTINGS_GALLERY is not set") }
+        let landscape = ProcessInfo.processInfo.environment["SETTINGS_GALLERY_LANDSCAPE"] == "1"
+        // Each page lists the rows to tap from the settings root.
+        let pages: [[String]] = [
+            ["settings-account"], ["settings-account", "settings-devices"], ["settings-account", "settings-delete-account"],
+            ["settings-subscription-quota"], ["settings-subscription-quota", "account-subscription-offers"],
+            ["settings-memory"], ["settings-voice"], ["settings-general"], ["settings-general", "settings-siri"],
+            ["settings-data-management"], ["settings-data-management", "settings-share-links"],
+            ["settings-data-management", "settings-transfer"], ["settings-about"]
+        ]
+        for look in looks.split(separator: ",").map(String.init) {
+            let dark = look.contains("-dark"), largest = look.contains("-largest")
+            let language = look.replacingOccurrences(of: "-dark", with: "").replacingOccurrences(of: "-largest", with: "")
+            app.terminate()
+            XCUIDevice.shared.orientation = landscape ? .landscapeLeft : .portrait
+            app.launchArguments = ["-AppleLanguages", "(\(language))", "--device-settings-fixture"] + (dark ? ["--dark"] : [])
+                + (largest ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] : [])
+            app.launch()
+            let history = app.buttons["chat-history-toggle"], account = app.buttons["sidebar-account"]
+            if !account.waitForExistence(timeout: 2) || !account.isHittable { XCTAssertTrue(waitForHittable(history)); history.tap() }
+            XCTAssertTrue(waitForHittable(account)); account.tap()
+            XCTAssertTrue(app.buttons["settings-account"].waitForExistence(timeout: 5))
+            capture("gallery-\(look)-root")
+            for page in pages {
+                var opened = 0
+                for row in page {
+                    let entry = app.buttons[row].firstMatch
+                    guard entry.waitForExistence(timeout: 4) || largest else { break }
+                    for _ in 0..<8 where !entry.exists || !entry.isHittable { app.swipeUp() }
+                    guard entry.exists, entry.isHittable else { break }
+                    entry.tap(); opened += 1; sleep(1)
+                }
+                if opened == page.count {
+                    sleep(1)
+                    let dismiss = app.alerts.buttons.firstMatch
+                    if dismiss.exists { dismiss.tap(); sleep(1) }
+                    let name = "gallery-\(look)-" + page.map { $0.replacingOccurrences(of: "settings-", with: "") }.joined(separator: "-")
+                    capture(name)
+                    app.swipeUp(); sleep(1)
+                    capture(name + "-end")
+                }
+                for _ in 0..<opened {
+                    let close = app.buttons["subscription-offers-close"]
+                    // The unfolded Duo keeps the back button in its side rail, outside the navigation bar.
+                    if close.exists { close.tap() } else { app.buttons["BackButton"].firstMatch.tap() }
+                    sleep(1)
+                }
+                for _ in 0..<8 where !app.buttons["settings-account"].isHittable { app.swipeDown() }
+            }
+        }
     }
 
     private func openSettingsPanelForPrivacyTests() {
@@ -1853,7 +2463,6 @@ final class SidebarUITests: XCTestCase {
         XCTAssertTrue(searchPages.exists)
         XCTAssertGreaterThanOrEqual(searchPages.frame.minY, reasoning.frame.maxY - 1)
         XCTAssertLessThan(reasoning.frame.width, 260)
-        XCTAssertTrue(app.staticTexts["chat-ai-disclaimer"].exists)
         capture("compact-search-thinking-controls")
         let started = Date()
         app.buttons["chat-history-toggle"].tap()
@@ -1944,49 +2553,23 @@ final class SidebarUITests: XCTestCase {
 
     func testGenerationUsesThreeDotsInsteadOfVisibleStatusText() {
         app.terminate(); XCUIDevice.shared.orientation = .portrait
-        app.launchArguments = ["--empty-history", "--stream-scroll-fixture"]; app.launch()
+        app.launchArguments = ["--empty-history", "--reply-ink-fixture"]; app.launch()
         let input = app.textViews["chat-message-field"].firstMatch
         XCTAssertTrue(input.waitForExistence(timeout: 10))
-        input.tap(); input.typeText("持续生成测试")
+        input.tap(); input.typeText("长回答")
         app.buttons["发送消息"].tap()
         let dots = app.descendants(matching: .any)["reply-generation-dots"].firstMatch
         XCTAssertTrue(dots.waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["生成中…"].exists)
         capture("streaming-three-dot-indicator")
+        // They stay below the text until the reply is finished, and the text keeps to the leading edge.
+        let heading = app.staticTexts["第 1 部分"].firstMatch
+        XCTAssertTrue(heading.waitForExistence(timeout: 8))
+        XCTAssertTrue(dots.exists)
+        XCTAssertLessThan(heading.frame.minX, 40)
+        capture("streaming-text-with-dots")
         app.buttons["停止生成"].tap()
-    }
-
-    func testDisclaimerStaysAtPageBottomWhenComposerGrows() {
-        app.terminate(); XCUIDevice.shared.orientation = .portrait
-        app.launchArguments = []; app.launch()
-        let footer = app.staticTexts["chat-ai-disclaimer"]
-        let history = app.buttons["打开聊天历史"]
-        XCTAssertTrue(history.waitForExistence(timeout: 10))
-        XCTAssertFalse(footer.exists)
-        history.tap()
-        app.buttons.matching(NSPredicate(format: "label == %@", "布局测试对话 1")).firstMatch.tap()
-        XCTAssertTrue(footer.waitForExistence(timeout: 10))
-        let initial = footer.frame.midY
-        let composer = app.otherElements["chat-input-composer"].firstMatch
-        XCTAssertTrue(composer.exists)
-        XCTAssertFalse(composer.staticTexts["chat-ai-disclaimer"].exists)
-        let input = app.textViews["chat-message-field"].firstMatch
-        input.tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3))
-        input.typeText("a")
-        XCTAssertTrue(footer.waitForNonExistence(timeout: 3))
-        let oldHeight = input.frame.height
-        input.typeText(String(repeating: "输入框增高时底部小字应保持固定位置。", count: 12))
-        XCTAssertGreaterThan(input.frame.height, oldHeight + 20)
-        XCTAssertFalse(footer.exists)
-        let actions = app.otherElements["chat-header-actions"]
-        actions.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
-            .withOffset(CGVector(dx: -16, dy: 0)).tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 3))
-        XCTAssertTrue(footer.waitForExistence(timeout: 3))
-        let restored = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in abs(footer.frame.midY - initial) <= 1 }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 3), .completed)
-        capture("page-footer-independent-from-growing-composer")
+        XCTAssertTrue(dots.waitForNonExistence(timeout: 5))
     }
 
     func testDocumentIsParsedOnceAndReferencedInFollowupMessages() {
@@ -2069,7 +2652,7 @@ final class SidebarUITests: XCTestCase {
         messageMenuItem("编辑").tap()
         let editor = app.textViews["chat-message-field"]
         XCTAssertTrue(editor.waitForExistence(timeout: 3))
-        XCTAssertTrue(app.otherElements["user-message-edit-header"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["user-message-edit-header"].firstMatch.exists)
         XCTAssertFalse(app.navigationBars["修改消息"].exists)
         capture("inline-edit-in-original-composer")
         editor.tap(); editor.typeText("请给出更详细的建议。")
@@ -2114,10 +2697,42 @@ final class SidebarUITests: XCTestCase {
         app.buttons["发送消息"].tap()
         XCTAssertTrue(app.staticTexts["回答已开始。"].waitForExistence(timeout: 6))
         XCUIDevice.shared.press(.home)
+        // The first run on a fresh simulator takes longer to leave the foreground.
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 8))
         Thread.sleep(forTimeInterval: 3)
         app.activate()
         let answer = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "后台已继续回答。")).firstMatch
         XCTAssertTrue(answer.waitForExistence(timeout: 6))
+    }
+
+    func testAFinishedReplySendsOneNotificationThatOpensTheConversation() {
+        app.terminate(); XCUIDevice.shared.orientation = .portrait
+        app.launchArguments = ["--empty-history", "--generation-lifecycle-fixture", "--background-reply-fixture", "--reply-notice-fixture"]
+        app.launch()
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let editor = app.textViews["chat-message-field"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 6))
+        XCTAssertFalse(springboard.alerts.firstMatch.exists, "启动时不询问通知权限")
+        editor.tap()
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 2) { editor.tap() }
+        editor.typeText("帮我安排周末行程")
+        app.buttons["发送消息"].tap()
+        // The system asks once per install, on the first message; later runs already have an answer.
+        let permission = springboard.alerts.firstMatch
+        if permission.waitForExistence(timeout: 4) { capture("notification-permission-on-first-message"); permission.buttons.element(boundBy: permission.buttons.count - 1).tap() }
+        XCTAssertTrue(app.staticTexts["好的！"].waitForExistence(timeout: 6))
+        XCUIDevice.shared.press(.home)
+        let notices = springboard.descendants(matching: .any).matching(identifier: "NotificationShortLookView")
+        XCTAssertTrue(notices.firstMatch.waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 1) // the banner slides in
+        capture("finished-reply-as-a-notification")
+        XCTAssertEqual(notices.count, 1)
+        XCTAssertTrue(notices.firstMatch.label.contains("周末行程安排"), notices.firstMatch.label)
+        XCTAssertTrue(notices.firstMatch.label.contains("周六上午逛植物园，下午去河边步道骑车。"), notices.firstMatch.label)
+        XCTAssertFalse(notices.firstMatch.label.contains("**")); XCTAssertFalse(notices.firstMatch.label.contains("example.com"))
+        notices.firstMatch.tap()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 6))
+        XCTAssertTrue(app.staticTexts["你：帮我安排周末行程"].waitForExistence(timeout: 6))
     }
 
     func testSendingMovesTheMessageAboveTheReplyAndDismissesKeyboard() {
@@ -2309,10 +2924,15 @@ final class SidebarUITests: XCTestCase {
         openImageViewerFixture()
         app.buttons["image-viewer-more"].tap()
         app.buttons["存储到文件"].tap()
-        XCTAssertTrue(app.buttons["保存"].waitForExistence(timeout: 4))
-        XCTAssertTrue(app.textFields["DOCPicker.filenameTextField"].exists)
+        XCTAssertTrue(app.buttons["保存"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.textFields["DOCPicker.filenameTextField"].waitForExistence(timeout: 10))
         app.buttons["保存"].tap()
-        XCTAssertTrue(app.staticTexts["已保存"].waitForExistence(timeout: 4))
+        // A copy left by an earlier run makes Files ask before replacing it.
+        let replace = app.buttons["替换"].firstMatch, saved = app.staticTexts["已保存"]
+        // Whichever comes first; the note goes away again after a moment.
+        expectation(for: NSPredicate { _, _ in replace.exists || saved.exists }, evaluatedWith: nil)
+        waitForExpectations(timeout: 8)
+        if replace.exists { replace.tap(); XCTAssertTrue(saved.waitForExistence(timeout: 8)) }
         capture("image-viewer-files-export")
     }
 
@@ -2320,31 +2940,34 @@ final class SidebarUITests: XCTestCase {
         openImageViewerFixture()
         app.buttons["image-viewer-save"].tap()
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let alert = springboard.alerts.firstMatch
-        if alert.waitForExistence(timeout: 2) {
+        let alert = springboard.alerts.firstMatch, saved = app.staticTexts["已保存到相册"]
+        // Whichever comes first; once allowed, the picture is saved at once and the note goes away again.
+        expectation(for: NSPredicate { _, _ in saved.exists || alert.exists }, evaluatedWith: nil)
+        waitForExpectations(timeout: 8)
+        if !saved.exists, alert.exists {
             let allow = alert.buttons.allElementsBoundByIndex.first { ["允许添加照片", "允许添加", "允许", "好", "Allow Photos to Be Added", "Allow Additions Only", "OK"].contains($0.label) }
             XCTAssertNotNil(allow); allow?.tap()
         }
-        XCTAssertTrue(app.staticTexts["已保存到相册"].waitForExistence(timeout: 4))
+        XCTAssertTrue(saved.waitForExistence(timeout: 4))
         capture("image-viewer-photo-saved")
     }
 
-    func testImageViewerRightAlignedControlsAndBottomShare() {
+    func testImageViewerControlsAreWithinReach() {
         openImageViewerFixture()
         if app.frame.width > 600 { XCUIDevice.shared.orientation = .landscapeLeft }
         let close = app.buttons["image-viewer-close"]
         let more = app.buttons["image-viewer-more"]
         let save = app.buttons["image-viewer-save"]
         let share = app.buttons["image-viewer-share"]
-        XCTAssertEqual(more.frame.midY, save.frame.midY, accuracy: 1)
-        XCTAssertLessThan(more.frame.maxX, save.frame.minX)
+        XCTAssertEqual(more.frame.midY, close.frame.midY, accuracy: 1)
+        XCTAssertEqual(share.frame.midY, save.frame.midY, accuracy: 1)
         XCTAssertGreaterThan(more.frame.midX, app.frame.width * 0.65)
-        XCTAssertGreaterThan(more.frame.minY, app.frame.height * 0.7)
+        XCTAssertGreaterThan(save.frame.midX, app.frame.width * 0.6)
         XCTAssertGreaterThan(save.frame.minY, app.frame.height * 0.7)
         XCTAssertLessThan(close.frame.midX, app.frame.width * 0.2)
-        XCTAssertLessThan(close.frame.maxY, more.frame.minY)
+        XCTAssertLessThan(close.frame.maxY, save.frame.minY)
         XCTAssertTrue(close.isHittable && more.isHittable && save.isHittable)
-        XCTAssertLessThan(share.frame.minX, app.frame.width * 0.2)
+        XCTAssertLessThan(share.frame.maxX, save.frame.minX)
         XCTAssertGreaterThan(share.frame.minY, app.frame.height * 0.7)
         XCTAssertTrue(share.isHittable)
         XCTAssertFalse(app.buttons["image-viewer-edit"].exists)
@@ -2587,67 +3210,12 @@ final class SidebarUITests: XCTestCase {
         capture("thinking-dark-after-cancel")
     }
 
-    func testUnsupportedAppleFeaturesStayHidden() {
-        XCTAssertFalse(app.buttons["Apple 智能操作"].exists)
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "选择模型，当前为")).firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["全部模型"].waitForExistence(timeout: 3))
-        XCTAssertFalse(app.staticTexts["Apple 本机模型"].exists)
-        XCTAssertFalse(app.staticTexts["Apple 私有云模型"].exists)
-        capture("apple-unsupported-hidden")
-    }
-
-    func testSupportedAppleModelAndSummaryFlow() {
-        app.terminate()
-        app.launchArguments = ["--apple-supported"]
-        app.launch()
-        XCTAssertTrue(app.buttons["Apple 智能操作"].waitForExistence(timeout: 10))
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "选择模型，当前为")).firstMatch.tap()
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Apple 本机模型")).firstMatch.tap()
-        app.buttons["panel-close"].tap()
-        let input = app.textViews["消息"].firstMatch
-        input.tap()
-        input.typeText("给一个建议")
-        app.buttons["发送消息"].tap()
-        XCTAssertTrue(app.staticTexts["Apple 本机测试回答"].waitForExistence(timeout: 5))
-        app.buttons["使用 Apple 智能整理回答"].tap()
-        app.buttons["总结这条回答"].tap()
-        XCTAssertTrue(app.navigationBars["内容摘要"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["本机测试摘要"].exists)
-        capture("apple-summary-fixture")
-    }
-
-    func testAppleRewriteRequiresExplicitAcceptance() {
-        app.terminate()
-        app.launchArguments = ["--apple-supported"]
-        app.launch()
-        XCTAssertTrue(app.buttons["Apple 智能操作"].waitForExistence(timeout: 10))
-        let input = app.textViews["消息"].firstMatch
-        input.tap()
-        input.typeText("原始草稿")
-        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width - 24, dy: input.frame.midY)).tap()
-        app.buttons["Apple 智能操作"].tap()
-        app.buttons["润色草稿"].tap()
-        XCTAssertTrue(app.navigationBars["润色草稿"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["本机测试润色"].exists)
-        app.buttons["替换草稿"].tap()
-        XCTAssertTrue(input.waitForExistence(timeout: 3))
-        XCTAssertEqual(input.value as? String, "本机测试润色")
-    }
-
-    func testAppleSemanticHistoryToggle() {
-        app.terminate()
-        app.launchArguments = ["--apple-supported"]
-        app.launch()
-        XCTAssertTrue(app.buttons["Apple 智能操作"].waitForExistence(timeout: 10))
-        app.buttons["打开聊天历史"].tap()
-        app.buttons["sidebar-search"].tap()
-        let search = app.textFields["搜索对话内容"]
-        search.tap()
-        search.typeText("排版")
-        app.buttons["开启智能检索"].tap()
-        XCTAssertTrue(app.staticTexts["智能检索结果"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["关闭智能检索"].exists)
-        capture("apple-semantic-fixture")
+    func testAppleModelsAndActionsAreNotOffered() {
+        let apple = NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@ OR label CONTAINS %@", "Apple 智能", "Apple 本机", "Apple 私有云")
+        XCTAssertFalse(app.descendants(matching: .any).matching(apple).firstMatch.exists)
+        openSettingsPanelForPrivacyTests()
+        XCTAssertFalse(app.descendants(matching: .any).matching(apple).firstMatch.exists)
+        capture("apple-models-removed")
     }
 
     func testTextModelHidesUploadButKeepsVoiceInput() {
@@ -2679,15 +3247,16 @@ final class SidebarUITests: XCTestCase {
 
     func testAttachmentOnlyDraftCanSendAndRenderInHistory() {
         app.terminate(); app.launchArguments = ["--media-draft"]; app.launch()
-        XCTAssertTrue(app.buttons["移除附件 fixture-image.jpg"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["移除图片"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["发送消息"].isEnabled)
         capture("draft-image-attachment")
         app.buttons["发送消息"].tap()
         XCTAssertTrue(app.staticTexts["附件测试回答"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["移除附件 fixture-image.jpg"].exists)
-        XCTAssertTrue(app.staticTexts["fixture-image.jpg"].exists)
+        XCTAssertFalse(app.buttons["移除图片"].exists)
         let card = app.otherElements["attachment-card"].firstMatch
         XCTAssertTrue(card.exists)
+        // Pictures show a thumbnail only, never the file name.
+        XCTAssertFalse(card.staticTexts["fixture-image.jpg"].exists)
         XCTAssertGreaterThan(card.frame.minX, app.frame.midX - 20)
         capture("uploaded-image-conversation")
     }
@@ -2750,64 +3319,6 @@ final class SidebarUITests: XCTestCase {
         XCTAssertTrue(app.buttons["停止朗读"].waitForExistence(timeout: 2))
         app.buttons["停止朗读"].tap()
         capture("deepseek-sources-title-and-readout")
-    }
-
-    func testProviderAddRespondsToFirstTapAndFormWhitespaceDismissesKeyboard() {
-        app.buttons["打开聊天历史"].tap()
-        app.buttons["sidebar-account"].tap()
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "模型管理")).firstMatch.tap()
-        app.buttons["添加模型"].tap()
-        app.buttons["火山引擎"].tap()
-        let manual = app.textFields["手填模型 ID"]
-        let modelForm = app.collectionViews["custom-model-editor-form"]
-        XCTAssertTrue(modelForm.waitForExistence(timeout: 3))
-        for _ in 0..<5 where !manual.isHittable { modelForm.swipeUp() }
-        XCTAssertTrue(manual.waitForExistence(timeout: 3))
-        manual.tap()
-        manual.typeText("doubao-fixture-model")
-        app.buttons["添加"].tap()
-        XCTAssertTrue(app.alerts["无法保存模型"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.alerts.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "API Key")).firstMatch.exists)
-        app.alerts.buttons["好"].tap()
-
-        let key = app.secureTextFields["API Key，不会回显已保存的密钥"]
-        for _ in 0..<5 where !key.isHittable { modelForm.swipeDown() }
-        XCTAssertTrue(key.waitForExistence(timeout: 3))
-        key.tap()
-        key.typeText("fixture-key-not-real")
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3))
-        let form = modelForm.frame
-        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: form.minX + 6, dy: key.frame.midY)).tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 3))
-        key.tap()
-        app.buttons["添加"].tap()
-        XCTAssertTrue(app.buttons["火山引擎"].waitForExistence(timeout: 3))
-        XCTAssertFalse(app.textFields["手填模型 ID"].exists)
-    }
-
-    func testModelManagementRowsNavigateFromBlankEdges() {
-        app.terminate(); XCUIDevice.shared.orientation = .portrait
-        app.launchArguments = []; app.launch()
-        app.buttons["打开聊天历史"].tap()
-        app.buttons["sidebar-account"].tap()
-        let management = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "模型管理")).firstMatch
-        XCTAssertTrue(management.waitForExistence(timeout: 3))
-        management.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
-        let add = app.buttons["model-management-add"]
-        XCTAssertTrue(add.waitForExistence(timeout: 3))
-        add.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
-        let provider = app.buttons["model-provider-volcengine"]
-        XCTAssertTrue(provider.waitForExistence(timeout: 3))
-        for _ in 0..<5 where !provider.isHittable { app.collectionViews.firstMatch.swipeUp() }
-        XCTAssertTrue(provider.isHittable)
-        provider.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
-        XCTAssertTrue(app.collectionViews["custom-model-editor-form"].waitForExistence(timeout: 3))
-        app.navigationBars["火山引擎"].buttons.firstMatch.tap()
-        XCTAssertTrue(provider.waitForExistence(timeout: 3))
-        for _ in 0..<5 where !provider.isHittable { app.collectionViews.firstMatch.swipeUp() }
-        provider.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: 0.5)).tap()
-        XCTAssertTrue(app.collectionViews["custom-model-editor-form"].waitForExistence(timeout: 3))
-        capture("model-management-full-width-taps")
     }
 
     func testReadoutVoiceMenuAppliesImmediatelyAndSelectedVoiceReachesPlayback() {

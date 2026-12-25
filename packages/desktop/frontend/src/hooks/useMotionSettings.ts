@@ -5,6 +5,7 @@ export type MotionMode = 'system' | 'off' | 'gentle' | 'standard' | 'fast';
 const MODE_KEY = 'tora.motion.mode';
 const CLICK_KEY = 'tora.motion.click';
 const PAGE_KEY = 'tora.motion.page';
+const STREAM_KEY = 'tora.motion.stream';
 const CHANGE_EVENT = 'tora:motion-changed';
 const MODES = new Set<MotionMode>(['system', 'off', 'gentle', 'standard', 'fast']);
 
@@ -22,12 +23,12 @@ function reduced(): boolean {
 }
 
 function snapshot(): string {
-	return `${motionMode()}|${read(CLICK_KEY) === '0' ? '0' : '1'}|${read(PAGE_KEY) === '0' ? '0' : '1'}|${reduced() ? '1' : '0'}`;
+	return `${motionMode()}|${read(CLICK_KEY) === '0' ? '0' : '1'}|${read(PAGE_KEY) === '0' ? '0' : '1'}|${read(STREAM_KEY) === '0' ? '0' : '1'}|${reduced() ? '1' : '0'}`;
 }
 
 function subscribe(onChange: () => void) {
 	const onStorage = (event: StorageEvent) => {
-		if ([MODE_KEY, CLICK_KEY, PAGE_KEY].includes(event.key || '')) onChange();
+		if ([MODE_KEY, CLICK_KEY, PAGE_KEY, STREAM_KEY].includes(event.key || '')) onChange();
 	};
 	const media = window.matchMedia('(prefers-reduced-motion: reduce)');
 	window.addEventListener('storage', onStorage);
@@ -46,7 +47,7 @@ function save(key: string, value: string) {
 }
 
 export function useMotionSettings() {
-	const [savedMode, click, page, reduce] = useSyncExternalStore(subscribe, snapshot, () => 'system|1|1|0').split('|');
+	const [savedMode, click, page, stream, reduce] = useSyncExternalStore(subscribe, snapshot, () => 'system|1|1|1|0').split('|');
 	const mode = savedMode as MotionMode;
 	const effective: Exclude<MotionMode, 'system'> = reduce === '1' || mode === 'off'
 		? 'off' : mode === 'system' ? 'standard' : mode;
@@ -56,8 +57,11 @@ export function useMotionSettings() {
 		systemReduced: reduce === '1',
 		clickEnabled: click === '1',
 		pageEnabled: page === '1',
+		/** 流式回复的分批淡入。 */
+		streamEnabled: stream === '1',
 		setMode: (next: MotionMode) => { if (MODES.has(next)) save(MODE_KEY, next); },
 		setClickEnabled: (enabled: boolean) => save(CLICK_KEY, enabled ? '1' : '0'),
 		setPageEnabled: (enabled: boolean) => save(PAGE_KEY, enabled ? '1' : '0'),
+		setStreamEnabled: (enabled: boolean) => save(STREAM_KEY, enabled ? '1' : '0'),
 	};
 }

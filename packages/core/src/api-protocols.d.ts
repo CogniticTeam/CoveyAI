@@ -10,3 +10,4 @@ export declare const API_PROTOCOLS: readonly ApiProtocolDefinition[];
 export declare function normalizeProtocol(value: unknown): ApiProtocol;
 export declare function protocolDefinition(id: unknown): ApiProtocolDefinition;
 export declare function protocolsForProvider(key: string): readonly ApiProtocolDefinition[];
+export declare function resolveModelProtocol(model: { provider?: string; protocol?: string } | null | undefined, previous?: { protocol?: string } | null): ApiProtocol;

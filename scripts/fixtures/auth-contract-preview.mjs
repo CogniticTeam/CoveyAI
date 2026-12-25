@@ -31,12 +31,11 @@ globalThis.fetch=async(input,init)=>{
     if(code)mailbox.set(destination,code);
     return Response.json({id:'local-fixture-mail'});
   }
-  if(url.hostname==='challenges.cloudflare.com')return Response.json({success:false,'error-codes':['fixture-proof-required']});
   if(['127.0.0.1','localhost'].includes(url.hostname))return realFetch(input,init);
   throw Error('External requests are disabled in the local authentication fixture');
 };
 const{default:worker}=await import('../../packages/auth-worker/src/index.js');
-const env={DB,TOCHAT_ENABLED:'0',RESEND_API_KEY:'local-fixture-key',TURNSTILE_SECRET:'local-fixture-secret',TURNSTILE_HOSTNAMES:'127.0.0.1'};
+const env={DB,TOCHAT_ENABLED:'0',RESEND_API_KEY:'local-fixture-key'};
 const ctx={waitUntil(promise){void promise.catch(()=>{});}};
 const origin=`http://127.0.0.1:${cloudPort}`;
 const health=await worker.fetch(new Request(origin+'/health'),env,ctx);

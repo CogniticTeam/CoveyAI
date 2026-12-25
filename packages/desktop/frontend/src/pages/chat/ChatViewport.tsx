@@ -25,12 +25,12 @@ import type {
 } from '@/api';
 import { sessionApi, skillApi } from '@/api';
 import MCPSvg from '@/assets/images/mcp.svg?react';
-import { HumanVerificationControl } from '@/components/auth/HumanVerificationControl';
 import { ChatContent } from '@/components/chat/ChatContent.tsx';
 import { QuestionPanel } from '@/components/chat/QuestionPanel';
 import { SubagentHitlCard } from '@/components/chat/SubagentHitlCard';
 import { WindowDragRegion } from '@/components/layout/WindowDragRegion';
 import { PanelDock, type PanelDescriptor, type PanelKey } from '@/components/panel/PanelDock.tsx';
+import { ComputerAccessCard } from '@/components/permissions/ComputerAccessCard';
 import { KnowledgeBaseParametersPopover } from '@/components/popover/KnowledgeBaseParametersPopover';
 import { LlmSelect } from '@/components/select/LlmSelect';
 import { PermissionModeSelect } from '@/components/select/PermissionModeSelect.tsx';
@@ -50,17 +50,23 @@ import { useMessages } from '@/hooks/useMessages';
 import {useMotionSettings} from '@/hooks/useMotionSettings';
 import { useRoleModel } from '@/hooks/useRoleModel';
 import { useSessions } from '@/hooks/useSessions';
+import { useReportVisibleSession } from '@/hooks/useTaskNotifications';
 import { useWorkspace } from '@/hooks/useWorkspace.ts';
 import { useWorkspaceStatus } from '@/hooks/useWorkspaceStatus';
 import { useTranslation } from '@/i18n/useI18n';
+import { BLOCKED_QUOTA_REFRESH_MS, requestQuotaRefresh } from '@/lib/accountSync';
 import {takeBrowserPanel} from '@/lib/browserStart';
+import { CHAT_ATTACHMENT_ACCEPT, processChatAttachment } from '@/lib/chatFileAttachments';
+import { useComputerAccess } from '@/lib/computerAccess';
 import { OPEN_PANEL_EVENT, type PanelOpenDetail } from '@/lib/openPanel';
 import { openSettings } from '@/lib/openSettings';
 import {normalizePanelLayout,openPanelInLayout,closePanelInLayout,readPanelVisibility,rememberPanelVisibility} from '@/lib/panelTabs';
 import { getProjectDisplayName, PROJECT_NAMES_CHANGED_EVENT } from '@/lib/projectNaming';
-import { humanVerificationNeeded, canUseWorkModel, modelAvailable, modelRequirementLabel } from '@/lib/tochatModels';
+import { maskTitle } from '@/lib/secretScope';
+import { canUseCoveyModel, canUseWorkModel, coveyMonthlyExhausted, modelAvailable, modelRequirementLabel, quotaReturnsAt } from '@/lib/tochatModels';
 import { isBuiltinCredential } from '@/lib/tochatModels';
 import {restoreUIState,useUICheckpoint} from '@/lib/uiCheckpoint';
+import { defaultPermissionFor, panelAllowedIn, sessionWorkspaceMode, setWorkspaceMode, useWorkspaceMode, type WorkspaceMode } from '@/lib/workspaceMode';
 import { getToken } from '@/utils/authStore';
 import { syncBuiltinModelAuth } from '@/utils/modelSync';
 
@@ -163,8 +169,11 @@ function loadPanelLayout(): PanelKey[][] {
  * @returns The right-side main JSX of the chat page.
  */
 export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionCreated }: ChatViewportProps) {
-	const { t } = useTranslation();
+	const { t, i18n } = useTranslation();
+	const i18nLanguage = i18n.language;
 	const { sessionId: requestedSessionId } = useParams();
+	useReportVisibleSession(sessionId);
+	const computerAccess = useComputerAccess();
 	const { agents } = useAgents();
 	const agent = agents.find(item => item.id === agentId);
 	const { sessions, loading: sessionsLoading, fetching: sessionsFetching, error: sessionsError, refetch: refetchSessions, update: updateSession } = useSessions(agentId);
@@ -177,7 +186,12 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 		agentId, sessionId, sessionModel: view?.session.config.chat_model_config, groups, modelsLoading,
 		defaultModel: agent?.data.chat_model_config, checkpointKey: 'code-model', pending: sessionPending,
 	});
+	// The conversation's own model, the smart input's fallback when the official model cannot answer.
+	const smartModel = useMemo(() => selectedModel ? { credential_id: selectedModel.credential_id, model: selectedModel.model, type: selectedModel.type } : undefined,
+		[selectedModel?.credential_id, selectedModel?.model, selectedModel?.type]); // eslint-disable-line react-hooks/exhaustive-deps -- only these fields matter
 	const modelUnavailable = !!selectedModel && !modelsLoading && !isChatModelAvailable(groups, selectedModel);
+	// With models configured but none picked, ask to choose one; only an empty list asks to add one.
+	const hasModels = Object.values(groups).some(items => items.some(item => item.models.length > 0));
 	// The selected model's context window, from its card; older sessions never saved contextSize.
 	const contextWindow = useMemo(() => {
 		if (!selectedModel) return null;
@@ -191,14 +205,34 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 	}, [groups, selectedModel]);
 	const builtinAccountToken = getToken();
 	const builtinSelected = isBuiltinCredential(selectedModel?.credential_id);
-	const needsHumanVerification=builtinSelected&&humanVerificationNeeded(selectedModel?.model||'',builtinQuota);
 	const modelLocked = builtinSelected && !!builtinQuota && !modelAvailable(selectedModel?.model||'',builtinQuota.models,'tocode');
-	const builtinBlocked = builtinSelected && (!builtinQuota?.enabled || builtinUnavailable || !canUseWorkModel(selectedModel?.model||'',builtinQuota,'tocode'));
+	// 打开的对话决定模式；草稿（还没有会话）跟随侧栏当前模式。
+	const workspaceMode = useWorkspaceMode();
+	const coveyMode = (view ? sessionWorkspaceMode(view.session.config) : workspaceMode) === 'covey';
+	const builtinBlocked = builtinSelected && (!builtinQuota?.enabled || builtinUnavailable || !(coveyMode ? canUseCoveyModel : canUseWorkModel)(selectedModel?.model||'',builtinQuota,'tocode'));
+	const quotaBackAt = builtinQuota?.sharedPool ? quotaReturnsAt(builtinQuota) : null;
+	const coveyChatOnly = coveyMode && builtinSelected && coveyMonthlyExhausted(selectedModel?.model||'',builtinQuota);
 	const [selectedKnowledgeConfig, setSelectedKnowledgeConfig] =
 		useState<SessionKnowledgeConfig | null>(null);
-	const [selectedPermissionMode, setSelectedPermissionMode] = useState<string>(()=>restoreUIState('code-permission','default'));
+	const [selectedPermissionMode, setSelectedPermissionMode] = useState<string>(()=>restoreUIState('code-permission',defaultPermissionFor(workspaceMode)));
 	const [selectedCwd, setSelectedCwd] = useState<string | null>(()=>restoreUIState('code-cwd',null));
 	useUICheckpoint('code-cwd',selectedCwd);useUICheckpoint('code-permission',selectedPermissionMode);
+	// 草稿的权限跟随模式：Covey 默认「自动授权」，Corvo 默认「请求批准」。只在模式切换时重置，
+	// 刷新后恢复的选择保持不变。
+	const draftModeRef = useRef(workspaceMode);
+	useEffect(() => {
+		if (draftModeRef.current === workspaceMode) return;
+		draftModeRef.current = workspaceMode;
+		if (!sessionId) setSelectedPermissionMode(defaultPermissionFor(workspaceMode));
+	}, [workspaceMode, sessionId]);
+	// 打开另一个模式的对话（搜索、通知、链接）时，侧栏切到该对话所属的模式。
+	const syncedModeSessionRef = useRef<string | null>(null);
+	useEffect(() => {
+		if (!view || syncedModeSessionRef.current === view.session.id) return;
+		syncedModeSessionRef.current = view.session.id;
+		draftModeRef.current = sessionWorkspaceMode(view.session.config);
+		setWorkspaceMode(sessionWorkspaceMode(view.session.config));
+	}, [view]);
 	const [projectNamesVersion, setProjectNamesVersion] = useState(0);
 	const [credentialRefetchTrigger] = useState(0);
 	const [tasksContext, setTasksContext] = useState<TaskContext | null>(null);
@@ -272,6 +306,11 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 	// 上下文自动压缩提示：后端在超出 token 预算并驱逐/摘要后广播
 	// context_compacted。用一个非阻塞 toast 告知用户"较早历史已被压缩"，
 	// 避免他以为信息凭空消失。连续多次压缩用同一 id 覆盖，不刷屏。
+	const handleModelRetry = useCallback((delayMs: number) => {
+		// Short waits pass unnoticed; a long one would look like a stuck task.
+		if (delayMs >= 3500) toast.info(t('chat.modelRetry', { seconds: Math.round(delayMs / 1000) }), { id: `model-retry-${sessionId ?? 'anon'}`, duration: delayMs });
+	}, [sessionId, t]);
+
 	const handleContextCompacted = useCallback(
 		(info: {
 			evicted: number;
@@ -345,6 +384,7 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 		onStateUpdated: handleStateUpdated,
 		onSessionUpdated: handleSessionUpdated,
 		onContextCompacted: handleContextCompacted,
+		onModelRetry: handleModelRetry,
 		onSessionCreated: id => { rememberCreatedSession(id); onSessionCreated?.(id); },
 		// A model picked before the session exists lives only in
 		// `selectedModel` — hand it to the session auto-created on the
@@ -360,6 +400,7 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 			...(selectedModel ? { chat_model_config: selectedModel } : {}),
 			...(selectedCwd ? { cwd: selectedCwd } : {}),
 			...(selectedPermissionMode !== 'default' ? { permission_mode: selectedPermissionMode } : {}),
+			...(workspaceMode === 'covey' ? { workspace_mode: 'covey' as const } : {}),
 		}),
 	});
 	const {
@@ -379,6 +420,11 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 		openPanels.has('knowledge'),
 	);
 
+	// Covey 模式没有内置浏览器和知识库面板：入口不显示，外部打开请求也忽略（布局与网页标签原样保留，回到 Corvo 照旧）。
+	const panelMode: WorkspaceMode = coveyMode ? 'covey' : 'corvo';
+	const panelModeRef = useRef(panelMode);
+	useEffect(() => { panelModeRef.current = panelMode; }, [panelMode]);
+
 	// 外部要求打开面板：目前是 Agent 的 Browser 工具（桌面端主进程派发事件）。
 	// 用 openPanelInLayout 而不是 togglePanel —— 已经打开时不能再点一下把它关掉。
 	useEffect(() => {
@@ -386,6 +432,7 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 			const detail = (e as CustomEvent<PanelOpenDetail>).detail;
 			const key = typeof detail === 'string' ? detail : detail?.key;
 			if (!key || !(key in KNOWN_PANELS)) return;
+			if (!panelAllowedIn(panelModeRef.current, key)) return;
 			if (key === 'diff') setRecordedDiff(typeof detail === 'object' && typeof detail.diff === 'string' && detail.diff.trim() ? {scope:diffScope,diff:detail.diff,root:detail.root} : null);
 			setDockVisible(true);
 			setActivePanel(key);
@@ -505,6 +552,13 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 	// `phase` rather than the REPLY_END event also covers the interrupt
 	// timeout, which reaches idle without one.
 	useEffect(()=>setQuotaLive(phase!=='idle'),[phase]);
+	// While the official model can't send (no plan yet, or Credits used up), check more often than the
+	// 30-second read, so a plan bought or Credits reset on iOS unlock the composer within seconds.
+	useEffect(()=>{
+		if(!builtinBlocked||phase!=='idle')return;
+		const timer=setInterval(()=>{if(document.visibilityState==='visible')requestQuotaRefresh();},BLOCKED_QUOTA_REFRESH_MS);
+		return ()=>clearInterval(timer);
+	},[builtinBlocked,phase]);
 	const prevPhaseRef = useRef(phase);
 	// Checkpoints / diff / hooks move for the same reason git status
 	// does: a reply just finished. One trigger drives all of them.
@@ -713,6 +767,12 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 		],
 	);
 
+	const dockPanels = useMemo(
+		() => (coveyMode ? Object.fromEntries(Object.entries(panels).filter(([key]) => panelAllowedIn('covey', key))) as Partial<Record<PanelKey, PanelDescriptor>> : panels),
+		[coveyMode, panels],
+	);
+	const dockHasContent = coveyMode ? panelLayout.flat().some(key => panelAllowedIn('covey', key)) : panelLayout.length > 0;
+
 	// Safety net for a `view` that never arrives. A session created from
 	// the outer page reaches this list on its own, since both mount the
 	// same cached query — but not when the two are looking at different
@@ -758,6 +818,9 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 		}
 		return null;
 	}, [groups, selectedModel?.type, selectedModel?.credential_id, selectedModel?.model]);
+	// 模型卡片还没加载（或正在刷新）时按“能看图”处理，保持图片原样发送；
+	// 只有确知模型不支持图片时才在本机识别图片文字。
+	const acceptsImages = !selectedModelCard || (selectedModelCard.input_types ?? []).some((type) => type.startsWith('image/'));
 
 	// Seed tasks + permission from the session snapshot ONCE per
 	// session, then leave them to the CustomEvent(name="state_updated")
@@ -919,9 +982,9 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 {msgs.length > 0 && (
 									<span
 										className="max-w-[40%] truncate px-2 text-sm text-muted-foreground"
-										title={view?.session.config.name || t('chat.newConversation')}
+										title={maskTitle(view?.session.config.name || t('chat.newConversation'))}
 									>
-										{view?.session.config.name || t('chat.newConversation')}
+										{maskTitle(view?.session.config.name || t('chat.newConversation'))}
 									</span>
 								)}
 								{/* 整条顶栏可拖动，index.css 将交互控件明确排除为 no-drag。
@@ -933,8 +996,9 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 								{/* Never squeezed by a long session name: the
 								    name truncates instead. */}
 								{/* Covey 定制：右栏仅保留 计划/技能 面板开关；MCP/权限/知识库/团队已隐藏 */}
-								<Button variant="ghost" size="icon-sm" aria-label={t('panelDock.toggle')} aria-pressed={dockVisible&&panelLayout.length>0} onClick={() => {
-									if(panelLayout.length===0)openToolPanel('browser');else setDockVisible(value=>!value);
+								<Button variant="ghost" size="icon-sm" aria-label={t('panelDock.toggle')} aria-pressed={dockVisible&&dockHasContent} onClick={() => {
+									// Covey 没有浏览器：空面板时打开「计划」，其余工具从标签栏的 + 添加。
+									if(!dockHasContent)openToolPanel(coveyMode?'plan':'browser');else setDockVisible(value=>!value);
 								}}><PanelRight /></Button>
 							</div>
 							<div className="canvas-glow flex flex-1 justify-center min-h-0 overflow-hidden relative [--chat-content-w:54rem]">
@@ -942,14 +1006,16 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 									onDeleteMessage={deleteMessage}
 									className="w-full"
 									msgs={msgs}
-									loading={messagesLoading}
+									// 打开指定对话而列表还在首次读取时，同样是在等这段对话：显示骨架而不是新对话的问候语。
+									// 列表读取失败不算在内，否则会一直停在骨架上。
+									loading={messagesLoading || (!!requestedSessionId && !sessionId && sessionsLoading)}
 									// 无会话时显示本地暂存的目录（选完立即可见，建会话时带上）
 									cwd={activeCwd}
 									projectName={activeProjectName}
 									onCwdChange={handleCwdChange}
 									git={workspaceStatus?.git ?? null}
 									workspaceSkills={skills}
-									workspaceKnowledgeBases={knowledgeBases}
+									workspaceKnowledgeBases={coveyMode ? undefined : knowledgeBases}
 									userCommands={tora.commands}
 									modelControl={
 										<LlmSelect
@@ -973,6 +1039,7 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 											id="tour-permission-mode"
 											composer
 											value={selectedPermissionMode}
+											covey={coveyMode}
 											learnMore
 											// 无会话也允许切换：先记本地，建会话时随第一条消息带上
 											disabled={configPending}
@@ -985,11 +1052,14 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 								//（R3 行为），避免"没有会话就输不进字"。
 								// 模型是否可用由 TextInput 内部的 send 按钮
 								// 单独判定（无模型时禁发，不锁 textarea）。
-								disabled={!agentId || (phase === 'idle' && ((!modelLocked && builtinBlocked)||needsHumanVerification))}
+								disabled={!agentId || (phase === 'idle' && (!modelLocked && builtinBlocked))}
 								sendDisabled={configPending || sessionPending || (phase === 'idle' && (builtinBlocked || !selectedModel || modelUnavailable || (!!selectedModel.credential_id && modelsLoading)))}
-									composerNotice={phase === 'idle' && !selectedModel ? t('llm-select.empty.description') : phase === 'idle' && modelUnavailable ? t('agentSection.modelUnavailable') : phase === 'idle' && builtinBlocked ? modelRequirementLabel(selectedModel?.model||'',builtinQuota?.models,t) || t(builtinQuota && !builtinQuota.canUseAgent ? 'applicationModes.limitReached' : 'applicationModes.connectError') : undefined}
+									composerNotice={phase === 'idle' && coveyChatOnly && !builtinBlocked && !modelUnavailable ? t('workspaceMode.chatOnly', { date: builtinQuota?.covey?.source === 'monthly' ? new Date(builtinQuota.covey.resetsAt).toLocaleDateString(i18nLanguage, { month: 'long', day: 'numeric' }) : '' }) : phase === 'idle' && !selectedModel ? t(hasModels ? 'llm-select.chooseModel' : 'llm-select.empty.description') : phase === 'idle' && modelUnavailable ? t('agentSection.modelUnavailable') : phase === 'idle' && builtinBlocked ? modelRequirementLabel(selectedModel?.model||'',builtinQuota?.models,t) || (builtinQuota && !builtinQuota.canUseAgent ? quotaBackAt ? t('quotaSettings.usedUp', { time: quotaBackAt.toLocaleString(i18nLanguage, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) }) : t('applicationModes.limitReached') : t('applicationModes.connectError')) : undefined}
 									onSend={send}
 									onResume={resume}
+									smartScope={`${agentId ?? ''}:${sessionId ?? 'draft'}`}
+									smartMode={coveyMode ? 'work' : 'code'}
+									smartModel={smartModel}
 									onUserConfirm={onUserConfirm}
 									onInterrupt={interrupt}
 									// cwd={
@@ -999,9 +1069,8 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 									// 		addition: 0,
 									// 	}}
 									// }
-									footerSlot={<>
-										{phase==='idle'&&needsHumanVerification&&<HumanVerificationControl onVerified={()=>refreshAvailableModels()}/>}
-										{userQuestion ? (
+									footerSlotKey={userQuestion ? `question:${userQuestion.ask_id}` : null}
+									footerSlot={userQuestion ? (
 											<QuestionPanel
 												key={userQuestion.ask_id}
 												entry={userQuestion}
@@ -1019,85 +1088,29 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 											<SubagentHitlCard
 												key={`${subagentHitl[0].worker_session_id}:${subagentHitl[0].reply_id}`}
 												entry={subagentHitl[0]}
-												onConfirm={(toolCall, confirm, rules) =>
+												onConfirm={(toolCall, confirm, rules, feedback) =>
 													onSubagentConfirm(
 														subagentHitl[0],
 														toolCall,
 														confirm,
 														rules,
+														feedback,
 													)
 												}
 											/>
+										) : computerAccess && sessionId && computerAccess.waiting.includes(sessionId) ? (
+											<ComputerAccessCard access={computerAccess} />
 										) : null
 									}
-									</>}
-									allowedInputTypes={(
-										selectedModelCard?.input_types ?? []
-									).filter(
-										(t) =>
-											/^(image|video|audio|text)\/.+/.test(t) ||
-											t === 'application/pdf' ||
-											t.startsWith('application/vnd.') ||
-											t.startsWith('application/msword') ||
-											t.startsWith('application/vnd.openxmlformats'),
-									)}
-									fileProcessor={async (file) => {
-										const filePath = (file as File & { path?: string }).path;
-										// 图片始终内联为 data URL：上游 API 无法读取本机 file:// 路径。
-										const imageMime = /^image\/(?:jpeg|png|gif|webp)$/i.test(file.type)
-											? file.type
-											: /\.png$/i.test(file.name) ? 'image/png'
-												: /\.jpe?g$/i.test(file.name) ? 'image/jpeg'
-													: /\.gif$/i.test(file.name) ? 'image/gif'
-														: /\.webp$/i.test(file.name) ? 'image/webp' : null;
-										if (filePath && !imageMime) {
-											return {
-												id: crypto.randomUUID(),
-												type: 'data' as const,
-												source: {
-													type: 'url' as const,
-													url: `file://${filePath}`,
-													media_type:
-														file.type || 'application/octet-stream',
-												},
-												name: file.name,
-												created_at: new Date().toISOString(),
-											};
-										}
-										if (file.type === 'text/plain') {
-											const text = await file.text();
-											return {
-												id: crypto.randomUUID(),
-												type: 'text' as const,
-												text: `[File: ${file.name}]\n${text}`,
-												created_at: new Date().toISOString(),
-											};
-										}
-										const dataUrl = await new Promise<string>((resolve, reject) => {
-											const reader = new FileReader();
-											reader.onload = () => typeof reader.result === 'string'
-												? resolve(reader.result) : reject(new Error('无法读取附件'));
-											reader.onerror = () => reject(reader.error || new Error('无法读取附件'));
-											reader.readAsDataURL(file);
-										});
-										const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
-										return {
-											id: crypto.randomUUID(),
-											type: 'data' as const,
-											source: {
-												type: 'base64' as const,
-												media_type: imageMime || file.type || 'application/octet-stream',
-												data: base64,
-											},
-											name: file.name,
-											created_at: new Date().toISOString(),
-										};
-									}}
+									// 所有模型都可添加附件：文件在本机提取为文字后随消息发送；
+									// 支持看图的模型直接收到图片（见 lib/chatAttachments.ts）。
+									allowedInputTypes={CHAT_ATTACHMENT_ACCEPT}
+									fileProcessor={(file, name) => processChatAttachment(file, { name, acceptsImages })}
 								/>
 							</div>
 						</div>
 					</ResizablePanel>
-					<PanelDock layout={dockVisible?panelLayout:[]} panels={panels} onClosePanel={closePanel} onOpenPanel={openToolPanel} onCloseDock={()=>setDockVisible(false)} activePanel={activePanel} onActivePanelChange={setActivePanel} />
+					<PanelDock layout={dockVisible?panelLayout:[]} panels={dockPanels} web={!coveyMode} onClosePanel={closePanel} onOpenPanel={openToolPanel} onCloseDock={()=>setDockVisible(false)} activePanel={activePanel} onActivePanelChange={setActivePanel} />
 				</ResizablePanelGroup>
 			</main>
 		</>

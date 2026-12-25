@@ -1,0 +1,5 @@
+"问 ${applicationName}" = "Ask ${applicationName}";
+"用 ${applicationName} 提问" = "Ask a question with ${applicationName}";
+"在 ${applicationName} 开始新对话" = "Start a new chat in ${applicationName}";
+"新建 ${applicationName} 对话" = "New ${applicationName} chat";
+"打开 ${applicationName} 对话" = "Open a ${applicationName} chat";

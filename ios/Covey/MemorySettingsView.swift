@@ -11,59 +11,78 @@ struct MemorySettingsView: View {
 
     var body: some View {
         Form {
-            Section {
-                Toggle(L10n.text("回答时参考记忆"), isOn: $memory.enabled)
-                    .accessibilityIdentifier("memory-enabled")
-            } footer: {
-                Text(L10n.text("开启后，Covey 会在每次回答时参考下面的内容。内容只保存在这台设备的当前账号下，会随对话发给你选择的模型。"))
-            }
-
-            Section {
-                field($memory.about, prompt: L10n.text("例如：我是 iOS 开发者，常用 Swift，在上海工作。"), id: "memory-about")
-            } header: {
-                Text(L10n.text("关于你"))
-            } footer: {
-                counter(memory.about)
-            }
-
-            Section {
-                field($memory.style, prompt: L10n.text("例如：先给结论，再分点说明；代码示例用 Swift。"), id: "memory-style")
-            } header: {
-                Text(L10n.text("回答偏好"))
-            } footer: {
-                counter(memory.style)
-            }
-
-            Section {
-                ForEach(memory.items) { item in
-                    Text(item.text).lineLimit(4)
-                }
-                .onDelete { memory.items.remove(atOffsets: $0) }
-                HStack {
-                    TextField(L10n.text("添加一条要记住的事"), text: $newItem, axis: .vertical)
-                        .lineLimit(1...4)
-                        .focused($addFocused)
-                        .submitLabel(.done)
-                        .onSubmit(add)
-                        .accessibilityIdentifier("memory-new-item")
-                    Button(L10n.text("添加"), action: add)
-                        .disabled(newItem.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || memory.items.count >= PersonalMemory.maximumItems)
-                }
-            } header: {
-                Text(L10n.text("记住的事"))
-            } footer: {
-                Text(L10n.text("在对话中长按你发出的消息，选择“添加到记忆”也能保存。最多 \(PersonalMemory.maximumItems) 条。"))
-            }
-
-            if !memory.isEmpty {
+            Group {
                 Section {
-                    Button(L10n.text("清除全部记忆"), role: .destructive) { confirmsClear = true }
+                    Toggle(L10n.text("使用记忆"), isOn: $memory.enabled)
+                        .tint(.green)
+                        .accessibilityIdentifier("memory-enabled")
+                } footer: {
+                    Text(L10n.text("这些内容会随对话发给你选择的模型。")).settingsCaption()
+                }
+
+                Section {
+                    field($memory.about, prompt: L10n.text("例如：我是 iOS 开发者，常用 Swift，在上海工作。"), id: "memory-about")
+                } header: {
+                    Text(L10n.text("关于你")).settingsCaption()
+                } footer: {
+                    counter(memory.about)
+                }
+
+                Section {
+                    field($memory.style, prompt: L10n.text("例如：先给结论，再分点说明；代码示例用 Swift。"), id: "memory-style")
+                } header: {
+                    Text(L10n.text("回答偏好")).settingsCaption()
+                } footer: {
+                    counter(memory.style)
+                }
+
+                Section {
+                    ForEach(memory.items) { item in
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            if item.pinned == true {
+                                Image(systemName: "pin.fill").font(.caption2).foregroundStyle(.secondary)
+                                    .accessibilityLabel(L10n.text("置顶"))
+                            }
+                            Text(item.text).lineLimit(4)
+                        }
+                    }
+                    .onDelete { memory.items.remove(atOffsets: $0) }
+                    HStack {
+                        TextField(L10n.text("添加一条要记住的事"), text: $newItem, axis: .vertical)
+                            .lineLimit(1...4)
+                            .focused($addFocused)
+                            .submitLabel(.done)
+                            .onSubmit(add)
+                            .accessibilityIdentifier("memory-new-item")
+                        Button(L10n.text("添加"), action: add)
+                            .disabled(newItem.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || memory.items.count >= model.memoryItemLimit)
+                            // Otherwise the tap closes the keyboard first, the row moves and nothing is added.
+                            .background(KeyboardDismissExclusion())
+                    }
+                } header: {
+                    Text(L10n.text("记住的事")).settingsCaption()
+                } footer: {
+                    Text(L10n.text("长按你发出的消息也可添加，最多 \(model.memoryItemLimit) 条。")).settingsCaption()
+                }
+
+                if !memory.isEmpty {
+                    Section {
+                        Button(L10n.text("清除全部记忆"), role: .destructive) { confirmsClear = true }
+                    }
                 }
             }
+            .listRowBackground(CoveyColor.settingsCard)
         }
+        .settingsList()
         .navigationTitle(L10n.text("记忆与偏好"))
+        .navigationBarTitleDisplayMode(.inline)
         .onAppear(perform: load)
         .onChange(of: model.owner) { _, _ in load() }
+        .onChange(of: model.personalMemory) { _, value in
+            // Another device's edit arrived through sync while this page is open.
+            guard loadedOwner == model.owner, value != memory else { return }
+            memory = value
+        }
         .onChange(of: memory) { _, value in
             guard loadedOwner == model.owner else { return }
             model.personalMemory = value
@@ -87,11 +106,12 @@ struct MemorySettingsView: View {
 
     private func add() {
         var next = memory
-        switch next.remember(newItem) {
+        switch next.remember(newItem, limit: model.memoryItemLimit) {
         case .saved: memory = next; newItem = ""; CoveyHaptics.tap()
         case .duplicate: model.banner = L10n.text("记忆中已有这条内容")
-        case .full: model.banner = L10n.text("记忆已满，请先在设置中删除一些")
+        case .full: model.banner = model.memoryFullMessage
         case .empty: break
+        case .secret: model.banner = L10n.text("这段内容像是密钥或密码，没有保存到记忆")
         }
     }
 
@@ -103,9 +123,13 @@ struct MemorySettingsView: View {
             .accessibilityIdentifier(id)
     }
 
+    /// The length only matters once it gets close to the limit.
+    @ViewBuilder
     private func counter(_ text: String) -> some View {
-        Text(verbatim: "\(text.count)/\(PersonalMemory.fieldLimit)")
-            .monospacedDigit()
-            .frame(maxWidth: .infinity, alignment: .trailing)
+        if text.count * 5 >= PersonalMemory.fieldLimit * 4 {
+            Text(verbatim: "\(text.count)/\(PersonalMemory.fieldLimit)")
+                .monospacedDigit().settingsCaption()
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        }
     }
 }

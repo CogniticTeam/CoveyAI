@@ -54,13 +54,12 @@ export function createToolRegistry(tools, canonicalName) {
             failure = { kind: 'invalid-arguments', retryable: false };
           } else {
             beforeExecute?.();
-            value = canonical === 'Edit'
-              ? await tool.execute(args, context, { structuredErrors: true })
-              : await tool.execute(args, context);
+            value = await tool.execute(args, context, { structuredErrors: true });
             if (['Write', 'Edit'].includes(canonical) && typeof value === 'string') ok = false;
             if (['Bash', 'Git'].includes(canonical) && typeof value === 'string') {
               const exitCode = /\bexit_code:\s*(-?\d+|null)\b/.exec(value)?.[1];
               if (exitCode !== '0' || /^(?:命令已被用户中止|命令超时|命令输出超过)/.test(value)) ok = false;
+              if (value.startsWith('命令超时')) failure = { kind: 'timeout' };
               if (canonical === 'Bash' && value.startsWith('命令执行结果未知。')) {
                 failure = { kind: 'execution-unknown', retryable: false };
               }
@@ -83,6 +82,14 @@ export function createToolRegistry(tools, canonicalName) {
       return { ok, result: String(value ?? ''), image, meta, durationMs: Date.now() - started };
     }
   };
+}
+
+/**
+ * A tool's failure text. Runs get a structured failure, so the result is never
+ * recorded as a success; direct callers keep receiving the plain text.
+ */
+export function toolFailure(options, kind, text, extra = {}) {
+  return options?.structuredErrors ? { ok: false, text, meta: { failure: { kind, ...extra } } } : text;
 }
 
 export function toolRequiresWorkspace(tool) {

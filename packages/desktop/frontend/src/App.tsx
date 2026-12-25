@@ -11,7 +11,9 @@ import {HotUIBridge,HotUIErrorBoundary} from '@/components/updates/HotUIBridge';
 import { queryClient } from '@/lib/query-client';
 
 // 登录页只加载认证所需代码，工作区在身份校验通过后再载入。
-const Workspace = lazy(() => import('./Workspace'));
+const loadWorkspace = () => import('./Workspace');
+const Workspace = lazy(loadWorkspace);
+const PermissionOnboarding = lazy(() => import('@/components/permissions/PermissionOnboarding').then(module => ({ default: module.PermissionOnboarding })));
 const WhatsNew = lazy(() => import('@/components/updates/ReleaseNotesDialog').then(module => ({ default: module.WhatsNewAfterUpdate })));
 
 export default function App() {
@@ -20,12 +22,13 @@ export default function App() {
 			<HotUIBridge />
 			<WindowDragRegion data-testid="global-window-drag-region" className="fixed inset-x-0 top-0 z-[200] h-4" />
 			<HotUIErrorBoundary><RequiredUpdate>
-				<LoginGate>
+				<LoginGate preload={loadWorkspace}>
 					{/* Wait for the startup session check before polling or opening account events. */}
 					<AccountPresence>
 						<Suspense fallback={<div className="grid h-screen place-items-center bg-background"><LogoLoader /></div>}>
 							<Workspace />
 							<WhatsNew />
+							<PermissionOnboarding />
 						</Suspense>
 					</AccountPresence>
 				</LoginGate>

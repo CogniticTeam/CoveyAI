@@ -80,16 +80,16 @@ export function SchedulePage() {
 
 	return (
 		<div className="flex size-full p-2">
-			<main className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[22px] bg-card shadow-panel">
+			<main className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl bg-card shadow-panel">
 				<div data-window-drag-region className="app-drag flex items-start justify-between gap-3 px-6 pt-5 pb-4">
 					<div className="app-drag">
-						<div className="text-2xl font-semibold">{t('common.automation')}</div>
-						<div className="mt-1 text-sm text-muted-foreground">
+						<h1 className="covey-page-title">{t('common.automation')}</h1>
+						<div className="covey-page-subtitle mt-0.5">
 							{t('schedule.subtitle')}
 						</div>
 					</div>
 					<div className="flex items-center gap-2">
-						<Button size="icon-sm" onClick={() => setIsCreateOpen(true)}>
+						<Button size="icon-sm" aria-label={t('schedule.createSchedule.title')} onClick={() => setIsCreateOpen(true)}>
 							<Plus />
 						</Button>
 						<Tabs

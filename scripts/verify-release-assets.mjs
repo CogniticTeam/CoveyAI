@@ -10,7 +10,7 @@ for (const [directory, manifest] of [[process.argv[2], 'latest-mac.yml'], [proce
   assert.ok(directory, 'Pass both macOS and Windows release directories');
   const root = resolve(directory), metadata = yaml.load(readFileSync(join(root, manifest), 'utf8'));
   assert.equal(metadata.version, desktop.version);
-  const expected = manifest === 'latest.yml' ? [`Tora-${desktop.version}-win-x64.exe`] : [`Tora-${desktop.version}-mac.dmg`, `Tora-${desktop.version}-mac.zip`];
+  const expected = manifest === 'latest.yml' ? [`Covey-${desktop.version}-win-x64.exe`] : [`Covey-${desktop.version}-mac.dmg`, `Covey-${desktop.version}-mac.zip`];
   assert.deepEqual(metadata.files.map(entry => entry.url).sort(), expected.sort());
   for (const entry of metadata.files) {
     assert.equal(basename(entry.url), entry.url);

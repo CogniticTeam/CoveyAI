@@ -1,0 +1,549 @@
+{
+	"components": [
+		{
+			"name": "Covey",
+			"license": "AGPL-3.0",
+			"url": "https://github.com/CogniticTeam/CoveyAI",
+			"files": [
+				"LICENSE"
+			],
+			"targets": [
+				"desktop"
+			]
+		},
+		{
+			"name": "AgentScope web UI",
+			"license": "Apache-2.0",
+			"url": "https://github.com/agentscope-ai/agentscope/tree/main/examples/web_ui",
+			"note": [
+				"Covey's chat interface started from the web UI of AgentScope (examples/web_ui, September 2026).",
+				"CogniticTeam has modified it since: files were changed, added and removed.",
+				"docs/third-party/agentscope-files.md in the Covey repository lists which files are unchanged and which are modified."
+			],
+			"files": [
+				"scripts/third-party/texts/agentscope.txt"
+			],
+			"targets": [
+				"desktop",
+				"web"
+			]
+		},
+		{
+			"name": "shadcn/ui components",
+			"license": "MIT",
+			"url": "https://github.com/shadcn-ui/ui",
+			"files": [
+				"scripts/third-party/texts/shadcn-ui.txt"
+			],
+			"targets": [
+				"desktop",
+				"web"
+			]
+		},
+		{
+			"name": "Electron",
+			"versionFrom": "packages/desktop/package.json#electron",
+			"license": "MIT",
+			"url": "https://github.com/electron/electron/tree/v{version}",
+			"files": [
+				"node_modules/electron/LICENSE"
+			],
+			"targets": [
+				"desktop"
+			]
+		},
+		{
+			"name": "Chromium and Node.js",
+			"license": "BSD-3-Clause and others",
+			"url": "https://github.com/electron/electron/blob/v{version}/DEPS",
+			"versionFrom": "packages/desktop/package.json#electron",
+			"note": [
+				"Included in Electron {version}. The complete notices of Chromium, Node.js and everything they contain are in LICENSES.chromium.html:",
+				"  macOS: Covey.app/Contents/Resources/licenses/LICENSES.chromium.html",
+				"  Windows: LICENSES.chromium.html in the installation folder"
+			],
+			"files": [
+				"scripts/third-party/texts/chromium.txt"
+			],
+			"targets": [
+				"desktop"
+			],
+			"hideVersion": true
+		},
+		{
+			"name": "FFmpeg",
+			"license": "LGPL-2.1-or-later",
+			"versionFrom": "packages/desktop/package.json#electron",
+			"url": "https://github.com/electron/electron/blob/v{version}/DEPS",
+			"note": [
+				"Covey uses the FFmpeg library that comes with Electron {version}. Covey has not modified it. FFmpeg and its use are covered by the GNU Lesser General Public License, version 2.1 or later.",
+				"",
+				"Source code: https://chromium.googlesource.com/chromium/third_party/ffmpeg at the revision pinned by the Chromium version in https://github.com/electron/electron/blob/v{version}/DEPS",
+				"Build configuration and patches: https://github.com/electron/electron/tree/v{version}",
+				"",
+				"FFmpeg is a separate shared library and can be replaced with a compatible build:",
+				"  macOS: Covey.app/Contents/Frameworks/Electron Framework.framework/Versions/A/Libraries/libffmpeg.dylib (sign the app again afterwards)",
+				"  Windows: ffmpeg.dll in the installation folder"
+			],
+			"files": [
+				"scripts/third-party/texts/LGPL-2.1.txt"
+			],
+			"targets": [
+				"desktop"
+			],
+			"hideVersion": true
+		},
+		{
+			"name": "Squirrel.Mac",
+			"license": "MIT",
+			"url": "https://github.com/Squirrel/Squirrel.Mac",
+			"files": [
+				"scripts/third-party/texts/squirrel-mac.txt"
+			],
+			"targets": [
+				"desktop"
+			]
+		},
+		{
+			"name": "Mantle",
+			"license": "MIT",
+			"url": "https://github.com/Mantle/Mantle",
+			"files": [
+				"scripts/third-party/texts/mantle.txt"
+			],
+			"targets": [
+				"desktop"
+			]
+		},
+		{
+			"name": "ReactiveObjC",
+			"license": "MIT",
+			"url": "https://github.com/ReactiveCocoa/ReactiveObjC",
+			"files": [
+				"scripts/third-party/texts/reactiveobjc.txt"
+			],
+			"targets": [
+				"desktop"
+			]
+		},
+		{
+			"name": "NSIS",
+			"license": "Zlib and others",
+			"url": "https://nsis.sourceforge.io/License",
+			"note": [
+				"Used to build the Windows installer."
+			],
+			"files": [
+				"scripts/third-party/texts/nsis.txt"
+			],
+			"targets": [
+				"desktop"
+			]
+		},
+		{
+			"name": "electron-builder",
+			"versionFrom": "electron-builder",
+			"license": "MIT",
+			"url": "https://github.com/electron-userland/electron-builder",
+			"note": [
+				"Its installer scripts and elevate.exe are part of the Windows installation."
+			],
+			"files": [
+				"scripts/third-party/texts/electron-builder.txt"
+			],
+			"targets": [
+				"desktop"
+			],
+			"hideVersion": true
+		},
+		{
+			"name": "IBM Plex Sans SC and TC",
+			"license": "OFL-1.1",
+			"url": "https://github.com/IBM/plex",
+			"note": [
+				"Covey ships a modified subset, renamed Covey Han."
+			],
+			"files": [
+				"packages/desktop/frontend/public/licenses/ibm-plex-sans.txt"
+			],
+			"targets": [
+				"desktop"
+			]
+		},
+		{
+			"name": "Instrument Sans",
+			"license": "OFL-1.1",
+			"url": "https://github.com/Instrument/instrument-sans",
+			"files": [
+				"packages/desktop/frontend/public/licenses/instrument-sans.txt"
+			],
+			"targets": [
+				"desktop"
+			]
+		},
+		{
+			"name": "JetBrains Mono",
+			"license": "OFL-1.1",
+			"url": "https://github.com/JetBrains/JetBrainsMono",
+			"files": [
+				"packages/desktop/frontend/public/licenses/jetbrains-mono.txt"
+			],
+			"targets": [
+				"desktop"
+			]
+		},
+		{
+			"name": "flag-icons",
+			"license": "MIT",
+			"url": "https://github.com/lipis/flag-icons",
+			"files": [
+				"packages/desktop/frontend/src/i18n/flags/LICENSE"
+			],
+			"targets": [
+				"desktop",
+				"web"
+			]
+		},
+		{
+			"name": "Lobe Icons",
+			"license": "MIT",
+			"url": "https://github.com/lobehub/lobe-icons",
+			"note": [
+				"Product names and logos belong to their owners."
+			],
+			"files": [
+				"scripts/third-party/texts/lobe-icons.txt"
+			],
+			"targets": [
+				"desktop",
+				"web",
+				"site",
+				"ios"
+			]
+		},
+		{
+			"name": "Simple Icons",
+			"license": "CC0-1.0",
+			"url": "https://github.com/simple-icons/simple-icons",
+			"note": [
+				"Product names and logos belong to their owners."
+			],
+			"files": [
+				"scripts/third-party/texts/simple-icons.txt"
+			],
+			"targets": [
+				"desktop",
+				"web",
+				"site",
+				"ios"
+			]
+		},
+		{
+			"name": "dsh-codex-effort-slider",
+			"license": "MIT",
+			"url": "https://github.com/Microqian2th/dsh-codex-effort-slider",
+			"files": [
+				"packages/desktop/frontend/public/licenses/dsh-codex-effort-slider.txt"
+			],
+			"targets": [
+				"desktop",
+				"web"
+			]
+		},
+		{
+			"name": "Tesseract OCR",
+			"license": "Apache-2.0",
+			"url": "https://github.com/tesseract-ocr/tesseract",
+			"note": [
+				"Part of tesseract.js-core, which reads text in pictures and scanned PDFs."
+			],
+			"files": [
+				"scripts/third-party/texts/tesseract.txt"
+			],
+			"targets": [
+				"web"
+			]
+		},
+		{
+			"name": "Leptonica",
+			"license": "BSD-2-Clause",
+			"url": "https://github.com/DanBloomberg/leptonica",
+			"note": [
+				"Part of tesseract.js-core, which reads text in pictures and scanned PDFs."
+			],
+			"files": [
+				"scripts/third-party/texts/leptonica.txt"
+			],
+			"targets": [
+				"web"
+			]
+		},
+		{
+			"name": "libjpeg",
+			"license": "IJG",
+			"url": "https://github.com/LuaDist/libjpeg",
+			"note": [
+				"Part of tesseract.js-core, which reads text in pictures and scanned PDFs."
+			],
+			"files": [
+				"scripts/third-party/texts/libjpeg.txt"
+			],
+			"targets": [
+				"web"
+			]
+		},
+		{
+			"name": "libpng",
+			"license": "libpng-2.0",
+			"url": "https://github.com/pnggroup/libpng",
+			"note": [
+				"Part of tesseract.js-core, which reads text in pictures and scanned PDFs."
+			],
+			"files": [
+				"scripts/third-party/texts/libpng.txt"
+			],
+			"targets": [
+				"web"
+			]
+		},
+		{
+			"name": "zlib",
+			"license": "Zlib",
+			"url": "https://github.com/madler/zlib",
+			"note": [
+				"Part of tesseract.js-core, which reads text in pictures and scanned PDFs."
+			],
+			"files": [
+				"scripts/third-party/texts/zlib.txt"
+			],
+			"targets": [
+				"web"
+			]
+		},
+		{
+			"name": "libtiff",
+			"license": "libtiff",
+			"url": "https://gitlab.com/libtiff/libtiff",
+			"note": [
+				"Part of tesseract.js-core, which reads text in pictures and scanned PDFs."
+			],
+			"files": [
+				"scripts/third-party/texts/libtiff.txt"
+			],
+			"targets": [
+				"web"
+			]
+		},
+		{
+			"name": "libwebp",
+			"license": "BSD-3-Clause",
+			"url": "https://github.com/webmproject/libwebp",
+			"note": [
+				"Part of tesseract.js-core, which reads text in pictures and scanned PDFs."
+			],
+			"files": [
+				"scripts/third-party/texts/libwebp.txt"
+			],
+			"targets": [
+				"web"
+			]
+		},
+		{
+			"name": "giflib",
+			"license": "MIT",
+			"url": "https://github.com/mirrorer/giflib",
+			"note": [
+				"Part of tesseract.js-core, which reads text in pictures and scanned PDFs."
+			],
+			"files": [
+				"scripts/third-party/texts/giflib.txt"
+			],
+			"targets": [
+				"web"
+			]
+		},
+		{
+			"name": "openlibm",
+			"license": "MIT and others",
+			"url": "https://github.com/JuliaMath/openlibm",
+			"note": [
+				"Part of tesseract.js-core, which reads text in pictures and scanned PDFs."
+			],
+			"files": [
+				"scripts/third-party/texts/openlibm.txt"
+			],
+			"targets": [
+				"web"
+			]
+		}
+	],
+	"overrides": {
+		"rehype-katex": {
+			"file": "remark-math.txt",
+			"source": "https://github.com/remarkjs/remark-math/blob/main/license"
+		},
+		"remark-math": {
+			"file": "remark-math.txt",
+			"source": "https://github.com/remarkjs/remark-math/blob/main/license"
+		},
+		"react-remove-scroll-bar": {
+			"file": "react-remove-scroll-bar.txt",
+			"source": "https://github.com/theKashey/react-remove-scroll-bar/blob/master/LICENSE"
+		},
+		"@agentscope-ai/agentscope": {
+			"license": "Apache-2.0",
+			"source": "LICENSE file in the package"
+		},
+		"khroma": {
+			"license": "MIT",
+			"source": "license file in the package"
+		},
+		"fastdom": {
+			"file": "fastdom.txt",
+			"source": "README.md in the package"
+		},
+		"lazy-val": {
+			"file": "lazy-val.txt",
+			"source": "https://github.com/develar/lazy-val/blob/master/package.json"
+		},
+		"@tesseract.js-data/chi_sim": {
+			"file": "tesseract.txt",
+			"source": "https://github.com/tesseract-ocr/tessdata_best/blob/main/LICENSE"
+		},
+		"@tesseract.js-data/eng": {
+			"file": "tesseract.txt",
+			"source": "https://github.com/tesseract-ocr/tessdata_best/blob/main/LICENSE"
+		}
+	},
+	"shiki": {
+		"comment": "Shiki bundles grammars and themes under their own licenses. Refresh the NOTICE files from tm-grammars and tm-themes when shiki is updated.",
+		"version": "3.23.0",
+		"@shikijs/langs": {
+			"title": "TextMate grammars (Shiki)",
+			"url": "https://github.com/shikijs/textmate-grammars-themes",
+			"notice": "tm-grammars-1.31.0.NOTICE.txt",
+			"excluded": [
+				"ada",
+				"gnuplot",
+				"nginx",
+				"racket"
+			],
+			"extra": [
+				{
+					"names": [
+						"abap",
+						"applescript",
+						"erb",
+						"logo",
+						"mipsasm",
+						"po",
+						"ssh-config",
+						"toml",
+						"yaml"
+					],
+					"license": "TextMate bundle license",
+					"source": "https://github.com/textmate",
+					"file": "textmate-bundles.txt"
+				},
+				{
+					"names": [
+						"apl"
+					],
+					"license": "ISC",
+					"source": "https://github.com/Alhadis/language-apl",
+					"file": "language-apl.txt"
+				},
+				{
+					"names": [
+						"matlab"
+					],
+					"license": "BSD-2-Clause",
+					"source": "https://github.com/mathworks/MATLAB-Language-grammar",
+					"file": "matlab-grammar.txt"
+				},
+				{
+					"names": [
+						"sparql",
+						"turtle"
+					],
+					"license": "Apache-2.0",
+					"source": "https://github.com/stardog-union/stardog-vsc",
+					"file": "stardog-rdf-grammars.txt"
+				},
+				{
+					"names": [
+						"kusto"
+					],
+					"license": "Apache-2.0",
+					"source": "https://github.com/rosshamish/kuskus",
+					"file": "kuskus.txt"
+				},
+				{
+					"names": [
+						"hurl"
+					],
+					"license": "MIT",
+					"source": "https://github.com/nikeee/language-hurl",
+					"file": "language-hurl.txt"
+				},
+				{
+					"names": [
+						"rel"
+					],
+					"license": "MIT",
+					"source": "https://github.com/relationalai-oss/rel_vscode",
+					"file": "rel-vscode.txt"
+				},
+				{
+					"names": [
+						"ts-tags"
+					],
+					"license": "MIT",
+					"source": "https://github.com/shikijs/textmate-grammars-themes",
+					"file": "tm-grammars.txt"
+				},
+				{
+					"names": [
+						"dax"
+					],
+					"license": "not stated",
+					"source": "https://github.com/huyza/dax-language",
+					"text": "The upstream repository states no license. The grammar is distributed by the tm-grammars project, whose own license is MIT."
+				},
+				{
+					"names": [
+						"dream-maker"
+					],
+					"license": "not stated",
+					"source": "https://github.com/gbasood/vscode-atomic-dreams",
+					"text": "The upstream repository states no license. The grammar is distributed by the tm-grammars project, whose own license is MIT."
+				},
+				{
+					"names": [
+						"glsl"
+					],
+					"license": "not stated",
+					"source": "https://github.com/polym0rph/GLSL.tmbundle",
+					"text": "The upstream repository states no license. The grammar is distributed by the tm-grammars project, whose own license is MIT."
+				},
+				{
+					"names": [
+						"tcl"
+					],
+					"license": "not stated",
+					"source": "https://github.com/sleutho/tcl",
+					"text": "The upstream repository states no license. The grammar is distributed by the tm-grammars project, whose own license is MIT."
+				}
+			]
+		},
+		"@shikijs/themes": {
+			"title": "TextMate themes (Shiki)",
+			"url": "https://github.com/shikijs/textmate-grammars-themes",
+			"notice": "tm-themes-1.12.0.NOTICE.txt",
+			"excluded": [
+				"aurora-x"
+			],
+			"extra": []
+		}
+	}
+}

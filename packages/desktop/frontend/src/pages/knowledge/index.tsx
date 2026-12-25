@@ -152,16 +152,16 @@ function ConfigCard({ knowledgeBase }: { knowledgeBase: KnowledgeBaseView }) {
 				{t('knowledge.config.title')}
 			</h3>
 			<div className="border-border bg-card grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg border p-3 sm:grid-cols-3">
-				<ConfigItem label={t('knowledge.config.embeddingModel')} value={embedding.model} />
-				<ConfigItem
-					label={t('knowledge.config.dimensions')}
-					value={String(embedding.dimensions)}
-				/>
-				<ConfigItem
-					label={t('knowledge.config.credential')}
-					value={knowledgeBase.credential_name ?? embedding.credential_id}
-				/>
-				<ConfigItem label={t('knowledge.config.chunker')} value={chunkerValue} />
+				{embedding.type === 'local' ? (
+					<ConfigItem label={t('knowledgeLocal.retrieval')} value={t('knowledgeLocal.retrievalValue')} />
+				) : (
+					<>
+						<ConfigItem label={t('knowledge.config.embeddingModel')} value={embedding.model} />
+						<ConfigItem label={t('knowledge.config.dimensions')} value={String(embedding.dimensions)} />
+						<ConfigItem label={t('knowledge.config.credential')} value={knowledgeBase.credential_name ?? embedding.credential_id} />
+						<ConfigItem label={t('knowledge.config.chunker')} value={chunkerValue} />
+					</>
+				)}
 				<ConfigItem
 					label={t('knowledge.config.counts')}
 					value={t('knowledge.config.countsValue', {
@@ -226,12 +226,11 @@ export const KnowledgePage = () => {
 
 	return (
 		<div className="flex size-full p-2 gap-2">
-			<Sidebar collapsible="none" className="rounded-[22px]">
+			<Sidebar collapsible="none" className="rounded-2xl">
 				<SidebarHeader className={'app-drag flex flex-col p-[20px_18px_14px] gap-y-1'}>
-					<div className="text-xl font-medium tracking-[-0.02em] text-foreground">
+					<div className="covey-page-title">
 						{t('common.knowledge')}
 					</div>
-					<div className="text-text-tertiary text-xs">{t('knowledge.subtitle')}</div>
 				</SidebarHeader>
 				<SidebarContent>
 					<SidebarGroup className="mt-6 px-2 py-0">
@@ -335,7 +334,7 @@ export const KnowledgePage = () => {
 				</SidebarContent>
 				<SidebarFooter />
 			</Sidebar>
-			<main className="flex-1 min-h-0 overflow-hidden rounded-[22px] bg-card shadow-panel">
+			<main className="flex-1 min-h-0 overflow-hidden rounded-2xl bg-card shadow-panel">
 				<DetailPanel knowledgeBase={selectedKb} onTest={() => setTestOpen(true)} />
 			</main>
 			<CreateKnowledgeBaseDialog

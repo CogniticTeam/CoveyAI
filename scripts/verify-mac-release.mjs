@@ -9,7 +9,7 @@ import desktop from '../packages/desktop/package.json' with { type: 'json' };
 
 if (process.platform !== 'darwin') throw new Error('macOS 安装包验证必须在 macOS 上运行');
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const dmg = resolve(process.argv[2] || join(root, 'packages', 'desktop', 'release', `Tora-${desktop.version}-mac.dmg`));
+const dmg = resolve(process.argv[2] || join(root, 'packages', 'desktop', 'release', `Covey-${desktop.version}-mac.dmg`));
 if (!existsSync(dmg)) throw new Error(`未找到安装包：${dmg}`);
 
 function run(command, args) {
@@ -34,6 +34,8 @@ try {
   const architectures = run('lipo', ['-archs', join(app, 'Contents', 'MacOS', productName)]).split(/\s+/);
   if (!['arm64', 'x86_64'].every((arch) => architectures.includes(arch))) throw new Error(`缺少通用架构：${architectures.join(', ')}`);
   console.log('✓ 同时包含 arm64 和 x86_64');
+  run(process.execPath, [join(root, 'scripts', 'third-party', 'verify-package.mjs'), join(app, 'Contents', 'Resources')]);
+  console.log('✓ 许可文件齐全');
   const plist = join(app, 'Contents', 'Info.plist');
   const version = run('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleShortVersionString', plist]);
   if (version !== desktop.version) throw new Error(`安装包版本 ${version} 与 package.json ${desktop.version} 不一致`);

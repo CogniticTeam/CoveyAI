@@ -37,6 +37,8 @@ function mainStore(){
   existsSync:()=>disk!==null,readFileSync:()=>disk,
   writeFileSync(_path,text){disk=text;writes++;records.push(JSON.parse(text));},
   disconnectCodex(){disconnects++;},setDesktopAccessBlocked(){},
+  // The ChatGPT connection link is tested in packages/desktop/test/codex-account.test.mjs.
+  codexAccount:{tokenChanged(){},verified(){},unverified(){}},setCodexOwner(){},
   desktopPlugins:{stopMcp(){pluginStops++;}},
   net:{fetch:async()=>Response.json({})},AbortSignal,
   windowIpc:{on:(name,listener)=>listeners.set(name,listener),handle:(name,handler)=>handlers.set(name,handler)},
@@ -91,7 +93,7 @@ function componentHooks(){
 function loginUI(main){
  const environment=authStore(main.bridge),{store}=environment;
  const flowHooks=componentHooks(),accountHooks=componentHooks(),callbacks=[],timers=new Set();
- const jsx=(type,props)=>({type,props:props??{}}),Turnstile=()=>null;
+ const jsx=(type,props)=>({type,props:props??{}});
  const window={...environment.window,setInterval(fn){timers.add(fn);return fn;},clearInterval:fn=>timers.delete(fn)};
  const context={window,localStorage:environment.localStorage,crypto,AbortController,AbortSignal,DOMException,Response,console};
  const fetcher=async(url,init)=>{
@@ -103,7 +105,7 @@ function loginUI(main){
  const load=(code,imports)=>{const module={exports:{}};runInNewContext(code,{...context,fetch:fetcher,module,exports:module.exports,require:name=>{assert.ok(name in imports,name);return imports[name];}});return module.exports;};
  const authRequests=load(requestCode,{'@/utils/authStore':store,'./coveyService':coveyService});
  const shared={'@/lib/coveyService':coveyService,'react/jsx-runtime':{jsx,jsxs:jsx,Fragment:'Fragment'},'framer-motion':{motion:{section:'motion.section'},AnimatePresence:'AnimatePresence',useReducedMotion:()=>false},'lucide-react':{},'@/i18n/useI18n':{useTranslation:()=>({t:key=>key,i18n:{language:'en'}})},'@/utils/authStore':store};
- const{AuthFlow}=load(flowCode,{...shared,react:flowHooks.hooks,'./Turnstile':{Turnstile},'./DesktopQRLogin':{DesktopQRLogin:()=>null,DesktopProviderButtons:()=>null},'@/hooks/useMotionSettings':{useMotionSettings:()=>({effective:'off',pageEnabled:false,clickEnabled:false})},'@/lib/authFlow':authRequests,'./login-surface.css':{}});
+ const{AuthFlow}=load(flowCode,{...shared,react:flowHooks.hooks,'./DesktopQRLogin':{DesktopQRLogin:()=>null,DesktopProviderButtons:()=>null},'@/hooks/useMotionSettings':{useMotionSettings:()=>({effective:'off',pageEnabled:false,clickEnabled:false})},'@/lib/authFlow':authRequests,'./login-surface.css':{}});
  const{AccountSection}=load(accountCode,{...shared,react:accountHooks.hooks,'../auth/login-surface.css':{},'./AccountBenefits':{},'@/components/auth/AuthFlow':{AuthFlow},'@/components/auth/EnforcementPanel':{},'@/components/ui/button':{},'@/components/ui/dialog':{},'@/utils/authLogout':{signOutAccount:async()=>{}}});
  const account=()=>accountHooks.render(()=>AccountSection({mode:'auth',onAuthenticated:value=>callbacks.push(value)}));
  let tree;const render=()=>{const node=account();assert.equal(node.type,AuthFlow);tree=flowHooks.render(()=>AuthFlow(node.props));return tree;};
@@ -218,6 +220,8 @@ function loginGateUI(refreshAccount, initialToken=null) {
   const imports={
    react:hooks.hooks,'react/jsx-runtime':{jsx,jsxs:jsx,Fragment:'Fragment'},'./login-surface.css':{},
    '@/components/auth/LoginAnimation':{BrandLogo:'BrandLogo',LogoLoader:'LogoLoader',SuccessCheck:'SuccessCheck'},
+   '@/components/auth/PasskeyPrompt':{PasskeyPrompt:'PasskeyPrompt'},'@/components/auth/signInMotion':{GateScreen:'GateScreen',motionLevel:()=>'off'},
+   '@/hooks/useMotionSettings':{useMotionSettings:()=>({effective:'off',pageEnabled:false})},
    '@/components/ui/button':{Button:'Button'},'@/i18n/useI18n':{useTranslation:()=>({t:key=>key})},
    '@/lib/coveyService':coveyService,'@/utils/authLogout':{signOutAccount:async()=>{token=null;}},
    '@/utils/authStore':{getToken:()=>token,delToken:async()=>{token=null;},delEmail:async()=>{}},
@@ -247,7 +251,7 @@ test('LoginGate never opens the workspace after credentials disappear during the
   const ui=loginGateUI();
   ui.signIn();
   assert.equal(ui.hooks.cells[0],'success');
-  const transition=[...ui.timers.values()].find(timer=>timer.delay===1000);assert.ok(transition);
+  const transition=[...ui.timers.values()].find(timer=>timer.delay===800);assert.ok(transition);
   ui.signOut();
   if(broadcastsLogout){ui.listeners.get('tora-auth-changed')();ui.render();assert.equal(ui.hooks.cells[0],'login');}
   transition.callback();const result=ui.render();
@@ -261,7 +265,7 @@ test('The native account gate waits for confirmation and retries an unavailable 
  const ui=loginGateUI(()=>++count===1?first.promise:second.promise);
  assert.notEqual(ui.signIn(),'private-workspace');
  assert.equal(ui.hooks.cells[0],'checking');
- assert.equal([...ui.timers.values()].some(timer=>timer.delay===1000),false);
+ assert.equal([...ui.timers.values()].some(timer=>timer.delay===800),false);
 
  first.resolve({status:'unavailable'});await flush();
  const error=ui.render();
@@ -270,8 +274,8 @@ test('The native account gate waits for confirmation and retries an unavailable 
  ui.render();
  second.resolve({status:'ok'});await flush();ui.render();
  assert.equal(ui.hooks.cells[0],'success');
- [...ui.timers.values()].find(timer=>timer.delay===1000).callback();
- assert.equal(ui.render().props.children,'private-workspace');
+ [...ui.timers.values()].find(timer=>timer.delay===800).callback();
+ assert.equal(ui.render().props.children[0],'private-workspace');
  ui.hooks.unmount();
 });
 
@@ -283,7 +287,7 @@ test('A hung native account check offers retry and ignores a late success',async
  await flush();
  assert.equal(ui.hooks.cells[0],'unavailable');
  pending.resolve({status:'ok'});await flush();
- assert.notEqual(ui.render().props.children,'private-workspace');
+ assert.notEqual([ui.render().props.children].flat()[0],'private-workspace');
  assert.equal(ui.hooks.cells[0],'unavailable');
  ui.hooks.unmount();
 });

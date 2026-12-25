@@ -1,10 +1,12 @@
 import { FileDiff, GitCompare } from 'lucide-react';
 import { useMemo } from 'react';
 
+import { SecretArea } from '@/components/chat/SecretReveal';
 import { PanelEmpty } from '@/components/panel/PanelEmpty';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/i18n/useI18n';
+import { useMaskedText } from '@/lib/secretScope';
 import { cn } from '@/lib/utils';
 
 interface DiffPanelProps {
@@ -73,7 +75,12 @@ function DiffLine({ line }: { line: string }) {
  * @param error - Why git could not answer, when it could not.
  * @returns The panel body (no header chrome — `Panel` draws that).
  */
-export function DiffPanel({ diff, error, errorCode, loading, onRefresh, root }: DiffPanelProps) {
+export function DiffPanel(props: DiffPanelProps) {
+	return <SecretArea className="flex min-h-0 flex-1 flex-col"><DiffPanelBody {...props} /></SecretArea>;
+}
+
+function DiffPanelBody({ diff: source, error, errorCode, loading, onRefresh, root }: DiffPanelProps) {
+	const diff = useMaskedText(source);
 	const { i18n } = useTranslation();
 	const zh = i18n.language.startsWith('zh');
 	const stats = useMemo(() => countChanges(diff), [diff]);
@@ -111,7 +118,7 @@ export function DiffPanel({ diff, error, errorCode, loading, onRefresh, root }: 
 	return (
 		<div className="flex flex-1 flex-col gap-1.5 min-h-0">
 			<div className="flex items-center gap-x-2 px-1 py-1 text-xs text-muted-foreground">
-				{root ? <span className="truncate font-mono">{root}</span> : null}
+				{root ? <span className="truncate font-code">{root}</span> : null}
 				<span className="ml-auto flex items-center gap-x-1">
 					<Badge variant="outline" className="text-emerald-600 dark:text-emerald-400">
 						+{stats.added}
@@ -124,7 +131,7 @@ export function DiffPanel({ diff, error, errorCode, loading, onRefresh, root }: 
 					{zh ? '刷新' : 'Refresh'}
 				</Button>}
 			</div>
-			<div className="flex-1 overflow-auto rounded-md border bg-muted py-1 font-mono text-xs">
+			<div className="flex-1 overflow-auto rounded-md border bg-muted py-1 font-code text-xs">
 				{diff.split('\n').map((line, i) => (
 					// Diff lines have no stable identity — the same text can repeat
 					// verbatim, so position is the only correct key here.

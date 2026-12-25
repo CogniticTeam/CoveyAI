@@ -64,6 +64,8 @@ interface PanelDockProps {
 	onCloseDock?: () => void;
 	activePanel?: PanelKey | null;
 	onActivePanelChange?: (key: PanelKey | null) => void;
+	/** false in Covey mode: the dock shows tool tabs only, with no web pages. */
+	web?: boolean;
 }
 
 function DockMotion({mode,duration,children}:{mode:string;duration:number;children:ReactNode}) {
@@ -75,24 +77,25 @@ const BuiltinBrowser = lazy(async () => ({default:(await import('./BrowserPanel'
 const TOOL_MENU: PanelKey[] = ['plan','skill','diff','checkpoint','hooks','terminal'];
 
 /** The browser owns the only tab strip for both web pages and tools. */
-export const PanelDock = ({ layout, panels, onClosePanel, onOpenPanel, onCloseDock, activePanel, onActivePanelChange }: PanelDockProps) => {
+export const PanelDock = ({ layout, panels, onClosePanel, onOpenPanel, onCloseDock, activePanel, onActivePanelChange, web = true }: PanelDockProps) => {
 	const { t } = useTranslation();
 	const [selected, setSelected] = useState<PanelKey | null>(null);
 	const keys = [...new Set(layout.flat())].filter(key => key !== 'browser' && panels[key]);
 	const preferred = activePanel === undefined ? selected : activePanel;
-	const active = preferred && keys.includes(preferred) ? preferred : null;
-	const select = (key: PanelKey | null) => {setSelected(key);onActivePanelChange?.(key ?? 'browser');};
+	// Without web pages a tool tab is always selected.
+	const active = preferred && keys.includes(preferred) ? preferred : web ? null : keys[0] ?? null;
+	const select = (key: PanelKey | null) => {setSelected(key);onActivePanelChange?.(key ?? (web ? 'browser' : keys[0] ?? null));};
 	const close = (key: PanelKey) => {select(nextPanelAfterClose(keys, active, key));onClosePanel(key);};
 	const {effective,clickEnabled}=useMotionSettings();
 	const motionMode=clickEnabled?effective:'off';
 	const duration=motionMode==='off'?0:motionMode==='fast'?0.15:motionMode==='gentle'?0.3:0.22;
 	return <AnimatePresence initial={false}>
-		{layout.flat().length > 0 && <Fragment key="tool-dock">
+		{(web ? layout.flat().length > 0 : keys.length > 0) && <Fragment key="tool-dock">
 			<ResizableHandle withHandle className="w-1.5 bg-transparent" />
 			<ResizablePanel id="tool-dock" minSize="17rem" maxSize="54%" defaultSize="26rem" className="min-w-0">
 				<DockMotion mode={motionMode} duration={duration}>
 					<Suspense fallback={<div role="status" className="p-4 text-sm text-muted-foreground">{t('common.loading')}</div>}>
-						<BuiltinBrowser toolTabs={keys.map(key => ({key,...panels[key]!}))} activeTool={active} onSelectTool={select} onCloseTool={close}
+						<BuiltinBrowser web={web} toolTabs={keys.map(key => ({key,...panels[key]!}))} activeTool={active} onSelectTool={select} onCloseTool={close}
 							availableTools={TOOL_MENU.filter(key => panels[key]).map(key => ({key,...panels[key]!}))} onOpenTool={key => {onOpenPanel?.(key);select(key);}}
 							onClose={onCloseDock ?? (() => onClosePanel('browser'))} />
 					</Suspense>

@@ -14,30 +14,30 @@
 //  · **过程不上屏**：子代理的文字流/工具调用不进主会话的事件流，只有最终
 //    结果作为工具结果回来（工具卡片上显示"运行中"就是它活着的样子）。
 
-import { runAgent } from '../agent.js';
+import { toolFailure } from './registry.js';
 
 const DEFAULT_CHILD_TURNS = 30;
 
-/** 子代理兜一个摘要：最终文本 + 干了哪些活的统计（低 token）。 */
+/** 子代理的结论：只取最后一段回复（中途的过程话不算结论）+ 简短统计。 */
 function summarizeChild(events, { toolOutputLimit }) {
-  let text = '';
+  let text = '', previous = '';
   let toolCalls = 0;
-  let denied = 0;
+  let denied = 0, failed = 0;
   for (const e of events) {
     if (e.type === 'text-delta') text += e.text ?? '';
-    else if (e.type === 'tool-start') toolCalls++;
-    else if (e.type === 'tool-result' && e.ok === false) denied++;
+    else if (e.type === 'tool-start') { toolCalls++; if (text.trim()) previous = text; text = ''; }
+    else if (e.type === 'tool-result' && e.ok === false) { if (/-denied$/.test(e.meta?.failure?.kind ?? '')) denied++; else failed++; }
   }
-  text = text.trim();
-  const stats = `（子代理：${toolCalls} 次工具调用${denied ? `，${denied} 次被拒` : ''}）`;
-  if (!text) {
-    return `子代理没有产出文本结果。${stats}`;
-  }
+  const done = events.findLast(e => e.type === 'done');
+  text = (text.trim() || (done?.reason === 'completed' ? '' : previous.trim()));
+  const stats = `（子代理：${toolCalls} 次工具调用${denied ? `，${denied} 次被拒` : ''}${failed ? `，${failed} 次失败` : ''}）`;
   if (text.length > toolOutputLimit) {
     text = `${text.slice(0, toolOutputLimit)}\n…（子代理结果已截断，共 ${text.length} 字符）`;
   }
-  return `${text}\n${stats}`;
+  return { text, stats, done };
 }
+
+const STOPPED = { 'max-turns': '达到轮次上限', error: '运行出错', blocked: '被钩子拦下', aborted: '被中止' };
 
 export const subagentTool = {
   name: 'Subagent',
@@ -59,15 +59,15 @@ export const subagentTool = {
     required: ['prompt']
   },
 
-  async execute(args, ctx = {}) {
+  async execute(args, ctx = {}, options) {
     const prompt = String(args?.prompt ?? '').trim();
-    if (!prompt) return 'Subagent 需要 prompt（子代理看不到主对话，任务书必须自包含）。';
+    if (!prompt) return toolFailure(options, 'invalid-arguments', 'Subagent 需要 prompt（子代理看不到主对话，任务书必须自包含）。');
     const name = String(args?.name ?? '').trim().slice(0, 24) || '子代理';
     if (ctx?.spawnDepth) {
-      return '子代理里不能再派生子代理（防止递归失控）。请把要并行的工作写进同一份任务书里。';
+      return toolFailure(options, 'unavailable', '子代理里不能再派生子代理（防止递归失控）。请把要并行的工作写进同一份任务书里。');
     }
     const cfg = ctx?.cfg;
-    if (!cfg) return 'Subagent 不可用：缺少运行配置。';
+    if (!cfg) return toolFailure(options, 'unavailable', 'Subagent 不可用：缺少运行配置。');
 
     // 权限只降不升：explore 是硬性只读契约；bypass 的主人已经明确授权，才跟着 bypass。
     const parentMode = ctx.readPermissionMode?.() ?? ctx.permissionMode;
@@ -75,6 +75,7 @@ export const subagentTool = {
     const readRules = () => (ctx.readPermissionRules?.() ?? ctx.permissionRules ?? [])
       .filter(rule => ['deny', 'ask'].includes(rule?.behavior));
     const events = [];
+    const runAgent = ctx.runAgent ?? (await import('../agent.js')).runAgent;
     try {
       for await (const e of runAgent({
         cfg,
@@ -83,6 +84,7 @@ export const subagentTool = {
         desktopMemory: ctx.desktopMemory ? { query: prompt } : null,
         signal: ctx?.signal ?? null,
         computerConsent: ctx?.computerConsent ?? null,
+        contentGuard: ctx?.contentGuard,
         permissionMode: childMode,
         readPermissionMode: () => childMode === 'bypass' && (ctx.readPermissionMode?.() ?? ctx.permissionMode) === 'bypass' ? 'bypass' : 'explore',
         permissionRules: readRules(),
@@ -93,14 +95,22 @@ export const subagentTool = {
       })) {
         events.push(e);
         if (e.type === 'done' && e.reason === 'aborted') {
-          return `子代理「${name}」被中止。`;
+          ctx.onChildUsage?.(e);
+          return toolFailure(options, 'aborted', `子代理「${name}」被中止。`);
         }
       }
     } catch (e) {
-      return `子代理「${name}」运行失败：${e?.message || e}。可以自己接着做，或拆得更小再试一次。`;
+      return toolFailure(options, 'child-failed', `子代理「${name}」运行失败：${e?.message || e}。可以自己接着做，或拆得更小再试一次。`);
     }
-    const body = summarizeChild(events, { toolOutputLimit: ctx?.toolOutputLimit ?? 6000 });
-    return `「${name}」的结果：\n${body}`;
+    const { text, stats, done } = summarizeChild(events, { toolOutputLimit: ctx?.toolOutputLimit ?? 6000 });
+    if (done) ctx.onChildUsage?.(done);
+    if (done?.reason !== 'completed') {
+      const why = `${STOPPED[done?.reason] ?? '异常结束'}${done?.error ? `：${done.error}` : ''}`;
+      return toolFailure(options, 'child-failed',
+        `子代理「${name}」未完成（${why}）。${text ? `已得到的部分内容，未经完整核对：\n${text}\n` : ''}${stats}\n可以自己接着做，或拆得更小再试一次。`);
+    }
+    if (!text) return toolFailure(options, 'child-failed', `子代理「${name}」没有产出文本结果。${stats}`);
+    return `「${name}」的结果：\n${text}\n${stats}`;
   }
 };
 

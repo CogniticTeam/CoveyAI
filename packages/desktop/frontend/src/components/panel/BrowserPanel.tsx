@@ -684,6 +684,8 @@ interface BrowserPanelProps {
 	onSelectTool?: (key: PanelKey | null) => void;
 	onCloseTool?: (key: PanelKey) => void;
 	onOpenTool?: (key: PanelKey) => void;
+	/** false in Covey mode: only tool tabs, no web pages, no Agent browser bridge. Web tabs stay alive for Corvo. */
+	web?: boolean;
 }
 
 /** Open a verified preview in a new persistent built-in browser tab. */
@@ -701,7 +703,7 @@ function RetainedToolBody({active,children}:{active:boolean;children:React.React
 	return active || visited ? children : null;
 }
 
-export function BrowserPanel({ initialUrl, enableElementPicker = true, presentation='panel', onClose, toolTabs=[], availableTools=[], activeTool=null, onSelectTool, onCloseTool, onOpenTool }: BrowserPanelProps) {
+export function BrowserPanel({ initialUrl, enableElementPicker = true, presentation='panel', onClose, toolTabs=[], availableTools=[], activeTool=null, onSelectTool, onCloseTool, onOpenTool, web=true }: BrowserPanelProps) {
 	const { t } = useTranslation();
 	const navigate=useNavigate();
 	const location=useLocation();
@@ -898,10 +900,10 @@ export function BrowserPanel({ initialUrl, enableElementPicker = true, presentat
 	// Seed a new panel once. Closing its last tab must not recreate a blank tab.
 	const initialized = useRef(false);
 	useEffect(()=>{
-		if(initialized.current&&presentation==='panel')return;
+		if(!web||(initialized.current&&presentation==='panel'))return;
 		initialized.current=true;
 		if(listTabs().length===0&&toolTabs.length===0){createTab(kind);if(initialUrl)void go(initialUrl);}
-	},[kind,initialUrl,go,infos.length,toolTabs.length,presentation]);
+	},[kind,initialUrl,go,infos.length,toolTabs.length,presentation,web]);
 
 	const closeWebTab=(id:number)=>{
 		if(!getTabById(id))return;
@@ -914,7 +916,7 @@ export function BrowserPanel({ initialUrl, enableElementPicker = true, presentat
 	const closeToolTab=(key:PanelKey)=>{
 		if(!toolTabs.some(tool=>tool.key===key))return;
 		onCloseTool?.(key);
-		if(toolTabs.length===1&&listTabs().length===0)onClose?.();
+		if(toolTabs.length===1&&(!web||listTabs().length===0))onClose?.();
 	};
 
 	// Agent 的入口。挂成全局桥，桌面端主进程的 Browser 工具通过它落地动作。
@@ -923,6 +925,7 @@ export function BrowserPanel({ initialUrl, enableElementPicker = true, presentat
 	// 多标签页语义：所有页面动作默认落在**活动标签**上；params.tab 指定 id 时
 	// 落到那个标签。另提供 tabs / new_tab / switch_tab / close_tab 四个管理动作。
 	useEffect(() => {
+		if (!web) return;
 		const bridge = {
 			async call(action: string, params: Record<string, unknown> = {}) {
 				if(action!=='tabs')selectToolRef.current?.(null);
@@ -1079,7 +1082,7 @@ export function BrowserPanel({ initialUrl, enableElementPicker = true, presentat
 		return () => {
 			delete (window as unknown as { __toraBrowser?: typeof bridge }).__toraBrowser;
 		};
-	}, [kind]);
+	}, [kind, web]);
 
 	const surfaceAction = (fn: (s: Surface) => void) => {
 		const tab = getActiveTab();
@@ -1110,7 +1113,7 @@ export function BrowserPanel({ initialUrl, enableElementPicker = true, presentat
 		{url:'https://cogniticteam.com/',title:'Cognitic'},
 		{url:'https://cogniticteam.com/products/tora/',title:'Covey'},
 		{url:'https://cogniticteam.com/policies/agent-model-usage/',title:t('settings.about.usagePolicy')},
-		{url:'https://github.com/CogniticTeam/ToraAI',title:t('browserPanel.redesign.sourceCode')},
+		{url:'https://github.com/CogniticTeam/CoveyAI',title:t('browserPanel.redesign.sourceCode')},
 	]);
 	const selectWebTab=(id:number)=>{onSelectTool?.(null);setActiveTab(id);};
 	const moveTab=(event:React.KeyboardEvent<HTMLButtonElement>)=>{
@@ -1119,10 +1122,10 @@ export function BrowserPanel({ initialUrl, enableElementPicker = true, presentat
 		const target=event.key==='ArrowRight'?(index+1)%count:event.key==='ArrowLeft'?(index+count-1)%count:event.key==='Home'?0:event.key==='End'?count-1:null;
 		if(target!==null){event.preventDefault();buttons[target]?.click();buttons[target]?.focus();}
 	};
-	return <section className="browser-chrome" aria-label={t('common.browser')} data-presentation={presentation}>
+	return <section className="browser-chrome" aria-label={web?t('common.browser'):t('panelDock.tools')} data-presentation={presentation} data-web={web}>
 		<div className="browser-tab-bar">
 			<div className="browser-tabs" role="tablist" aria-label={t('browserPanel.redesign.tabs')}>
-				{infos.map(tab=><div key={tab.id} className="browser-tab" data-active={!activeTool&&tab.active}>
+				{web&&infos.map(tab=><div key={tab.id} className="browser-tab" data-active={!activeTool&&tab.active}>
 					<button type="button" className="browser-tab-select" role="tab" aria-selected={!activeTool&&tab.active} tabIndex={!activeTool&&tab.active?0:-1} aria-controls="browser-current-page" title={tab.url||t('browserPanel.newTab')} onClick={()=>selectWebTab(tab.id)} onAuxClick={event=>{if(event.button===1)closeWebTab(tab.id);}} onKeyDown={moveTab}>{tab.loading?<LoaderCircle className="animate-spin"/>:<Globe/>}<span>{tab.title||tab.url||t('browserPanel.newTab')}</span></button>
 					<button type="button" className="browser-tab-close" aria-label={t('browserPanel.closeTab')} onClick={()=>closeWebTab(tab.id)}><X/></button>
 				</div>)}
@@ -1131,15 +1134,15 @@ export function BrowserPanel({ initialUrl, enableElementPicker = true, presentat
 					<button type="button" className="browser-tab-close" aria-label={`${t('browserPanel.closeTab')} ${tool.tabLabel??(typeof tool.title==='string'?tool.title:tool.key)}`} onClick={()=>closeToolTab(tool.key)}><X/></button>
 				</div>)}
 			</div>
-			{availableTools.length>0?<DropdownMenu><DropdownMenuTrigger asChild><button type="button" className="browser-icon-button" aria-label={t('browserPanel.createTab')} title={t('browserPanel.createTab')}><Plus/></button></DropdownMenuTrigger><DropdownMenuContent align="start">
-				<DropdownMenuItem onSelect={createHomeTab}><Plus/>{t('browserPanel.newTab')}</DropdownMenuItem><DropdownMenuSeparator/>
+			{availableTools.length>0?<DropdownMenu><DropdownMenuTrigger asChild><button type="button" className="browser-icon-button" aria-label={web?t('browserPanel.createTab'):t('panelDock.addTool')} title={web?t('browserPanel.createTab'):t('panelDock.addTool')}><Plus/></button></DropdownMenuTrigger><DropdownMenuContent align="start">
+				{web&&<><DropdownMenuItem onSelect={createHomeTab}><Plus/>{t('browserPanel.newTab')}</DropdownMenuItem><DropdownMenuSeparator/></>}
 				{availableTools.map(tool=><DropdownMenuItem key={tool.key} onSelect={()=>onOpenTool?.(tool.key)}>{tool.icon}{tool.title}</DropdownMenuItem>)}
-			</DropdownMenuContent></DropdownMenu>:<button type="button" className="browser-icon-button" aria-label={t('browserPanel.createTab')} title={t('browserPanel.createTab')} onClick={createHomeTab}><Plus/></button>}
+			</DropdownMenuContent></DropdownMenu>:web?<button type="button" className="browser-icon-button" aria-label={t('browserPanel.createTab')} title={t('browserPanel.createTab')} onClick={createHomeTab}><Plus/></button>:null}
 
-			{presentation==='panel'?<button type="button" className="browser-icon-button" aria-label={t('browserPanel.redesign.expand')} title={t('browserPanel.redesign.expand')} onClick={()=>navigate('/browser',{state:{browserReturnTo:contextPath}})}><Maximize2/></button>:contextPath?<button type="button" className="browser-icon-button" aria-label={t('browserPanel.redesign.sideChat')} title={t('browserPanel.redesign.sideChat')} onClick={returnToChat}><Minimize2/></button>:null}
+			{!web?null:presentation==='panel'?<button type="button" className="browser-icon-button" aria-label={t('browserPanel.redesign.expand')} title={t('browserPanel.redesign.expand')} onClick={()=>navigate('/browser',{state:{browserReturnTo:contextPath}})}><Maximize2/></button>:contextPath?<button type="button" className="browser-icon-button" aria-label={t('browserPanel.redesign.sideChat')} title={t('browserPanel.redesign.sideChat')} onClick={returnToChat}><Minimize2/></button>:null}
 			{onClose&&<button type="button" className="browser-icon-button browser-close-panel" aria-label={t('panelDock.close')} title={t('panelDock.close')} onClick={onClose}><X/></button>}
 		</div>
-		{!activeTool&&<div className="browser-toolbar">
+		{web&&!activeTool&&<div className="browser-toolbar">
 			<div className="browser-navigation">
 				<button type="button" className="browser-icon-button" disabled={!nav.back} onClick={()=>surfaceAction(surface=>surface.back())} aria-label={t('browserPanel.back')}><ArrowLeft/></button>
 				<button type="button" className="browser-icon-button" disabled={!nav.forward} onClick={()=>surfaceAction(surface=>surface.forward())} aria-label={t('browserPanel.forward')}><ArrowRight/></button>
@@ -1163,14 +1166,14 @@ export function BrowserPanel({ initialUrl, enableElementPicker = true, presentat
 			</div>
 		</div>
 		}
-		{!activeTool&&error&&<div className="browser-error" role="alert"><TriangleAlert/><span>{error}</span></div>}
-		<div ref={pageRef} id="browser-current-page" role="tabpanel" hidden={!!activeTool} data-browser-placeholder="true" className="browser-page-area">
-			{!current&&<BrowserNewTab recommendations={recommendations} onNavigate={url=>void go(url)} onNewTab={createHomeTab} onSettings={()=>openSettings('general')} onChat={canDock?returnToChat:undefined} onTool={canUseWorkTools?openTool:undefined}/>}
+		{web&&!activeTool&&error&&<div className="browser-error" role="alert"><TriangleAlert/><span>{error}</span></div>}
+		<div ref={pageRef} id="browser-current-page" role="tabpanel" hidden={!web||!!activeTool} data-browser-placeholder="true" className="browser-page-area">
+			{web&&!current&&<BrowserNewTab recommendations={recommendations} onNavigate={url=>void go(url)} onNewTab={createHomeTab} onSettings={()=>openSettings('general')} onChat={canDock?returnToChat:undefined} onTool={canUseWorkTools?openTool:undefined}/>}
 		</div>
 		{toolTabs.map(tool=><div key={tool.key} id={`browser-tool-${tool.key}`} role="tabpanel" hidden={activeTool!==tool.key} className="browser-tool-page">
 			{tool.actions&&<div className="flex shrink-0 justify-end border-b border-border px-4 py-2">{tool.actions}</div>}
 			<RetainedToolBody active={activeTool===tool.key}><Suspense fallback={<div role="status" className="p-4 text-sm text-muted-foreground">{t('common.loading')}</div>}>{tool.content}</Suspense></RetainedToolBody>
 		</div>)}
-		{!activeTool&&kind==='iframe'&&current&&<p className="browser-fallback-hint">{t('browserPanel.redesign.webHint')}</p>}
+		{web&&!activeTool&&kind==='iframe'&&current&&<p className="browser-fallback-hint">{t('browserPanel.redesign.webHint')}</p>}
 	</section>;
 }

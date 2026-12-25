@@ -3,7 +3,8 @@ export {
   createClient, chatCompletion, SYSTEM_PROMPT, normalizeUsage,
   getToolSupport, markToolUnsupported, markToolSupported, resetToolSupportCache, detectVision
 } from './model.js';
-export { runAgent, decidePermission, matchRule, buildSuggestedRules, isReadOnlyBash } from './agent.js';
+export { runAgent, decidePermission, matchRule, buildSuggestedRules, isReadOnlyBash, permissionRisk } from './agent.js';
+export { bashRisk, sensitivePathReason } from './command-risk.js';
 export { builtinTools, coreFileTools, canonicalToolName, toolCategory, miniDiff, fileDiff } from './tools/builtin.js';
 export { webTools, webFetchTool, webSearchTool, htmlToText } from './tools/web.js';
 export { gitTools, gitTool, runGit, readGitInfo, gitIsWrite } from './tools/git.js';
@@ -20,8 +21,9 @@ export {
   browserIsWrite, BROWSER_ACTIONS
 } from './tools/browser.js';
 export {
-  computerTools, computerTool, computerIsWrite, COMPUTER_ACTIONS
+  computerTools, computerTool, computerIsWrite, COMPUTER_ACTIONS, setComputerHelper
 } from './tools/computer.js';
+export { createComputerHelper, HELPER_NAME as COMPUTER_HELPER_NAME } from './tools/computer-helper.js';
 export {
   semanticTools, searchTool, buildSemanticIndex, searchIndex, tokenize, indexStats
 } from './tools/semantic.js';

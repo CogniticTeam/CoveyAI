@@ -3,9 +3,24 @@ import { toast } from 'sonner';
 
 import {EnforcementPanel,type EnforcementState} from './EnforcementPanel';
 import { useTranslation } from '@/i18n/useI18n';
+import { registerDesktopDevice } from '@/lib/accountDevices';
+import { accountEventChange, announceAccountChange, entitlementChanged, requestQuotaRefresh, type EntitlementSnapshot } from '@/lib/accountSync';
 import { systemMessageNotificationsEnabled } from '@/lib/systemNotifications';
 import { clearAll, getToken } from '@/utils/authStore';
 import { cloudApi, cloudFetch } from '@/utils/modelSync';
+
+/** Token whose session already recorded this install as a device. */
+let registeredDeviceToken: string | null = null;
+
+/** The message a system notification is about: the newest one not read yet. */
+async function latestUnreadMessage(signal: AbortSignal): Promise<{ title: string; body: string } | undefined> {
+  try {
+    const response = await cloudFetch('/account/messages?platform=desktop', { signal });
+    const data = response.ok ? await response.json() : null;
+    const message = data?.messages?.find((item: { read_at: string | null }) => !item.read_at);
+    return message && { title: String(message.title ?? ''), body: String(message.body ?? '') };
+  } catch { return undefined; /* 通知仍会发出，用通用文案。 */ }
+}
 
 export type AccountSubscriptionStatus = {
   accountKey: string;
@@ -50,10 +65,12 @@ export function AccountPresence({ children,pollOnly=false }: { children: React.R
     let lastPong = Date.now();
     let attempt = 0;
     const controller = new AbortController();
+    // Last entitlement /auth/me reported for this token, to notice a plan change the event missed.
+    let entitlement: EntitlementSnapshot | null = null;
     setBlocked(false); setReason(''); setUnread(0);setEnforcement(undefined);
     setSubscription(null);
     if (!token) return;
-    const desktop = (window as unknown as { toraWindow?: { refreshAccount?: () => Promise<unknown>; notifyNewMessage?: () => Promise<{ status: string }> } }).toraWindow;
+    const desktop = (window as unknown as { toraWindow?: { refreshAccount?: () => Promise<unknown>; notifyNewMessage?: (message?: { title: string; body: string }) => Promise<{ status: string }> } }).toraWindow;
     async function refresh() {
       if (checking) { checkAgain = true; return; }
       checking = true;
@@ -70,6 +87,10 @@ export function AccountPresence({ children,pollOnly=false }: { children: React.R
             planId: typeof account.subscription?.planId === 'string' ? account.subscription.planId : null,
             source: typeof account.subscription?.source === 'string' ? account.subscription.source : null,
           };
+          const read = { ...next, expiresAt: typeof account.subscription?.expiresAt === 'string' ? account.subscription.expiresAt : null };
+          // A purchase, renewal or expiry seen here without its event still refreshes plan and Credits.
+          if (entitlementChanged(entitlement, read)) announceAccountChange('subscription');
+          entitlement = read;
           setSubscription(current => current?.accountKey === next.accountKey &&
             current.planId === next.planId && current.source === next.source ? current : next);
         } else {
@@ -80,6 +101,8 @@ export function AccountPresence({ children,pollOnly=false }: { children: React.R
         // 主进程独立向服务器确认，暂停正在运行的任务并阻止新任务。
         void desktop?.refreshAccount?.();
         if(pollOnly)return;
+        // Lists this install on the account's device page (shared with iOS).
+        if (registeredDeviceToken !== token) { registeredDeviceToken = token; void registerDesktopDevice().catch(() => { registeredDeviceToken = null; }); }
         const messages = await cloudFetch('/account/messages?platform=desktop', { signal: controller.signal });
         if (messages.ok) {
           const data = await messages.json();
@@ -112,13 +135,20 @@ export function AccountPresence({ children,pollOnly=false }: { children: React.R
           try {
             const event = JSON.parse(message.data);
             if (event.type === 'messages-changed') setRevision(value => value + 1);
-            if (event.type === 'subscription-changed') window.dispatchEvent(new Event('tora-subscription-changed'));
+            // Pictures made or deleted, here or on another device.
+            if (event.type === 'images-watermark-changed') { window.dispatchEvent(new Event('covey-images-watermark-changed')); return; }
+            if (event.type === 'images-changed') { window.dispatchEvent(new Event('covey-images-changed')); return; }
+            const change = accountEventChange(event.type);
+            if (change) announceAccountChange(change);
+            // Credits spent on another device change nothing /auth/me reports.
+            if (change === 'quota') return;
             if (event.type === 'message-received') {
               setRevision(value => value + 1);
               // 保留原有的应用内提示；系统横幅是额外提醒，不应取代它。
               toast(t('inbox.newMessage'));
               if (systemMessageNotificationsEnabled() && desktop?.notifyNewMessage) {
-                void Promise.resolve(desktop.notifyNewMessage())
+                const notify = desktop.notifyNewMessage;
+                void latestUnreadMessage(controller.signal).then(message => (alive ? notify(message) : undefined))
                   .catch(() => { /* 原生通知失败不影响应用内提示。 */ });
               }
             }
@@ -144,7 +174,9 @@ export function AccountPresence({ children,pollOnly=false }: { children: React.R
       if (socket?.readyState !== WebSocket.OPEN) void refresh();
     }, 5000);
     const validation = setInterval(() => void refresh(), 60000);
-    const focus = () => void refresh();
+    // Electron does not fire visibilitychange when the window only regains focus, so React Query's
+    // own focus refetch never runs here: refresh the plan and Credits explicitly.
+    const focus = () => { void refresh(); requestQuotaRefresh(); };
     window.addEventListener('focus', focus);
     const refreshEvent=()=>void refresh();window.addEventListener('tora-enforcement-refresh',refreshEvent);
     return () => { alive = false; controller.abort(); clearTimeout(reconnect); clearInterval(interval); clearInterval(validation); socket?.close(); window.removeEventListener('focus', focus);window.removeEventListener('tora-enforcement-refresh',refreshEvent); };

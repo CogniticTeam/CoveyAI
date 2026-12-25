@@ -5,7 +5,7 @@ labels: ["新提交", "bug"]
 body:
   - type: markdown
     attributes:
-      value: "提交前请阅读 [Issues 提交注意事项](https://github.com/CognitictTeam/ToraAI/blob/main/.github/ISSUE_GUIDELINES.md)。English reports are welcome."
+      value: "提交前请阅读 [Issues 提交注意事项](https://github.com/CogniticTeam/CoveyAI/blob/main/.github/ISSUE_GUIDELINES.md)。English reports are welcome."
   - type: checkboxes
     id: checks
     attributes:

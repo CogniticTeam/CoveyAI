@@ -103,3 +103,15 @@ export async function publishAccountEvent(env, userId, event) {
   if (!response.ok) throw new Error('实时推送失败');
   return response.json();
 }
+
+/**
+ * Tells the account's signed-in devices that its plan ('subscription-changed') or its Credits
+ * ('quota-changed') changed, so Desktop and iOS re-read them at once instead of on their next poll.
+ * Best effort: a device that misses it still catches up on its next read.
+ */
+export function announceAccountChange(env, ctx, userId, type) {
+  if (!userId || !env?.ACCOUNT_EVENTS) return;
+  const sent = publishAccountEvent(env, userId, { type }).catch(() => { /* Next read shows the committed state. */ });
+  if (ctx?.waitUntil) ctx.waitUntil(sent);
+  return sent;
+}

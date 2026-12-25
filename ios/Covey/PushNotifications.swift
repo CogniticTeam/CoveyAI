@@ -45,6 +45,12 @@ final class PushNotifications: ObservableObject {
         await refresh()
     }
 
+    /// Asks only a person who has never been asked; a refusal is final here.
+    func requestAuthorizationIfUndecided() async {
+        await refresh()
+        if status == .notDetermined { await requestAuthorization() }
+    }
+
     func receive(deviceToken: Data) {
         token = deviceToken.map { String(format: "%02x", $0) }.joined()
     }
@@ -83,34 +89,26 @@ final class CoveyAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
     }
 }
 
-/// "通知" in Settings: shows whether Covey may notify and asks for permission.
-struct NotificationSettingsView: View {
+/// "通知" in Settings: shows whether Covey may notify; a tap asks for permission, or opens the system's page once that is decided.
+struct NotificationSettingsRow: View {
     @ObservedObject private var push = PushNotifications.shared
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        Form {
-            Section {
-                LabeledContent(L10n.text("通知"), value: statusText)
-                    .accessibilityIdentifier("settings-notification-status")
-                switch push.status {
-                case .notDetermined:
-                    Button(L10n.text("允许通知")) { Task { await push.requestAuthorization() } }
-                        .accessibilityIdentifier("settings-notification-allow")
-                case .denied:
-                    Button(L10n.text("前往系统设置")) {
-                        if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
-                    }
-                default:
-                    EmptyView()
-                }
-            } footer: {
-                Text(L10n.text("用于通知节日活动、订阅到期等重要消息，以及分享到 Covey 的内容已就绪。不会用于广告推送。"))
+        Button {
+            CoveyHaptics.tap()
+            if push.status == .notDetermined {
+                Task { await push.requestAuthorization() }
+            } else if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                openURL(url)
             }
+        } label: {
+            SettingsRow(icon: "bell.badge", title: L10n.text("通知"), value: statusText)
         }
-        .navigationTitle(L10n.text("通知"))
-        .navigationBarTitleDisplayMode(.inline)
+        .accessibilityIdentifier("settings-notifications")
         .task { await push.refresh() }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await push.refresh() } } }
     }
 
     private var statusText: String {

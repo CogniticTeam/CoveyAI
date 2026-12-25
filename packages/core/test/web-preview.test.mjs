@@ -31,18 +31,19 @@ test('framework preview is explicitly registered only after a loopback HTML serv
  const app=createServer((req,res)=>{res.setHeader('content-type','text/html');res.end('<h1>Framework</h1>');});await new Promise(done=>app.listen(0,'127.0.0.1',done));
  try {const url='http://127.0.0.1:'+app.address().port+'/';assert.equal(await checkPreviewUrl(url),url);const result=await webPreviewTool.execute({url},{cwd});assert.equal(result.meta.web_preview.kind,'server');assert.equal(result.meta.web_preview.url,url);}
  finally{app.closeAllConnections?.();await new Promise(done=>app.close(done));}
- const prompt=buildSystemPrompt({basePrompt:'fixture',toolNames:['Write','WebPreview']});assert.match(prompt,/网页交付/);assert.doesNotMatch(buildSystemPrompt({basePrompt:'fixture',toolNames:['WebSearch']}),/网页交付/);
+ const prompt=buildSystemPrompt({basePrompt:'fixture',toolNames:['Write','WebPreview']});assert.match(prompt,/主动准备本地预览/);assert.doesNotMatch(buildSystemPrompt({basePrompt:'fixture',toolNames:['WebSearch']}),/主动准备本地预览/);
 });
 
 test('a successful website turn auto-starts preview, emits its card event and persists the same reply artifact',async()=>{
  const agent=(await(await original(base+'/agent/')).json()).agents[0],post=(path,body)=>original(base+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
- await post('/admin/tochat-config',{baseURL:'https://preview-fixture.invalid',authToken:'synthetic-account'});
+ // Only Covey's own origins or loopback are accepted; fetch is replaced below, so nothing is contacted.
+ await post('/admin/tochat-config',{baseURL:'http://127.0.0.1:9',authToken:'synthetic-account'});
  const made=await(await post('/sessions/',{agent_id:agent.id,cwd,permission_mode:'bypass',application_mode:'tocode',chat_model_config:{credential_id:'tora-official',model:'deepseek-flash'}})).json();
  let calls=0;const events=[],unsub=subscribe(made.session_id,frame=>events.push(frame.event));
  try {
   globalThis.fetch=async(url,init)=>{
    if(String(url).endsWith('/tochat/title'))return Response.json({title:'Website'});
-   assert.match(String(url),/preview-fixture/);calls++;
+   assert.match(String(url),/^http:\/\/127\.0\.0\.1:9\//);calls++;
    const delta=calls===1?{tool_calls:[{index:0,id:'html-write',type:'function',function:{name:'Write',arguments:JSON.stringify({path:'new-site.html',content:'<html><h1>Generated website</h1></html>'})}}]}:{content:'Created the website.'};
    return new Response('data: '+JSON.stringify({choices:[{delta,finish_reason:calls===1?'tool_calls':'stop'}],usage:{prompt_tokens:10,completion_tokens:10}})+'\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}});
   };

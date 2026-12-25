@@ -163,7 +163,7 @@ function RowView({ row, onCancel, onDismiss, onDelete, onOpen }: RowViewProps) {
 		<div
 			className={cn(
 				'border-border bg-card flex flex-col gap-y-2 rounded-lg border p-3 transition-all duration-200',
-				openable && 'hover:-translate-y-0.5 hover:border-border hover:bg-accent hover:shadow-md cursor-pointer',
+				openable && 'hover:border-border hover:bg-accent hover:shadow-md cursor-pointer',
 			)}
 			onClick={
 				openable ? () => onOpen((row as Extract<Row, { kind: 'server' }>).doc) : undefined

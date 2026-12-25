@@ -6,10 +6,28 @@ type SubscriptionTier = {
 	name: string;
 	monthlyUSD: number;
 	yearlyUSD?: number;
-	workLimits?: Partial<Record<'fiveHour' | 'week', number>>;
+	/** Shared allowance for the official models. `workLimits` in the file is only the server's older DeepSeek-only limit. */
+	credits?: Partial<Record<'fiveHour' | 'week', number>>;
 };
 
 export const subscriptionTiers: readonly SubscriptionTier[] = bundledPlans;
+
+/**
+ * How a plan's allowance compares with a plan people know (Free, or Pro for the plans above it).
+ * Clients never show the amounts themselves. The ratio comes from the plan data, and `atLeast`
+ * says the windows differ: then it is the smallest one, so the claim holds for all of them.
+ */
+export function planAllowance(id: string): { base: string; times: number; atLeast: boolean } | null {
+	const rank = subscriptionTiers.findIndex(tier => tier.id === id);
+	const proRank = subscriptionTiers.findIndex(tier => tier.id === 'pro');
+	const tier = subscriptionTiers[rank];
+	const base = subscriptionTiers[rank > proRank ? proRank : 0];
+	if (!tier?.credits || !base?.credits || tier === base) return null;
+	const ratios = (['fiveHour', 'week'] as const).flatMap(key => tier.credits![key] && base.credits![key] ? [tier.credits![key] / base.credits![key]] : []);
+	if (!ratios.length) return null;
+	const times = Math.floor(Math.min(...ratios) * 10) / 10;
+	return { base: base.name, times, atLeast: ratios.some(ratio => ratio > times) };
+}
 
 export function subscriptionName(subscription: AgentQuota['subscription']) {
 	if (!subscription) return 'Free';

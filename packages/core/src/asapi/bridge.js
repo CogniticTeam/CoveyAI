@@ -1,4 +1,5 @@
 import {mediaInputPart} from '../chat-media.js';
+import { renderAttachments } from '../attachments.js';
 // ASAPI 聊天桥：POST /chat/ 触发后台运行，runAgent 事件流 → AgentEvent SSE 协议
 // 关键语义（与前端 useMessages/appendEvent 对齐）：
 //  - REPLY_START 按 reply_id 建 Msg；REPLY_END 收尾；运行结束清空缓冲，
@@ -13,16 +14,15 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { runAgent } from '../agent.js';
 import { loadConfig, saveConfig, TORA_DIR } from '../config.js';
 import { CODEX_CREDENTIAL_ID, CODEX_PROVIDER, resolveCodexModel, refreshCodexCatalog, assertCodexConnection } from '../codex-auth.js';
-import { createSessionPermissionReader, getCredential, loadSessionRecord, saveForkSnapshot, saveSessionRecord } from './store.js';
-import { E, userMsg, assistantMsgShell, askingToolCall, inputToText } from './protocol.js';
+import { createSessionPermissionReader, getCredential, getSkill, listSkills, loadSessionRecord, saveForkSnapshot, saveSessionRecord } from './store.js';
+import { E, INPUT_ORDER, userMsg, userMsgFromBlocks, assistantMsgShell, askingToolCall, inputToText, toolImageBlock } from './protocol.js';
 import { isUserRequest } from '../context.js';
 import { recoverVerification } from './resume-verification.js';
 import {sessionForView,sessionHistoryKind,sessionModelSource} from '../session-mode.js';
 import {isDeepSeekModel} from '../deepseek-model.js';
-import {builtinAuth, builtinModelAllowed, isOfficialModelGateway, PUBLIC_OFFICIAL_MODEL} from '../builtin-models.js';
+import {builtinAuth, builtinModelAllowed, builtinModelMaxOutput, builtinModelVision, currentOfficialModel, isOfficialModelGateway} from '../builtin-models.js';
 import {prepareReplyPreview} from '../web-preview.js';
 import { recordUsage } from './usage-store.js';
 import { accessBlockReason } from './access.js';
@@ -30,7 +30,11 @@ import { generateTitle, placeholderTitle } from '../title.js';
 import { distillAfterRun } from './memory-distill.js';
 import { appendSessionEvent, markInterruptedReply, recoverInterruptedToolCalls } from './session-events.js';
 import { sessionToolOutputs } from './tool-outputs.js';
+import { emitRunAttention } from './run-attention.js';
+import { describeRunEvent } from './run-content.js';
+import { briefDenyRules } from './briefs.js';
 import { realpathAllowMissing, redact } from '../security.js';
+import { setRunActivity } from './run-activity.js';
 
 /** 每个会话一个 bus：running 时含事件缓冲与订阅者 */
 const buses = new Map();
@@ -39,6 +43,7 @@ function getBus(sessionId) {
   let bus = buses.get(sessionId);
   if (!bus) {
     bus = {
+      sessionId, agentId: null,
       running: false, replyId: null, events: [], subs: new Set(), ac: null,
       streamId: randomUUID(), sequence: 0,
       lastReplyEnd: null,
@@ -64,7 +69,12 @@ function push(bus, event, retain = true) {
   if (retain) bus.events.push(frame);
   for (const send of bus.subs) {
     try { send(frame); } catch { /* 订阅者已断开 */ }
-  }
+  }  // 完成/失败/需要处理 → 桌面系统通知（内容由通知一侧按需取）。
+  emitRunAttention(bus.sessionId, bus.agentId, event,
+    {
+      brief: bus.brief,
+      content: () => describeRunEvent(bus.sessionId, event, { blocks: bus.replyBlocks, userText: bus.userText }),
+    });
 }
 
 function journal(session, type, data) {
@@ -104,6 +114,17 @@ export function updateRunningPermissionMode(sessionId, state) {
       worker_session_id: rec.entry.worker_session_id, reply_id: rec.entry.reply_id,
     }));
   }
+}
+
+/**
+ * Keeps a running task's in-memory record in step with a pin change saved by
+ * PATCH, so the snapshot written when the reply finishes does not undo it.
+ */
+export function updateRunningPin(sessionId, pinnedAt) {
+  const session = buses.get(sessionId)?.activeSession;
+  if (!session?.config) return;
+  if (pinnedAt) session.config.pinned_at = pinnedAt;
+  else delete session.config.pinned_at;
 }
 
 // ---------- 子代理 HITL / team 通知（供 tools/team.js 使用） ----------
@@ -205,6 +226,8 @@ export function resolveRunCfg(session, agent) {
     cfg.maxTokensBudget=Math.max(1024,declaredContext-16384-8192);
   }
   cfg.appMode=session.config?.application_mode==='tochat'?'tochat':'tocode';
+  // Covey 模式：官方模型请求带 x-covey-mode，服务端按 Covey 月额度计量；提示词说明聊天与工作合一。
+  if(session.config?.workspace_mode==='covey'&&session.config?.application_mode!=='tochat') cfg.coveyMode=true;
   if(session.config?.application_mode==='tochat') {
     cfg.appMode='tochat';cfg.tochatMode=session.config.task_mode==='work'?'work':'chat';
     // Covey Chat exposes public web tools automatically; the model chooses when to use them.
@@ -214,8 +237,8 @@ export function resolveRunCfg(session, agent) {
   }
   if (sessionModelSource(session.config) === 'official') {
     const mode = cfg.appMode === 'tocode' ? 'tocode' : cfg.tochatMode;
-    const model = mc.model || PUBLIC_OFFICIAL_MODEL;
-    if (!builtinModelAllowed(model, mode)) throw Error('此官方模型已下架，请选择 DeepSeek Flash');
+    const model = currentOfficialModel(mc.model);
+    if (!builtinModelAllowed(model, mode)) throw Error('此官方模型已下架，请选择 DeepSeek-V4.1-Flash-1214');
     const { baseURL: accountOrigin, authToken } = builtinAuth({});
     if (!accountOrigin || !authToken) throw Error('请先登录 Covey 再使用官方模型');
     cfg.model = model;
@@ -223,9 +246,17 @@ export function resolveRunCfg(session, agent) {
     cfg.apiKey = authToken;
     cfg.provider = 'tochat-official';
     cfg.protocol = 'chat';
+    // The gateway stops at 8192 tokens, thinking included, unless told the model's own limit.
+    cfg.maxTokens = builtinModelMaxOutput(model);
+    // The history leaves room for a long reply. The gateway gives a reply what is really left, so the
+    // model's own maximum, which can be a third of its context, need not be set aside every time.
+    if (cfg.maxTokensBudget > 1024 && Number.isSafeInteger(declaredContext)) cfg.maxTokensBudget = Math.max(1024, Math.min(cfg.maxTokensBudget, declaredContext - Math.min(cfg.maxTokens, 65536) - 8192));
+    // 能否看图以官方目录的 input_modalities 为准（决定截图是否发送、Computer 工具是否提供）。
+    const officialVision = builtinModelVision(model);
+    if (officialVision !== undefined) cfg.vision = officialVision;
     if (cfg.appMode === 'tocode') cfg.tochatMode = 'work';
   } else if (cfg.provider === 'tochat-official' || isOfficialModelGateway(cfg.baseURL)) {
-    throw Error('请从官方模型入口选择 DeepSeek Flash');
+    throw Error('请从官方模型入口选择 DeepSeek-V4.1-Flash-1214');
   }
   if (cfg.appMode === 'tochat' && !isDeepSeekModel(cfg.model)) throw Error('Covey Chat 仅支持 DeepSeek，请选择自定义 DeepSeek 模型');
   const codex = mc.credential_id === CODEX_CREDENTIAL_ID || mc.type === CODEX_PROVIDER;
@@ -233,13 +264,16 @@ export function resolveRunCfg(session, agent) {
     Object.assign(cfg, resolveCodexModel(mc.model));
   }
   if (visionOverride !== undefined && cfg.provider!=='tochat-official' && !codex) cfg.vision = visionOverride;
-  if (agent?.data) cfg.agentRole = {
+  // 身份与团队 worker 的内部说明（用户自建角色已移除）。
+  if (agent?.data) cfg.agentInstructions = {
     name: agent.data.name,
-    personality: agent.data.personality || '',
-    system_prompt: agent.data.system_prompt || '',
+    system_prompt: agent.origin === 'team' || !agent.builtin ? agent.data.system_prompt || '' : '',
   };
-  if (agent?.data?.context_config?.tool_result_limit) cfg.toolOutputLimit = agent.data.context_config.tool_result_limit;
-  if (agent?.data?.react_config?.max_iters) cfg.maxTurns = agent.data.react_config.max_iters;
+  // 内置 Covey 的记录里写死了 40 轮 / 6000 字符，且用户无法编辑；这两项以「设置」里的值为准。
+  if (agent?.builtin !== 'covey') {
+    if (agent?.data?.context_config?.tool_result_limit) cfg.toolOutputLimit = agent.data.context_config.tool_result_limit;
+    if (agent?.data?.react_config?.max_iters) cfg.maxTurns = agent.data.react_config.max_iters;
+  }
   // Agent 级自我复核：继承全局默认，按当前 Agent 局部覆盖。这里只接受已知字段，
   // 防止表单/旧数据把任意对象散落进运行配置。
   if (agent?.data?.review_config && typeof agent.data.review_config === 'object') {
@@ -289,6 +323,30 @@ export async function loadExtraTools(cwd, cfg = loadConfig()) {
   return tools;
 }
 
+/**
+ * 本轮可用的技能：用户技能库里启用的技能 + 已启用插件带来的技能。
+ * 只取名称和描述进目录，正文在模型调用 Skill 工具时才从库里读。
+ */
+export function enabledSkillEntries(desktopPlugins = null, selectedIds = []) {
+  const selected = new Set(Array.isArray(selectedIds) ? selectedIds : []);
+  let library = [];
+  try { library = listSkills().filter(skill => skill.enabled !== false); } catch { library = []; }
+  let plugins = [];
+  try { plugins = desktopPlugins?.skillEntries?.() ?? []; } catch { plugins = []; }
+  return [
+    ...library.map(skill => ({
+      id: skill.id,
+      name: skill.name,
+      display_name: skill.display_name,
+      description: skill.description || skill.description_zh || '',
+      selected: selected.has(skill.id),
+      outside: !!skill.hub_id && skill.hub_id !== 'local',
+      load: () => getSkill(skill.id)?.markdown || skill.description || skill.description_zh || '',
+    })),
+    ...plugins.map(skill => ({ ...skill, outside: true, selected: selected.has(skill.id) })),
+  ];
+}
+
 const CHUNK = 8000; // 单个 SSE 帧的工具结果分片大小
 const MAX_INLINE_DIFF_BYTES = 64 * 1024;
 const blkId = () => `blk-${Math.random().toString(36).slice(2, 10)}`;
@@ -302,9 +360,59 @@ const blkId = () => `blk-${Math.random().toString(36).slice(2, 10)}`;
  *
  * @param {string} sessionId
  * @param {object} agent
- * @param {string | {userText:string, contextText?:string, selected_skill_ids?:string[], images?:Array}} payload
+ * @param {string | {userText:string, contextText?:string, selected_skill_ids?:string[], parts?:Array}} payload
+ *   parts：带附件时按输入顺序排列的 text / image / document（见 routes/chat.js）
  * @returns {{replyId}|{error}}
  */
+/** 带附件的用户消息 → 界面与历史用的内容块，顺序与输入一致。 */
+function userDisplayBlocks(parts) {
+  const created_at = new Date().toISOString();
+  const id = (prefix) => `${prefix}-${Math.random().toString(36).slice(2, 10)}`;
+  return parts.flatMap((part) => {
+    if (part.type === 'text') {
+      const text = part.text.trim();
+      return text ? [{ type: 'text', id: id('txt'), text, created_at, finished_at: created_at }] : [];
+    }
+    if (part.type === 'document') {
+      // 文档只在 display 留卡片（名称、类型、页数等），正文只进 internal，避免历史膨胀。
+      return [{
+        id: part.id || id('doc'),
+        type: 'data',
+        source: { type: 'url', url: `covey-attachment:${encodeURIComponent(part.name)}`, media_type: part.media_type },
+        name: part.name,
+        extracted: { kind: part.kind, meta: part.meta, chars: part.text.length },
+        created_at,
+      }];
+    }
+    // 图片以 data block 形态存 display：刷新页面后附件气泡仍在，形态与前端 UserMsg 的 ContentBlock 一致。
+    return [{
+      id: id('img'),
+      type: 'data',
+      source: { type: 'url', url: part.data_url, media_type: part.media_type ?? 'image/png' },
+      name: part.name ?? 'image',
+      created_at,
+    }];
+  });
+}
+
+/**
+ * 带图片的用户消息 → 模型看到的内容，文字和图片保持输入顺序。
+ * 隐式上下文放最前；文档提取的文字接在最后一段文字后面（没有文字时放最后）。
+ */
+function userModelParts(parts, contextText, documentText) {
+  const out = contextText ? [{ type: 'text', text: contextText }] : [];
+  let lastText = null;
+  for (const part of parts) {
+    if (part.type === 'image') out.push(mediaInputPart(part.data_url, part.media_type));
+    else if (part.type === 'text' && part.text.trim()) out.push(lastText = { type: 'text', text: part.text.trim() });
+  }
+  if (documentText) {
+    if (lastText) lastText.text += `\n\n${documentText}`;
+    else out.push({ type: 'text', text: documentText });
+  }
+  return out;
+}
+
 /**
  * 同步壳：忙/不存在两类错误必须同步返回（HTTP 层靠它回 409），
  * 不能因为取名前置而变成 Promise。真正的流程在 _startChatRunAsync。
@@ -315,6 +423,7 @@ export function startChatRun(sessionId, agent, payload, options) {
   if (bus.running) return { error: '会话正在运行中，请稍候或先中止' };
   const session = loadSessionRecord(sessionId);
   if (!session) return { error: '会话不存在' };
+  bus.agentId = agent?.id || session.agent_id || bus.agentId;
   if (session.__journal_readonly) return { error: session.__journal_readonly.message };
   try{sessionForView(session,typeof payload==='object'?payload?.viewMode:undefined);}catch(error){return {error:error.message};}
   let resumeUser = null;
@@ -323,7 +432,7 @@ export function startChatRun(sessionId, agent, payload, options) {
     const objective = session.internal.findLast(isUserRequest);
     resumeUser = session.display.findLast(message => message.role === 'user');
     const unfinished = (last?.finished_at === null && !last.finished_reason) ||
-      ['interrupted', 'exceed_max_iters'].includes(last?.finished_reason);
+      ['interrupted', 'exceed_max_iters', 'error'].includes(last?.finished_reason);
     if (sessionHistoryKind(session.config) !== 'work' || last?.role !== 'assistant' ||
         last.id !== options.resumeFrom || !unfinished || !objective || !resumeUser ||
         (objective.harness_user_id && objective.harness_user_id !== resumeUser.id)) {
@@ -335,6 +444,7 @@ export function startChatRun(sessionId, agent, payload, options) {
     // 同时复位运行态，避免 _runImpl 启动前抛错时该会话永久卡在"运行中"，
     // 后续所有请求都会命中 409。_finishRun 若已跑过，此处赋值是幂等无副作用。
     bus.running = false;
+    setRunActivity(`chat:${sessionId}`, false);
     bus.activeSession = null;
     bus.replyId = null;
     push(bus, E.replyEnd(sessionId, `reply-err-${Date.now().toString(36)}`, 'error', { type: 'internal', message: e?.message || String(e) }));
@@ -351,7 +461,10 @@ async function _startChatRunAsync(session, agent, payload, {
   // 兼容两种入参：旧代码 / 旧测试可能传纯字符串；新代码传对象。
   const userText = resumeUser ? inputToText(resumeUser) : typeof payload === 'string' ? payload : (payload?.userText ?? '');
   const contextText = typeof payload === 'string' ? '' : (payload?.contextText ?? '');
-  const images = typeof payload === 'string' ? [] : (Array.isArray(payload?.images) ? payload.images : []);
+  const parts = Array.isArray(payload?.parts) ? payload.parts : [];
+  const images = parts.filter((part) => part.type === 'image');
+  const documents = parts.filter((part) => part.type === 'document');
+  const documentText = renderAttachments(documents);
   const selectedSkillIds =
     typeof payload === 'string' ? [] : (Array.isArray(payload?.selected_skill_ids) ? payload.selected_skill_ids : []);
 
@@ -372,6 +485,7 @@ async function _startChatRunAsync(session, agent, payload, {
   const replyId = `reply-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   bus.replyId = replyId;
   bus.running = true;
+  setRunActivity(`chat:${sessionId}`, true);
   bus.activeSession = session;
   bus.pending = new Map();
   bus.subagentPending = new Map();
@@ -380,6 +494,8 @@ async function _startChatRunAsync(session, agent, payload, {
   bus.finalHistorySaved = false;
   bus.resumeFrom = resumeFrom;
   bus.userText = userText; // 供诊断/展示用（首轮取名已前移到 startChatRun）
+  bus.selectedSkillIds = selectedSkillIds;
+  bus.brief = !!session.config?.brief; // 完成通知改用“简报已生成”文案，并推送到 iPhone
 
   // 立即入历史（刷新页面也可见）。
   // - internal：隐式上下文（若有）拼在用户文本之前；这是 LLM 真正看到的全量上下文。
@@ -397,34 +513,19 @@ async function _startChatRunAsync(session, agent, payload, {
         }) + '。仅按已记录结果说明通过情况；未测、失败或不完整时如实说明。' : ''),
     });
   } else {
-    const internalContent = contextText ? `${contextText}\n\n${userText}` : userText;
-    admittedUser = userMsg(
-      userText,
-      selectedSkillIds.length > 0 ? { selected_skill_ids: selectedSkillIds } : undefined,
-      // 图片以 data block 形态存 display：刷新页面后附件气泡仍在，
-      // 形态与前端 UserMsg 的 ContentBlock 完全一致。
-      images.map((im) => ({
-        id: `img-${Math.random().toString(36).slice(2, 10)}`,
-        type: 'data',
-        source: {
-          type: 'url',
-          url: im.data_url ?? im.url,
-          media_type: im.media_type ?? 'image/png',
-        },
-        name: im.name ?? 'image',
-        created_at: new Date().toISOString(),
-      })),
-    );
+    const metadata = selectedSkillIds.length > 0 ? { selected_skill_ids: selectedSkillIds } : undefined;
+    admittedUser = images.length || documents.length
+      ? userMsgFromBlocks(userDisplayBlocks(parts), { ...metadata, ...INPUT_ORDER })
+      : userMsg(userText, metadata);
     session.display.push(admittedUser);
     session.internal.push({
       role: 'user',
       harness_user_id: admittedUser.id,
       content: images.length
-        ? [
-            { type: 'text', text: internalContent },
-            ...images.map((im) => mediaInputPart(im.data_url ?? im.url, im.media_type)),
-          ]
-        : internalContent,
+        ? userModelParts(parts, contextText, documentText)
+        : [contextText, userText, documentText].filter(Boolean).join('\n\n'),
+      // The user's own words, for when implicit context or attachments have to be compacted.
+      ...(contextText || documentText || images.length ? { harness_user_text: userText } : {}),
     });
   }
   // Only the first user message is summarized; manual names take precedence.
@@ -473,6 +574,7 @@ async function _startChatRunAsync(session, agent, payload, {
   // 从 session.internal 反推：上下文自动压缩会 splice 掉中段历史，按索
   // 引切片会错位，按 run 标记筛选又会丢掉已被摘要的那部分。
   const replyBlocks = [];
+  bus.replyBlocks = replyBlocks;
   const memory = desktopMemory ? {
     query: userText,
     origin: scheduled ? undefined : { session_id: sessionId, message_id: admittedUser.id }
@@ -641,7 +743,8 @@ async function _runImpl(sessionId, session, cfg, bus, replyId, replyBlocks, desk
       else ac.signal.addEventListener('abort', onAbort, { once: true });
     });
 
-  const rules = Array.isArray(cfg.permissionRules) ? cfg.permissionRules : [];
+  // 定时简报只用联网搜索和读网页：本机文件、命令、浏览器等工具在这类会话里一律禁用。
+  const rules = [...(Array.isArray(cfg.permissionRules) ? cfg.permissionRules : []), ...(session.config?.brief ? briefDenyRules() : [])];
   const onRuleAdded = (rule) => {
     try {
       const next = [...(loadConfig().permissionRules || []), rule];
@@ -666,6 +769,8 @@ async function _runImpl(sessionId, session, cfg, bus, replyId, replyBlocks, desk
       desktopPlugins?.mcpTools(ac.signal) ?? [],
     ])).flat();
     const extraTools = chatOnly || desktopHarness ? [] : await integrations();
+    // Loaded here rather than at the top: agent.js reaches this module through tools/team.js.
+    const { runAgent } = await import('../agent.js');
     for await (const e of runAgent({
       cfg,
       cwd: sessionCwd,
@@ -674,6 +779,7 @@ async function _runImpl(sessionId, session, cfg, bus, replyId, replyBlocks, desk
       ...(cfg.appMode === 'tochat' && cfg.tochatMode === 'chat' ? { chatSourceDisplay: session.display } : {}),
       signal: ac.signal,
       extraTools,
+      skills: session.config?.brief ? [] : enabledSkillEntries(desktopPlugins, bus.selectedSkillIds),
       sessionId,
       desktopMemory,
       ...(desktopHarness ? {
@@ -720,10 +826,21 @@ async function _runImpl(sessionId, session, cfg, bus, replyId, replyBlocks, desk
       // 调用（含子代理）直接放行。
       computerConsent: {
         granted: !!session.state?.computer_confirmed,
+        // 本会话里用户允许过的应用（按应用授权，见 agent.js gate）。
+        apps: Array.isArray(session.state?.computer_apps) ? [...session.state.computer_apps] : [],
         onGranted() {
           const s = loadSessionRecord(sessionId);
           if (!s) return;
           s.state = { ...(s.state ?? {}), computer_confirmed: true };
+          session.state = s.state;
+          saveSessionRecord(s);
+        },
+        onAppGranted(app) {
+          const s = loadSessionRecord(sessionId);
+          if (!s) return;
+          const apps = Array.isArray(s.state?.computer_apps) ? s.state.computer_apps : [];
+          if (apps.includes(app)) return;
+          s.state = { ...(s.state ?? {}), computer_confirmed: true, computer_apps: [...apps, app].slice(-50) };
           session.state = s.state;
           saveSessionRecord(s);
         }
@@ -814,6 +931,12 @@ async function _runImpl(sessionId, session, cfg, bus, replyId, replyBlocks, desk
           for (let i = 0; i < text.length; i += CHUNK) {
             push(bus, E.toolResultTextDelta(replyId, e.id, text.slice(i, i + CHUNK)));
           }
+          // Screenshots and other images the tool returned: kept in history and shown under the row.
+          const image = e.image ? toolImageBlock(e.image.data_url, ts()) : null;
+          if (image) {
+            block.output.push(image);
+            push(bus, E.toolResultDataDelta(replyId, e.id, image.id, image.source.media_type, image.source.data));
+          }
           push(bus, E.toolResultEnd(replyId, e.id, block.state, liveMetadata));
           saveProgress({ includeInternal: !desktopHarness, saveSnapshot: !desktopHarness });
           lastPartialSave = Date.now();
@@ -833,11 +956,11 @@ async function _runImpl(sessionId, session, cfg, bus, replyId, replyBlocks, desk
           // 确认卡片在这里发 —— 走到这一步说明排在它前面的 tool-start
           // 都已经推给前端了，tool_call 块一定存在，appendEvent 才能把块翻成 asking。
           const id = e.id;
-          const block = askingToolCall({ id, name: e.name, args: e.args, suggestedRules: e.suggestedRules });
+          const block = askingToolCall({ id, name: e.name, args: e.args, suggestedRules: e.suggestedRules, caution: e.caution });
           putBlock(block);
 
           push(bus, E.requireUserConfirm(replyId, [
-            askingToolCall({ id, name: e.name, args: e.args, suggestedRules: e.suggestedRules })
+            askingToolCall({ id, name: e.name, args: e.args, suggestedRules: e.suggestedRules, caution: e.caution })
           ]));
           push(bus, E.custom('permission_requested', {
             tool_call_id: id, tool_name: e.name, category: e.reason ?? null
@@ -941,6 +1064,9 @@ async function _runImpl(sessionId, session, cfg, bus, replyId, replyBlocks, desk
           push(bus, E.custom('review_progress', {
             phase: 'redo', round: e.round, issues: e.issues || []
           }));
+          break;
+        case 'model-retry':
+          push(bus, E.custom('model_retry', { attempt: e.attempt, delay_ms: e.delayMs }));
           break;
         case 'verification-repair':
           push(bus, E.custom('verification_repair', { round: e.round }));
@@ -1103,7 +1229,9 @@ function _finishRun(session, bus, sessionId, replyId, replyBlocks, cfg, desktopM
 
   // 结束：清理运行状态；保留订阅者供下次运行复用
   bus.running = false;
+  setRunActivity(`chat:${sessionId}`, false);
   bus.activeSession = null;
+  bus.replyBlocks = null;
   bus.ac = null;
   bus.parked = false;
   for (const [, finish] of bus.pending) finish({ confirmed: false, error: 'run-ended' });
@@ -1202,6 +1330,15 @@ function invalidateAskingBlocks(sessionId, replyId, notify) {
 }
 
 /**
+ * 拒绝时用户在确认卡里写给 AI 的话（「或告诉 Covey 该怎么做」）。
+ * 只在拒绝时生效 —— 允许不带话，免得一段文字被误当成附加授权。
+ */
+function denialFeedback(r) {
+  if (r?.confirmed || typeof r?.feedback !== 'string') return '';
+  return r.feedback.trim().slice(0, 1000);
+}
+
+/**
  * 处理用户的权限回复（前端把 UserConfirmResultEvent 作为 input POST 到 /chat/）。
  * 这是 HITL 链路的后半截：agent.js 在 permissionAsk 里 await，这里把结果送进去。
  *
@@ -1237,7 +1374,7 @@ export function resolveConfirm(sessionId, event) {
       }
       if (hit) {
         bus.subagentPending.delete(hit.key);
-        hit.rec.finish({ confirmed: !!r.confirmed, rules: Array.isArray(r.rules) ? r.rules : [] });
+        hit.rec.finish({ confirmed: !!r.confirmed, rules: Array.isArray(r.rules) ? r.rules : [], feedback: denialFeedback(r) });
         push(bus, E.custom('subagent_user_confirm_result', {
           worker_session_id: hit.rec.entry.worker_session_id,
           reply_id: hit.rec.entry.reply_id
@@ -1251,7 +1388,7 @@ export function resolveConfirm(sessionId, event) {
     // 先把用户的答复回灌进事件流：前端 appendEvent 会把该 tool_call
     // 从 asking 翻成 allowed/finished，卡片立刻收起（多标签页/重连也一致）。
     push(bus, { ...event, reply_id: event?.reply_id ?? bus.replyId, confirm_results: [r] });
-    finish({ confirmed: !!r.confirmed, rules: Array.isArray(r.rules) ? r.rules : [] });
+    finish({ confirmed: !!r.confirmed, rules: Array.isArray(r.rules) ? r.rules : [], feedback: denialFeedback(r) });
     resolved++;
   }
   return { resolved, stale, notRunning: false };

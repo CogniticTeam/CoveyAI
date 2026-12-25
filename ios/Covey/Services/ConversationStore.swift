@@ -189,18 +189,6 @@ actor ConversationStore {
         )
     }
 
-    func renameIfUnchanged(id: UUID, owner: String, title: String, revision: Int, replacement: String) throws -> Conversation? {
-        try database.transaction {
-            guard var current = try load(id: id, owner: owner), current.title == title, current.revision == revision else { return nil }
-            current.title = replacement
-            let (nextRevision, overflow) = current.revision.addingReportingOverflow(1)
-            guard !overflow else { throw ChatError.storage }
-            current.revision = nextRevision
-            try save(current)
-            return current
-        }
-    }
-
     func deletedIDs(owner: String) throws -> [UUID] {
         try database.statement("SELECT id FROM conversations WHERE owner=? AND deleted=1", [.text(owner)]) { statement in
             var result: [UUID] = []

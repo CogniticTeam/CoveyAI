@@ -1,4 +1,5 @@
 import { getResultText, parseInput, toolArgClass, toolLabelClass } from './_shared';
+import { ToolText } from './ToolText';
 import type { ToolCallWithResult, ToolRenderer } from './types';
 import { getToolDisplayName } from '@/lib/toolDisplayName';
 
@@ -19,7 +20,7 @@ export const TaskCreateRenderer: ToolRenderer = {
 				<span className={toolLabelClass}>{getToolDisplayName(pair.call.name, t)}</span>
 				<span className={toolArgClass}>
 					{taskId && <span className="text-muted-foreground font-mono">#{taskId} </span>}
-					{subject}
+					<ToolText text={subject} />
 				</span>
 			</>
 		);

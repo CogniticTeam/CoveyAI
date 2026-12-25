@@ -57,7 +57,7 @@ export function SponsorsDialog({ mode, onClose }: { mode: 'list' | 'donate'; onC
   const monthLabel = month ? new Date(`${month}-01T12:00:00+08:00`).toLocaleDateString(i18n.resolvedLanguage || i18n.language, { year: 'numeric', month: 'long', timeZone: 'Asia/Shanghai' }) : '';
 
   return <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
-    <DialogContent className="max-h-[85vh] min-w-0 overflow-y-auto sm:max-w-lg" showCloseButton={!confirming}>
+    <DialogContent className="max-h-[85vh] min-w-0 overflow-y-auto sm:max-w-lg" showCloseButton={!confirming} onEscapeKeyDown={event => event.stopPropagation()}>
       {confirming ? <>
         <DialogHeader><DialogTitle>{t('sponsors.leaveTitle')}</DialogTitle><DialogDescription>{t('sponsors.leaveDescription')}</DialogDescription></DialogHeader>
         <p className="break-all rounded-rect border border-border bg-muted px-3 py-2 text-xs text-muted-foreground">{SPONSOR_URL}</p>

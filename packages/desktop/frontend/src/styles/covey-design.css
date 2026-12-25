@@ -27,9 +27,9 @@
 	--accent-foreground: #1f2329;
 	--border: #e5e6eb;
 	--input: #d0d3d9;
-	--ring: #2563eb;
+	--ring: #b4b9c1; /* 焦点提示用中性灰，不用蓝色 */
 	--text-secondary: #3c4048;
-	--text-tertiary: #8a8f99;
+	--text-tertiary: #646a73;
 	--surface-muted: #f2f3f5;
 	--row-hover: #eef0f3;
 
@@ -53,9 +53,9 @@
 	--destructive-soft: #fef3f2;
 
 	--brand: #2563eb;
-	--radius: 0.5rem;
-	--radius-rect: 12px;
-	--radius-rect-sm: 8px;
+	--radius: 0.75rem;
+	--radius-rect: 16px;
+	--radius-rect-sm: 12px;
 }
 
 .dark {
@@ -76,7 +76,7 @@
 	--accent-foreground: #ebecee;
 	--border: #2e3034;
 	--input: #3a3c41;
-	--ring: #3b82f6;
+	--ring: #5c6068;
 	--text-secondary: #c4c7cc;
 	--text-tertiary: #80858e;
 	--surface-muted: #26272b;
@@ -100,7 +100,7 @@
 	--destructive-soft: #3a1d1b;
 }
 
-::selection { background: color-mix(in oklab, var(--ring) 28%, transparent); }
+::selection { background: color-mix(in oklab, var(--primary) 28%, transparent); }
 
 /* ---------------------------------------------------------------------------
    Apple-style continuous corners
@@ -110,8 +110,11 @@
    as they do on Apple platforms. :where() keeps specificity at zero so any
    component can still opt out.
    ------------------------------------------------------------------------- */
-:where(*, *::before, *::after) { corner-shape: superellipse(1.6); }
-:where(.rounded-full, [data-slot="avatar"], [data-slot="avatar"] *, [data-slot="switch-thumb"]) { corner-shape: round; }
+:where(*, *::before, *::after) { corner-shape: squircle; }
+:where(.rounded-full, [class*="rounded-full"], [data-slot="avatar"], [data-slot="avatar"] *, [data-slot="switch-thumb"],
+	::-webkit-scrollbar-thumb, .auth-aurora, .composer-shell[data-composer-variant="capsule"],
+	.browser-navigation, .browser-navigation .browser-icon-button, .browser-address, .browser-toolbar-actions > .browser-icon-button,
+	.tora-auth-eye, .tora-auth-avatar-pick, .tora-subscription-celebration__close) { corner-shape: round; }
 
 /* ---------------------------------------------------------------------------
    Shell: sidebar and canvas meet at a hairline, no floating stage
@@ -124,15 +127,12 @@
 	border-inline-start: 1px solid var(--sidebar-hairline) !important;
 	background: var(--background) !important;
 }
-html[data-app-background='custom'] .app-stage {
-	background: color-mix(in oklab, var(--background) 92%, transparent) !important;
-}
 
 /* Sidebar rows: compact 32px list, 2px apart, 13px text, blue icon when active */
 [data-sidebar="menu"] { row-gap: 2px; }
 [data-sidebar="menu-button"] {
 	min-height: 2rem;
-	border-radius: 6px;
+	border-radius: 9px;
 	font-size: 13px;
 }
 [data-sidebar="menu-button"][data-active="true"] { font-weight: 500; }
@@ -154,7 +154,7 @@ html[data-app-background='custom'] .app-stage {
 	align-items: stretch;
 	gap: 2px;
 	padding: 2px;
-	border-radius: 8px;
+	border-radius: 12px;
 	background: var(--muted);
 }
 .ink-seg > button {
@@ -164,7 +164,7 @@ html[data-app-background='custom'] .app-stage {
 	min-height: 28px;
 	padding: 0 10px;
 	border: 0;
-	border-radius: 6px;
+	border-radius: 9px;
 	background: transparent;
 	color: var(--muted-foreground);
 	font-size: 12px;
@@ -198,17 +198,17 @@ html[data-app-background='custom'] .app-stage {
 .composer-shell:hover:not(:focus-within) { border-color: var(--input); }
 .composer-shell:focus-within,
 .dark .composer-shell:focus-within {
-	border-color: var(--primary);
-	box-shadow: 0 0 0 3px color-mix(in oklab, var(--primary) 14%, transparent);
+	border-color: var(--ring);
+	box-shadow: 0 0 0 3px color-mix(in oklab, var(--foreground) 5%, transparent);
 }
-.dark .composer-shell:focus-within { box-shadow: 0 0 0 3px color-mix(in oklab, var(--primary) 22%, transparent); }
-.composer-shell:not([data-composer-variant="capsule"]) { border-radius: 12px; }
+.dark .composer-shell:focus-within { box-shadow: 0 0 0 3px color-mix(in oklab, var(--foreground) 9%, transparent); }
+.composer-shell:not([data-composer-variant="capsule"]) { border-radius: 16px; }
 /* Composer: one line that grows into a card for long text. */
 .composer-shell[data-composer-variant="capsule"],
-.composer-shell[data-composer-variant="capsule"][data-notice-layout="inline"] { border-radius: 12px; padding: 5px 6px; }
+.composer-shell[data-composer-variant="capsule"][data-notice-layout="inline"] { border-radius: 16px; padding: 5px 6px; }
 .composer-shell[data-composer-variant="capsule"][data-multiline="true"],
 .composer-shell[data-composer-variant="capsule"][data-has-attachments="true"],
-.composer-shell[data-composer-variant="capsule"][data-notice-layout="stacked"] { border-radius: 12px; padding: 8px 8px 6px; }
+.composer-shell[data-composer-variant="capsule"][data-notice-layout="stacked"] { border-radius: 16px; padding: 8px 8px 6px; }
 
 /* Send: a solid brand-blue square once there is something to send */
 .composer-shell .btn-brand,
@@ -216,12 +216,13 @@ html[data-app-background='custom'] .app-stage {
 	width: 32px !important;
 	height: 32px !important;
 	border: 0;
-	border-radius: 8px !important;
+	border-radius: 12px !important;
 	background: var(--primary);
 	color: var(--primary-foreground);
 	box-shadow: none;
 }
 .composer-shell .btn-brand:hover:not(:disabled) { background: color-mix(in oklab, var(--primary) 88%, #000); filter: none; }
+.composer-shell .btn-brand:active:not(:disabled) { background: color-mix(in oklab, var(--primary) 82%, #000); }
 /* Compact line: attach and mic match the 32px send button. */
 .composer-shell[data-composer-variant="capsule"] .composer-leading-controls > button,
 .composer-shell[data-composer-variant="capsule"] .composer-trailing-controls > button:not(.btn-brand) { width: 32px; height: 32px; }
@@ -247,6 +248,7 @@ html[data-app-background='custom'] .app-stage {
 	box-shadow: none;
 }
 .btn-brand:hover { filter: none; background: color-mix(in oklab, var(--primary) 88%, #000); }
+.btn-brand:active { background: color-mix(in oklab, var(--primary) 82%, #000); }
 
 /* ---------------------------------------------------------------------------
    Greeting and messages
@@ -271,7 +273,7 @@ html[data-app-background='custom'] .app-stage {
 [data-streamdown="inline-code"] {
 	padding: 0.1em 0.35em;
 	border: 1px solid var(--border);
-	border-radius: 5px;
+	border-radius: 7px;
 	background: var(--muted);
 	font-size: 0.86em;
 }
@@ -286,7 +288,7 @@ html[data-app-background='custom'] .app-stage {
 	padding: 0 !important;
 	overflow: hidden;
 	border: 1px solid var(--border) !important;
-	border-radius: 8px !important;
+	border-radius: 12px !important;
 	background: var(--muted) !important;
 }
 [data-streamdown="code-block-header"] {
@@ -328,7 +330,36 @@ html[data-app-background='custom'] .app-stage {
 /* ---------------------------------------------------------------------------
    Settings window: flush hairline rows, quiet headings
    ------------------------------------------------------------------------- */
-.settings-content > h3:first-child,
-.settings-content > div > h3:first-child { font-size: 15px; font-weight: 500; }
 .settings-content [class*="space-y-"] > [data-settings-row] { margin-block: 0 !important; }
-.settings-content [data-settings-row] + :not([data-settings-row]) { margin-top: 0.75rem; }
+.settings-content [data-settings-row] + :not([data-settings-row]):not([data-settings-disclosure]) { margin-top: 0.75rem; }
+/* Native list groups: a light title, then hairline rows. No cards. */
+.settings-group + .settings-group { margin-top: 28px; }
+.settings-group-title { margin-bottom: 6px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-tertiary); }
+.settings-group-body { border-top: 1px solid var(--border); }
+.settings-group:has(> .settings-group-body:empty) { display: none; }
+.settings-disclosure-body > [data-settings-row]:last-child { border-bottom-width: 0; }
+
+/* ---------------------------------------------------------------------------
+   Shared type scale (12-20 polish): one size per role on every page
+   Page title 20 · section title 15 · body 14 · description 13 · group label 12
+   ------------------------------------------------------------------------- */
+.covey-page-title { font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -0.01em; color: var(--foreground); }
+.covey-page-subtitle { font-size: 13px; line-height: 20px; color: var(--text-tertiary); }
+.settings-content .settings-section-title,
+.settings-section-title { font-size: 15px; line-height: 22px; font-weight: 600; color: var(--foreground); }
+.settings-section-desc { margin-top: 4px; font-size: 13px; line-height: 20px; color: var(--muted-foreground); }
+.settings-group-label { margin-top: 28px; font-size: 12px; line-height: 16px; font-weight: 500; letter-spacing: 0.02em; color: var(--text-tertiary); }
+
+/* Composer ghost text (smart completion): a quiet fade, nothing that moves the text. */
+.composer-ghost-text,
+.composer-ghost-tab {
+	animation: composer-ghost-in 140ms ease-out both;
+}
+@keyframes composer-ghost-in {
+	from { opacity: 0; }
+	to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.composer-ghost-text,
+	.composer-ghost-tab { animation: none; }
+}

@@ -1,8 +1,9 @@
 import type { ToolCallBlock } from '@agentscope-ai/agentscope/message';
-import type { ReactNode } from 'react';
+import { useContext, type ReactNode } from 'react';
 
-import { ToolCallRow } from './_shared';
+import { getResultDiff, getResultText, ToolCallRow } from './_shared';
 import { BashRenderer } from './BashRenderer';
+import { ComputerRenderer } from './ComputerRenderer';
 import {
 	defaultGetDisplayName,
 	defaultRenderBody,
@@ -12,19 +13,37 @@ import {
 import { EditRenderer } from './EditRenderer';
 import { GlobRenderer } from './GlobRenderer';
 import { GrepRenderer } from './GrepRenderer';
+import { ToolReplyRunningContext } from './live';
 import { ReadRenderer } from './ReadRenderer';
+import { SkillRenderer } from './SkillRenderer';
 import { TaskCreateRenderer } from './TaskCreateRenderer';
+import {
+	describeAction,
+	FileChangeBody,
+	GenericBody,
+	KindIcon,
+	parseWebSources,
+	ShellBody,
+	StatusNote,
+	toolKind,
+	toolStatus,
+	WebSourcesBody,
+} from './ToolCallDisplay';
+import { resultMedia, ToolResultMedia } from './ToolResultMedia';
 import type { TFunction, ToolCallWithResult, ToolRenderer } from './types';
 import { WriteRenderer } from './WriteRenderer';
+import { useTranslation } from '@/i18n/useI18n';
 
 const renderers: Record<string, ToolRenderer> = {
 	Bash: BashRenderer,
+	Computer: ComputerRenderer,
 	Read: ReadRenderer,
 	Write: WriteRenderer,
 	Edit: EditRenderer,
 	Glob: GlobRenderer,
 	Grep: GrepRenderer,
 	TaskCreate: TaskCreateRenderer,
+	Skill: SkillRenderer,
 };
 
 function getRenderer(toolName: string): ToolRenderer {
@@ -42,14 +61,82 @@ export function renderConfirmBody(call: ToolCallBlock, t: TFunction): ReactNode 
 }
 
 /**
- * Render a single tool call as one collapsible row. The tool's renderer only
- * supplies the trigger-line `header` and the expandable `body`; the shared
- * `ToolCallRow` owns the collapsible shell, state icon and chevron. Falls back
- * to the `Default*` implementations for tools without a dedicated renderer.
+ * Render a single tool call as one collapsible row: a kind icon (a spinner
+ * while it runs), the action in words ("Ran pwd", "Searched the web: …",
+ * "Created a.txt +1 -0"), its status when it isn't a plain success, and a
+ * chevron. Commands, web searches, file changes and MCP / unknown tools get
+ * dedicated detail cards; the other tools keep their own `renderHeader` /
+ * `renderBody`, falling back to the `Default*` implementations.
  */
-export function renderToolCall(pair: ToolCallWithResult, t: TFunction): ReactNode {
+export function ToolCallItem({ pair }: { pair: ToolCallWithResult }) {
+	const { t } = useTranslation();
+	const replyRunning = useContext(ToolReplyRunningContext);
+	const kind = toolKind(pair);
+	const status = toolStatus(pair, !replyRunning);
 	const r = getRenderer(pair.call.name);
-	const header = r.renderHeader?.(pair, t) ?? defaultRenderHeader(pair, t);
-	const body = r.renderBody?.(pair, t) ?? defaultRenderBody(pair, t);
-	return <ToolCallRow key={pair.call.id} pair={pair} header={header} body={body} />;
+	const header = describeAction(pair, kind, status, t)
+		?? r.renderHeader?.(pair, t)
+		?? defaultRenderHeader(pair, t);
+	const media = resultMedia(pair.result);
+	let body: ReactNode;
+	if (kind === 'shell') body = pair.call.input ? <ShellBody pair={pair} status={status} t={t} /> : null;
+	else if (kind === 'webSearch') {
+		const sources = parseWebSources(getResultText(pair.result));
+		body = sources.length ? <WebSourcesBody sources={sources} /> : (pair.result ? defaultRenderBody(pair, t) : null);
+	} else if ((kind === 'write' || kind === 'edit') && status === 'success' && pair.result && getResultDiff(pair.result)) {
+		body = <FileChangeBody pair={pair} t={t} />;
+	} else if (kind === 'image') body = <ToolResultMedia blocks={media} />;
+	else if (kind === 'mcp' || (kind === 'other' && !r.renderBody)) body = pair.result || status !== 'running' ? <GenericBody pair={pair} status={status} t={t} /> : null;
+	else body = r.renderBody?.(pair, t) ?? defaultRenderBody(pair, t);
+	return (
+		<ToolCallRow
+			pair={pair}
+			icon={<KindIcon kind={kind} status={status} />}
+			header={header}
+			status={<StatusNote status={status} t={t} />}
+			body={body}
+			defaultOpen={kind === 'image'}
+			media={kind !== 'image' && media.length ? <ToolResultMedia blocks={media} /> : undefined}
+		/>
+	);
+}
+
+export function renderToolCall(pair: ToolCallWithResult): ReactNode {
+	return <ToolCallItem key={pair.call.id} pair={pair} />;
+}
+
+/** 连续查看的图片合成一行「已查看 N 张图像」，展开就是缩略图。 */
+export function ImageViewItem({ pairs }: { pairs: ToolCallWithResult[] }) {
+	const { t } = useTranslation();
+	const media = pairs.flatMap((pair) => resultMedia(pair.result));
+	return (
+		<ToolCallRow
+			pair={pairs[0]}
+			icon={<KindIcon kind="image" />}
+			header={<span className="min-w-0 truncate transition-colors group-hover:text-foreground">{t('tool.display.viewedImages', { count: media.length })}</span>}
+			body={<ToolResultMedia blocks={media} />}
+			defaultOpen
+		/>
+	);
+}
+
+/** 一轮工具调用里的子条目：连续的看图调用合并，其余逐条。 */
+export function renderToolItems(calls: ToolCallWithResult[]): ReactNode[] {
+	const items: ReactNode[] = [];
+	for (let index = 0; index < calls.length; index += 1) {
+		const pair = calls[index];
+		if (toolKind(pair) === 'image' && toolStatus(pair) === 'success') {
+			const run = [pair];
+			while (index + 1 < calls.length && toolKind(calls[index + 1]) === 'image' && toolStatus(calls[index + 1]) === 'success') {
+				index += 1;
+				run.push(calls[index]);
+			}
+			if (run.length > 1) {
+				items.push(<ImageViewItem key={`images-${run[0].call.id}`} pairs={run} />);
+				continue;
+			}
+		}
+		items.push(<ToolCallItem key={pair.call.id} pair={pair} />);
+	}
+	return items;
 }

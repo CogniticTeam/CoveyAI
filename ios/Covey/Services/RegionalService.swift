@@ -66,6 +66,7 @@ enum CoveyServiceEdition: String, Codable, CaseIterable, Sendable {
             return [.timedOut, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed,
                     .networkConnectionLost, .secureConnectionFailed].contains(network.code)
         }
+        if case let .fault(status, _) = error as? ChatError { return [502, 503, 504].contains(status) }
         if case let .http(status, code, _) = error as? ChatError {
             return [502, 503, 504, 521, 522, 523, 524].contains(status) || code == "gateway_challenge"
         }

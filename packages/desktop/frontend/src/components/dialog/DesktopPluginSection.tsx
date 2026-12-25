@@ -4,6 +4,7 @@ import { Tabs } from 'radix-ui';
 import { useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 
+import { PageHeader } from './settings/shared';
 import {
 	DESKTOP_PLUGINS_QUERY, DesktopPluginError, getDesktopPluginBridge, pluginResult,
 	type InstalledPlugin, type NpmRegistry, type PluginInput, type PluginReview, type PluginServer, type PluginSource,
@@ -69,7 +70,7 @@ function ReviewCard({ review, busy, onInstall, onCancel }: {
 					<p className="font-medium">{t('desktopPlugins.skills')}</p>
 					{manifest.skills.map(skill => (
 						<details key={skill.name} className="rounded-lg border px-3 py-2">
-							<summary className="cursor-pointer break-all font-mono text-xs">/{manifest.id}:{skill.name}</summary>
+							<summary className="cursor-pointer break-all font-code text-xs">/{manifest.id}:{skill.name}</summary>
 							<p className="mt-2 break-words text-xs text-muted-foreground">{skill.description}</p>
 							<pre className="mt-2 max-h-60 overflow-y-auto whitespace-pre-wrap break-words text-xs">{skill.markdown}</pre>
 						</details>
@@ -81,7 +82,7 @@ function ReviewCard({ review, busy, onInstall, onCancel }: {
 					<p className="font-medium">{t('desktopPlugins.commands')}</p>
 					{manifest.commands.map(command => (
 						<details key={command.name} className="rounded-lg border px-3 py-2">
-							<summary className="cursor-pointer break-all font-mono text-xs">/{manifest.id}:{command.name}</summary>
+							<summary className="cursor-pointer break-all font-code text-xs">/{manifest.id}:{command.name}</summary>
 							<p className="mt-2 break-words text-xs text-muted-foreground">{command.description}</p>
 							<pre className="mt-2 max-h-60 overflow-y-auto whitespace-pre-wrap break-words text-xs">{command.body}</pre>
 						</details>
@@ -177,8 +178,13 @@ function Results({ loading, error, empty, searching, retry, children }: {
 function SkillDetails({ skill, remove }: { skill: SkillView; remove: () => void }) {
 	const { t } = useTranslation();
 	const record = useQuery({ queryKey: ['skills', skill.id], queryFn: () => skillApi.get(skill.id) });
+	const handle = skill.name.split(/[/:]/).filter(Boolean).at(-1) ?? skill.name;
 	return (
 		<div className="grid gap-4">
+			<div className="grid gap-1.5 rounded-lg border bg-muted/30 p-3 text-sm" data-testid="skill-usage">
+				<p><span className="text-muted-foreground">{t('skill.invokeLabel')}</span>{' '}<code className="rounded bg-background px-1.5 py-0.5 font-code text-xs">/{handle}</code></p>
+				<p className="text-xs text-muted-foreground">{skill.enabled === false ? t('skill.autoUseOff') : t('skill.autoUseOn')}</p>
+			</div>
 			{record.isPending ? <p role="status" className="text-muted-foreground">{t('common.loading')}</p>
 				: record.error ? <Button type="button" variant="outline" onClick={() => void record.refetch()}>{t('error.retry')}</Button>
 				: record.data?.markdown ? <pre className="max-h-[50dvh] overflow-auto whitespace-pre-wrap break-words rounded-lg border bg-muted/40 p-3 text-xs">{record.data.markdown}</pre>
@@ -354,12 +360,12 @@ export function DesktopPluginSection({ onClose }: { onClose: () => void }) {
 						if (sourceInput.trim() && !busy) void perform(() => preview(pluginSource === 'github'
 							? { type: 'github', url: sourceInput.trim() } : { type: 'npm', spec: sourceInput.trim(), registry }));
 					}}>
-						<select aria-label={t('discovery.installSource')} className="h-9 rounded-lg border bg-background px-2" value={pluginSource} disabled={busy} onChange={event => { setPluginSource(event.target.value === 'npm' ? 'npm' : 'github'); setSourceInput(''); }}>
+						<select aria-label={t('discovery.installSource')} className="h-8 rounded-lg border bg-background px-2" value={pluginSource} disabled={busy} onChange={event => { setPluginSource(event.target.value === 'npm' ? 'npm' : 'github'); setSourceInput(''); }}>
 							<option value="github">GitHub</option><option value="npm">{t('discovery.npmPackage')}</option>
 						</select>
 						<Input type={pluginSource === 'github' ? 'url' : 'text'} aria-label={t(pluginSource === 'github' ? 'desktopPlugins.github' : 'discovery.npmPackage')} dir="ltr" placeholder={pluginSource === 'github' ? 'https://github.com/owner/repository' : '@owner/tora-plugin@1.0.0'} required maxLength={2048}
 							value={sourceInput} disabled={busy} onChange={event => setSourceInput(event.target.value)} />
-						{pluginSource === 'npm' && <select aria-label={t('discovery.packageRegistry')} className="h-9 rounded-lg border bg-background px-2" value={registry} disabled={busy} onChange={event => setRegistry(event.target.value === 'mirror' ? 'mirror' : 'npm')}>
+						{pluginSource === 'npm' && <select aria-label={t('discovery.packageRegistry')} className="h-8 rounded-lg border bg-background px-2" value={registry} disabled={busy} onChange={event => setRegistry(event.target.value === 'mirror' ? 'mirror' : 'npm')}>
 							<option value="npm">{t('discovery.npmOfficial')}</option><option value="mirror">{t('discovery.npmMirror')}</option>
 						</select>}
 						<Button type="submit" className="justify-self-end" disabled={busy || !sourceInput.trim()}>{t(busy ? 'common.loading' : 'desktopPlugins.preview')}</Button>
@@ -383,7 +389,7 @@ export function DesktopPluginSection({ onClose }: { onClose: () => void }) {
 						});
 					}}>
 						<Textarea dir="ltr" spellCheck={false} rows={11} maxLength={128 * 1024} aria-label={t('discovery.importMcp')}
-							value={mcpJson} onChange={event => setMcpJson(event.target.value)} className="font-mono text-xs"
+							value={mcpJson} onChange={event => setMcpJson(event.target.value)} className="font-code text-xs"
 							placeholder={JSON.stringify({ mcpServers: { example: { url: 'https://example.com/mcp' } } }, null, 2)} />
 						<Button type="submit" className="justify-self-end" disabled={busy || !mcpJson.trim()}>{t('common.add')}</Button>
 					</form>
@@ -517,13 +523,11 @@ export function DesktopPluginSection({ onClose }: { onClose: () => void }) {
 
 	return (
 		<section className="grid min-w-0 gap-5" data-testid="desktop-plugins">
-			<div className="flex flex-wrap items-start justify-between gap-3">
-				<h3 className="text-2xl font-semibold tracking-tight">{t('integrations.title')}</h3>
-				<div className="flex items-center gap-2">
-					<Button type="button" variant="outline" disabled={busy} onClick={() => show({ kind: 'catalog' })}><FolderOpen />{t('discovery.title')}</Button>
+			<PageHeader title={t('integrations.title')} className="mb-0">
+					<Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => show({ kind: 'catalog' })}><FolderOpen />{t('discovery.title')}</Button>
 					<DropdownMenu>
 						<DropdownMenuTrigger asChild>
-							<Button type="button" disabled={busy}><Plus />{t('common.add')}<ChevronDown data-icon="inline-end" /></Button>
+							<Button type="button" size="sm" disabled={busy}><Plus />{t('common.add')}<ChevronDown data-icon="inline-end" /></Button>
 						</DropdownMenuTrigger>
 						<DropdownMenuContent align="end" className="w-auto min-w-48">
 							<DropdownMenuItem onSelect={() => show({ kind: 'pluginSource' })}><Puzzle />{t('discovery.addPlugin')}</DropdownMenuItem>
@@ -533,8 +537,7 @@ export function DesktopPluginSection({ onClose }: { onClose: () => void }) {
 							<DropdownMenuItem onSelect={importSkill}><BookOpen />{t('integrations.addSkill')}</DropdownMenuItem>
 						</DropdownMenuContent>
 					</DropdownMenu>
-				</div>
-			</div>
+			</PageHeader>
 			<input ref={fileInput} type="file" accept=".json,application/json" className="hidden" onChange={event => {
 				const file = event.target.files?.[0];
 				event.target.value = '';
@@ -561,7 +564,7 @@ export function DesktopPluginSection({ onClose }: { onClose: () => void }) {
 				</Tabs.List>
 				<label className="relative block">
 					<Search aria-hidden="true" className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-					<Input ref={searchRef} type="search" className="h-9 ps-9" aria-label={t('integrations.search')} placeholder={t('integrations.search')}
+					<Input ref={searchRef} type="search" className="h-8 ps-9" aria-label={t('integrations.search')} placeholder={t('integrations.search')}
 						value={search} onChange={event => setSearch(event.target.value)} />
 				</label>
 				{!panel && error && <p role="alert" className="text-sm text-destructive">{error}</p>}
@@ -581,6 +584,7 @@ export function DesktopPluginSection({ onClose }: { onClose: () => void }) {
 					<Results loading={mcp.isPending} error={mcp.error} empty={t('settings.advanced.mcp.noServers')} searching={Boolean(needle)} retry={() => void mcp.refetch()}>{mcpRows}</Results>
 				</Tabs.Content>
 				<Tabs.Content value="skills" className="rounded-lg focus-visible:outline-2 focus-visible:outline-ring">
+					<p className="mb-3 text-xs text-muted-foreground" data-testid="skills-auto-hint">{t('integrations.skillsHint')}</p>
 					<Results loading={skills.loading} error={skills.error} empty={t('skill.mineEmptyTitle')} searching={Boolean(needle)} retry={() => void skills.refetch()}>{skillRows}</Results>
 				</Tabs.Content>
 			</Tabs.Root>

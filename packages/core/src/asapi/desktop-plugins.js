@@ -271,6 +271,14 @@ export function createDesktopPluginRegistry({ directory = TORA_DIR, fetcher = fe
       };
     },
 
+    /** 已启用插件里的技能：供系统提示词目录和 Skill 工具按需加载正文。 */
+    skillEntries() {
+      return active().flatMap(record => record.manifest.skills.map(skill => ({
+        id: skillId(record, skill), name: `${record.manifest.id}:${skill.name}`, display_name: skill.name,
+        description: skill.description, load: () => skill.markdown,
+      })));
+    },
+
     skillContext(ids) {
       const selected = [...new Set(ids.filter(id => typeof id === 'string' && id.startsWith(SKILL_PREFIX)))];
       if (!selected.length) return '';
@@ -287,7 +295,7 @@ export function createDesktopPluginRegistry({ directory = TORA_DIR, fetcher = fe
         const { id, name, mcpServers } = record.manifest;
         const current = () => all().get(id)?.activation === record.activation;
         const defs = Object.fromEntries(mcpServers.map(server => [mcpName(record, server), { command: server.command, args: server.args }]));
-        const tools = await buildMcpTools({ mcpServers: defs }, { scope: mcpScope(record), signal });
+        const tools = await buildMcpTools({ mcpServers: defs }, { scope: mcpScope(record), signal, isolation: { directory: join(directory, 'plugin-data', id) } });
         if (!current()) return [];
         return tools.map(tool => ({
           ...tool,

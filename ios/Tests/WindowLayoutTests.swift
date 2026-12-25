@@ -7,7 +7,7 @@ final class WindowLayoutTests: XCTestCase {
             let layout = AppWindowLayout(width: width)
             XCTAssertFalse(layout.usesDockedSidebar)
             XCTAssertEqual(layout.chatWidth(sidebarCollapsed: false), width)
-            XCTAssertEqual(layout.chatOffset(sidebarCollapsed: false, historyOpen: true), layout.drawerWidth)
+            XCTAssertEqual(layout.chatOffset(sidebarCollapsed: false, historyOpen: true), 0)
             XCTAssertTrue(layout.hasOverlayHistory(open: true))
         }
     }
@@ -83,17 +83,6 @@ final class WindowLayoutTests: XCTestCase {
         XCTAssertEqual(AppWindowLayout(width: 844, compactHeight: true).authenticationHeight(available: 300), 300)
     }
 
-    func testNarrowVerificationLeavesRoomForTheRealWidget() {
-        for width in [300.0, 320, 340, 348, 393, 560, 1024] {
-            let layout = AppWindowLayout(width: width)
-            XCTAssertGreaterThanOrEqual(layout.verificationInset, 0)
-            XCTAssertLessThanOrEqual(layout.verificationInset, 24)
-            XCTAssertGreaterThanOrEqual(width - layout.verificationInset * 2, 300)
-        }
-        XCTAssertEqual(AppWindowLayout(width: 320).verificationInset, 10)
-        XCTAssertEqual(AppWindowLayout(width: 393).verificationInset, 24)
-    }
-
     func testInitialZeroAndVerySmallWidthsNeverCreateNegativeFrames() {
         for width in [0.0, 20, 44, 200, 320] {
             let layout = AppWindowLayout(width: width)
@@ -105,7 +94,7 @@ final class WindowLayoutTests: XCTestCase {
     }
 
     func testWindowModeChangeClosesOnlyTransientHistory() {
-        for route in [AppSheet.settings, .models, .verification, .login] {
+        for route in [AppSheet.settings, .models, .login] {
             var presentation = AppPresentationState()
             _ = presentation.transition(from: nil, to: .history)
             XCTAssertEqual(presentation.clearTransientHistory(current: route), route)

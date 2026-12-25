@@ -362,7 +362,7 @@ await test('chatCompletion 上送 body 不含 lone surrogate（端到端）', as
   assert.ok(capturedBody.includes('\ufffd'), '应至少出现一个 U+FFFD');
 });
 
-await test('deepseek-flash 将用户图片和工具截图都以 image_url 发给模型', async () => {
+await test('deepseek-flash 将用户图片和工具截图都以 image_url 发给模型（工具截图放进随后的用户消息）', async () => {
   const { createClient, detectVision } = await import(CORE + 'model.js');
   assert.equal(detectVision({ model: 'deepseek-flash' }), true);
   assert.equal(detectVision({ model: 'deepseek/deepseek-flash' }), true);
@@ -383,13 +383,18 @@ await test('deepseek-flash 将用户图片和工具截图都以 image_url 发给
       { role: 'tool', tool_call_id: 'tool-1', content: [{ type: 'text', text: '截图' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,cG5n' } }] },
     ] });
     assert.equal(sent.messages[0].content[1].image_url.url, 'data:image/png;base64,cG5n');
-    assert.equal(sent.messages[1].content[1].image_url.url, 'data:image/png;base64,cG5n', '工具截图不能在发送前被剥离');
+    assert.equal(sent.messages[1].role, 'tool');
+    assert.equal(typeof sent.messages[1].content, 'string', '官方网关和 OpenAI 只接受文本 tool 消息');
+    assert.match(sent.messages[1].content, /截图/);
+    assert.equal(sent.messages[2].role, 'user', '工具截图挪进紧跟的用户消息');
+    assert.equal(sent.messages[2].content.at(-1).image_url.url, 'data:image/png;base64,cG5n', '工具截图不能在发送前被剥离');
+    assert.match(sent.messages[2].content[0].text, /tool-1/);
 
     const textOnly = createClient({ baseURL: 'https://api.deepseek.com/v1', apiKey: 'test', model: 'deepseek-flash', vision: false, thinking: false });
     await chatCompletion(textOnly, { messages: [
       { role: 'tool', tool_call_id: 'tool-1', content: [{ type: 'text', text: '截图' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,cG5n' } }] },
     ] });
-    assert.equal(sent.messages[0].content.length, 1, '显式关闭视觉时仍须剥离工具截图');
+    assert.ok(!JSON.stringify(sent.messages).includes('image_url'), '显式关闭视觉时仍须剥离工具截图');
   } finally { globalThis.fetch = origFetch; }
 });
 
@@ -2053,9 +2058,11 @@ await test('Browser 截图经 Agent 工具结果送达 deepseek-flash 模型请�
     const events = [];
     for await (const event of runAgent({ cfg, cwd: tmp, messages: [{ role: 'user', content: '查看当前网页截图' }], permissionMode: 'bypass' })) events.push(event);
     assert.equal(requests.length, 2, '截图后应带工具结果再次请求模型');
-    const tool = requests[1].messages.find((message) => message.role === 'tool' && message.tool_call_id === 'shot-1');
-    assert.ok(tool, '第二轮必须包含浏览器工具结果');
-    assert.equal(tool.content.find((part) => part.type === 'image_url')?.image_url.url, 'data:image/png;base64,cG5n');
+    const index = requests[1].messages.findIndex((message) => message.role === 'tool' && message.tool_call_id === 'shot-1');
+    assert.ok(index >= 0, '第二轮必须包含浏览器工具结果');
+    const carrier = requests[1].messages[index + 1];
+    assert.equal(carrier?.role, 'user', '截图在紧跟工具结果的用户消息里');
+    assert.equal(carrier.content.find((part) => part.type === 'image_url')?.image_url.url, 'data:image/png;base64,cG5n');
     assert.ok(events.some((event) => event.type === 'done' && event.reason === 'completed'));
   } finally {
     globalThis.fetch = originalFetch;

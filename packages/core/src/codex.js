@@ -1,6 +1,7 @@
 // Codex uses Responses, not Chat Completions. Keep the Agent's existing result contract.
-import { contextLengthError, modelFetch, modelConnectionError, readModelResponse } from './model-transport.js';
-import { sanitizeLoneSurrogates, normalizeUsage } from './model.js';
+import { contextLengthError, emptyResponseError, invalidToolCallError, markRefusal, outputLimitError, modelFetch, modelConnectionError, readModelResponse } from './model-transport.js';
+import { sanitizeLoneSurrogates, normalizeUsage } from './model-utils.js';
+import { hoistToolImages } from './tool-images.js';
 import { CODEX_BASE_URL, CODEX_PROVIDER, getCodexAuth, codexHeaders, codexHttpError, assertCodexConnection } from './codex-auth.js';
 
 const clean = value => sanitizeLoneSurrogates(String(value ?? ''));
@@ -17,13 +18,14 @@ const publicMessage = message => {
 
 export function codexRequestBody(client, messages, tools) {
   const input = [], instructions = [];
-  for (const message of messages) {
+  // function_call_output 只能是文本：截图挪进随后的用户消息（见 tool-images.js）。
+  for (const message of hoistToolImages(messages)) {
     if (message.role === 'system' || message.role === 'developer') {
       instructions.push(Array.isArray(message.content) ? message.content.map(part => clean(part.text)).join('\n') : clean(message.content));
       continue;
     }
     if (message.role === 'tool') {
-      input.push({ type: 'function_call_output', call_id: message.tool_call_id, output: clean(message.content) });
+      input.push({ type: 'function_call_output', call_id: message.tool_call_id, output: Array.isArray(message.content) ? message.content.filter(part => part?.type === 'text').map(part => clean(part.text)).join('\n') : clean(message.content) });
       continue;
     }
     if (message.role !== 'user' && message.role !== 'assistant') continue;
@@ -87,7 +89,9 @@ export async function codexCompletion(client, { messages, tools, signal, onDelta
       const lengthError = contextLengthError(response.status, detail.slice(0, 1000));
       if (lengthError) throw lengthError;
     } else await response.body?.cancel();
-    throw codexHttpError(response.status);
+    // 429 here is the ChatGPT plan's usage window, which lasts hours: only overload is retried.
+    const refusal = codexHttpError(response.status);
+    throw response.status === 429 ? refusal : markRefusal(refusal, response);
   }
   if (!response.body) throw streamError('Codex 未返回有效的流式响应');
   let completed = false, usage = null;
@@ -137,6 +141,7 @@ export async function codexCompletion(client, { messages, tools, signal, onDelta
       if (raw) usage = normalizeUsage({ prompt_tokens: raw.input_tokens, completion_tokens: raw.output_tokens, total_tokens: raw.total_tokens ?? (raw.input_tokens || 0) + (raw.output_tokens || 0), prompt_tokens_details: raw.input_tokens_details, completion_tokens_details: raw.output_tokens_details });
       completed = true;
     } else if (['response.failed', 'response.incomplete', 'error'].includes(event.type)) {
+      if (event.response?.incomplete_details?.reason === 'max_output_tokens') throw outputLimitError('Codex 回复达到输出上限，未完整生成');
       throw streamError('Codex 回复失败或未完成，请重试或检查订阅额度');
     }
   };
@@ -158,15 +163,15 @@ export async function codexCompletion(client, { messages, tools, signal, onDelta
       try {
         const args = JSON.parse(call.function.arguments);
         if (!call.id || !call.function.name || !args || typeof args !== 'object' || Array.isArray(args)) throw Error();
-      } catch { throw streamError('Codex 工具调用参数不完整，已停止执行'); }
+      } catch { throw invalidToolCallError('Codex 工具调用参数不完整，已停止执行'); }
       return call;
     });
     message.content = clean(message.content);
-    if (!message.content && !message.tool_calls?.length) throw streamError('Codex 返回空响应');
+    if (!message.content && !message.tool_calls?.length) throw emptyResponseError('Codex 返回空响应');
     return { message, usage };
   } catch (error) {
     if (signal?.aborted) throw aborted();
-    if (error.code === 'CODEX_STREAM_ERROR' || error.code === 'CODEX_REAUTH_REQUIRED') throw error;
+    if (['OUTPUT_TRUNCATED', 'INVALID_TOOL_CALL', 'EMPTY_RESPONSE'].includes(error.code) || error.code === 'CODEX_STREAM_ERROR' || error.code === 'CODEX_REAUTH_REQUIRED') throw error;
     throw streamError('Codex 流式响应中断，回复未完成');
   }
 }

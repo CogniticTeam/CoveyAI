@@ -74,7 +74,6 @@ svg.lucide {
 
 :root {
 	--tora-click-duration: 120ms;
-	--tora-press-scale: 0.985;
 	--text: #2b2f36;
 	--text-h: #1f2329;
 	--bg: #ffffff;
@@ -123,7 +122,7 @@ svg.lucide {
 	--accent-foreground: #1f2329;
 	--destructive: #d92d20;
 	--input: #d0d3d9;
-	--ring: #2563eb;
+	--ring: #b4b9c1; /* 焦点提示用中性灰，不用蓝色 */
 	--chart-1: oklch(0.87 0 0);
 	--chart-2: oklch(0.556 0 0);
 	--chart-3: oklch(0.439 0 0);
@@ -131,7 +130,7 @@ svg.lucide {
 	--chart-5: oklch(0.269 0 0);
 
 	/* 圆角：统一使用紧凑的圆边矩形，避免按钮、卡片和浮层呈胶囊形。 */
-	--radius: 0.5rem;
+	--radius: 0.75rem;
 	--sidebar: #f5f6f7;
 	--sidebar-foreground: #2b2f36;
 	--sidebar-primary: #2563eb;
@@ -139,7 +138,7 @@ svg.lucide {
 	--sidebar-accent: #e8eaee;
 	--sidebar-accent-foreground: #1f2329;
 	--sidebar-border: transparent;
-	--sidebar-ring: #2563eb;
+	--sidebar-ring: #b4b9c1;
 
 	/* 实色柔和档：替代原先的 bg-primary/10、bg-destructive/10 等半透明 tint，
 	   可读性优先——任何表面不得依赖 alpha 混合表达层次。 */
@@ -163,17 +162,17 @@ svg.lucide {
 	--font-heading: var(--font-sans);
 	/* 与官网一致的衬线标题字体：只用于欢迎语、品牌字标等少量展示文字。 */
 	--font-serif: 'Iowan Old Style', 'Palatino Linotype', Georgia, 'Songti SC', 'STSong', 'Noto Serif SC', 'Source Han Serif SC', serif;
-	/* 全局统一系统字体：不打包任何 webfont。
-	   -apple-system 在 macOS 上会按字符集自动回退（拉丁 → SF，中文 → 苹方），
-	   所以中英混排不需要额外声明 CJK 字体。标记区（.cn-markdown）不做覆盖，
-	   它自带代码块/公式等排版需求。 */
+	/* 系统字体。-apple-system 在 macOS 上按字符集自动回退（拉丁 → SF，中文 → 苹方）。 */
 	--tora-system-font:
 		-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
 		'Microsoft YaHei', 'Noto Sans SC', 'Helvetica Neue', Helvetica, Arial, sans-serif;
-	--font-sans: var(--tora-ui-font, var(--tora-system-font));
-	/* 等宽字体全面弃用：font-mono 类（模型名/时间戳/路径/diff 等）统一
-	   渲染为系统字体。保留类名语义，恢复等宽只需还原此处字体栈。 */
+	/* Desktop 的专用字体只在 styles/fonts.css 里定义，由 main.tsx 引入；
+	   共用这份样式的网页版没有引入它，一律使用系统字体。 */
+	--font-sans: var(--covey-font-ui, var(--tora-system-font));
+	/* font-mono 只用于模型名、时间等元信息，沿用界面字体；
+	   代码、命令、路径和配置用 font-code（Desktop 上等宽）。 */
 	--font-mono: var(--font-sans);
+	--font-code: var(--covey-font-code, var(--font-sans));
 	/* 品牌色 → Tailwind 工具类（bg-brand / text-brand / border-brand 等） */
 	--color-brand: var(--brand);
 	--color-brand-2: var(--brand-2);
@@ -232,18 +231,17 @@ svg.lucide {
 	--radius-2xl: calc(var(--radius) * 1.2);
 	--radius-3xl: calc(var(--radius) * 1.2);
 	--radius-4xl: calc(var(--radius) * 1.2);
-	--radius-rect: 14px;
-	--radius-rect-sm: 10px;
+	--radius-rect: 16px;
+	--radius-rect-sm: 12px;
 	--shadow-panel: var(--panel-shadow);
 	--shadow-tab: var(--tab-shadow); /* → shadow-tab (active tab) */
 }
 
 /* react-diff-view 自带 :root { --diff-font-family: Consolas, Courier, monospace }
-   （见 DiffPreview 引入的 react-diff-view/style/index.css）。macOS 默认没有
-   Consolas，会一路回退到 Courier。这里统一覆盖为系统等宽字体栈；用 :root:root
-   提高优先级，不依赖 CSS 打包顺序。 */
+   （见 DiffPreview 引入的 react-diff-view/style/index.css）。这里统一覆盖为代码字体；
+   用 :root:root 提高优先级，不依赖 CSS 打包顺序。 */
 :root:root {
-	--diff-font-family: var(--font-mono);
+	--diff-font-family: var(--covey-font-code, var(--font-sans));
 }
 
 .dark {
@@ -267,7 +265,7 @@ svg.lucide {
 	--destructive: #f97066;
 	--border: #2e3034;
 	--input: #3a3c41;
-	--ring: #3b82f6;
+	--ring: #5c6068;
 	--chart-1: oklch(0.87 0 0);
 	--chart-2: oklch(0.556 0 0);
 	--chart-3: oklch(0.439 0 0);
@@ -280,7 +278,7 @@ svg.lucide {
 	--sidebar-accent: #25262a;
 	--sidebar-accent-foreground: #ebecee;
 	--sidebar-border: transparent;
-	--sidebar-ring: #3b82f6;
+	--sidebar-ring: #5c6068;
 
 	--primary-soft: #1c2a45;
 	--destructive-soft: #3a1d1b;
@@ -298,24 +296,9 @@ svg.lucide {
 	--nav-active-shadow: none;
 }
 
-/* 工作区、设置和登录默认使用主题纯色；仅用户主动导入图片时启用背景叠层。 */
-:root {
-	--app-wallpaper-image: none;
-	--app-wallpaper-scrim: rgba(255, 255, 255, 0.6);
-}
-html[data-app-background='custom'] {
-	--app-wallpaper-image: var(--app-custom-wallpaper, none);
-}
-html.dark[data-app-background='custom'] { --app-wallpaper-scrim: rgba(25, 25, 26, 0.6); }
+/* 工作区、设置和登录使用主题纯色（自定义壁纸已随主题页移除）。 */
 .app-wallpaper {
 	background-color: var(--sidebar);
-	background-image: var(--app-wallpaper-image);
-	background-position: center;
-	background-repeat: no-repeat;
-	background-size: cover;
-}
-html[data-app-background='custom'] .app-wallpaper {
-	background-image: linear-gradient(var(--app-wallpaper-scrim), var(--app-wallpaper-scrim)), var(--app-wallpaper-image);
 }
 
 @layer base {
@@ -451,7 +434,7 @@ html[data-app-background='custom'] .app-wallpaper {
 	min-height: 2rem;
 	padding: 0 0.7rem;
 	gap: 8px;
-	border-radius: 10px;
+	border-radius: 14px;
 	font-size: 13px;
 	line-height: 18px;
 }
@@ -517,36 +500,6 @@ html[data-app-background='custom'] .app-wallpaper {
 		0 28px 64px -24px rgba(0, 0, 0, 0.72);
 }
 
-/* ---- 卡片悬浮 / 按钮按压（公共微交互）---- */
-.lift {
-	transition:
-		transform var(--animate-fast) var(--ease-out-quart),
-		box-shadow var(--animate-fast) var(--ease-out-quart),
-		border-color var(--animate-fast) var(--ease-out-quart);
-}
-.lift:hover {
-	transform: translateY(-1px);
-	box-shadow:
-		0 1px 2px rgba(0, 0, 0, 0.03),
-		0 12px 28px -18px rgba(0, 0, 0, 0.18);
-}
-.lift:active {
-	transform: translateY(0) scale(0.995);
-	transition-duration: var(--animate-instant);
-}
-.dark .lift:hover {
-	box-shadow:
-		0 2px 4px rgba(0, 0, 0, 0.5),
-		0 18px 40px -16px rgba(0, 0, 0, 0.7);
-}
-
-.press {
-	transition: transform var(--tora-click-duration) var(--ease-out-quart);
-}
-.press:active {
-	transform: scale(var(--tora-press-scale));
-}
-
 /* ---- 系统 reduce-motion 兜底 ---- */
 @media (prefers-reduced-motion: reduce) {
 	*,
@@ -560,29 +513,67 @@ html[data-app-background='custom'] .app-wallpaper {
 }
 
 
+/* ---- 骨架屏流光 ----
+   加载占位上扫过的一道光，数值与 iOS 的 Skeleton.swift 保持一致：
+   周期 2.4 秒（2 秒匀速扫过，0.4 秒停顿），自左向右，倾斜 18°，只比底色稍亮。
+   光带以整个窗口为轨道：每个占位按自己在窗口里的位置（--skeleton-x）取同一道光
+   的一段，所以同屏的占位是被同一道光依次扫过，而不是各扫各的。
+   只动 transform，由合成线程完成；窗口不可见时暂停，减弱动态效果时不出现。 */
+:root {
+	--skeleton-light: rgb(255 255 255 / 0.72);
+}
+.dark {
+	--skeleton-light: rgb(255 255 255 / 0.055);
+}
+.skeleton {
+	position: relative;
+	overflow: hidden;
+}
+.skeleton-beam {
+	--skeleton-beam-width: clamp(160px, 30vw, 420px);
+	position: absolute;
+	inset-block: -40%;
+	left: 0;
+	width: var(--skeleton-beam-width);
+	pointer-events: none;
+	background: linear-gradient(90deg, transparent, var(--skeleton-light) 50%, transparent);
+	transform: translate3d(calc(-1 * var(--skeleton-x, 0px) - var(--skeleton-beam-width)), 0, 0) skewX(-18deg);
+	animation: skeleton-sweep 2400ms linear infinite;
+	will-change: transform;
+}
+@keyframes skeleton-sweep {
+	0% {
+		transform: translate3d(calc(-1 * var(--skeleton-x, 0px) - var(--skeleton-beam-width)), 0, 0) skewX(-18deg);
+	}
+	83.333%,
+	100% {
+		transform: translate3d(calc(100vw + 100vh * 0.325 - var(--skeleton-x, 0px)), 0, 0) skewX(-18deg);
+	}
+}
+:root[data-page-hidden] .skeleton-beam {
+	animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+	.skeleton-beam {
+		display: none;
+	}
+}
+
 /* ---- 全局交互动画 ---- */
-/* 点击反馈：Covey 自有按钮/链接/菜单项共享主题页配置，不向内置网页注入。 */
+/* 点击反馈只变色或变淡，不缩放、不位移：按下时控件的大小和位置始终不变。
+   放在 base 层，组件自己的按下色与透明度工具类可以覆盖它。 */
 button {
-	transition-property: transform, background-color, border-color, color, box-shadow, opacity;
+	transition-property: background-color, border-color, color, box-shadow, opacity;
 	transition-duration: var(--tora-click-duration);
 	transition-timing-function: var(--ease-out-quart);
-}
-html[data-motion-click='on'] button:not(:disabled):not([aria-disabled='true']):active {
-	transform: scale(var(--tora-press-scale));
-}
-html[data-motion-click='on'] [data-sidebar='menu-button']:active {
-	transform: none;
 }
 :where(a[href], [role='button'], [role='menuitem'], [role='tab'], [role='option'], [role='switch'], summary) {
 	transition: opacity var(--tora-click-duration) ease-out;
 }
-html[data-motion-click='on'] :where(a[href], [role='button'], [role='menuitem'], [role='tab'], [role='option'], [role='switch'], summary):not([aria-disabled='true']):active {
-	opacity: 0.88;
-}
-html[data-motion-click='off'] :is(button, a[href], [role='button'], [role='menuitem'], [role='tab'], [role='option'], [role='switch'], summary):active {
-	transform: none !important;
-	filter: none !important;
-	opacity: 1 !important;
+@layer base {
+	:where(button, a[href], [role='button'], [role='menuitem'], [role='tab'], [role='option'], [role='switch'], summary):active:not(:disabled, [aria-disabled='true']) {
+		opacity: 0.8;
+	}
 }
 html[data-motion='off'] *,
 html[data-motion='off'] *::before,
@@ -704,21 +695,18 @@ body {
 	color: transparent;
 }
 
-/* 品牌按钮：紫色填充 + 柔和外发光，hover 轻微上浮 */
+/* 品牌按钮：紫色填充 + 柔和外发光，hover 略微提亮 */
 .btn-brand {
 	background: var(--primary);
 	color: var(--primary-foreground);
 	box-shadow: 0 5px 14px -8px rgba(0, 0, 0, 0.42);
-	transition: transform var(--animate-fast) var(--ease-out-quart),
+	transition: background-color var(--animate-fast) var(--ease-out-quart),
 		box-shadow var(--animate-fast) var(--ease-out-quart),
 		filter var(--animate-fast) var(--ease-out-quart);
 }
 .btn-brand:hover {
 	filter: brightness(1.04);
 	box-shadow: 0 6px 16px -10px rgba(0, 0, 0, 0.36);
-}
-.btn-brand:active {
-	transform: scale(var(--tora-press-scale));
 }
 
 /* 输入框发送键采用固定的墨黑主操作色。深色主题的 --primary 为浅色，
@@ -905,22 +893,19 @@ body {
 }
 
 /* 主内容区是一块浮在暖色画布上的纸面：与侧栏同底色的画布 + 圆角描边面板，
-   与官网卡片语言一致。自定义壁纸时面板保持半透明，让壁纸仍然可见。 */
+   与官网卡片语言一致。 */
 .app-stage {
 	background: var(--background);
 	border: 1px solid var(--border);
-	border-radius: 14px;
+	border-radius: 18px;
 	box-shadow: var(--panel-shadow);
-}
-html[data-app-background='custom'] .app-stage {
-	background: color-mix(in oklab, var(--background) 84%, transparent);
 }
 /* 只有左侧导航和对话列表使用滑动亮底，避免页面里的菜单按钮被画成同一块选中框。 */
 .nav-highlight-host > [data-sidebar="menu-button"] {
 	position: relative;
 	z-index: 1;
 	height: 2.125rem;
-	border-radius: 10px;
+	border-radius: 14px;
 	padding-inline: 0.7rem;
 	background: transparent;
 	transition-property: background-color, color;
@@ -933,6 +918,31 @@ html[data-app-background='custom'] .app-stage {
 .nav-highlight-host > [data-sidebar="menu-button"][data-active="true"],
 .nav-highlight-host > [data-sidebar="menu-button"][data-active="true"]:hover {
 	background: transparent;
+}
+/* 导航「更多」分组：grid 行高 0fr↔1fr 平滑展开/收起，内容不跳动；收起时整组 inert，不可聚焦。 */
+.nav-more-group {
+	display: grid;
+	grid-template-rows: 0fr;
+	margin-top: -0.25rem; /* 抵消外层 gap，收起时不留空隙 */
+	opacity: 0;
+	transition: grid-template-rows 260ms var(--ease-out-quart), opacity 200ms var(--ease-out-quart);
+}
+.nav-more-group[data-open="true"] {
+	grid-template-rows: 1fr;
+	opacity: 1;
+}
+.nav-more-inner {
+	min-height: 0;
+	overflow: hidden;
+}
+.nav-more-chevron {
+	transition: transform 260ms var(--ease-out-quart);
+}
+.nav-more-chevron[data-open="true"] {
+	transform: rotate(180deg);
+}
+@media (prefers-reduced-motion: reduce) {
+	.nav-more-group, .nav-more-chevron { transition: none; }
 }
 .nav-highlight-host [data-sidebar="menu-action"],
 .nav-highlight-host [data-sidebar="menu-badge"] {
@@ -995,12 +1005,36 @@ html[data-app-background='custom'] .app-stage {
 @media (prefers-reduced-motion: reduce) { .chat-dock > [data-panel] { transition: none !important; } }
 
 @keyframes tora-copy-confirm {
-	from { opacity: .45; scale: .82; }
-	to { opacity: 1; scale: 1; }
+	from { opacity: .45; }
+	to { opacity: 1; }
 }
 
 
 /* Chromium's webview is an independent hit-testing surface. */
 .chat-dock:has(> [data-separator="active"]) webview {
 	pointer-events: none;
+}
+
+/* Find in conversation (CSS Custom Highlight API, see lib/findInPage.ts). */
+::highlight(covey-find) {
+	background-color: rgb(250 204 21 / 0.38);
+	color: inherit;
+}
+::highlight(covey-find-current) {
+	background-color: rgb(249 115 22 / 0.85);
+	color: #111;
+}
+.dark ::highlight(covey-find) {
+	background-color: rgb(250 204 21 / 0.3);
+}
+.dark ::highlight(covey-find-current) {
+	background-color: rgb(251 146 60 / 0.9);
+	color: #111;
+}
+
+/* Streamdown 给代码块设了 content-visibility:auto + 200px 占位高度。流式时新代码块
+   第一次出现在视口下沿，会先按 200px 占位、进入视口后再缩回真实高度，正文就会跳一下。
+   流式期间直接渲染；结束后恢复 auto（会记住已渲染的真实高度，不再跳）。 */
+.cn-markdown-live [data-streamdown='code-block'] {
+	content-visibility: visible !important;
 }

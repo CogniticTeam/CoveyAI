@@ -3,6 +3,7 @@
 // 零依赖：只用 Node 内置 fetch（>=18）。HTML 用正则粗提取 —— 目标不是
 // 完美还原 DOM，而是把「人能读的正文」低 token 地喂给模型。
 import { redact } from '../security.js';
+import { toolFailure } from './registry.js';
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 
@@ -40,7 +41,7 @@ function isBlockedIpv4(address) {
     (a === 169 && b === 254) ||
     (a === 172 && b >= 16 && b <= 31) ||
     (a === 192 && (b === 0 || b === 168)) ||
-    (a === 198 && (b === 18 || b === 19 || b === 51)) ||
+    (a === 198 && (b === 18 || b === 19 || (b === 51 && octets[2] === 100))) ||
     (a === 203 && b === 0 && octets[2] === 113) ||
     a >= 224;
 }
@@ -49,6 +50,8 @@ function isBlockedIpv6(address) {
   const ip = address.toLowerCase().replace(/^\[|\]$/g, '');
   // unspecified / loopback / IPv4-mapped、ULA、链路本地、组播均不应由 WebFetch 触达。
   return ip === '::' || ip === '::1' || ip.startsWith('::ffff:') ||
+    // NAT64 and 6to4 carry an IPv4 address inside, which may be a private one.
+    ip.startsWith('64:ff9b:') || ip.startsWith('2002:') ||
     /^(fc|fd)/.test(ip) || /^fe[89ab]/.test(ip) || ip.startsWith('ff');
 }
 
@@ -153,6 +156,21 @@ export function describeFetchError(e, timeout) {
   return `${reason}${code ? ` [${code}]` : ''}。${proxyHint}`;
 }
 
+/** Reads at most `maximum` bytes; a page that never ends must not fill the memory. */
+async function readBounded(res, maximum = 8 * 1024 * 1024) {
+  const reader = res.body?.getReader?.();
+  if (!reader) return (await res.text()).slice(0, maximum);
+  const decoder = new TextDecoder();
+  let text = '', size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    size += value.byteLength;
+    text += decoder.decode(value, { stream: true });
+    if (size > maximum) { await reader.cancel().catch(() => {}); return text; }
+  }
+}
+
 function truncate(s, limit) {
   if (s.length <= limit) return s;
   const head = Math.floor(limit * 0.75);
@@ -250,7 +268,7 @@ export const webFetchTool = {
   },
   required: ['url']
   },
-  async execute({ url, max_chars, raw = false }, ctx) {
+  async execute({ url, max_chars, raw = false }, ctx, options) {
     const limit = Number.isFinite(max_chars) ? Math.max(500, Math.min(max_chars, 200000))
       : (ctx?.toolOutputLimit ?? 6000);
     const timeout = ctx?.webTimeout ?? DEFAULT_TIMEOUT;
@@ -262,10 +280,10 @@ export const webFetchTool = {
         signal: AbortSignal.timeout(timeout)
       }));
     } catch (e) {
-      return `抓取失败: ${describeFetchError(e, timeout)}`;
+      return toolFailure(options, 'network', `抓取失败: ${describeFetchError(e, timeout)}`);
     }
     let body = '';
-    try { body = await res.text(); } catch (e) { return `读取响应失败: ${e?.message || e}`; }
+    try { body = await readBounded(res); } catch (e) { return toolFailure(options, 'network', `读取响应失败: ${e?.message || e}`); }
     const ctype = res.headers.get('content-type') || '';
     let text = body;
     if (!raw && /html/i.test(ctype)) {
@@ -275,7 +293,8 @@ export const webFetchTool = {
       try { text = JSON.stringify(JSON.parse(body), null, 2); } catch { /* 保留原文 */ }
     }
     const header = `GET ${u.toString()}\nstatus: ${res.status} ${res.statusText}\ncontent-type: ${ctype || 'unknown'}\n`;
-    return redact(header + '\n' + truncate(text, limit));
+    const page = redact(header + '\n' + truncate(text, limit));
+    return res.ok ? page : toolFailure(options, 'http-error', page);
   }
 };
 
@@ -341,9 +360,9 @@ export const webSearchTool = {
     },
     required: ['query']
   },
-  async execute({ query, limit = 8 }, ctx) {
+  async execute({ query, limit = 8 }, ctx, options) {
     const q = String(query ?? '').trim();
-    if (!q) return '搜索失败: query 不能为空。';
+    if (!q) return toolFailure(options, 'invalid-arguments', '搜索失败: query 不能为空。');
     const n = Math.max(1, Math.min(Number(limit) || 8, 20));
     const timeout = ctx?.webTimeout ?? DEFAULT_TIMEOUT;
     const endpoints = [
@@ -368,7 +387,7 @@ export const webSearchTool = {
         lastErr = describeFetchError(e, timeout);
       }
     }
-    return `搜索失败: ${lastErr || '未知错误'}。可以改用 WebFetch 直接抓取已知文档 URL。`;
+    return toolFailure(options, 'network', `搜索失败: ${lastErr || '未知错误'}。可以改用 WebFetch 直接抓取已知文档 URL。`);
   }
 };
 

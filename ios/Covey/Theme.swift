@@ -184,20 +184,27 @@ enum CoveyColor {
     static let chatCanvas = paired(0xFCFCFC, 0x101010)
     static let controlInk = paired(0x000000, 0xFFFFFF)
     static let controlFace = paired(0xFFFFFF, 0x111111)
-    static let inputHint = paired(0x8D8D8D, 0xA1A1A1)
+    static let inputHint = paired(0x8B8B8B, 0xA1A1A1)
+    /// Primary actions outside the composer are ink, like Covey's mark: new chat and the thinking slider.
+    static let action = accent
+    /// The composer's send button and caret.
+    static let engaged = Color(.displayP3, red: 0.283, green: 0.627, blue: 0.953)
+    static let selection = paired(0xE9E9E9, 0x2B2B2B)
+    static let surface = paired(0xFFFFFF, 0x1B1B1B)
+    static let surfaceBorder = paired(0xE5E5E5, 0x323232)
     static let authSecondary = paired(0x5D5D5D, 0xB6B6B6)
     static let guestBubble = paired(0xEEF2FF, 0x242C4B)
     static let guestText = paired(0x2E4ACE, 0xC2CDFF)
     static let sheet = paired(0xF5F5F5, 0x1F1F1F)
-    static let ink = paired(0x1C1C1C, 0xF5F5F5)
+    static let ink = paired(0x0D0D0D, 0xF5F5F5)
     static let card = paired(0xF0F0F0, 0x2B2B2B)
     static let mist = paired(0xE5E5E5, 0x383838)
     static let voiceRecording = paired(0xD2D2D2, 0x202020)
     static let line = paired(0xDADADA, 0x444444)
     static let chrome = paired(0xEEEEEE, 0x303030)
-    static let stone = paired(0x666666, 0xA5A5A5)
+    static let stone = paired(0x5D5D5D, 0xA5A5A5)
     static let faint = stone
-    static let userBubble = paired(0xEEEEEE, 0x2D2D2D)
+    static let userBubble = paired(0xEDEDED, 0x2B2B2B)
     static let composer = paired(0xF2F2F2, 0x2B2B2B)
     static let settingsBackground = paired(0xF7F7F7, 0x111111)
     static let settingsCard = paired(0xFFFFFF, 0x222222)
@@ -207,7 +214,7 @@ enum CoveyColor {
     static let settingsPlanInk = paired(0x333E66, 0xD3DBFF)
     static let signInProviderSurface = paired(0xF5F5F6, 0x242425)
     static let danger = paired(0x333333, 0xE8E8E8)
-    static let accent = paired(0x1C1C1C, 0xF5F5F5)
+    static let accent = paired(0x0D0D0D, 0xF5F5F5)
     static let accentForeground = paired(0xFFFFFF, 0x141414)
     static let accentText = ink
     static let brand = ink
@@ -369,6 +376,8 @@ private struct AppWindowLayoutKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
+    /// iPhone Duo's side strip, when the page has one.
+    @Entry var sideRail: AppSideRail?
     var appWindowLayout: AppWindowLayout {
         get { self[AppWindowLayoutKey.self] }
         set { self[AppWindowLayoutKey.self] = newValue }
@@ -397,10 +406,24 @@ enum CoveyLayout {
     static let pageInset: CGFloat = 22
     static let contentWidth: CGFloat = 680
     static let headerControlSize: CGFloat = 44
-    static let headerTopInset: CGFloat = 10
+    static let headerInset: CGFloat = 20
+
+    static func controlSize(_ rail: AppSideRail?) -> CGFloat { rail == nil ? headerControlSize : AppSideRail.controlSize }
     static let composerWidth: CGFloat = 692
+    /// Cards and message bubbles share one corner.
+    static let corner: CGFloat = 16
+    static let composerInset: CGFloat = 24
+    static let expandedComposerInset: CGFloat = 12
     static let composerBottomInset: CGFloat = 4
     static let messageSpacing: CGFloat = 30
+
+    /// Controls sit right under a tall status bar; short ones (iPad, Home button phones) need air.
+    static func headerTopInset(systemInset: CGFloat) -> CGFloat { systemInset >= 44 ? 0 : 8 }
+
+    /// Distance from the bottom of the screen to the middle of the tab bar.
+    static func tabBarCenter(bottomInset: CGFloat) -> CGFloat { max(36, bottomInset + 12) }
+    /// Distance from the bottom of the screen to the composer while the tab bar shows.
+    static func aboveTabBar(bottomInset: CGFloat) -> CGFloat { tabBarCenter(bottomInset: bottomInset) + 36 }
 }
 
 struct CoveyMark: View {
@@ -466,6 +489,21 @@ struct MonochromeButtonStyle: ButtonStyle {
     }
 }
 
+extension View {
+    /// Puts a page's round buttons in iPhone Duo's side strip, under the clock.
+    func sideRailControls<Controls: View>(_ rail: AppSideRail?, @ViewBuilder _ controls: () -> Controls) -> some View {
+        overlay {
+            if let rail {
+                controls()
+                    .padding(.top, CGFloat(rail.controlsTop))
+                    .padding(rail.isLeading ? .leading : .trailing, CGFloat(AppSideRail.margin))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: rail.isLeading ? .topLeading : .topTrailing)
+                    .environment(\.layoutDirection, .leftToRight)
+            }
+        }
+    }
+}
+
 struct SidebarHeaderButton: View {
     let usesOverlay: Bool
     let title: String
@@ -474,7 +512,7 @@ struct SidebarHeaderButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: usesOverlay ? "line.3.horizontal.decrease" : "sidebar.left")
+            if usesOverlay { CoveyGlyph(name: .menu, weight: 2.33) } else { Image(systemName: "sidebar.left") }
         }
         .buttonStyle(ChromeButtonStyle())
         .accessibilityLabel(title)
@@ -484,12 +522,13 @@ struct SidebarHeaderButton: View {
 
 struct ChromeButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.sideRail) private var rail
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 18, weight: .regular))
             .foregroundStyle(CoveyColor.ink)
-            .frame(width: CoveyLayout.headerControlSize, height: CoveyLayout.headerControlSize)
+            .frame(width: CoveyLayout.controlSize(rail), height: CoveyLayout.controlSize(rail))
             .contentShape(Rectangle())
             .glassEffect(.regular.interactive(), in: Circle())
             .opacity(!isEnabled ? 0.35 : configuration.isPressed ? 0.65 : 1)
@@ -534,7 +573,7 @@ struct CoveyErrorAlertPresenter: UIViewRepresentable {
                     guard let self, let model, let notice = model.errorNotice, notice.id == id else { return }
                     if let presenter = self.activePresenter {
                         let alert = UIAlertController(
-                            title: notice.title ?? L10n.text("我们遇到了一些错误，请稍后再试"),
+                            title: notice.title,
                             message: notice.message,
                             preferredStyle: .alert
                         )
@@ -542,7 +581,7 @@ struct CoveyErrorAlertPresenter: UIViewRepresentable {
                             model?.dismissError(id)
                         })
                         if notice.retry != nil {
-                            alert.addAction(UIAlertAction(title: L10n.text("重试"), style: .default) { [weak model] _ in
+                            alert.addAction(UIAlertAction(title: notice.retryTitle ?? L10n.text("重试"), style: .default) { [weak model] _ in
                                 model?.dismissError(id, retry: true)
                             })
                         }
@@ -585,11 +624,11 @@ private struct CoveyFeedback: View {
                 CoveyFeedbackCard(notice: notice)
                     .id(notice.id)
                     .opacity(isPresented ? 1 : 0)
-                    .offset(y: isPresented || reduceMotion ? 0 : -16)
+                    .offset(y: isPresented || reduceMotion ? 0 : -40)
                     .allowsHitTesting(isPresented)
                     .onAppear {
                         guard model.feedbackNotice?.id == notice.id, !isExiting else { return }
-                        withAnimation(.easeOut(duration: reduceMotion ? 0.14 : 0.28)) {
+                        withAnimation(reduceMotion ? .easeOut(duration: 0.14) : .spring(duration: 0.42, bounce: 0.2)) {
                             isPresented = true
                         }
                     }
@@ -618,28 +657,34 @@ private struct CoveyFeedbackCard: View {
     let notice: AppFeedbackNotice
     @EnvironmentObject private var model: AppModel
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
-    @Environment(\.colorScheme) private var colorScheme
-
-    private var fill: Color {
-        colorScheme == .dark ? Color(red: 0.13, green: 0.13, blue: 0.14) : Color(red: 0.96, green: 0.96, blue: 0.97)
-    }
 
     var body: some View {
-        Group {
+        HStack(spacing: 0) {
+            Button { CoveyHaptics.tap(); model.dismissFeedback(notice.id) } label: {
+                Image(systemName: "xmark").font(.system(size: 8, weight: .black))
+                    .foregroundStyle(CoveyColor.stone)
+                    .frame(width: 17, height: 17)
+                    .background(Color.primary.opacity(0.18), in: Circle())
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(L10n.text("关闭提示"))
             Text(notice.message)
-                .font(.subheadline)
-                .multilineTextAlignment(.center)
+                .font(.body.weight(.semibold))
                 .lineLimit(6)
                 .fixedSize(horizontal: false, vertical: true)
-                .contentShape(Rectangle())
-                .onTapGesture { CoveyHaptics.tap(); model.dismissFeedback(notice.id) }
+                .padding(.vertical, 12)
+            Spacer(minLength: 0)
+        }
             .foregroundStyle(CoveyColor.ink)
-            .padding(.horizontal, 20)
-            .padding(.vertical, 16)
-            .frame(maxWidth: 340)
-            .background(fill, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .shadow(color: .black.opacity(0.1), radius: 16, y: 4)
-            .padding(.horizontal, 24)
+            .padding(.leading, 4)
+            .padding(.trailing, 20)
+            .frame(maxWidth: 408, minHeight: 55)
+            .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 27.5, style: .continuous))
+            .padding(.horizontal, 12)
+            // Flicked up and away, like a system banner.
+            .gesture(DragGesture(minimumDistance: 10).onEnded { if $0.translation.height < -10 { model.dismissFeedback(notice.id) } })
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("app-feedback-toast")
             .accessibilityAction(named: L10n.text("关闭提示")) { CoveyHaptics.tap(); model.dismissFeedback(notice.id) }
@@ -651,7 +696,6 @@ private struct CoveyFeedbackCard: View {
                 guard !Task.isCancelled else { return }
                 model.dismissFeedback(notice.id)
             }
-        }
     }
 }
 
@@ -676,7 +720,8 @@ extension View {
                 if isActive {
                     CoveyFeedback()
                         .frame(maxWidth: .infinity, alignment: .top)
-                        .padding(.top, max(56, geometry.size.height * 0.21))
+                        // Right under the status bar, over the page's own buttons.
+                        .padding(.top, geometry.safeAreaInsets.top > 0 ? -3 : 12)
                 }
             }
         }

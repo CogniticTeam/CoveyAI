@@ -4,7 +4,7 @@ struct VoiceTranscriptionService: Sendable {
     // DeepSeek detects these languages from the audio; never force the app's display language.
     static let supportedLanguageCodes = ["zh", "yue", "en", "ja", "ko", "de", "fr", "es", "pt", "it", "ru", "ar", "hi", "id", "vi", "th", "tr", "ms", "fil", "pl", "hu"]
     let client: HTTPClient
-    func transcribe(wav: URL, apiKey: String) async throws -> String {
+    func transcribe(wav: URL, apiKey: String, origin: URL) async throws -> String {
         guard wav.isFileURL else { throw ChatError.invalidURL }
         let size = try wav.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
         guard size >= 44, size <= 2 * 1024 * 1024 else { throw ChatError.invalidResponse(L10n.text("录音为空或过长，请重新录制。")) }
@@ -18,11 +18,11 @@ struct VoiceTranscriptionService: Sendable {
         append("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(filename)\"\r\nContent-Type: audio/wav\r\n\r\n")
         body.append(audio)
         append("\r\n--\(boundary)--\r\n")
-        let result = try await client.response(at: DeepSeekEndpoint.asr, method: "POST", token: apiKey,
+        let result = try await client.response(at: DeepSeekEndpoint.asr(origin), method: "POST", token: apiKey,
                                              body: body, contentType: "multipart/form-data; boundary=\(boundary)", headers: ["Accept-Language": "*"], maxBytes: 1_048_576, rejectRedirects: true, timeout: 190)
         guard (200..<300).contains(result.response.statusCode) else {
             switch result.response.statusCode {
-            case 401, 403: throw ChatError.http(result.response.statusCode, "deepseek_credentials", L10n.text("DeepSeek 语音凭证暂不可用，请稍后重试。"))
+            case 401: throw ChatError.http(401, nil, L10n.text("登录已过期，请重新登录。"))
             case 429: throw ChatError.http(429, nil, L10n.text("语音请求过于频繁，请稍后重试。"))
             case 503: throw ChatError.http(503, nil, L10n.text("语音服务暂不可用，请稍后重试。"))
             default: throw ChatError.invalidResponse(L10n.text("语音转写失败，请检查网络后重新录制。"))

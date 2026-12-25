@@ -1,19 +1,20 @@
-// 语音识别：GLM-ASR-2512 云端转写（智谱 open.bigmodel.cn）。
+// 语音识别：默认走 DeepSeek 语音转文字（经 Covey 服务端 /tochat/audio/transcriptions），
+// 智谱 GLM-ASR-2512 只作回退。
 //
-// 架构（v4：双通道、均免费）：
-//   1) BYOK：用户配置了自己的 GLM Key（~/.tora/voice-config.json）→ 直连
-//      智谱。
-//   2) 云端：未配置 Key但已登录 → 走 Covey 免费 ASR 网关
-//      /asr/v1/audio/transcriptions，用登录 token 鉴权，不计费。
+// 架构（v5）：
+//   1) 已登录 → POST {origin}/tochat/audio/transcriptions（服务端注入
+//      DEEPSEEK_API_KEY 转发 DeepSeek ASR，与 iOS/网页的语音转文字同一接口）。
+//      响应 JSON: { text, duration_ms }；错误 { detail: "..." }。
+//   2) DeepSeek 不可用（网络中断、404 旧服务端、429、5xx）时回退智谱：
+//      有自用 GLM Key（~/.tora/voice/voice-config.json）直连智谱，
+//      否则走 Covey 免费 ASR 网关 {origin}/asr/v1/audio/transcriptions。
+//      400/401/403/413 这类请求本身的问题不回退，直接报错。
+//   3) 未登录但配置了自用 GLM Key → 直连智谱（DeepSeek 通道需要登录）。
 //
 //   · 渲染层录音（16kHz 单声道 Float32 PCM）→ IPC voice:transcribe →
 //     主进程编码 WAV → multipart POST → 返回文本。
-//   · 无需下载任何本地模型/引擎。
-//   · 限制：文件 ≤25MB、时长 ≤30s。超长录音在编码前截断到 28s。
-//
-// API：POST .../audio/transcriptions
-//      multipart: model=glm-asr-2512, file=<wav>
-//      响应 JSON: { text, usage, ... }
+//   · 限制：DeepSeek 通道 ≤8MiB；智谱回退 ≤30s。录音在编码前截断到 28s，
+//     两条通道都能接受。
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
@@ -23,10 +24,12 @@ export const TORA_DIR = process.env.TORA_HOME || join(homedir(), '.tora');
 export const VOICE_DIR = join(TORA_DIR, 'voice');
 const CONFIG_FILE = join(VOICE_DIR, 'voice-config.json');
 
+const COVEY_ORIGIN = 'https://api.cogniticteam.com';
 const ASR_ENDPOINT = 'https://open.bigmodel.cn/api/paas/v4/audio/transcriptions';
-const TORA_ASR_GATEWAY = 'https://api.cogniticteam.com/asr/v1';
+const DEEPSEEK_ASR_PATH = '/tochat/audio/transcriptions';
+const ZHIPU_GATEWAY_PATH = '/asr/v1/audio/transcriptions';
 const ASR_MODEL = 'glm-asr-2512';
-// 云端上限 30s，留 2s 余量
+// 智谱回退上限 30s，留 2s 余量
 const MAX_SECONDS = 28;
 const SAMPLE_RATE = 16000;
 
@@ -53,7 +56,7 @@ export function setAsrApiKey(key) {
 
 /**
  * 资源状态（麦克风按钮用它决定能不能录音）。
- * 云端方案 = 有自用 Key（BYOK）或已登录可走免费 Covey ASR，二者居一即可用。
+ * 已登录走 DeepSeek（失败回退智谱）；未登录但有自用 GLM Key 则直连智谱。
  * @param {{token?: string|null}} [opts]
  */
 export function voiceStatus(opts = {}) {
@@ -65,7 +68,7 @@ export function voiceStatus(opts = {}) {
     packagesReady: ready,
     installed: ready,
     cloud: true,
-    channel: key ? 'byok' : (opts.token ? 'cloud' : 'none'),
+    channel: opts.token ? 'deepseek' : (key ? 'byok' : 'none'),
   };
 }
 
@@ -99,44 +102,95 @@ export function encodeWav(samples) {
 
 // ---------------------------------------------------------------- 转写
 
+function errorDetail(text) {
+  try {
+    const j = JSON.parse(text);
+    return String(j?.detail?.message ?? j?.detail ?? '').slice(0, 300);
+  } catch {
+    return '';
+  }
+}
+
+function wavForm(wav, extra = {}) {
+  const form = new FormData();
+  for (const [k, v] of Object.entries(extra)) form.append(k, v);
+  form.append('file', new Blob([wav], { type: 'audio/wav' }), 'voice-input.wav');
+  return form;
+}
+
+/** 这些状态说明 DeepSeek 通道暂时不可用，可以换智谱再试一次。 */
+function shouldFallback(status) {
+  return status === 404 || status === 408 || status === 429 || status >= 500;
+}
+
+async function transcribeDeepSeek(wav, origin, token, fetchImpl) {
+  let res;
+  try {
+    res = await fetchImpl(`${origin}${DEEPSEEK_ASR_PATH}`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}` },
+      body: wavForm(wav),
+    });
+  } catch (error) {
+    const err = new Error(`DeepSeek 语音识别连接失败：${error?.message || error}`);
+    err.fallback = true;
+    throw err;
+  }
+  if (!res.ok) {
+    const detail = errorDetail(await res.text().catch(() => ''));
+    const err = new Error(detail || `DeepSeek 语音识别失败（HTTP ${res.status}）`);
+    err.status = res.status;
+    err.fallback = shouldFallback(res.status);
+    throw err;
+  }
+  const json = await res.json();
+  return String(json?.text ?? '').trim();
+}
+
+async function transcribeZhipu(wav, { key, token, origin }, fetchImpl) {
+  const endpoint = key ? ASR_ENDPOINT : `${origin}${ZHIPU_GATEWAY_PATH}`;
+  const res = await fetchImpl(endpoint, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${key || token}` },
+    body: wavForm(wav, { model: ASR_MODEL, stream: 'false' }),
+  });
+  if (!res.ok) {
+    const detail = errorDetail(await res.text().catch(() => ''));
+    throw new Error(`GLM-ASR HTTP ${res.status}：${detail}`);
+  }
+  const json = await res.json();
+  return String(json?.text ?? '').trim();
+}
+
 /**
  * 转写 16kHz 单声道 PCM（渲染层经 IPC 送来的原始采样）。
- * 优先 BYOK（自用 Key 直连）；无 Key 时用登录 token 走免费 Covey ASR。
+ * 已登录：DeepSeek 优先，通道不可用时回退智谱；未登录：只有自用 GLM Key 可用。
  * @param {Float32Array} samples
- * @param {{token?: string|null, gatewayBase?: string}} [opts]
+ * @param {{token?: string|null, origin?: string, fetch?: typeof fetch, onFallback?: (error: Error) => void}} [opts]
  * @returns {Promise<string>} 识别文本（静音/空音频返回空串）
  */
 export async function transcribeSamples(samples, opts = {}) {
   const key = readConfig().glmAsrKey ?? '';
   const token = opts.token ?? '';
   if (!key && !token) {
-    throw new Error('未配置 GLM-ASR API Key，且未登录 Covey 账号（语音识别不可用）');
+    throw new Error('未登录 Covey 账号，语音识别不可用');
   }
   if (!samples || samples.length < SAMPLE_RATE * 0.2) return ''; // <0.2s 视为误触
 
   const wav = encodeWav(samples);
-  const form = new FormData();
-  form.append('model', ASR_MODEL);
-  form.append('stream', 'false');
-  form.append('file', new Blob([wav], { type: 'audio/wav' }), 'voice-input.wav');
-
-  // BYOK 直连智谱；云端通道由 Covey 网关注入上游 Key，用户无需配置。
-  const endpoint = key
-    ? ASR_ENDPOINT
-    : `${(opts.gatewayBase || TORA_ASR_GATEWAY).replace(/\/+$/, '')}/audio/transcriptions`;
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${key || token}` },
-    body: form,
-  });
-  if (!res.ok) {
-    let detail = '';
+  const origin = String(opts.origin || COVEY_ORIGIN).replace(/\/+$/, '');
+  const fetchImpl = opts.fetch || fetch;
+  if (!token) return transcribeZhipu(wav, { key, token, origin }, fetchImpl);
+  try {
+    return await transcribeDeepSeek(wav, origin, token, fetchImpl);
+  } catch (error) {
+    if (!error?.fallback) throw error;
+    opts.onFallback?.(error);
     try {
-      const j = JSON.parse(await res.text());
-      detail = String(j?.detail?.message ?? j?.detail ?? '').slice(0, 300);
-    } catch { /* ignore */ }
-    throw new Error(`GLM-ASR HTTP ${res.status}：${detail}`);
+      return await transcribeZhipu(wav, { key, token, origin }, fetchImpl);
+    } catch {
+      // 回退也失败时报 DeepSeek 的原始错误，主通道的问题更有用。
+      throw error;
+    }
   }
-  const json = await res.json();
-  return String(json?.text ?? '').trim();
 }

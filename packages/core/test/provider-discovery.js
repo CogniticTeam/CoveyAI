@@ -53,6 +53,7 @@ try {
     res = await discover({ provider: 'cloudflare', baseURL: 'https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1', apiKey: 'x' });
     assert.equal(res.status, 502);
     assert.ok(!received.url.includes('/models/search'));
+    assert.equal((await res.json()).upstreamStatus, 404, '设置页据此区分密钥无效、没有列表等原因');
 
     // Together：裸数组，只保留对话模型。
     globalThis.fetch = async (url) => {

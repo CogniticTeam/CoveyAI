@@ -683,7 +683,8 @@ actor ChatGPTAccountService {
         let store = false
         init(model: String, messages: [WireMessage], effort: String?, allowToolCalls: Bool) {
             self.model = model
-            instructions = CoveyPrompt.render(providedSearchResults: messages.contains(where: \.hasWebContext), rolePrompt: messages.compactMap(\.rolePrompt).first, personalContext: messages.compactMap(\.personalPrompt).first)
+            instructions = CoveyPrompt.render(providedSearchResults: messages.contains(where: \.hasWebContext), personalContext: messages.compactMap(\.personalPrompt).first,
+                                              identity: ModelIdentity.configured(model: model, baseURL: ChatGPTProtocol.responsesURL.absoluteString))
             tools = nil
             tool_choice = nil
             parallel_tool_calls = nil

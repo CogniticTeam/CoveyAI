@@ -21,17 +21,22 @@ import React, {
 	useImperativeHandle,
 	forwardRef,
 } from 'react';
+import { toast } from 'sonner';
 
+import { SecretRevealButton } from './SecretReveal';
 import {
 	SlashCommandMenu,
+	matchSlashSkill,
 	type SlashItem,
 	type SlashCommandMenuHandle,
 } from './SlashCommandMenu';
 import { VoiceRecorder } from './VoiceRecorder';
+import { findSecrets } from '../../../../../core/src/secret-text.js';
 import { Avatar, AvatarFallback, AvatarImage } from '../ui/avatar';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
-import { Kbd } from '../ui/kbd';
+import { fetchSuggestion } from '@/api/suggest';
+import { ImageAttachmentTile } from '@/components/chat/ImageAttachmentTile';
 import {
 	Attachment,
 	AttachmentAction,
@@ -44,12 +49,16 @@ import {
 } from '@/components/ui/attachment.tsx';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type { ReplyPhase } from '@/hooks/useMessages';
+import { useSecretDraft } from '@/hooks/useSecretDraft';
 import { useTranslation } from '@/i18n/useI18n.ts';
+import { attachmentName, attachmentSummary, MAX_CHAT_ATTACHMENTS, type AttachmentBlock } from '@/lib/chatFileAttachments';
 import {
 	INSERT_CHAT_TEXT_EVENT,
 	INSERT_ELEMENT_REF_EVENT,
 	type ElementRef,
 } from '@/lib/insertChatText';
+import { useSmartCompletion } from '@/lib/smartCompletion';
+import { SuggestionEngine, type SuggestRequest, type Suggestion } from '@/lib/smartInput';
 import {restoreUIState,useUICheckpoint} from '@/lib/uiCheckpoint';
 import { cn } from '@/lib/utils';
 
@@ -63,6 +72,8 @@ interface ProcessedFile {
 	status: 'processing' | 'done';
 	/** The resulting ContentBlock after processing (available when status === 'done') */
 	block: ContentBlock | null;
+	/** Local preview of an image file, shown as its thumbnail (the name is never shown for images). */
+	preview?: string;
 }
 
 interface TextInputProps {
@@ -72,7 +83,12 @@ interface TextInputProps {
 	placeholder?: string;
 	/** Status displayed inside the composer without replacing a draft. */
 	notice?: string;
-	autoComplete?: (input: string) => string | null;
+	/**
+	 * Smart input (ghost text). `scope` names the conversation, `contextKey` changes with
+	 * every new message, `predict` allows a suggestion in an empty box (right after a reply),
+	 * `build` turns the draft into the request. Absent = no smart input.
+	 */
+	smartInput?: { scope: string; contextKey: string; predict: boolean; build: (draft: string) => SuggestRequest };
 	disabled?: boolean;
 	/** Block submission while keeping the draft editable. */
 	sendDisabled?: boolean;
@@ -97,7 +113,7 @@ interface TextInputProps {
 	 * Should resolve to a ContentBlock to include in the message, or null to skip the file.
 	 * Runs concurrently for all selected files; the UI shows a loading state per file while processing.
 	 */
-	fileProcessor: (file: File) => Promise<ContentBlock | null>;
+	fileProcessor: (file: File, name?: string) => Promise<ContentBlock | null>;
 	/**
 	 * The current reply lifecycle phase from ``useMessages``. Drives the
 	 * send / stop button in one shot:
@@ -149,7 +165,6 @@ const VOICE_WAVE_BAR_COUNT = 56;
  * @param root0 - The component props.
  * @param root0.onSend - Callback function to handle sending content blocks (incl. any slash commands).
  * @param root0.placeholder - Placeholder text for the input field.
- * @param root0.autoComplete - Function to provide autocomplete suggestions.
  * @param root0.disabled - Whether the input is disabled.
  * @param root0.className - Additional CSS classes for styling.
  * @returns A TextInput component.
@@ -161,7 +176,7 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 			placeholder,
 			notice,
 			variant = 'default',
-			autoComplete,
+			smartInput,
 			disabled = false,
 			sendDisabled = false,
 			className,
@@ -184,11 +199,15 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 		const compositionEndedAt = useRef(-Infinity);
 		const [capsuleExpanded, setCapsuleExpanded] = useState(false);
 		const noticeId = useId();
+		const secretId = useId();
 		const defaultPlaceholder = placeholder || t('chat.inputPlaceholder');
 		const [value, setValue] = useState(()=>restoreUIState('draft-text',''));
 		const [files, setFiles] = useState<ProcessedFile[]>([]);
 		const [isFocused, setIsFocused] = useState(false);
 		const textareaRef = useRef<HTMLTextAreaElement>(null);
+		// `value` is the real text: sending, drafts and the slash menu use it. The textarea shows `display`.
+		const secret = useSecretDraft({ value, setValue, ref: textareaRef });
+		const display = secret.display;
 		// 语音录音/转写期间禁止文字输入（VAD 自动停止前输入框锁定）
 		const [voiceBusy, setVoiceBusy] = useState(false);
 		const [voiceRecording, setVoiceRecording] = useState(false);
@@ -254,7 +273,10 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 		// value is "/..." so we get a transient filter UI for free.
 		const slashOpen = commandItems !== undefined && value.startsWith('/');
 		// Substring after the "/" — feeds the menu filter. Empty for "/" alone.
-		const slashQuery = slashOpen ? value.slice(1) : '';
+		// `/name task…` typed in one go: once the first word names a skill, the
+		// rest is the task, so the menu filters on that word alone.
+		const directSkill = slashOpen ? matchSlashSkill(value, commandItems ?? []) : null;
+		const slashQuery = slashOpen ? (directSkill && /\s/.test(value.trim()) ? directSkill.token : value.slice(1)) : '';
 		const slashMenuRef = useRef<SlashCommandMenuHandle>(null);
 		// A template may itself begin with a slash. Keep that insertion from
 		// reopening the picker until the user edits the input again.
@@ -297,6 +319,75 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 			};
 		}, []);
 
+		// ─────── smart input (ghost text) ───────
+		// The suggestion is drawn by a mirror layer over the textarea, never put into
+		// `value`: Enter sends only what the user typed or accepted.
+		const [smartEnabled] = useSmartCompletion();
+		const [imeComposing, setImeComposing] = useState(false);
+		const [caretAtEnd, setCaretAtEnd] = useState(true);
+		const [ghost, setGhost] = useState<Suggestion | null>(null);
+		const ghostMirrorRef = useRef<HTMLDivElement>(null);
+		const ghostContentRef = useRef<HTMLDivElement>(null);
+		const engineRef = useRef<SuggestionEngine | null>(null);
+		if (!engineRef.current) engineRef.current = new SuggestionEngine({ fetcher: fetchSuggestion, onChange: setGhost });
+		useEffect(() => () => engineRef.current?.dispose(), []);
+		// Typing the next message while a reply still runs is common, so completion stays on then;
+		// the empty-box prediction waits for the reply to finish and does not need the focus.
+		// A draft that holds a credential, or the start of one, is never sent for completion.
+		const holdsSecret = useMemo(() => findSecrets(value, { clipped: true }).length > 0, [value]);
+		const smartEligible = !holdsSecret && !!smartInput && smartEnabled && !imeComposing && !disabled && !voiceBusy && !voiceRecording && !slashMenuOpen
+			&& !value.startsWith('/') && !(notice && !value)
+			&& (value.trim() ? isFocused && caretAtEnd : value === '' && phase === 'idle' && smartInput.predict);
+		useEffect(() => {
+			const engine = engineRef.current;
+			if (!engine) return;
+			if (!smartInput) { engine.clear(); return; }
+			engine.update({ scope: smartInput.scope, contextKey: smartInput.contextKey, draft: value, eligible: smartEligible, build: () => smartInput.build(value) });
+		}, [smartInput, value, smartEligible]);
+		// Only ever show a suggestion that was made for exactly this text.
+		// A suggestion that would spell out a credential is not shown.
+		const ghostText = smartEligible && ghost && ghost.draft === value && findSecrets(ghost.text).length === 0 && !ghost.text.includes('•') ? ghost.text : '';
+		// Single-line capsule: the suggestion never wraps (it would reflow the capsule); it is cut with an ellipsis.
+		const singleLineGhost = variant === 'capsule' && !capsuleExpanded;
+		// Typing through a suggestion keeps the same full text, so it does not fade in again.
+		const ghostAnimationKey = ghost ? `${ghost.draft.length + ghost.text.length}:${(ghost.draft + ghost.text).slice(-12)}` : '';
+		const syncCaret = useCallback(() => {
+			const textarea = textareaRef.current;
+			if (!textarea) return;
+			setCaretAtEnd(textarea.selectionStart === textarea.selectionEnd && textarea.selectionEnd === textarea.value.length);
+		}, []);
+		// After accepting, the caret goes to the end in the same commit, before any next keystroke.
+		const caretToEnd = useRef(false);
+		useLayoutEffect(() => {
+			const textarea = textareaRef.current;
+			if (!caretToEnd.current || !textarea) return;
+			caretToEnd.current = false;
+			textarea.focus();
+			textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+			textarea.scrollTop = textarea.scrollHeight;
+			setCaretAtEnd(true);
+		}, [value]);
+		const acceptGhost = () => {
+			if (!ghostText) return;
+			const next = value + ghostText;
+			engineRef.current?.clear();
+			setValue(next);
+			setSlashDismissed(false);
+			caretToEnd.current = true;
+		};
+		const dismissGhost = () => {
+			if (smartInput) engineRef.current?.dismiss({ scope: smartInput.scope, contextKey: smartInput.contextKey, draft: value });
+		};
+		// The mirror follows the textarea's scroll position and its scrollbar width.
+		const syncGhostScroll = useCallback(() => {
+			const textarea = textareaRef.current, mirror = ghostMirrorRef.current, content = ghostContentRef.current;
+			if (!textarea || !mirror || !content) return;
+			mirror.style.width = `${textarea.offsetWidth}px`;
+			mirror.style.height = `${textarea.clientHeight}px`;
+			mirror.style.borderRightWidth = `${textarea.offsetWidth - textarea.clientWidth}px`;
+			content.style.transform = `translateY(${-textarea.scrollTop}px)`;
+		}, []);
+
 		// Measure at the compact width even after expansion: measuring the wider
 		// two-row editor would collapse it again and make wrapping flicker.
 		useLayoutEffect(() => {
@@ -308,12 +399,15 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 					const previous = shell.dataset.multiline;
 					shell.dataset.multiline = 'false';
 					textarea.style.height = 'auto';
-					const multiline = value.includes('\n') || textarea.scrollHeight > LINE_HEIGHT_PX + CAPSULE_PADDING_Y_PX * 2;
+					const multiline = display.includes('\n') || textarea.scrollHeight > LINE_HEIGHT_PX + CAPSULE_PADDING_Y_PX * 2;
 					shell.dataset.multiline = previous;
 					setCapsuleExpanded(multiline);
 				}
 				textarea.style.height = 'auto';
-				textarea.style.height = `${textarea.scrollHeight}px`;
+				// A wrapping ghost text may need more lines than the typed text alone.
+				const ghostHeight = ghostContentRef.current && ghostMirrorRef.current?.dataset.wrap === 'true' ? ghostContentRef.current.offsetHeight : 0;
+				textarea.style.height = `${Math.max(textarea.scrollHeight, ghostHeight)}px`;
+				syncGhostScroll();
 			};
 			resize();
 			let width = shell.clientWidth;
@@ -323,24 +417,8 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 				resize();
 			});
 			observer.observe(shell);
-			const fontStorage = (event: StorageEvent) => { if (event.key === 'tora.theme.font') resize(); };
-			window.addEventListener('tora:font-changed', resize);
-			window.addEventListener('storage', fontStorage);
-			return () => { observer.disconnect(); window.removeEventListener('tora:font-changed', resize); window.removeEventListener('storage', fontStorage); };
-		}, [value, notice, variant, capsuleExpanded]);
-
-		// Calculate autocomplete suggestion using useMemo
-		const suggestion = useMemo(() => {
-			if (autoComplete && value && isFocused) {
-				const result = autoComplete(value);
-				// Only return the part after the cursor
-				if (result && result.startsWith(value)) {
-					return result.substring(value.length);
-				}
-				return result || '';
-			}
-			return '';
-		}, [value, autoComplete, isFocused]);
+			return () => observer.disconnect();
+		}, [display, notice, variant, capsuleExpanded, ghostText, syncGhostScroll]);
 
 		// ─────── slash command handlers ───────
 		/**
@@ -402,11 +480,20 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 				e.preventDefault();
 				return;
 			}
-			// Tab key to select autocomplete
-			if (e.key === 'Tab' && suggestion) {
-				e.preventDefault();
-				setValue(value + suggestion);
-				return;
+			if (secret.handleUndo(e)) return;
+			// Ghost text: Tab takes all of it, Esc hides it. The slash menu keeps its own keys.
+			if (ghostText && !slashMenuOpen && !e.altKey && !e.ctrlKey && !e.metaKey) {
+				if (e.key === 'Tab' && !e.shiftKey) {
+					e.preventDefault();
+					acceptGhost();
+					return;
+				}
+				if (e.key === 'Escape') {
+					e.preventDefault();
+					e.stopPropagation();
+					dismissGhost();
+					return;
+				}
 			}
 
 			// Slash menu: Esc closes (but keeps selections).
@@ -434,10 +521,20 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 					// highlighted row — Esc/click outside still commits by clearing.
 					// Without text, a totally empty / (no filter) on Enter does a
 					// no-op, since the menu only contains unknown-target rows.
+					// `/pdf summarize this` — the skill is named and the task follows: send.
+					if (directSkill?.rest) {
+						e.preventDefault();
+						handleSend();
+						return;
+					}
 					const hid = slashMenuRef.current?.highlightedId();
 					if (hid) {
 						e.preventDefault();
+						const picked = (commandItems ?? []).find((c) => c.id === hid);
 						handleToggleCommand(hid);
+						// Enter picks one skill and returns to the task, like Claude's
+						// slash menu; clicking rows still builds up several.
+						if (picked && picked.kind !== 'command') setValue('');
 						return;
 					}
 				}
@@ -472,19 +569,33 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 			// button instead of pressing Esc) used to leak a bare "/" into the
 			// user's message. Strip the trigger and keep whatever filter text
 			// followed it.
-			const inputText = slashMenuOpen ? value.slice(1).trim() : value.trim();
+			// `/name task` attaches the named skill and sends the task text.
+			const direct = matchSlashSkill(value, commandItems ?? []);
+			const sendSkills = direct && !selectedCommands.some((c) => c.id === direct.item.id)
+				? [...selectedCommands, direct.item]
+				: selectedCommands;
+			const inputText = direct ? direct.rest : slashMenuOpen ? value.slice(1).trim() : value.trim();
 			const hasText = inputText.length > 0;
-			const hasSkills = selectedCommands.length > 0;
+			const hasSkills = sendSkills.length > 0;
 			const hasElements = elementRefs.length > 0;
+			const hasFiles = files.some((f) => f.status === 'done' && f.block);
 
 			// ``phase`` is guarded here rather than only on the button, since Enter
 			// calls this directly and would otherwise send during a running reply.
 			// The skills-only case must be allowed too: the button already enables
 			// itself when chips are attached, so bailing on `!value.trim()` here
 			// made Enter (and the button) silently do nothing.
-			if (phase !== 'idle' || (!hasText && !hasSkills && !hasElements) || disabled || sendDisabled || hasProcessing) return;
+			if (phase !== 'idle' || (!hasText && !hasSkills && !hasElements && !hasFiles) || disabled || sendDisabled || hasProcessing) return;
 
 			const blocks: ContentBlock[] = [];
+
+			// Add processed file blocks (skip errored ones). They sit above the text
+			// in the composer, so they come first in the message too.
+			files.forEach((f) => {
+				if (f.status === 'done' && f.block) {
+					blocks.push(f.block);
+				}
+			});
 
 			// Add text block: element chips flatten back into inline lines ahead of
 			// the typed text, so the model and the history both see plain text.
@@ -502,13 +613,6 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 				};
 				blocks.push(textBlock);
 			}
-
-			// Add processed file blocks (skip errored ones)
-			files.forEach((f) => {
-				if (f.status === 'done' && f.block) {
-					blocks.push(f.block);
-				}
-			});
 
 			// Skills with no typed text: hand the model one sentence to anchor on.
 			// An entirely empty user turn trips some providers, and an empty
@@ -528,8 +632,9 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 			// the LLM-side context and renders the visible chip row above the
 			// user bubble. Empty ``[]`` is fine — the parent treats absence and
 			// zero-length the same.
-			onSend?.(blocks, selectedCommands);
+			onSend?.(blocks, sendSkills);
 			setValue('');
+			files.forEach((f) => f.preview && URL.revokeObjectURL(f.preview));
 			setFiles([]);
 			setSelectedCommands([]);
 			setElementRefs([]);
@@ -574,53 +679,79 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 				// browser, then just say "make it rounder").
 				disabled:
 					disabled || sendDisabled || hasProcessing
-					|| (!value.trim() && selectedCommands.length === 0 && elementRefs.length === 0),
+					|| (!value.trim() && selectedCommands.length === 0 && elementRefs.length === 0 && !files.some((f) => f.status === 'done')),
 				onClick: handleSend,
 			};
 		})();
+
+		// 选择、拖入或粘贴的文件都走这里：数量上限、逐个处理、失败当场提示原因。
+		const addFiles = useCallback((selected: File[]) => {
+			if (attachDisabled || !selected.length) return;
+			const room = MAX_CHAT_ATTACHMENTS - files.length;
+			if (room <= 0 || selected.length > room) toast.error(t('attachments.tooMany', { count: MAX_CHAT_ATTACHMENTS }));
+			selected.slice(0, Math.max(0, room)).forEach((file, index) => {
+				const name = attachmentName(file, index);
+				const isImageFile = file.type.startsWith('image/') || (mime.getType(name) || '').startsWith('image/');
+				const placeholder: ProcessedFile = { name, status: 'processing', block: null, preview: isImageFile ? URL.createObjectURL(file) : undefined };
+				setFiles((prev) => [...prev, placeholder]);
+				fileProcessor(file, name)
+					.then((block) => {
+						setFiles((prev) => prev
+							.map((f) => (f === placeholder ? (block ? { ...f, status: 'done' as const, block } : null) : f))
+							.filter(Boolean) as ProcessedFile[]);
+					})
+					.catch((error: unknown) => {
+						toast.error(t('attachments.failed', { name, reason: error instanceof Error ? error.message : String(error) }));
+						if (placeholder.preview) URL.revokeObjectURL(placeholder.preview);
+						setFiles((prev) => prev.filter((f) => f !== placeholder));
+					});
+			});
+		}, [attachDisabled, fileProcessor, files.length, t]);
 
 		const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
 			if (!e.target.files) return;
 			const selected = Array.from(e.target.files);
 			// Reset input value so the same file can be re-selected
 			e.target.value = '';
-
-			selected.forEach((file) => {
-				// Insert a placeholder in processing state
-					const placeholder: ProcessedFile = {
-					name: file.name,
-					status: 'processing',
-					block: null,
-				};
-
-				setFiles((prev) => [...prev, placeholder]);
-
-				fileProcessor(file)
-					.then((block) => {
-						setFiles(
-							(prev) =>
-								prev
-									.map((f) =>
-										f === placeholder
-											? block
-												? { ...f, status: 'done', block }
-												: null
-											: f,
-									)
-									.filter(Boolean) as ProcessedFile[],
-						);
-					})
-					.catch(() => {
-						// Caller is responsible for error notification (e.g. toast).
-						// Just silently remove the entry here.
-						setFiles((prev) =>
-							prev.filter(
-								(f) => f !== placeholder,
-							),
-						);
-					});
-			});
+			addFiles(selected);
 		};
+
+		// ⌘V 粘贴截图或复制的文件；纯文字粘贴保持默认行为。
+		const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+			const pasted = Array.from(e.clipboardData?.files ?? []);
+			if (!pasted.length || attachDisabled) return;
+			e.preventDefault();
+			addFiles(pasted);
+		};
+
+		// 把文件拖到窗口任意位置即可添加；拖动时整个窗口显示提示层。
+		const [dragging, setDragging] = useState(false);
+		useEffect(() => {
+			if (attachDisabled) return;
+			let depth = 0;
+			const hasFiles = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes('Files');
+			const enter = (event: DragEvent) => { if (!hasFiles(event)) return; event.preventDefault(); depth += 1; setDragging(true); };
+			const over = (event: DragEvent) => { if (!hasFiles(event)) return; event.preventDefault(); if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'; };
+			const leave = (event: DragEvent) => { if (!hasFiles(event)) return; depth = Math.max(0, depth - 1); if (!depth) setDragging(false); };
+			const drop = (event: DragEvent) => {
+				if (!hasFiles(event)) return;
+				event.preventDefault();
+				depth = 0;
+				setDragging(false);
+				addFiles(Array.from(event.dataTransfer?.files ?? []));
+				textareaRef.current?.focus();
+			};
+			window.addEventListener('dragenter', enter);
+			window.addEventListener('dragover', over);
+			window.addEventListener('dragleave', leave);
+			window.addEventListener('drop', drop);
+			return () => {
+				window.removeEventListener('dragenter', enter);
+				window.removeEventListener('dragover', over);
+				window.removeEventListener('dragleave', leave);
+				window.removeEventListener('drop', drop);
+			};
+		}, [addFiles, attachDisabled]);
 
 		const inlineNotice = variant === 'capsule' && !value;
 		const noticeContent = notice && (
@@ -634,6 +765,15 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 
 		return (
 			<div className={cn('flex flex-col', className)}>
+				{dragging && (
+					<div className="pointer-events-none fixed inset-0 z-[60] flex items-center justify-center bg-background/70 backdrop-blur-[2px]" data-testid="attachment-drop-overlay">
+						<div className="rounded-2xl border-2 border-dashed border-primary/60 bg-card px-8 py-6 text-center shadow-lg">
+							<FileText className="mx-auto mb-2 size-6 text-primary" aria-hidden />
+							<p className="text-sm font-medium">{t('attachments.dropTitle')}</p>
+							<p className="mt-1 text-xs text-muted-foreground">{t('attachments.dropHint', { count: MAX_CHAT_ATTACHMENTS })}</p>
+						</div>
+					</div>
+				)}
 				{headerSlot}
 				{/* Selected-skill chip row — between headerSlot and the input pill.
 				    Empty → null. */}
@@ -692,7 +832,7 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 									</Badge>
 								</TooltipTrigger>
 								<TooltipContent className="max-w-72">
-									<p className="break-all font-mono text-xs">{ref.selector}</p>
+									<p className="break-all font-code text-xs">{ref.selector}</p>
 									{ref.text ? (
 										<p className="mt-0.5 truncate text-xs text-muted-foreground">{ref.text}</p>
 									) : null}
@@ -702,6 +842,7 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 					</div>
 				)}
 				<div
+					{...secret.scopeProps}
 					id="tour-chat-input"
 					className={cn(
 						'composer-shell relative z-10 flex w-full flex-col rounded-[20px] border border-border bg-card px-2.5 pb-2 pt-2.5',
@@ -748,6 +889,21 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 											: `data:${block.source.media_type};base64,${block.source.data}`;
 								}
 
+								const removeFile = () => {
+									if (file.preview) URL.revokeObjectURL(file.preview);
+									setFiles(files.filter((_, i) => i !== index));
+								};
+								if (file.preview || isImage) {
+									return (
+										<ImageAttachmentTile
+											key={index}
+											src={file.preview ?? data}
+											loading={file.status === 'processing'}
+											onRemove={removeFile}
+										/>
+									);
+								}
+
 								return (
 									<Attachment>
 										<AttachmentMedia variant={isImage ? 'image' : 'icon'}>
@@ -763,20 +919,16 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 											<AttachmentTitle>{file.name}</AttachmentTitle>
 											<AttachmentDescription>
 												{file.status === 'processing'
-													? t('common.uploading')
-													: (
+													? t('attachments.reading')
+													: attachmentSummary(file.block as AttachmentBlock, t, (
 															mime.getExtension(
 																mime.getType(file.name) || 'bin',
 															) || 'bin'
-														).toUpperCase()}
+														).toUpperCase())}
 											</AttachmentDescription>
 										</AttachmentContent>
 										<AttachmentActions>
-											<AttachmentAction
-												onClick={() =>
-													setFiles(files.filter((_, i) => i !== index))
-												}
-											>
+											<AttachmentAction onClick={removeFile}>
 												<XIcon />
 											</AttachmentAction>
 										</AttachmentActions>
@@ -795,20 +947,25 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 							<textarea
 								id="tour-chat-textarea"
 								ref={textareaRef}
-								value={value}
+								value={display}
+								{...secret.fieldProps}
 								onChange={(e) => {
-									setValue(e.target.value);
+									secret.fieldProps.onChange(e);
 									setSlashDismissed(false);
+									syncCaret();
 								}}
-								onCompositionStart={() => { composing.current = true; compositionEndedAt.current = -Infinity; }}
-								onCompositionEnd={() => { composing.current = false; compositionEndedAt.current = performance.now(); }}
+								onCompositionStart={() => { composing.current = true; compositionEndedAt.current = -Infinity; setImeComposing(true); secret.fieldProps.onCompositionStart(); }}
+								onCompositionEnd={() => { composing.current = false; compositionEndedAt.current = performance.now(); setImeComposing(false); secret.fieldProps.onCompositionEnd(); }}
 								onKeyDown={handleKeyDown}
+								onPaste={handlePaste}
 								onKeyUp={e => { if (e.key === 'Enter') compositionEndedAt.current = -Infinity; }}
-								onFocus={() => setIsFocused(true)}
+								onSelect={(e) => { secret.fieldProps.onSelect(e); syncCaret(); }}
+								onScroll={syncGhostScroll}
+								onFocus={() => { setIsFocused(true); syncCaret(); }}
 								onBlur={() => setIsFocused(false)}
-								placeholder={voiceBusy || notice ? '' : defaultPlaceholder}
+								placeholder={voiceBusy || notice || ghostText ? '' : defaultPlaceholder}
 								aria-label={t('chat.inputPlaceholder')}
-								aria-describedby={notice ? noticeId : undefined}
+								aria-describedby={[notice && noticeId, secret.count > 0 && secretId].filter(Boolean).join(' ') || undefined}
 								disabled={disabled || voiceBusy}
 								rows={1}
 								className={cn(notice && !value ? 'hidden' : 'block', 'w-full resize-none border-0 bg-transparent text-[15px] leading-7 outline-none placeholder:text-muted-foreground focus:outline-none disabled:cursor-not-allowed disabled:opacity-70')}
@@ -825,29 +982,39 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 								autoFocus={autoFocus}
 							/>
 
-							{/* Autocomplete overlay — its padding and line-height mirror the
-							    textarea's, or the suggestion drifts off the real text. */}
-							{suggestion && isFocused && (
+							{/* Ghost text: a mirror with the textarea's font, padding, wrapping and scroll,
+							    so the suggestion starts exactly at the caret. Only the suggestion itself
+							    takes clicks (click = accept); everything else falls through. */}
+							{ghostText && (
 								<div
-									className="pointer-events-none absolute left-0 top-0 text-base"
+									ref={ghostMirrorRef}
+									aria-hidden
+									data-testid="composer-ghost"
+									data-wrap={singleLineGhost ? 'false' : 'true'}
+									className="composer-ghost pointer-events-none absolute left-0 top-0 overflow-hidden border-0 border-solid border-transparent text-[15px]"
 									style={{
 										lineHeight: `${LINE_HEIGHT_PX}px`,
-										paddingLeft: `${variant === 'capsule' ? 8 : TEXTAREA_PADDING_X_PX}px`,
-										paddingRight: `${variant === 'capsule' ? 8 : TEXTAREA_PADDING_X_PX}px`,
-										paddingTop: `${variant === 'capsule' ? CAPSULE_PADDING_Y_PX : TEXTAREA_PADDING_Y_PX}px`,
-										paddingBottom: `${variant === 'capsule' ? CAPSULE_PADDING_Y_PX : TEXTAREA_PADDING_Y_PX}px`,
-										whiteSpace: 'pre-wrap',
-										wordWrap: 'break-word',
+										paddingInlineStart: `${variant === 'capsule' ? 8 : TEXTAREA_PADDING_X_PX}px`,
+										paddingInlineEnd: `${variant === 'capsule' ? 8 : TEXTAREA_PADDING_X_PX}px`,
 									}}
 								>
-									{/* Invisible input text */}
-									<span className="invisible">{value}</span>
-									{/* Suggestion text */}
-									<span className="text-muted-foreground">{suggestion}</span>
-									{/* Tab hint */}
-									<span className="ml-2 text-xs text-muted-foreground">
-										<Kbd>Tab</Kbd> {t('textInput.toComplete')}
-									</span>
+									<div
+										ref={ghostContentRef}
+										className={singleLineGhost ? 'flex min-w-0 items-baseline whitespace-pre' : 'whitespace-pre-wrap [overflow-wrap:break-word]'}
+										style={{
+											paddingTop: `${variant === 'capsule' ? CAPSULE_PADDING_Y_PX : TEXTAREA_PADDING_Y_PX}px`,
+											paddingBottom: `${variant === 'capsule' ? CAPSULE_PADDING_Y_PX : TEXTAREA_PADDING_Y_PX}px`,
+										}}
+									>
+										<span className="invisible shrink-0">{display}</span>
+										<span
+											key={ghostAnimationKey}
+											data-testid="composer-ghost-text"
+											className={cn('composer-ghost-text pointer-events-auto cursor-text text-muted-foreground/55', singleLineGhost && 'min-w-0 overflow-hidden text-ellipsis')}
+											onMouseDown={(event) => { event.preventDefault(); acceptGhost(); }}
+										>{ghostText}</span>
+										<kbd className="composer-ghost-tab ml-1.5 inline-flex h-[17px] shrink-0 items-center self-center rounded-[4px] border border-border px-1 align-[1px] font-sans text-[10.5px] font-medium leading-none text-muted-foreground/70">Tab</kbd>
+									</div>
 								</div>
 							)}
 						</div>
@@ -865,6 +1032,15 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 								</Tooltip>
 							</div>
 							<div className="composer-trailing-controls flex min-w-0 items-center justify-end gap-1.5">
+								{secret.count > 0 && (
+									<>
+										<span id={secretId} role="status" className="sr-only">{t(secret.revealed ? 'secretMask.shownStatus' : 'secretMask.hiddenStatus', { count: secret.count })}</span>
+										{/* 不抢走输入框的焦点：显示后光标还在原处，离开输入区才重新遮盖。 */}
+										<span onMouseDown={(event) => { event.preventDefault(); textareaRef.current?.focus(); }}>
+											<SecretRevealButton revealed={secret.revealed} onToggle={secret.toggle} className="h-8" />
+										</span>
+									</>
+								)}
 								<VoiceRecorder
 									className="rounded-full"
 									disabled={disabled}
@@ -888,7 +1064,7 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 											<Button type="button" onClick={sendButton.onClick} disabled={sendButton.disabled}
 												size="icon-lg" aria-label={sendButton.tooltip}
 												className={cn('size-[30px] shrink-0 rounded-full border-0 bg-foreground text-background',
-													'hover:scale-105 active:scale-95', sendButton.mode === 'stopping' && 'animate-pulse opacity-80')}>
+													'hover:bg-foreground/90', sendButton.mode === 'stopping' && 'animate-pulse opacity-80')}>
 												<span className="block size-3 rounded-[3px] bg-current" aria-hidden />
 											</Button>
 										)}

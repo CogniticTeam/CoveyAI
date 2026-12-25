@@ -50,7 +50,7 @@ final class LocalizationTests: XCTestCase {
         let bundle = try XCTUnwrap(Bundle(url: root))
         let pageKeys = [
             "订阅与额度", "设备管理", "导入与导出", "iCloud 私有同步", "准备语音资源",
-            "第三方 AI 数据授权", "Covey 全球用户数据跨境传输协议", "分享提示", "API 密钥"
+            "第三方 AI 数据授权", "Covey 全球用户数据跨境传输协议", "分享提示", "已连接的模型"
         ]
         let missing = "missing-localization-fixture"
         for language in AppLanguage.allCases where language != .system {

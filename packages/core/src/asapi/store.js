@@ -8,15 +8,23 @@ import { loadConfig, saveConfig, TORA_DIR } from '../config.js';
 import { JOURNAL_VERSION, assertWritableSession, readSessionSnapshot, projectSessionEvents, readSessionEvents, sessionEventPath } from './session-events.js';
 import { clearSessionToolOutputs, copySessionToolOutputs, deleteSessionToolOutputs } from './tool-outputs.js';
 import { LEGACY_AGENT_NAME, PREVIOUS_AGENT_NAME } from '../legacy-migration.js';
+import { listTeams } from './team-store.js';
 // 规则里的工具名必须归一化到 PascalCase，否则 decidePermission 查表时
 // 对不上（用户从 UI 存 "bash"，agent 里问的是 "Bash"）。builtin.js 不反向
 // 依赖 asapi，不存在循环引用。
 import { canonicalToolName } from '../tools/builtin.js';
+import { matchSnippet, normalizeSearchText, searchTerms } from '../search-text.js';
+import { maskSecrets } from '../secret-text.js';
 
 export const ASAPI_DIR = join(TORA_DIR, 'asapi');
 const AGENTS_PATH = join(ASAPI_DIR, 'agents.json');
+// Agent 角色功能已移除：用户自建的角色迁出到这里留档，旧会话改挂到内置 Covey。
+const RETIRED_ROLES_PATH = join(ASAPI_DIR, 'agents-retired-roles.json');
 const CREDS_PATH = join(ASAPI_DIR, 'credentials.json');
 const SESSIONS_DIR = join(ASAPI_DIR, 'sessions');
+/** 已下线的多模型议会留下的记录，见 council-history.js。 */
+export const COUNCILS_DIR = join(ASAPI_DIR, 'councils');
+export const councilSessionId = id => `council-${id}`;
 const FORK_SNAPSHOTS_DIR = join(ASAPI_DIR, 'fork-snapshots');
 const RECENTS_PATH = join(ASAPI_DIR, 'workspace-recents.json');
 const SKILLS_PATH = join(ASAPI_DIR, 'skills.json');
@@ -67,13 +75,44 @@ function defaultAgent() {
     id: uid(), created_at: now(), updated_at: now(), user_id: 'local',
     editable: false, builtin: 'covey', role_version: 2,
     data: {
-      name: 'Covey', avatar: null, personality: '', chat_model_config: null, system_prompt: '',
+      name: 'Covey', chat_model_config: null, system_prompt: '',
       context_config: { trigger_ratio: 0.8, reserve_ratio: 0.2, tool_result_limit: 6000 },
       react_config: { max_iters: 40, stop_on_reject: true },
       review_config: { enabled: false, max_rounds: 1, min_tool_calls: 1, only_after_mutation: true },
       invite_config: { invitable: false, invite_description: null },
     },
   };
+}
+
+/** 团队 worker 是内部 Agent（origin: 'team'，或旧数据里出现在 teams.json 的成员中），不是用户角色。 */
+function teamMemberIds() {
+  const ids = new Set();
+  try { for (const team of listTeams().teams || []) for (const id of team.member_ids || []) ids.add(id); } catch { /* 团队数据不可读时不迁移任何角色 */ return null; }
+  return ids;
+}
+
+let retiredIds = null;
+function retiredAgentIds() {
+  if (!retiredIds) {
+    const list = readJson(RETIRED_ROLES_PATH, []);
+    retiredIds = new Set(Array.isArray(list) ? list.map(agent => agent?.id).filter(Boolean) : []);
+  }
+  return retiredIds;
+}
+
+/** 把用户自建角色迁出 agents.json（留档到 agents-retired-roles.json，不删除数据）。 */
+function retireUserRoles(agents) {
+  const members = teamMemberIds();
+  if (!members) return false;
+  const retired = agents.filter(agent => agent.builtin !== 'covey' && !agent.origin && !members.has(agent.id));
+  if (!retired.length) return false;
+  const archive = readJson(RETIRED_ROLES_PATH, []);
+  const known = new Set((Array.isArray(archive) ? archive : []).map(agent => agent?.id));
+  const next = [...(Array.isArray(archive) ? archive : []), ...retired.filter(agent => !known.has(agent.id)).map(agent => ({ ...agent, retired_at: now() }))];
+  writeJson(RETIRED_ROLES_PATH, next);
+  retiredIds = null;
+  for (const agent of retired) agents.splice(agents.indexOf(agent), 1);
+  return true;
 }
 
 export function listAgents() {
@@ -95,6 +134,7 @@ export function listAgents() {
     } else agents.unshift(defaultAgent());
     migrated = true;
   }
+  if (retireUserRoles(agents)) migrated = true;
   for (const agent of agents) {
     if (agent.builtin === 'covey' && (agent.editable !== false || agent.data.name !== 'Covey')) {
       agent.editable = false;
@@ -108,6 +148,10 @@ export function listAgents() {
     if (agent.data.system_prompt !== undefined && typeof agent.data.system_prompt !== 'string') {
       agent.data.system_prompt = '';
       migrated = true;
+    }
+    // 角色头像与性格设定随角色功能一起移除。
+    for (const key of ['avatar', 'personality']) {
+      if (key in agent.data) { delete agent.data[key]; migrated = true; }
     }
     if (agent.role_version !== 2) {
       agent.role_version = 2;
@@ -127,18 +171,25 @@ export function listAgents() {
   return agents;
 }
 
-export function getAgent(id) {
-  return listAgents().find((a) => a.id === id) || null;
+/** 已移除角色的 id 映射到内置 Covey；其它 id 原样返回。 */
+export function canonicalAgentId(id) {
+  if (!id || !retiredAgentIds().has(id)) return id;
+  return listAgents().find(agent => agent.builtin === 'covey')?.id || id;
 }
 
+export function getAgent(id) {
+  const agents = listAgents();
+  return agents.find((a) => a.id === id) || (retiredAgentIds().has(id) ? agents.find(a => a.builtin === 'covey') : null) || null;
+}
+
+/** 内部 Agent（目前只有团队 worker）；用户不能再创建角色。 */
 export function createAgent(data) {
   const agents = listAgents();
   const agent = {
-    id: uid(), created_at: now(), updated_at: now(), user_id: 'local', editable: true, role_version: 2,
+    id: uid(), created_at: now(), updated_at: now(), user_id: 'local', editable: false, role_version: 2,
+    origin: data.origin === 'team' ? 'team' : 'internal',
     data: {
       name: data.name || 'Agent',
-      avatar: data.avatar || null,
-      personality: data.personality || '',
       chat_model_config: data.chat_model_config ? structuredClone(data.chat_model_config) : null,
       system_prompt: data.system_prompt || '',
       context_config: { trigger_ratio: 0.8, reserve_ratio: 0.2, tool_result_limit: 6000, ...(data.context_config || {}) },
@@ -150,33 +201,6 @@ export function createAgent(data) {
   agents.push(agent);
   writeJson(AGENTS_PATH, agents);
   return agent;
-}
-
-export function updateAgent(id, patch) {
-  const agents = listAgents();
-  const i = agents.findIndex((a) => a.id === id);
-  if (i < 0) return null;
-  if (!agents[i].editable) throw Object.assign(new Error('角色为只读'), { status: 403 });
-  const data = { ...agents[i].data };
-  for (const k of ['name', 'system_prompt', 'avatar', 'personality', 'chat_model_config']) {
-    if (patch[k] !== undefined) data[k] = structuredClone(patch[k]);
-  }
-  for (const k of ['context_config', 'react_config', 'review_config', 'invite_config']) {
-    if (patch[k] !== undefined) data[k] = { ...data[k], ...patch[k] };
-  }
-  agents[i] = { ...agents[i], data, updated_at: now() };
-  writeJson(AGENTS_PATH, agents);
-  return agents[i];
-}
-
-export function deleteAgent(id) {
-  const current = listAgents();
-  if (current.some(agent => agent.id === id && !agent.editable)) throw Object.assign(new Error('角色为只读'), { status: 403 });
-  const agents = current.filter((a) => a.id !== id);
-  writeJson(AGENTS_PATH, agents);
-  // 该 agent 的会话一并删除
-  for (const s of listSessionRecords().filter((s) => s.agent_id === id)) deleteSession(s.id);
-  return true;
 }
 
 // ---------- Credentials（自接入模型：openai_compatible = base_url + api_key）----------
@@ -459,11 +483,17 @@ export function defaultModelConfig(cfg) {
   };
 }
 
-export function createSessionRecord({ agent_id, chat_model_config, fallback_chat_model_config, coveyCfg, workspace_id, cwd, origin, team_id }) {
+export function createSessionRecord(options) {
+  const record = buildSessionRecord(options);
   mkdirSync(SESSIONS_DIR, { recursive: true });
-  const id = uid();
+  writeJson(sessionPath(record.id), record);
+  return record;
+}
+
+/** 只组装记录，不落盘。 */
+export function buildSessionRecord({ id = uid(), agent_id, chat_model_config, fallback_chat_model_config, coveyCfg, workspace_id, cwd, origin, team_id }) {
   const t = now();
-  const record = {
+  return {
     id, created_at: t, updated_at: t, user_id: 'local',
     agent_id,
     origin: origin || { type: 'user' },
@@ -487,9 +517,9 @@ export function createSessionRecord({ agent_id, chat_model_config, fallback_chat
     internal: [],
     display: []
   };
-  writeJson(sessionPath(id), record);
-  return record;
 }
+
+export const sessionExists = id => existsSync(sessionPath(id));
 
 export function listSessionRecords() {
   if (!existsSync(SESSIONS_DIR)) return [];
@@ -521,6 +551,7 @@ export function loadSessionRecord(id) {
   try {
     record = readSessionSnapshot(p);
   } catch { return null; }
+  if (record?.agent_id && retiredAgentIds().has(record.agent_id)) record.agent_id = canonicalAgentId(record.agent_id);
   try {
     replayJournal(record);
     return record;
@@ -556,7 +587,7 @@ export function createSessionPermissionReader(id) {
   };
 }
 
-export function saveSessionRecord(record) {
+export function saveSessionRecord(record, { touch = true } = {}) {
   assertWritableSession(record.id, record);
   try {
     replayJournal(record);
@@ -571,7 +602,8 @@ export function saveSessionRecord(record) {
     else record.__journal_v2_offset = 0;
     console.warn(`[store] 会话 ${record.id} 事件日志损坏，已隔离为 ${basename(backup)}: ${error?.message || error}`);
   }
-  record.updated_at = now();
+  // Metadata-only edits (pinning) must not move a conversation in the recency order.
+  if (touch || !record.updated_at) record.updated_at = now();
   writeJson(sessionPath(record.id), record);
   return record;
 }
@@ -585,6 +617,9 @@ export function deleteSession(id) {
   }
   rmSync(join(FORK_SNAPSHOTS_DIR, id), { recursive: true, force: true });
   deleteSessionToolOutputs(id);
+  // 旧议会记录生成的对话：原文件一并删除，否则下次启动又会生成。
+  const council = id.startsWith(councilSessionId('')) && id.slice(councilSessionId('').length);
+  if (council) rmSync(join(COUNCILS_DIR, `${council}.json`), { force: true });
   return true;
 }
 
@@ -594,41 +629,97 @@ export function deleteSession(id) {
 // 不能从某一轮 fork 重来。这里补上最小可用的三件事（零依赖，直接扫目录；
 // 单个用户几十~几百个会话的量级下，扫描比维护索引更省事也更不容易不一致）。
 
-const displayTextOf = (record) =>
-  (record.display || [])
-    .map((m) => (Array.isArray(m.content)
-      ? m.content.filter((b) => b.type === 'text').map((b) => b.text).join(' ')
-      : String(m.content ?? '')))
-    .join('\n');
+// 全文搜索用内存索引：每个会话缓存一份「标题 + 每条可见消息」的规范化文本，
+// 以会话文件和事件日志的 mtime/size 作为签名，变了才重读。这样搜索只需
+// readdir + stat，几千个会话也不必每次解析全部 JSON。索引不落盘、不会与
+// 会话文件不一致；进程重启后第一次搜索时重建。
+const searchIndex = new Map();
+
+const messageTextOf = (message) => (Array.isArray(message.content)
+  ? message.content.filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n')
+  : String(message.content ?? ''));
+
+function sessionFileSignature(id) {
+  const parts = [];
+  for (const path of [sessionPath(id), sessionEventPath(id, 1), sessionEventPath(id, JOURNAL_VERSION)]) {
+    try { const st = statSync(path); parts.push(`${st.mtimeMs}:${st.size}`); } catch { parts.push('-'); }
+  }
+  return parts.join('|');
+}
+
+function indexedSession(id) {
+  const signature = sessionFileSignature(id);
+  const cached = searchIndex.get(id);
+  if (cached?.signature === signature) return cached;
+  const rec = loadSessionRecord(id);
+  if (!rec) { searchIndex.delete(id); return null; }
+  const messages = (rec.display || [])
+    .filter((m) => m && (m.role === 'user' || m.role === 'assistant'))
+    .map((m) => { const text = messageTextOf(m); return { id: m.id, text, norm: normalizeSearchText(text) }; })
+    .filter((m) => m.text.trim());
+  const entry = {
+    signature,
+    id: rec.id,
+    agent_id: rec.agent_id,
+    name: rec.config?.name || '',
+    nameNorm: normalizeSearchText(rec.config?.name || ''),
+    updated_at: rec.updated_at,
+    message_count: (rec.display || []).length,
+    messages,
+  };
+  searchIndex.set(id, entry);
+  return entry;
+}
+
+/** 测试用：清空内存索引。 */
+export function resetSessionSearchIndex() { searchIndex.clear(); }
 
 /**
- * 全文搜索会话。
- * @param {string} q 关键词（不区分大小写；多个词按 AND 匹配）
+ * 全文搜索会话标题和可见消息（规则见 ../search-text.js：NFKC、大小写、空白折叠，
+ * 多个词按 AND；中日文无需空格）。每个会话返回一处命中：
+ * message_id 是包含最多关键词的最新一条消息，snippet 取自它。
+ * @param {string} q
  * @param {{agent_id?:string, limit?:number}} [opts]
  */
 export function searchSessions(q, { agent_id, limit = 50 } = {}) {
-  const terms = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
+  const terms = searchTerms(q);
   if (!terms.length) return [];
+  const ids = existsSync(SESSIONS_DIR)
+    ? readdirSync(SESSIONS_DIR).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -'.json'.length))
+    : [];
+  const live = new Set(ids);
+  for (const id of searchIndex.keys()) if (!live.has(id)) searchIndex.delete(id);
   const out = [];
-  for (const rec of listSessionRecords()) {
-    if (agent_id && rec.agent_id !== agent_id) continue;
-    const hay = `${rec.config?.name || ''}\n${displayTextOf(rec)}`.toLowerCase();
-    if (!terms.every((t) => hay.includes(t))) continue;
-    // 摘一段命中上下文，方便前端直接展示
-    const text = displayTextOf(rec);
-    const first = terms[0];
-    const at = text.toLowerCase().indexOf(first);
+  for (const id of ids) {
+    const entry = indexedSession(id);
+    if (!entry || (agent_id && entry.agent_id !== agent_id)) continue;
+    const covered = new Set(terms.filter((t) => entry.nameNorm.includes(t)));
+    let best = null;
+    let bestScore = 0;
+    let matchCount = 0;
+    for (let i = entry.messages.length - 1; i >= 0; i--) {
+      const message = entry.messages[i];
+      const found = terms.filter((t) => message.norm.includes(t));
+      if (!found.length) continue;
+      matchCount += 1;
+      for (const t of found) covered.add(t);
+      if (found.length > bestScore) { best = message; bestScore = found.length; }
+    }
+    if (covered.size < terms.length) continue;
     out.push({
-      id: rec.id,
-      agent_id: rec.agent_id,
-      name: rec.config?.name || '(未命名)',
-      updated_at: rec.updated_at,
-      message_count: (rec.display || []).length,
-      snippet: at >= 0 ? text.slice(Math.max(0, at - 40), at + 120).replace(/\s+/g, ' ') : ''
+      id: entry.id,
+      agent_id: entry.agent_id,
+      name: entry.name || '(未命名)',
+      updated_at: entry.updated_at,
+      message_count: entry.message_count,
+      message_id: best?.id ?? null,
+      match_count: matchCount,
+      title_match: terms.some((t) => entry.nameNorm.includes(t)),
+      // 先遮盖再截取：截断之后的半截密钥就认不出来了。
+      snippet: best ? matchSnippet(maskSecrets(best.text), terms) : '',
     });
-    if (out.length >= limit) break;
   }
-  return out.sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1));
+  return out.sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1)).slice(0, limit);
 }
 
 /**
@@ -793,6 +884,7 @@ export function clearPermissionRules() {
   }
   rmSync(FORK_SNAPSHOTS_DIR, { recursive: true, force: true });
   clearSessionToolOutputs();
+  rmSync(COUNCILS_DIR, { recursive: true, force: true });
   const credentials = listCredentials().length;
   if (existsSync(CREDS_PATH)) { try { unlinkSync(CREDS_PATH); } catch { /* 忽略 */ } }
   const agents = listAgents().length;

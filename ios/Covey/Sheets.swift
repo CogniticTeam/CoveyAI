@@ -7,6 +7,21 @@ struct SheetHost: View {
     var sheet: AppSheet
 
     var body: some View {
+        GeometryReader { geometry in
+            panel
+                // On the unfolded inner display and other wide windows, forms keep a readable column
+                // like the subscription page instead of stretching edge to edge.
+                .contentMargins(.horizontal, Self.readableMargin(width: Double(geometry.size.width)), for: .scrollContent)
+        }
+    }
+
+    static let readableWidth: Double = 760
+
+    static func readableMargin(width: Double) -> CGFloat {
+        CGFloat(max(0, (width - readableWidth) / 2).rounded())
+    }
+
+    private var panel: some View {
         NavigationStack {
             destination
                 .coveyPanel()
@@ -33,7 +48,6 @@ struct SheetHost: View {
                 }
         }
         .coveyFeedback()
-        .workspaceSidebar(enabled: !panelBusy && !confirmationOwnsTrailing, sheet: sheet)
         .onPreferenceChange(CoveyPanelBusyKey.self) { panelBusy = $0 }
         .onPreferenceChange(CoveyPanelConfirmationKey.self) { confirmationOwnsTrailing = $0 }
         .interactiveDismissDisabled(panelBusy || model.isStopping || model.isSigningOut)
@@ -53,9 +67,6 @@ struct SheetHost: View {
         case .settings: SettingsView()
         case .subscription: SubscriptionQuotaView(opensOffers: true)
         case .login: AuthenticationView()
-        case .verification: TrialVerificationView()
-        case .appleResult: AppleAssistanceResultView()
-        case .agents: MobileAgentsView()
         }
     }
 }
@@ -88,16 +99,12 @@ private struct ModelSelectionView: View {
             }
             if availableModels.isEmpty {
                 if model.isRefreshingModels {
-                    ProgressView(L10n.text("正在读取模型…"))
-                        .frame(maxWidth: .infinity, minHeight: 80)
+                    SkeletonGroup(label: L10n.text("正在读取模型…")) { ModelRowsSkeleton() }
+                        .listRowSeparator(.hidden)
                 } else {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(L10n.text("暂无可用模型"))
                             .font(.subheadline.weight(.medium))
-                        Text(L10n.text("刷新账号目录，或在模型管理中添加自定义模型。"))
-                            .font(.footnote)
-                            .foregroundStyle(CoveyColor.stone)
-                            .fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(.vertical, 20)
                 }
@@ -120,24 +127,12 @@ private struct ModelSelectionView: View {
                 Menu {
                     Button(L10n.text("刷新全部模型"), systemImage: "arrow.clockwise", action: refreshAccount)
                         .disabled(accountActionUnavailable || model.isRefreshingModels)
-                    Button(L10n.text("管理模型"), systemImage: "slider.horizontal.3") {
-                        CoveyHaptics.tap()
-                        model.sheet = .settings
-                    }
-                    .disabled(!canManageModels)
                     if model.hasManageableChatGPTAccount {
                         Button(L10n.text("管理 ChatGPT 账户"), systemImage: "person.crop.circle.badge.checkmark") {
                             CoveyHaptics.tap()
                             showsChatGPTManagement = true
                         }
                         .disabled(!canManageModels)
-                    }
-                    if model.needsVerification {
-                        Button(L10n.text("完成账号验证"), systemImage: "checkmark.shield") {
-                            CoveyHaptics.tap()
-                            model.sheet = .verification
-                        }
-                        .disabled(accountActionUnavailable)
                     }
                     if !canUseAccount {
                         Button(L10n.text("重新登录 Covey"), systemImage: "person.crop.circle") {
@@ -172,7 +167,10 @@ private struct ModelSelectionView: View {
         .onChange(of: model.owner) { _, _ in cancelTasks() }
         .onChange(of: model.canUseAccount) { _, allowed in if !allowed { cancelTasks() } }
         .onChange(of: model.chatGPTStatus?.needsReauth == true || (model.conversation != nil && model.selectedModel == nil), initial: true) { _, unavailable in
-            if unavailable, canUseAccount { model.showError() }
+            if unavailable, canUseAccount {
+                if model.chatGPTStatus?.needsReauth == true { model.showChatGPTExpired() }
+                else { model.showSentences(L10n.text("此对话的模型已不可用，请重新选择。")) }
+            }
         }
         .task(id: model.owner) {
             guard canUseAccount else { return }
@@ -183,7 +181,6 @@ private struct ModelSelectionView: View {
     private var notice: String? {
         if model.isGenerating { return L10n.text("请先停止当前回答，再切换模型。") }
         if !canUseAccount { return L10n.text("请先登录 Covey 并确认账号连接。") }
-        if model.needsVerification { return L10n.text("使用官方模型前需完成账号验证，可从模型操作菜单继续。") }
         return nil
     }
 
@@ -255,10 +252,7 @@ private struct ModelSelectionView: View {
 
     private func canChoose(_ option: ChatModel) -> Bool {
         guard canUseAccount, option.allowed, !accountActionUnavailable else { return false }
-        if option.source == .official { return !model.needsVerification }
         if option.source == .chatGPT { return model.chatGPTStatus?.connected == true && model.chatGPTStatus?.needsReauth != true }
-        if option.source == .appleLocal { return model.appleCapabilities.localModel }
-        if option.source == .appleCloud { return model.appleCapabilities.cloudModel }
         return true
     }
 
@@ -282,8 +276,8 @@ private struct ModelSelectionView: View {
                             .background(CoveyColor.mist.opacity(0.65), in: Capsule())
                             .fixedSize()
                     }
-                    if !option.allowed || (option.source == .official && model.needsVerification) {
-                        Text(option.source == .custom ? L10n.text("已停用") : model.needsVerification && option.source == .official ? L10n.text("需完成账号验证") : L10n.text("当前账号不可用"))
+                    if !option.allowed {
+                        Text(option.source == .custom ? L10n.text("已停用") : L10n.text("当前账号不可用"))
                             .font(.footnote)
                             .foregroundStyle(CoveyColor.stone)
                     }
@@ -368,5 +362,22 @@ private extension View {
     func modelPickerListRow() -> some View {
         listRowBackground(CoveyColor.sheet)
             .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
+    }
+}
+
+/// Models on their way: an icon and a name per row.
+struct ModelRowsSkeleton: View {
+    var rows = 3
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(0..<rows, id: \.self) { row in
+                HStack(spacing: 12) {
+                    Skeleton(radius: 8).frame(width: 28, height: 28)
+                    SkeletonLine(width: [148, 112, 172][row % 3], height: 16)
+                    Spacer(minLength: 0)
+                }
+                .frame(minHeight: 52)
+            }
+        }
     }
 }

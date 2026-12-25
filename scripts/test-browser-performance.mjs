@@ -76,7 +76,7 @@ try {
 		const b = placeholder.getBoundingClientRect();
 		return Math.abs(a.left - b.left - 1) < 2 && Math.abs(a.width - b.width + 2) < 2;
 	});
-	await page.getByRole('button', { name: /新任务/ }).first().click();
+	await page.getByRole('button', { name: /新对话/ }).first().click();
 	await page.waitForURL(/\/chat(?:\/|$)/);
 	await page.waitForFunction(() => document.querySelector('[data-browser-host="true"]')?.style.visibility === 'hidden');
 	await page.locator('button:has(svg.lucide-panel-right)').first().click();

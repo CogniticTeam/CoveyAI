@@ -12,7 +12,7 @@ CACHE=ROOT/'output/ios-localization/translations';CACHE.mkdir(parents=True,exist
 RESOURCES=ROOT/'ios/Covey/Resources'
 LOCALES={'en-US':'en','en-GB':'en-GB','zh':'zh-Hans','zh-HK':'zh-HK','zh-TW':'zh-Hant'}
 TARGETS={'en-US':'US English','en-GB':'British English','zh-HK':'Traditional Chinese for Hong Kong','zh-TW':'Traditional Chinese for Taiwan'}
-PERMISSIONS={'NSPhotoLibraryAddUsageDescription':'用于将你选择的图片保存到相册。','NSCameraUsageDescription':'用于拍照并将照片作为聊天附件发送给你选择的模型。','NSMicrophoneUsageDescription':'用于按住说话，录音会直接发送到 DeepSeek 转写；松手后发送，上滑取消。'}
+PERMISSIONS={'NSPhotoLibraryAddUsageDescription':'用于将你选择的图片保存到相册。','NSCameraUsageDescription':'用于拍照并将照片作为聊天附件发送给你选择的模型。','NSMicrophoneUsageDescription':'用于语音输入。录音默认发送到 DeepSeek 转成文字，可在语音设置中改用本地识别。'}
 OVERRIDES={
  'en-US':{'输入文字或按住说话':'Type a message or hold to talk','按住说话':'Hold to talk','语音输入':'Voice input','切换键盘输入':'Switch to keyboard','新对话':'New chat','打开聊天历史':'Open chat history','聊天历史':'Chat history','全部模型':'All models','思考模式':'Thinking mode','思考强度':'Thinking effort','联网搜索':'Web search','语言':'Language','设置':'Settings','跟随系统':'System default','关闭':'Close','取消':'Cancel','自定义':'Custom','官方':'Official','消息':'Message','thinking.off':'Off','相逢于此，畅叙所思':'Here we meet. Share what’s on your mind.'},
  'en-GB':{'输入文字或按住说话':'Type a message or hold to talk','按住说话':'Hold to talk','新对话':'New chat','打开聊天历史':'Open chat history','全部模型':'All models','语言':'Language','设置':'Settings','跟随系统':'System default','thinking.off':'Off'},

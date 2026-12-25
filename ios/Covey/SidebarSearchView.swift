@@ -23,7 +23,7 @@ struct SidebarSearchView: View {
     init(origin: SidebarSearchOrigin, close: @escaping () -> Void, openedConversation: @escaping () -> Void) {
         self.close = close
         self.openedConversation = openedConversation
-        _query = State(initialValue: SidebarSearchQuery(category: origin == .recent ? .chats : .all, origin: origin))
+        _query = State(initialValue: SidebarSearchQuery(category: origin == .recent ? .chats : origin == .images ? .images : .all, origin: origin))
     }
 
     private struct Request: Hashable {
@@ -51,20 +51,16 @@ struct SidebarSearchView: View {
                     .accessibilityIdentifier("search-prompt")
                 }
                 dock
-                    .padding(.horizontal, wide ? 24 : 12)
+                    .padding(.horizontal, wide || !focused ? CoveyLayout.composerInset : CoveyLayout.expandedComposerInset)
                     .padding(.top, 6)
-                    .padding(.bottom, focused ? 8 : 10)
+                    .padding(.bottom, focused ? 12 : 10)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(Color(uiColor: .systemBackground).ignoresSafeArea())
+        .background(CoveyColor.chatCanvas.ignoresSafeArea())
         .foregroundStyle(.primary)
         .tint(.primary)
         .task {
-            if query.origin != .library, model.semanticHistory, model.appleCapabilities.semanticSearch {
-                query.category = .chats
-                query.semantic = true
-            }
             if query.origin == .search {
                 await Task.yield()
                 if !Task.isCancelled { focused = true }
@@ -80,7 +76,6 @@ struct SidebarSearchView: View {
                 if case let .image(item) = hit.target { return item }
                 return nil
             })
-            .workspaceSidebar()
             .environmentObject(model)
         }
         .quickLookPreview(Binding(get: { file?.url }, set: { if $0 == nil { file = nil } }))
@@ -95,36 +90,27 @@ struct SidebarSearchView: View {
                     Text(L10n.text("最近优先")).tag(false)
                     Text(L10n.text("最早优先")).tag(true)
                 }
-                .disabled(query.semantic)
                 Toggle(L10n.text("仅置顶"), isOn: $query.pinnedOnly)
-                if model.appleCapabilities.semanticSearch && query.origin != .library {
-                    Toggle(L10n.text("智能检索"), isOn: Binding(get: { query.semantic }, set: { enabled in
-                        model.semanticHistory = enabled
-                        query.semantic = enabled
-                        if enabled { query.category = .chats }
-                    }))
-                }
             } label: {
                 SidebarFilterGlyph().stroke(style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
                     .frame(width: 19, height: 19)
-                    .foregroundStyle(query.pinnedOnly || query.oldestFirst || query.semantic ? CoveyColor.controlInk : CoveyColor.inputHint)
+                    .foregroundStyle(query.pinnedOnly || query.oldestFirst ? CoveyColor.controlInk : CoveyColor.inputHint)
                     .frame(width: 52, height: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(L10n.text("筛选")).accessibilityIdentifier("search-filters")
             ScrollView(.horizontal) {
                 HStack(spacing: 5) {
-                    ForEach(SidebarSearchCategory.allCases.filter { query.origin != .library || $0 != .chats }) { category in
+                    ForEach(SidebarSearchCategory.allCases.filter { !query.origin.isLibrary || $0 != .chats }) { category in
                         Button {
                             query.category = category
-                            if category != .chats { query.semantic = false }
                         } label: {
                             Text(category.title)
                                 .font(.system(size: 17, weight: query.category == category ? .medium : .regular))
                                 .foregroundStyle(query.category == category ? CoveyColor.controlInk : CoveyColor.inputHint)
                                 .padding(.horizontal, 16)
                                 .frame(minHeight: 44)
-                                .background(query.category == category ? Color.primary.opacity(0.046) : .clear, in: Capsule())
+                                .background(query.category == category ? CoveyColor.selection : .clear, in: Capsule())
                                 .contentShape(Capsule())
                         }
                         .buttonStyle(.plain)
@@ -144,7 +130,12 @@ struct SidebarSearchView: View {
     private var results: some View {
         if hits.isEmpty {
             VStack(spacing: 12) {
-                if loading { ProgressView() }
+                if loading {
+                    SkeletonGroup {
+                        VStack(spacing: 0) { ForEach(0..<6, id: \.self) { _ in SearchHitSkeleton() } }
+                            .frame(maxHeight: .infinity, alignment: .top)
+                    }
+                }
                 else if loadFailed {
                     Button(L10n.text("重试")) { retry += 1 }
                 } else {
@@ -193,7 +184,7 @@ struct SidebarSearchView: View {
                             .id(hit.id)
                         }
                         if let next, !loadFailed {
-                            ProgressView().frame(maxWidth: .infinity, minHeight: 44)
+                            SkeletonGroup { SearchHitSkeleton() }
                                 .task(id: next) { await load(request, after: next) }
                         } else if loadFailed {
                             Button(L10n.text("重试")) { retry += 1 }.frame(maxWidth: .infinity, minHeight: 44)
@@ -213,13 +204,13 @@ struct SidebarSearchView: View {
         GlassEffectContainer(spacing: 6) {
             HStack(spacing: 12) {
                 HStack(spacing: 0) {
-                    Image(systemName: "magnifyingglass").font(.system(size: 19, weight: .medium))
+                    CoveyGlyph(name: .search)
                         .frame(width: 46, height: 44).accessibilityHidden(true)
                     TextField(L10n.text("搜索"), text: $query.text)
                         .font(.body)
                         .autocorrectionDisabled().textInputAutocapitalization(.never)
                         .submitLabel(.search).focused($focused)
-                        .tint(Color(uiColor: .systemBlue))
+                        .tint(CoveyColor.action)
                         .onSubmit { focused = false }
                         .accessibilityLabel(L10n.text("搜索对话内容"))
                         .accessibilityIdentifier("history-search-field")
@@ -234,11 +225,11 @@ struct SidebarSearchView: View {
                     }
                 }
                 .padding(.leading, 1).padding(.trailing, 8)
-                .frame(height: 48)
+                .frame(height: 46)
                 .glassEffect(.regular, in: Capsule())
                 Button(action: leave) {
-                    Image(systemName: "xmark").font(.system(size: 23, weight: .medium))
-                        .frame(width: 48, height: 48)
+                    CoveyGlyph(name: .close)
+                        .frame(width: 46, height: 46)
                         .glassEffect(.regular.interactive(), in: Circle()).contentShape(Circle())
                 }
                 .buttonStyle(.plain).keyboardShortcut(.cancelAction)
@@ -368,4 +359,19 @@ private final class SearchPreviewFile {
     }
 
     deinit { try? FileManager.default.removeItem(at: folder) }
+}
+
+/// A result on its way: the icon's square, a title and a line of text.
+private struct SearchHitSkeleton: View {
+    var body: some View {
+        HStack(spacing: 16) {
+            Skeleton(radius: 10).frame(width: 40, height: 40)
+            VStack(alignment: .leading, spacing: 8) {
+                SkeletonLine(width: 150, height: 15)
+                SkeletonLine(width: 220, height: 12)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16).frame(minHeight: 64)
+    }
 }

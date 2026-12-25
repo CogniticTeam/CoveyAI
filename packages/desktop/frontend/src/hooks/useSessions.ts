@@ -45,6 +45,8 @@ export function useSessions(agentId: string | null) {
 		// 同一聊天页会被侧栏、路由层和视口同时读取。短缓存窗口只用于合并
 		// 同一轮挂载请求；写操作与 SSE 事件仍会主动失效或刷新它。
 		staleTime: 5_000,
+		// 聊天记录同步会在后台改动标题和置顶，没有事件通知；前台时每分钟对一次。
+		refetchInterval: 60_000,
 	});
 
 	/** Drop every agent's list, so both mounts re-read after a write. */

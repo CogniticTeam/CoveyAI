@@ -1,3 +1,4 @@
+import {createUpdateController} from '../packages/desktop/update-controller.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -76,19 +77,20 @@ test('无 v 前缀的标签保留正确原文链接；缓存写入失败不影�
 
 test('更新进度独立于说明加载，旧请求不覆盖新版本，下载完成不重复读取',async()=>{
  const source=readFileSync(new URL('../packages/desktop/main.js',import.meta.url),'utf8');
- const load=source.slice(source.indexOf('function loadRequiredReleaseNotes('),source.indexOf('\nfunction observeUpdateDownload('));
- const setup=source.slice(source.indexOf('function setupUpdater('),source.indexOf('\nasync function checkDesktopForUpdate('));
+ const load=source.slice(source.indexOf('function loadRequiredReleaseNotes('),source.indexOf("\nipcMain.on('updates:state'"));
  const tasks=new Map(),calls=[],updater=new EventEmitter();
- const context={app:{isPackaged:true},process:{platform:'darwin'},autoUpdater:updater,updaterReady:false,requiredUpdate:null,console,releaseVersion,releasePage,
-  releaseNotesService:{get(version){calls.push(version);const task=deferred();tasks.set(version,task);return task.promise;}},
-  publishRequiredUpdate(patch){context.requiredUpdate={...context.requiredUpdate,...patch};}};
- vm.runInNewContext(load+'\n'+setup+'\nsetupUpdater();',context);
+ updater.checkForUpdates=async()=>({isUpdateAvailable:true,updateInfo:{version:'1.0.4'}});
+ const context={releaseVersion,releasePage,
+  releaseNotesService:{get(version){calls.push(version);const task=deferred();tasks.set(version,task);return task.promise;}}};
+ vm.runInNewContext(load,context);
+ context.updates=createUpdateController({platform:'darwin',currentVersion:()=>'1.0.3',downloadUrl:'',updater,loadNotes:info=>context.loadRequiredReleaseNotes(info)});
+ await context.updates.check();
  updater.emit('update-available',{version:'1.0.4'});updater.emit('download-progress',{percent:45});
- assert.equal(context.requiredUpdate.percent,45);assert.equal(context.requiredUpdate.status,'downloading');
+ assert.equal(context.updates.getState().percent,45);assert.equal(context.updates.getState().status,'downloading');
  updater.emit('update-available',{version:'1.0.5'});
  tasks.get('1.0.4').resolve({version:'1.0.4',notes:'Old'});await tick();
- assert.equal(context.requiredUpdate.releaseNotes.version,'1.0.5');assert.equal(context.requiredUpdate.releaseNotes.status,'loading');
+ assert.equal(context.updates.getState().releaseNotes.version,'1.0.5');assert.equal(context.updates.getState().releaseNotes.status,'loading');
  updater.emit('update-downloaded',{version:'1.0.5'});assert.equal(calls.length,2);
  tasks.get('1.0.5').resolve({version:'1.0.5',notes:'Current',status:'ready'});await tick();
- assert.equal(context.requiredUpdate.status,'ready');assert.equal(context.requiredUpdate.percent,100);assert.equal(context.requiredUpdate.releaseNotes.notes,'Current');
+ assert.equal(context.updates.getState().status,'ready');assert.equal(context.updates.getState().percent,100);assert.equal(context.updates.getState().releaseNotes.notes,'Current');
 });

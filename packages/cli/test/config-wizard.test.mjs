@@ -253,9 +253,10 @@ test('CLI 与 Desktop 使用同一服务商目录和默认模型', () => {
     assert.equal(cli.protocol, preset.protocol);
     assert.equal(typeof preset.defaultModel, 'string');
   }
-  const desktop = readFileSync(new URL('../../desktop/frontend/src/components/dialog/SettingsDialog.tsx', import.meta.url), 'utf8');
+  const desktop = readFileSync(new URL('../../desktop/frontend/src/components/dialog/settings/modelProviders.tsx', import.meta.url), 'utf8');
   assert.match(desktop, /PROVIDER_PRESETS\.map/);
-  assert.match(desktop, /setFModel\(def\?\.defaultModel/);
+  const form = readFileSync(new URL('../../desktop/frontend/src/components/dialog/settings/ModelForm.tsx', import.meta.url), 'utf8');
+  assert.match(form, /useState\(item\?\.model \?\? provider\.defaultModel/);
   assert.doesNotMatch(desktop, /const PROVIDER_DEFS/);
 });
 

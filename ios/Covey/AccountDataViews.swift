@@ -41,8 +41,14 @@ struct AccountDevicesView: View {
 
             SettingsGroup(L10n.text("其他设备")) {
                 if loading && !loaded {
-                    ProgressView()
-                        .frame(maxWidth: .infinity, minHeight: 54)
+                    SkeletonGroup {
+                        HStack(spacing: 12) {
+                            Skeleton(radius: 12).frame(width: 42, height: 42)
+                            VStack(alignment: .leading, spacing: 8) { SkeletonLine(width: 124, height: 16); SkeletonLine(width: 96, height: 13) }
+                            Spacer(minLength: 4)
+                        }
+                        .padding(16)
+                    }
                 } else if otherDevices.isEmpty && loaded {
                     Text(L10n.text("没有其他登录设备"))
                         .foregroundStyle(CoveyColor.stone)
@@ -58,6 +64,8 @@ struct AccountDevicesView: View {
                 }
 
             }
+            // The devices take the placeholder's place gently instead of jumping in.
+            .animation(.easeOut(duration: 0.2), value: loaded)
 
             SettingsGroup {
                 Button(role: .destructive) { pendingLogout = .all } label: {
@@ -172,196 +180,6 @@ struct AccountDevicesView: View {
             }
         } catch {
             if identity == model.identityGeneration { model.show(error) }
-        }
-    }
-}
-
-struct AccountPollsView: View {
-    @EnvironmentObject private var model: AppModel
-    @State private var polls: [AccountPoll] = []
-    @State private var nextOffset: Int?
-    @State private var loading = false
-    @State private var loaded = false
-
-    var body: some View {
-        SettingsPage {
-            SettingsGroup {
-                if loaded && polls.isEmpty { Text(L10n.text("暂无投票")).foregroundStyle(.secondary).padding(16) }
-                ForEach(polls) { poll in
-                    NavigationLink { AccountPollDetail(pollID: poll.id, initialTitle: poll.title) } label: {
-                        SettingsRow(icon: "checklist", title: poll.title)
-                    }
-                    if poll.id != polls.last?.id { SettingsDivider() }
-                }
-                if loading { ProgressView().padding(16) }
-                else if let nextOffset {
-                    Button { Task { await load(offset: nextOffset) } } label: {
-                        SettingsRow(icon: "chevron.down", title: L10n.text("加载更多"), showsChevron: false)
-                    }
-                }
-            }
-        }
-        .navigationTitle(L10n.text("投票"))
-        .task(id: model.owner) { polls = []; loaded = false; nextOffset = nil; await load(offset: 0) }
-        .refreshable { await load(offset: 0) }
-    }
-
-    private func load(offset: Int) async {
-        guard !loading else { return }
-        loading = true
-        let owner = model.owner
-        defer { loading = false }
-        do {
-            let result = try await model.accountDataService().polls(offset: offset)
-            guard !Task.isCancelled, owner == model.owner else { return }
-            if offset == 0 { polls = result.polls }
-            else {
-                let ids = Set(polls.map(\.id))
-                polls.append(contentsOf: result.polls.filter { !ids.contains($0.id) })
-            }
-            nextOffset = result.nextOffset
-            loaded = true
-        } catch {
-            if !Task.isCancelled, owner == model.owner { model.show(error) }
-        }
-    }
-}
-
-private struct AccountPollDetail: View {
-    @EnvironmentObject private var model: AppModel
-    let pollID: String
-    let initialTitle: String
-    @State private var detail: AccountDataService.PollDetail?
-    @State private var results: AccountPollResults?
-    @State private var choices = Set<String>()
-    @State private var scores: [String: String] = [:]
-    @State private var voteID = UUID()
-    @State private var submitting = false
-    @State private var submitted = false
-
-    @State private var loadFailed = false
-
-    private var validScores: [String: Int] {
-        scores.compactMapValues { value in
-            guard let score = Int(value), (0...100).contains(score) else { return nil }
-            return score
-        }
-    }
-
-    var body: some View {
-        SettingsPage {
-            if let detail {
-                SettingsGroup {
-                    Text(detail.poll.description).frame(maxWidth: .infinity, alignment: .leading).padding(16)
-                    if detail.poll.state == "active" {
-                        ForEach(detail.options) { option in
-                            SettingsDivider()
-                            optionRow(option, poll: detail.poll)
-                        }
-                        SettingsDivider()
-                        Button { Task { await submit(detail) } } label: {
-                            SettingsRow(icon: "checkmark.circle", title: L10n.text("提交投票"),
-                                        showsChevron: false, isLoading: submitting)
-                        }
-                        .disabled(submitting || !canSubmit(detail))
-                        if submitted { Text(L10n.text("投票已提交")).font(.footnote).padding(12) }
-                    }
-                }
-                if let results {
-                    SettingsGroup(L10n.text("投票结果")) {
-                        if let participants = results.participants {
-                            Text(L10n.text("\(participants) 人次参与")).monospacedDigit().padding(12)
-                        }
-                        ForEach(results.options) { option in
-                            SettingsRow(icon: "chart.bar", title: option.label,
-                                        value: option.averageScore?.formatted(.number.precision(.fractionLength(1))) ?? String(option.votes),
-                                        showsChevron: false)
-                        }
-                    }
-                }
-            } else if !loadFailed { ProgressView().frame(maxWidth: .infinity).padding(20) }
-        }
-        .navigationTitle(detail?.poll.title ?? initialTitle)
-        .task { await load() }
-        .refreshable { await load() }
-        .onChange(of: choices) { _, _ in voteID = UUID(); submitted = false }
-        .onChange(of: scores) { _, _ in voteID = UUID(); submitted = false }
-    }
-
-    @ViewBuilder
-    private func optionRow(_ option: AccountPollOption, poll: AccountPoll) -> some View {
-        let title = [option.label, option.note].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-        if poll.type == "score" {
-            ViewThatFits(in: .horizontal) {
-                HStack { Text(title); Spacer(); scoreField(option) }
-                VStack(alignment: .leading) { Text(title); scoreField(option) }
-            }
-            .padding(16)
-            .disabled(submitting)
-        } else {
-            Button {
-                if choices.contains(option.id) { choices.remove(option.id) }
-                else if poll.type == "single" { choices = [option.id] }
-                else if choices.count < poll.maxSelections { choices.insert(option.id) }
-            } label: {
-                SettingsRow(icon: choices.contains(option.id) ? "checkmark.circle.fill" : "circle", title: title, showsChevron: false)
-            }
-            .disabled(submitting)
-            .accessibilityAddTraits(choices.contains(option.id) ? .isSelected : [])
-        }
-    }
-
-    private func scoreField(_ option: AccountPollOption) -> some View {
-        TextField("0–100", text: Binding(get: { scores[option.id] ?? "" }, set: { scores[option.id] = $0 }))
-            .keyboardType(.numberPad)
-            .textFieldStyle(.roundedBorder)
-            .frame(width: 92)
-            .accessibilityLabel(option.label)
-    }
-
-    private func canSubmit(_ detail: AccountDataService.PollDetail) -> Bool {
-        if detail.poll.frequency == "once", (detail.poll.myVoteCount ?? 0) > 0 { return false }
-        return detail.poll.type == "score" ? validScores.count == detail.options.count : !choices.isEmpty
-    }
-
-    private func load() async {
-        let owner = model.owner
-        loadFailed = false
-        do {
-            let service = try model.accountDataService()
-            let result = try await service.poll(pollID)
-            guard !Task.isCancelled, owner == model.owner else { return }
-            detail = result
-            let poll = result.poll
-            let publicResults = poll.resultVisibility == "live" ||
-                (poll.resultVisibility == "after_end" && ["archived", "ended"].contains(poll.state))
-            if publicResults {
-                let result = try await service.pollResults(pollID)
-                if !Task.isCancelled, owner == model.owner { results = result }
-            }
-        } catch {
-            if !Task.isCancelled, owner == model.owner {
-                loadFailed = true
-                model.show(error) { Task { await load() } }
-            }
-        }
-    }
-
-    private func submit(_ detail: AccountDataService.PollDetail) async {
-        guard !submitting, canSubmit(detail) else { return }
-        let owner = model.owner
-        submitting = true
-        defer { submitting = false }
-        do {
-            let ids = detail.poll.type == "score" ? detail.options.map(\.id) : detail.options.map(\.id).filter { choices.contains($0) }
-            try await model.accountDataService().vote(id: pollID, submission: voteID, choices: ids,
-                                                       scores: validScores, deviceID: model.accountDeviceID)
-            guard !Task.isCancelled, owner == model.owner else { return }
-            submitted = true
-            voteID = UUID()
-            await load()
-        } catch {
-            if !Task.isCancelled, owner == model.owner { model.show(error) }
         }
     }
 }

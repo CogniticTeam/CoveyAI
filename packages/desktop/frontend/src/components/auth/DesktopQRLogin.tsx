@@ -95,19 +95,19 @@ export function DesktopQRLogin({ finish, provider }: { finish: Finish; provider?
         ? t('authFlow.providerQrInstructions', {provider:providers[provider].name})
         : t('authFlow.qrInstructions')}</p>
       {state === 'waiting' && challenge && (
-        <div className="mx-auto flex w-fit flex-col items-center gap-3">
+        <div className="tora-auth-appear mx-auto flex w-fit flex-col items-center gap-3">
           <div className="rounded-2xl bg-white p-3">
             <QRCodeSVG value={challenge.qr} size={176} marginSize={2} title={t('authFlow.qrLogin')} />
           </div>
           <p className="tora-auth-description">{t('authFlow.qrMatch')}</p>
-          <output className="font-mono text-xl tracking-widest" dir="ltr">{challenge.code}</output>
+          <output className="font-code text-xl tracking-widest" dir="ltr">{challenge.code}</output>
         </div>
       )}
-      {state === 'loading' && <p role="status" className="tora-auth-description">{t('authFlow.working')}</p>}
-      {state === 'expired' && <p role="status" className="tora-auth-description">{t('authFlow.qrExpired')}</p>}
+      {state === 'loading' && <p role="status" className="tora-auth-description tora-auth-appear">{t('authFlow.working')}</p>}
+      {state === 'expired' && <p role="status" className="tora-auth-description tora-auth-appear">{t('authFlow.qrExpired')}</p>}
       {state === 'error' && <p role="alert" className="tora-auth-error">{t('authFlow.errors.request_failed')}</p>}
       {(state === 'expired' || state === 'error') && (
-        <button className="tora-auth-secondary" type="button" onClick={() => { setState('loading'); setChallenge(null); setRenew(value => value + 1); }}>
+        <button className="tora-auth-secondary tora-auth-appear" type="button" onClick={() => { setState('loading'); setChallenge(null); setRenew(value => value + 1); }}>
           {t('authFlow.qrRefresh')}
         </button>
       )}

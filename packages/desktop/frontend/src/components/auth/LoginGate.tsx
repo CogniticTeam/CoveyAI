@@ -4,20 +4,21 @@
  * 状态机：
  *   checking —— 启动时校验本地 token（logo 呼吸 + 环形 spinner）
  *   login    —— 未登录 / token 失效 → 全屏登录/注册（复用 AccountSection）
- *   success  —— 登录成功过渡（圆圈对勾描边，~1s）
+ *   success  —— 登录成功过渡（圆圈对勾描边，约 0.8s）
  *   ok       —— 放行渲染主应用
  *
  * 网络异常时保留凭据，显示独立的重试状态；不渲染账户设置或放行工作区。
  */
-import { authBaseURL as authApi } from '@/lib/coveyService';
-
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import './login-surface.css';
 
 import { BrandLogo, LogoLoader, SuccessCheck } from '@/components/auth/LoginAnimation';
 import { PasskeyPrompt } from '@/components/auth/PasskeyPrompt';
+import { GateScreen, motionLevel } from '@/components/auth/signInMotion';
 import { Button } from '@/components/ui/button';
+import { useMotionSettings } from '@/hooks/useMotionSettings';
 import { useTranslation } from '@/i18n/useI18n';
+import { authBaseURL as authApi } from '@/lib/coveyService';
 import { signOutAccount } from '@/utils/authLogout';
 import { getToken, delToken, delEmail } from '@/utils/authStore';
 import { syncModelsFromCloud } from '@/utils/modelSync';
@@ -33,12 +34,20 @@ const AccountSection = lazy(async () => ({
 type Phase = 'checking' | 'unavailable' | 'blocked' | 'login' | 'success' | 'ok';
 type DesktopAuthResult = { status: 'ok' | 'banned' | 'expired' | 'unavailable' | 'stale' };
 
+/** Long enough to see the finished check mark, then the app opens underneath while it fades. */
+const SUCCESS_TIME = 800;
+
 function desktopAccount() {
   return (window as unknown as { toraWindow?: { refreshAccount?: () => Promise<DesktopAuthResult | void> } }).toraWindow;
 }
 
-export function LoginGate({ children }: { children: React.ReactNode }) {
+export function LoginGate({ children, preload }: {
+  children: React.ReactNode;
+  /** Loads the app while the success mark is showing, so it is ready when the mark leaves. */
+  preload?: () => Promise<unknown>;
+}) {
   const { t } = useTranslation();
+  const level = motionLevel(useMotionSettings());
   const [phase, setPhase] = useState<Phase>('checking');
   const [attempt, setAttempt] = useState(0);
   const interactiveToken = useRef<string | null>(null);
@@ -46,12 +55,13 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (phase !== 'success') return;
-    const timer = setTimeout(() => setPhase(getToken() ? 'ok' : 'login'), 1000);
+    const timer = setTimeout(() => setPhase(getToken() ? 'ok' : 'login'), SUCCESS_TIME);
     // 登录成功即同步云端模型列表 → 本地镜像，保证换设备/新登录后
     // core 运行时立即拿到该账号的最新模型配置。
     void syncModelsFromCloud();
+    preload?.().catch(() => { /* The app reports its own loading errors. */ });
     return () => clearTimeout(timer);
-  }, [phase]);
+  }, [phase, preload]);
 
   // 登出即时感知：设置窗口里点「退出登录」只清凭证 + 改 AccountSection 本地 state，
   // 不会重走启动校验；这里订阅 authStore 的凭证变化事件，token 一旦为空立即切回登录页。
@@ -146,18 +156,18 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
   return (
     <div className="app-wallpaper tora-auth-gate fixed inset-0 z-[100]">
       {phase === 'unavailable' && (
-        <div className="flex h-full items-center justify-center p-6">
+        <GateScreen key={phase} level={level} appear patience={280} className="flex h-full items-center justify-center p-6">
           <div role="alert" className="w-full max-w-sm rounded-2xl border border-border bg-card p-8 text-center shadow-sm">
             <div className="mb-6 flex justify-center"><BrandLogo /></div>
             <h2 className="text-base font-semibold leading-relaxed">{t('settings.account.networkWarning')}</h2>
             <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{t('settings.account.networkRetryHint')}</p>
             <Button className="mt-6" onClick={retry}>{t('error.retry')}</Button>
           </div>
-        </div>
+        </GateScreen>
       )}
 
       {phase === 'blocked' && (
-        <div className="flex h-full items-center justify-center p-6">
+        <GateScreen key={phase} level={level} appear patience={280} className="flex h-full items-center justify-center p-6">
           <div role="alert" className="w-full max-w-sm rounded-2xl border border-border bg-card p-8 text-center shadow-sm">
             <h2 className="text-base font-semibold">{t('inbox.blocked')}</h2>
             <p className="mt-3 text-sm text-muted-foreground">{t('inbox.blockedReason')}</p>
@@ -166,23 +176,23 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
               <Button variant="outline" onClick={() => void signOutAccount()}>{t('inbox.signOut')}</Button>
             </div>
           </div>
-        </div>
+        </GateScreen>
       )}
 
       {phase === 'checking' && (
-        <div className="flex h-full items-center justify-center">
+        <GateScreen key={phase} level={level} patience={1200} className="flex h-full items-center justify-center">
           <LogoLoader />
-        </div>
+        </GateScreen>
       )}
 
       {phase === 'success' && (
-        <div className="flex h-full animate-in fade-in flex-col items-center justify-center text-primary">
+        <GateScreen key={phase} level={level} appear patience={1200} className="flex h-full flex-col items-center justify-center text-primary">
           <SuccessCheck size={80} />
-        </div>
+        </GateScreen>
       )}
 
       {phase === 'login' && (
-        <div className="h-full w-full">
+        <GateScreen key={phase} level={level} patience={280} className="h-full w-full">
           <Suspense fallback={<div className="flex h-full items-center justify-center"><LogoLoader /></div>}>
             <AccountSection mode="auth" onAuthenticated={() => {
               if (desktopAccount()?.refreshAccount) {
@@ -193,7 +203,7 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
               }
             }} />
           </Suspense>
-        </div>
+        </GateScreen>
       )}
     </div>
   );

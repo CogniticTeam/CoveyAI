@@ -4,8 +4,13 @@ import {
 	CalendarClock,
 	type LucideIcon,
 	Ellipsis,
+	FileDown,
+	FileText,
+	Link2,
 	MessageSquareDashed,
 	Pencil,
+	Pin,
+	PinOff,
 	Trash2,
 	Users,
 } from 'lucide-react';
@@ -16,11 +21,16 @@ import {sessionHistoryKind} from '../../../../../core/src/session-mode.js';
 import type { SessionRecord, SessionSourceKind, SessionView } from '@/api';
 import { DeleteDialog } from '@/components/dialog/DeleteDialog';
 import { RenameSessionDialog } from '@/components/dialog/RenameSessionDialog';
+import { ShareLinkDialog } from '@/components/dialog/ShareLinkDialog';
 import { NavHighlight } from '@/components/layout/NavHighlight';
 import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
+	DropdownMenuSeparator,
+	DropdownMenuSub,
+	DropdownMenuSubContent,
+	DropdownMenuSubTrigger,
 	DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import {
@@ -39,10 +49,16 @@ import {
 	SidebarMenuButton,
 	SidebarMenuItem,
 } from '@/components/ui/sidebar';
+import { Skeleton, SkeletonGroup } from '@/components/ui/skeleton';
 import { useAgents } from '@/hooks/useAgents';
 import { useSessions } from '@/hooks/useSessions';
 import { useTranslation } from '@/i18n/useI18n.ts';
+import { canExportPdf, exportConversation } from '@/lib/exportConversationAction';
 import { dissolveMessage, messageMotionEnabled } from '@/lib/messageSand';
+import { maskTitle } from '@/lib/secretScope';
+import { orderSessionsForSidebar, pinnedAt } from '@/lib/sessionPins';
+import { cn } from '@/lib/utils';
+import { sessionWorkspaceMode, useWorkspaceMode } from '@/lib/workspaceMode';
 
 // Icon per session origin, shown only when a sidebar mixes sources.
 const SOURCE_ICON: Record<SessionSourceKind, LucideIcon> = {
@@ -65,28 +81,32 @@ function parseChatPath(pathname: string): {
  * 历史会话列表（Covey 定制）：挂在全局侧栏「Skill中心」下方。
  * 会话归属的 agent 取自当前 URL；不在 /chat 路由时回退到第一个智能体。
  *
- * 一级：会话本身，按 updated_at desc 排序。
+ * 一级：会话本身。置顶的对话固定在最上方（最近置顶的在前），其余按 updated_at desc。
  */
 export function SessionListSection() {
 	const navigate = useNavigate();
 	const location = useLocation();
 	const routeBase = '/chat';
 	const { t } = useTranslation();
-	const { agents } = useAgents();
+	const { agents, loading: agentsLoading } = useAgents();
 	const { agentId: urlAgentId, sessionId: urlSessionId } = parseChatPath(location.pathname);
 	const agentId = urlAgentId ?? agents[0]?.id ?? null;
 	const {
 		sessions,
+		loading: sessionsLoading,
 		refetch: refetchSessions,
 		update: updateSession,
 		remove: removeSession,
 	} = useSessions(agentId);
 
+	const [shareTarget, setShareTarget] = useState<{ sessionId: string; agentId: string; title: string } | null>(null);
 	const [renameOpen, setRenameOpen] = useState(false);
 	const [renameSession, setRenameSession] = useState<SessionRecord | null>(null);
 	const [deleteOpen, setDeleteOpen] = useState(false);
 	const [sessionToDelete, setSessionToDelete] = useState<SessionRecord | null>(null);
 	const [deletingSession, setDeletingSession] = useState<{ agentId: string; view: SessionView } | null>(null);
+	// 右键与「更多」按钮共用同一个菜单；记录当前打开的是哪一行。
+	const [menuSessionId, setMenuSessionId] = useState<string | null>(null);
 	const sessionRows = useRef(new Map<string, HTMLLIElement>());
 	const deletionController = useRef<AbortController | null>(null);
 	const deletionBusy = useRef(false);
@@ -104,14 +124,14 @@ export function SessionListSection() {
 	const visibleSessions = useMemo(() => deletingSession?.agentId === agentId
 		&& !sessions.some(view => view.session.id === deletingSession.view.session.id)
 		? [...sessions, deletingSession.view] : sessions, [sessions, deletingSession, agentId]);
-	// 单一列表按 updated_at desc 排；服务端 listSessionRecords 已按此序排过，
-	// 这里再 sort 一次保险（refetch 后可能保持原序）。
+	// 置顶在前，其余按 updated_at desc；服务端顺序不含置顶，所以总在这里排。
 	const historyKind = 'work';
 	const routeQuery = '';
+	// 只列出当前模式的对话：Covey 会话带 workspace_mode，其余（含全部旧会话）属于 Corvo。
+	const workspaceMode = useWorkspaceMode();
 	const sortedSessions = useMemo<SessionView[]>(
-		() => visibleSessions.filter(view=>sessionHistoryKind(view.session.config)===historyKind)
-			.sort((a,b)=>String(b.session.updated_at??b.session.created_at??'').localeCompare(String(a.session.updated_at??a.session.created_at??''))),
-		[visibleSessions,historyKind],
+		() => orderSessionsForSidebar(visibleSessions.filter(view=>sessionHistoryKind(view.session.config)===historyKind&&sessionWorkspaceMode(view.session.config)===workspaceMode)),
+		[visibleSessions,historyKind,workspaceMode],
 	);
 
 	const handleDeleteSession = async (sessionId: string) => {
@@ -157,6 +177,12 @@ export function SessionListSection() {
 		}
 	};
 
+	const togglePinned = async (session: SessionRecord) => {
+		if (!agentId) return;
+		try { await updateSession(session.id, { pinned: !session.config.pinned_at }); }
+		catch { /* 请求层已提示错误；列表保持原状。 */ }
+	};
+
 	const showSourceIcons = useMemo(
 		() => new Set(sortedSessions.map((v) => v.session.origin.type)).size > 1,
 		[sortedSessions],
@@ -167,13 +193,20 @@ export function SessionListSection() {
 		const SourceIcon = SOURCE_ICON[session.origin.type] ?? BotMessageSquare;
 		const active = urlSessionId === session.id;
 		const deleting = deletingSession?.agentId === agentId && deletingSession.view.session.id === session.id;
+		const pinned = !!pinnedAt(view);
 		return (
 			<SidebarMenuItem
 				key={session.id}
 				ref={node => { if (node) sessionRows.current.set(session.id, node); else sessionRows.current.delete(session.id); }}
 				data-session-delete={session.id}
+				data-pinned={pinned || undefined}
 				aria-busy={deleting || undefined}
 				className="nav-highlight-host"
+				onContextMenu={event => {
+					if (deleting) return;
+					event.preventDefault();
+					setMenuSessionId(session.id);
+				}}
 			>
 				<NavHighlight active={active} />
 				<SidebarMenuButton
@@ -184,16 +217,35 @@ export function SessionListSection() {
 				>
 					{showSourceIcons && <SourceIcon />}
 					<span className="truncate">
-						{session.config.name || t('chat.newConversation')}
+						{maskTitle(session.config.name || t('chat.newConversation'))}
 					</span>
 				</SidebarMenuButton>
-				<DropdownMenu>
+				{pinned && (
+					// 低调的置顶标识：悬停或打开菜单时让位给「更多」按钮。
+					<span
+						data-testid="session-pin-mark"
+						role="img"
+						aria-label={t('conversationList.pinned')}
+						title={t('conversationList.pinned')}
+						className="pointer-events-none absolute top-1/2 right-1 flex size-5 -translate-y-1/2 items-center justify-center text-sidebar-foreground/45 transition-opacity duration-150 group-hover/menu-item:opacity-0 group-has-focus-visible/menu-item:opacity-0 group-has-[[aria-expanded=true]]/menu-item:opacity-0"
+					>
+						<Pin className="size-3 rotate-45" aria-hidden />
+					</span>
+				)}
+				<DropdownMenu
+					open={menuSessionId === session.id}
+					onOpenChange={open => setMenuSessionId(open ? session.id : current => current === session.id ? null : current)}
+				>
 					<DropdownMenuTrigger asChild disabled={deleting}>
 						<SidebarMenuAction className="md:opacity-0 group-hover/menu-item:opacity-100 group-has-focus-visible/menu-item:opacity-100 aria-expanded:opacity-100 peer-data-active/menu-button:text-sidebar-accent-foreground">
 							<Ellipsis />
 						</SidebarMenuAction>
 					</DropdownMenuTrigger>
 					<DropdownMenuContent className="w-auto" side="right" align="start">
+						<DropdownMenuItem onClick={() => void togglePinned(session)}>
+							{pinned ? <PinOff /> : <Pin />}
+							{pinned ? t('session-menu.unpin') : t('session-menu.pin')}
+						</DropdownMenuItem>
 						<DropdownMenuItem
 							onClick={() => {
 								setRenameSession(session);
@@ -203,6 +255,30 @@ export function SessionListSection() {
 							<Pencil />
 							{t('session-menu.rename')}
 						</DropdownMenuItem>
+						<DropdownMenuSub>
+							<DropdownMenuSubTrigger data-testid="session-export">
+								<FileDown />
+								{t('session-menu.export')}
+							</DropdownMenuSubTrigger>
+							<DropdownMenuSubContent>
+								<DropdownMenuItem onClick={() => agentId && void exportConversation({ sessionId: session.id, agentId, title: session.config.name || t('chat.newConversation'), format: 'markdown' })}>
+									<FileText />
+									{t('session-menu.exportMarkdown')}
+								</DropdownMenuItem>
+								{canExportPdf() && (
+									<DropdownMenuItem onClick={() => agentId && void exportConversation({ sessionId: session.id, agentId, title: session.config.name || t('chat.newConversation'), format: 'pdf' })}>
+										<FileDown />
+										{t('session-menu.exportPdf')}
+									</DropdownMenuItem>
+								)}
+							</DropdownMenuSubContent>
+						</DropdownMenuSub>
+						<DropdownMenuItem data-testid="session-share-link" disabled={!agentId}
+							onClick={() => agentId && setShareTarget({ sessionId: session.id, agentId, title: session.config.name || t('chat.newConversation') })}>
+							<Link2 />
+							{t('shareLinks.menu')}
+						</DropdownMenuItem>
+						<DropdownMenuSeparator />
 						<DropdownMenuItem
 							variant="destructive"
 							disabled={!!deletingSession}
@@ -226,7 +302,14 @@ export function SessionListSection() {
 			<SidebarGroupLabel>{t('conversationList.title')}</SidebarGroupLabel>
 			<SidebarGroupContent className="flex min-h-0 flex-1 flex-col">
 				<div className="no-scrollbar min-h-0 flex-1 overflow-y-auto">
-					{sortedSessions.length === 0 ? (
+					{sortedSessions.length === 0 && (sessionsLoading || (agentId === null && agentsLoading)) ? (
+						// The list is still being read: rows in the shape of titles, not "no conversations".
+						<SkeletonGroup data-testid="session-list-skeleton" className="flex flex-col">
+							{['w-[62%]', 'w-[78%]', 'w-[48%]', 'w-[70%]', 'w-[56%]', 'w-[66%]'].map(width => (
+								<div key={width} className="flex h-8 items-center px-2"><Skeleton className={cn('h-3.5 bg-foreground/6', width)} /></div>
+							))}
+						</SkeletonGroup>
+					) : sortedSessions.length === 0 ? (
 						<Empty className="border-none py-4 min-h-50">
 							<EmptyHeader>
 								<EmptyMedia variant="icon" className="text-primary">
@@ -261,7 +344,7 @@ export function SessionListSection() {
 				title={t('common.deleteTitle', {
 					entity: t('dialog-session-delete.entity'),
 					// 与列表一致：未命名会话显示「新对话」，绝不把会话 id 亮给用户
-					name: sessionToDelete?.config.name || t('chat.newConversation'),
+					name: maskTitle(sessionToDelete?.config.name || t('chat.newConversation')),
 				})}
 				description={t('common.deleteDescription')}
 				confirmLabel={t('dialog-session-delete.confirm')}
@@ -269,6 +352,7 @@ export function SessionListSection() {
 					if (sessionToDelete) await handleDeleteSession(sessionToDelete.id);
 				}}
 			/>
+			<ShareLinkDialog target={shareTarget} onOpenChange={(open) => { if (!open) setShareTarget(null); }} />
 		</SidebarGroup>
 	);
 }

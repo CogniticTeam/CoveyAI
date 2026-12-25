@@ -1,0 +1,27 @@
+/* Pictures fade out behind the composer, so the line under it can always be read. */
+.image-composer-dock {
+	background: linear-gradient(to top, var(--card) 0, var(--card) 38px, color-mix(in oklab, var(--card) 88%, transparent) 64px, transparent 100%);
+}
+.image-composer-dock .composer-shell.composer-shell { box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 10px 28px -10px rgba(15, 23, 42, 0.22); }
+/* Above pictures the field needs a surface of its own. */
+.dark .image-composer-dock .composer-shell.composer-shell { background: #2a2b2f; border-color: #43454b; box-shadow: 0 10px 28px -8px rgba(0, 0, 0, 0.7); }
+
+.image-tabs { scrollbar-width: none; }
+.image-tabs::-webkit-scrollbar { display: none; }
+
+/* A hairline keeps white pictures apart from a white page. */
+.image-frame::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--foreground) 9%, transparent); }
+
+/* A finished picture comes out of the dots: out of focus to sharp in 0.6 s, as on iOS. */
+.image-arrives { animation: image-arrives 600ms ease-out both; }
+@keyframes image-arrives {
+	0% { opacity: 0; filter: blur(22px); }
+	62.5% { opacity: 1; filter: blur(8.25px); }
+	100% { opacity: 1; filter: none; }
+}
+.image-collage[data-moves] > [data-tile] { transition: transform 350ms ease-out, width 350ms ease-out, height 350ms ease-out; }
+@media (prefers-reduced-motion: reduce) {
+	.image-arrives { animation: image-fades 200ms ease-out both; }
+	.image-collage[data-moves] > [data-tile] { transition: none; }
+}
+@keyframes image-fades { from { opacity: 0; } }

@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 
 import { hasModelSubscription } from '../../../../core/src/model-access.js';
+import { QUOTA_CHANGED, SUBSCRIPTION_CHANGED, announceAccountChange } from '@/lib/accountSync';
 import type { AgentQuota } from '@/lib/tochatModels';
 import { getToken } from '@/utils/authStore';
 import { cloudFetch } from '@/utils/modelSync';
@@ -45,6 +46,9 @@ function subscribeSession(listener: () => void) {
 	};
 }
 
+/** Changes whenever another account signs in; put `version` in a query key to keep accounts apart. */
+export const useAccountSession = () => useSyncExternalStore(subscribeSession, readSession);
+
 async function requestQuota<T>(session: ReturnType<typeof readSession>, path: string, init: RequestInit = {}): Promise<T> {
 	if (!session.token || session !== readSession()) throw new QuotaRequestError();
 	const timeout = AbortSignal.timeout(15000);
@@ -58,14 +62,22 @@ async function requestQuota<T>(session: ReturnType<typeof readSession>, path: st
 	return data;
 }
 
-export function useAccountQuota() {
-	const session = useSyncExternalStore(subscribeSession, readSession);
+/**
+ * The account's plan, allowances and reset cards. Account events and window focus refresh every reader.
+ * An open page also polls; a reader that is always on screen starts with `live: false` and only polls
+ * after `setLive(true)`.
+ */
+export function useAccountQuota(options: { live?: boolean } = {}) {
+	const [live, setLive] = useState(options.live ?? true);
+	const session = useAccountSession();
 	const client = useQueryClient();
 	const query = useQuery({
 		queryKey: ['account-quota', session.version],
 		enabled: !!session.token,
 		refetchOnWindowFocus: true,
-		refetchInterval: 30000,
+		// Opening the quota or plan pages always reads the service, never a copy from before a purchase.
+		refetchOnMount: 'always',
+		refetchInterval: live ? 30000 : false,
 		staleTime: 10000,
 		queryFn: async ({ signal }) => {
 			const data = await requestQuota<QuotaOverview>(session, '/quota/overview', { signal });
@@ -81,15 +93,19 @@ export function useAccountQuota() {
 
 	useEffect(() => {
 		const refresh = () => void client.invalidateQueries({ queryKey: ['account-quota', session.version] });
-		window.addEventListener('tora-subscription-changed', refresh);
-		return () => window.removeEventListener('tora-subscription-changed', refresh);
+		window.addEventListener(SUBSCRIPTION_CHANGED, refresh);
+		window.addEventListener(QUOTA_CHANGED, refresh);
+		return () => {
+			window.removeEventListener(SUBSCRIPTION_CHANGED, refresh);
+			window.removeEventListener(QUOTA_CHANGED, refresh);
+		};
 	}, [client, session.version]);
 
 	const resetWithCard = async (cardId: string) => {
 		await requestQuota(session, '/quota/cards/use', { method: 'POST', body: JSON.stringify({ cardId }) });
-		window.dispatchEvent(new Event('tora-subscription-changed'));
+		announceAccountChange('quota');
 		await query.refetch({ cancelRefetch: false });
 	};
 
-	return { ...query, signedIn: !!session.token, accountVersion: session.version, resetWithCard };
+	return { ...query, signedIn: !!session.token, accountVersion: session.version, resetWithCard, setLive };
 }

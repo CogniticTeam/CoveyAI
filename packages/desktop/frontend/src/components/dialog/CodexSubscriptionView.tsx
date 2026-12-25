@@ -96,7 +96,9 @@ export function CodexSubscriptionView({ onBack, onChanged, onDone }: { onBack: (
   async function save() {
     setBusy(true); setError('');
     try {
-      await codexApi.saveModels([...chosen].map(model => ({ model, enabled: true })));
+      // Keep a model that was switched off in the list switched off; only new picks start enabled.
+      const enabled = new Map(status?.models.map(model => [model.model, model.enabled]));
+      await codexApi.saveModels([...chosen].map(model => ({ model, enabled: enabled.get(model) ?? true })));
       if (alive.current) { changed.current(); onDone(); }
     } catch (reason) { if (alive.current) setError(reason instanceof Error ? reason.message : 'CODEX_UPSTREAM_ERROR'); }
     finally { if (alive.current) setBusy(false); }
@@ -109,15 +111,13 @@ export function CodexSubscriptionView({ onBack, onChanged, onDone }: { onBack: (
   }
   const errorKey = error === 'CODEX_LOGIN_EXPIRED' ? 'loginExpired' : error === 'CODEX_ACCESS_DENIED' ? 'deviceHint' : error === 'CODEX_RATE_LIMIT' ? 'rateLimit' : error === 'CODEX_STORAGE_FAILED' ? 'storageFailed' : error === 'copy' ? 'copyFailed' : error === 'CODEX_REAUTH_REQUIRED' ? 'reauth' : 'error';
 
-  return <section data-model-form data-testid="codex-subscription" className="flex h-full flex-col gap-5">
-    <div className="flex items-center gap-2">
-      <Button type="button" size="icon-sm" variant="ghost" aria-label={t('modelSection.aria.back')} onClick={onBack}><ChevronLeft /></Button>
-      <h3 className="text-lg font-semibold">{t('codex.title')}</h3>
+  return <section data-model-form data-testid="codex-subscription" className="flex flex-col gap-5 animate-in fade-in-0 slide-in-from-right-2 duration-200">
+    <div className="flex items-center gap-1">
+      <Button type="button" size="icon-sm" variant="ghost" className="-ms-1.5" aria-label={t('modelSection.aria.back')} onClick={onBack}><ChevronLeft /></Button>
+      <ProviderIcon keyName="openai" size="size-6" />
+      <h3 className="settings-section-title ms-1.5">{t('codex.title')}</h3>
     </div>
-    <div className="flex items-start gap-3 rounded-xl border border-border bg-card p-4">
-      <ProviderIcon keyName="openai" size="size-9" />
-      <div className="min-w-0 space-y-2 text-sm"><p>{t('codex.subtitle')}</p><p className="text-xs leading-relaxed text-muted-foreground">{t('codex.privacy')}</p></div>
-    </div>
+    <div className="space-y-1 text-sm"><p>{t('codex.subtitle')}</p><p className="text-[13px] leading-5 text-muted-foreground">{t('codex.privacy')}</p></div>
     {status?.storage === 'memory' && <p className="rounded-lg border border-border bg-muted p-3 text-xs leading-relaxed">{t('codex.memoryStorage')}</p>}
     {error && <div role="alert" className="rounded-lg bg-destructive-soft p-3 text-sm text-destructive">{t(`codex.${errorKey}`)}</div>}
     {loading ? <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />{t('common.loading')}</div> : <>
@@ -130,10 +130,10 @@ export function CodexSubscriptionView({ onBack, onChanged, onDone }: { onBack: (
         <Button type="button" disabled={busy} onClick={() => void login()}>{busy && <Loader2 className="size-4 animate-spin" />}{t('codex.login')}</Button>
         <p className="text-xs leading-relaxed text-muted-foreground">{t('codex.deviceHint')}</p>
       </div>}
-      {flow && <div className="space-y-4 rounded-xl border border-border bg-card p-5">
+      {flow && <div className="space-y-4 border-t border-border pt-5">
         <div role="status" className="flex items-center gap-2 text-sm"><Loader2 className="size-4 animate-spin" />{t('codex.waiting')}</div>
         <div className="flex flex-wrap items-center gap-3">
-          <code data-testid="codex-user-code" className="select-all rounded-lg bg-muted px-4 py-3 font-mono text-xl tracking-widest" dir="ltr">{flow.userCode}</code>
+          <code data-testid="codex-user-code" className="select-all rounded-lg bg-muted px-4 py-3 font-code text-xl tracking-widest" dir="ltr">{flow.userCode}</code>
           <Button type="button" size="sm" variant="outline" onClick={() => void copyCode()}>
             {copied ? <Check className="size-4" /> : <Copy className="size-4" />}{copied ? t('markdown.copied') : t('codex.copyCode')}
           </Button>
@@ -149,10 +149,10 @@ export function CodexSubscriptionView({ onBack, onChanged, onDone }: { onBack: (
           <span className="text-sm font-medium">{t('modelSection.form.selectedCount', { count: chosen.size })}</span>
           <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void load()}><RefreshCw className="size-3.5" />{t('error.retry')}</Button>
         </div>
-        {models.length ? <div className="max-h-80 overflow-y-auto rounded-xl border border-border p-1.5">
-          {models.map(model => <label key={model.id} className="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 hover:bg-muted">
+        {models.length ? <div className="-mx-2 max-h-80 overflow-y-auto">
+          {models.map(model => <label key={model.id} className="flex cursor-pointer items-center gap-3 rounded-lg px-2 py-2 hover:bg-accent/60">
             <input type="checkbox" disabled={busy} checked={chosen.has(model.id)} onChange={event => setChosen(current => { const next = new Set(current); if (event.target.checked) next.add(model.id); else next.delete(model.id); return next; })} className="size-4 accent-primary" />
-            <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{model.name}</span><span className="block truncate font-mono text-xs text-muted-foreground">{model.id}</span></span>
+            <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{model.name}</span><span className="block truncate font-code text-xs text-muted-foreground">{model.id}</span></span>
           </label>)}
         </div> : <p className="text-sm text-muted-foreground">{t('modelSection.errors.noModels')}</p>}
         <div className="flex justify-end"><Button type="button" disabled={busy || !models.length} onClick={() => void save()}>{busy && <Loader2 className="size-4 animate-spin" />}{t('common.save')}</Button></div>

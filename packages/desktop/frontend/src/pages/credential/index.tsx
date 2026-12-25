@@ -517,12 +517,11 @@ export const CredentialPage = () => {
 	return (
 		<div className="flex h-full w-full p-2 gap-2">
 			{/* Left sidebar */}
-			<Sidebar collapsible="none" className="rounded-[22px]">
+			<Sidebar collapsible="none" className="rounded-2xl">
 				<SidebarHeader className={'app-drag flex flex-col p-[20px_18px_14px] gap-y-1'}>
-					<div className="text-xl font-medium tracking-[-0.02em] text-foreground">
+					<div className="covey-page-title">
 						{t('common.credential')}
 					</div>
-					<div className="text-text-tertiary text-xs">{t('credential.subtitle')}</div>
 				</SidebarHeader>
 				{/*<Separator />*/}
 				<SidebarContent>
@@ -625,7 +624,7 @@ export const CredentialPage = () => {
 			</Sidebar>
 
 			{/* Right detail */}
-			<main className="flex-1 min-h-0 overflow-hidden rounded-[22px] bg-card shadow-panel">
+			<main className="flex-1 min-h-0 overflow-hidden rounded-2xl bg-card shadow-panel">
 				{selectedCredential ? (
 					<DetailPanel
 						credential={selectedCredential}

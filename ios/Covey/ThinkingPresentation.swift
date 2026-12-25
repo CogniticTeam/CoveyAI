@@ -6,10 +6,12 @@ import UIKit
 /// Present over both Duo panes without taking focus from the native text view.
 struct ThinkingPresentation: UIViewRepresentable {
     let presented: Bool
+    var modelName = ""
     var keyboardBounds: CGRect? = nil
     let steps: [ComposerThinkingStep]
     let selected: Int
     let choose: (Int) -> Void
+    var chooseModel: () -> Void = {}
     let dismiss: () -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -30,13 +32,13 @@ struct ThinkingPresentation: UIViewRepresentable {
             return
         }
         let point = anchor.convert(CGPoint(x: anchor.bounds.midX, y: anchor.bounds.midY), to: source)
-        if coordinator.backdrop == nil { coordinator.backdrop = FocusBand.capture(source) }
+        if coordinator.backdrop == nil { coordinator.backdrop = FocusBand.capture(source, focusY: point.y) }
         let editor = Coordinator.focusedEditor(in: source)
         let keyboardFrame = keyboardBounds ?? source.keyboardLayoutGuide.layoutFrame
         let keyboardTop = editor != nil && keyboardFrame.height > 60 ? keyboardFrame.minY : nil
-        let overlay = ThinkingOverlay(steps: steps, selected: selected, origin: point, backdrop: coordinator.backdrop,
+        let overlay = ThinkingOverlay(modelName: modelName, steps: steps, selected: selected, origin: point, backdrop: coordinator.backdrop,
                                       keyboardTop: keyboardTop, reduceMotion: reduceMotion, direction: direction,
-                                      choose: choose, dismiss: dismiss)
+                                      choose: choose, chooseModel: chooseModel, dismiss: dismiss)
         if let controller = coordinator.controller {
             controller.rootView = overlay
         } else {
@@ -129,7 +131,7 @@ private enum FocusBand {
     private static let context = CIContext(options: [.cacheIntermediates: false])
 
     @MainActor
-    static func capture(_ source: UIWindow) -> UIView {
+    static func capture(_ source: UIWindow, focusY: CGFloat) -> UIView {
         let container = UIView(frame: source.bounds)
         if let snapshot = source.snapshotView(afterScreenUpdates: false) {
             snapshot.frame = container.bounds
@@ -141,13 +143,13 @@ private enum FocusBand {
         container.addSubview(overlay)
         DispatchQueue.main.async { [weak source, weak overlay] in
             guard let source, let overlay else { return }
-            render(source, into: overlay)
+            render(source, into: overlay, focusY: focusY)
         }
         return container
     }
 
     @MainActor
-    private static func render(_ source: UIWindow, into overlay: UIImageView) {
+    private static func render(_ source: UIWindow, into overlay: UIImageView, focusY: CGFloat) {
         let format = UIGraphicsImageRendererFormat()
         format.scale = min(2, source.screen.scale)
         format.opaque = true
@@ -163,8 +165,8 @@ private enum FocusBand {
             // A one-pixel-wide mask spans the image. Only the band around the
             // control is out of focus; content above and below stays legible.
             let height = pixels.height
-            let center = CGFloat(height) / 2 + 42 * scale
-            let width = max(1, CGFloat(height) * 0.166)
+            let center = focusY * scale
+            let width = 100 * scale
             let weights = (0..<height).map { row -> UInt8 in
                 let distance = (CGFloat(row) - center) / width
                 return UInt8((255 * exp(-distance * distance)).rounded())
@@ -186,6 +188,7 @@ private enum FocusBand {
 }
 
 private struct ThinkingOverlay: View {
+    let modelName: String
     let steps: [ComposerThinkingStep]
     let selected: Int
     let origin: CGPoint
@@ -194,86 +197,89 @@ private struct ThinkingOverlay: View {
     let reduceMotion: Bool
     let direction: LayoutDirection
     let choose: (Int) -> Void
+    let chooseModel: () -> Void
     let dismiss: () -> Void
     @State private var opened = false
     @State private var dragging: Int?
-    @Environment(\.colorScheme) private var scheme
 
+    private static let height: CGFloat = 73
+    private static let edge: CGFloat = 36.5
     private var index: Int { min(max(0, dragging ?? selected), steps.count - 1) }
     private var transition: Animation? { reduceMotion ? nil : .spring(duration: 0.32, bounce: 0.06) }
 
     var body: some View {
         GeometryReader { area in
-            let preferredY = area.size.height / 2 + 20.5
-            let center = CGPoint(x: area.size.width / 2, y: min(preferredY, (keyboardTop ?? area.size.height) - 59))
-            let width = min(340, max(160, area.size.width - 40))
+            // The track covers the composer's control row, level with the label that opened it.
+            let bottomLimit = (keyboardTop ?? area.size.height - 34) - Self.height / 2
+            let center = CGPoint(x: area.size.width / 2, y: min(origin.y, bottomLimit))
+            let width = min(342, max(160, area.size.width - 40))
             ZStack {
                 ThinkingBackdrop(snapshot: backdrop, canvas: area.size)
                     .frame(height: min(area.size.height, keyboardTop ?? area.size.height))
                     .frame(maxHeight: .infinity, alignment: .top)
+                    .overlay { CoveyColor.chatCanvas.opacity(0.35).allowsHitTesting(false) }
                     .opacity(opened ? 1 : 0)
                     .allowsHitTesting(false)
-                Button(action: close) {
+                Button(action: dismiss) {
                     Color.clear.frame(width: area.size.width, height: area.size.height).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(L10n.text("关闭"))
                 .accessibilityIdentifier("dismiss-composer-thinking")
                 .opacity(opened ? 1 : 0)
-                VStack(spacing: 19) {
-                    Text(steps[index].title)
-                        .font(.system(size: 20, weight: .semibold))
-                        .contentTransition(.opacity)
-                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: index)
-                        .frame(minHeight: 26)
-                        .accessibilityAddTraits(.isHeader)
-                        .accessibilityIdentifier("thinking-current-label")
-                    track(width: width)
-                }
-                .foregroundStyle(.primary)
-                .scaleEffect(opened || reduceMotion ? 1 : 0.18)
-                .opacity(opened ? 1 : 0)
-                .position(opened || reduceMotion ? center : origin)
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("composer-thinking-picker")
+                track(width: width)
+                    .overlay(alignment: .top) { title.offset(y: -Self.height / 2 - 26) }
+                    .foregroundStyle(CoveyColor.ink)
+                    .scaleEffect(opened || reduceMotion ? 1 : 0.18)
+                    .opacity(opened ? 1 : 0)
+                    .position(opened || reduceMotion ? center : origin)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("composer-thinking-picker")
             }
             .ignoresSafeArea()
         }
         .ignoresSafeArea()
         .onAppear { withAnimation(transition) { opened = true } }
-        .accessibilityAction(.escape, close)
+        .accessibilityAction(.escape, dismiss)
+    }
+
+    private var title: some View {
+        Button { CoveyHaptics.tap(); chooseModel() } label: {
+            HStack(spacing: 5) {
+                Text(modelName).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
+                Text(steps[index].title).foregroundStyle(CoveyColor.inputHint).fixedSize()
+                    .contentTransition(.opacity)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: index)
+                    .accessibilityIdentifier("thinking-current-label")
+                Image(systemName: "chevron.forward").font(.system(size: 14, weight: .bold)).foregroundStyle(CoveyColor.inputHint)
+            }
+            .font(.system(size: 22))
+            .frame(maxWidth: 360, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .accessibilityHint(L10n.text("选择模型"))
+        .accessibilityIdentifier("thinking-choose-model")
     }
 
     private func track(width: CGFloat) -> some View {
-        let stride = (width - 72) / CGFloat(max(1, steps.count - 1))
-        let thumbX = 36 + CGFloat(index) * stride
+        let stride = (width - Self.edge * 2) / CGFloat(max(1, steps.count - 1))
+        let thumbX = Self.edge + CGFloat(index) * stride
         return ZStack(alignment: .leading) {
-            Capsule()
-                .fill(.ultraThinMaterial)
-                .overlay {
-                    let light = scheme == .light
-                    Capsule().fill(LinearGradient(stops: [
-                        .init(color: Color(white: light ? 1 : 0.25), location: 0.015),
-                        .init(color: Color(white: light ? 0.970 : 0.13), location: 0.14),
-                        .init(color: Color(white: light ? 0.985 : 0.15), location: 0.36),
-                        .init(color: Color(white: light ? 0.982 : 0.15), location: 0.50),
-                        .init(color: light ? Color(red: 0.934, green: 0.938, blue: 0.95) : Color(white: 0.10), location: 0.88),
-                        .init(color: Color(white: light ? 0.984 : 0.23), location: 1)
-                    ], startPoint: .top, endPoint: .bottom).opacity(0.94))
-                }
-                .overlay { Capsule().strokeBorder(.primary.opacity(0.26), lineWidth: 0.5) }
-                .shadow(color: .black.opacity(0.035), radius: 9, y: 3)
-            Capsule().fill(.primary)
-                .frame(width: thumbX + 12, height: 48)
+            Color.clear.glassEffect(.regular, in: Capsule())
+            Capsule().fill(CoveyColor.action)
+                .frame(width: thumbX + 24.5 - 12, height: 49)
                 .padding(.leading, 12)
             ForEach(steps.indices, id: \.self) { n in
                 Circle()
-                    .fill(n < index ? Color(uiColor: .systemBackground).opacity(0.22) : Color.primary.opacity(0.20))
+                    .fill(n < index ? CoveyColor.accentForeground.opacity(0.22) : Color.primary.opacity(0.24))
                     .frame(width: 12, height: 12)
-                    .padding(.leading, 30 + CGFloat(n) * stride)
+                    .padding(.leading, Self.edge - 6 + CGFloat(n) * stride)
             }
-            Circle().fill(Color(uiColor: .systemBackground))
+            Circle().fill(CoveyColor.accentForeground)
                 .frame(width: 40, height: 40)
+                .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
                 .padding(.leading, thumbX - 20)
             HStack(spacing: 0) {
                 ForEach(steps.indices, id: \.self) { n in
@@ -294,13 +300,13 @@ private struct ThinkingOverlay: View {
                 }
                 .onEnded { value in commit(tick(at: value.location.x, width: width, stride: stride)) })
         }
-        .frame(width: width, height: 72)
+        .frame(width: width, height: Self.height)
         .animation(reduceMotion ? nil : .spring(duration: 0.24, bounce: 0.10), value: index)
     }
 
     private func tick(at x: CGFloat, width: CGFloat, stride: CGFloat) -> Int {
         let position = direction == .rightToLeft ? width - x : x
-        return min(steps.count - 1, max(0, Int(((position - 36) / max(1, stride)).rounded())))
+        return min(steps.count - 1, max(0, Int(((position - Self.edge) / max(1, stride)).rounded())))
     }
 
     private func commit(_ n: Int) {
@@ -310,8 +316,89 @@ private struct ThinkingOverlay: View {
         }
         dragging = nil
     }
+}
 
-    private func close() {
-        dismiss()
+/// Plain list of the models the composer can use, closed with one full-width button.
+struct ComposerModelSheet: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    /// Closes this list first; one presentation has to end before the plans page can start.
+    var onPlans: () -> Void = {}
+    @State private var choosing: String?
+
+    /// Whatever the server lists, in its order; models the plan does not include stay visible but locked.
+    private var options: [ChatModel] {
+        let usable = Set(model.composerModelOptions.map(\.id))
+        return model.models.filter { usable.contains($0.id) || (!$0.allowed && $0.model != OfficialChatPolicy.deepSeekProID) }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                ForEach(options) { option in
+                    let selected = option.id == model.composerModelSelectionID
+                    Button { needsPlan(option) ? openPlans() : choose(option) } label: {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(option.name).font(.body).multilineTextAlignment(.leading)
+                                if option.allowed, options.contains(where: { $0.id != option.id && $0.name == option.name }) {
+                                    Text(option.baseURL.flatMap { URL(string: $0)?.host } ?? option.sourceLabel)
+                                        .font(.footnote).foregroundStyle(CoveyColor.stone)
+                                }
+                                if !option.allowed {
+                                    Text(lockReason(option))
+                                        .font(.footnote).foregroundStyle(CoveyColor.stone)
+                                }
+                            }
+                            Spacer(minLength: 8)
+                            if choosing == option.id { ProgressView().controlSize(.small) }
+                            else if selected { CoveyGlyph(name: .check) }
+                            else if !option.allowed { Image(systemName: "lock").font(.system(size: 15, weight: .medium)).foregroundStyle(CoveyColor.stone) }
+                        }
+                        .padding(.horizontal, 24)
+                        .frame(minHeight: 56)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(choosing != nil || (!option.allowed && !needsPlan(option)) || model.isGenerating || !model.canUseAccount)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .accessibilityIdentifier("composer-model-" + option.id)
+                }
+            }
+            .padding(.top, 18)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .safeAreaBar(edge: .bottom, spacing: 0) {
+            Button { dismiss() } label: {
+                Text(L10n.text("完成")).font(.body.weight(.medium)).foregroundStyle(CoveyColor.controlFace)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .background(CoveyColor.controlInk, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 24).padding(.top, 10)
+            .accessibilityIdentifier("composer-model-done")
+        }
+        .foregroundStyle(CoveyColor.ink)
+        .presentationDetents([.height(min(600, CGFloat(options.count) * 56 + 112)), .large])
+        .presentationDragIndicator(.hidden)
+    }
+
+    private func needsPlan(_ option: ChatModel) -> Bool { !option.allowed && option.minimumPlan != nil }
+
+    private func lockReason(_ option: ChatModel) -> String {
+        if option.source == .custom { return L10n.text("已停用") }
+        guard let plan = option.minimumPlan.flatMap({ id in SubscriptionOffer.catalog.first { $0.id == id }?.name }) else { return L10n.text("当前账号不可用") }
+        return L10n.text("\(plan) 及以上套餐可用")
+    }
+
+    private func openPlans() {
+        CoveyHaptics.tap()
+        onPlans()
+    }
+
+    private func choose(_ option: ChatModel) {
+        guard option.id != model.composerModelSelectionID else { return }
+        CoveyHaptics.selection(); choosing = option.id
+        Task { await model.chooseModel(option); choosing = nil }
     }
 }

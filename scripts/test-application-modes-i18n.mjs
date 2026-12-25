@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import vm from 'node:vm';
+import { readLocale } from './lib/locales.mjs';
 const root=new URL('../packages/desktop/frontend/',import.meta.url),require=createRequire(new URL('package.json',root));
 const ts=require('typescript'),i18next=require('i18next');
 const languages=['en','en-GB','en-US','zh','zh-HK','zh-TW'];
-const packs=Object.fromEntries(languages.map(code=>[code,JSON.parse(readFileSync(new URL('src/i18n/locales/'+code+'.json',root),'utf8'))]));
+const packs=Object.fromEntries(languages.map(code=>[code,readLocale(code)]));
 function load(file,imports={}){
  const output=ts.transpileModule(readFileSync(new URL(file,root),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
  const exports={};vm.runInNewContext(output,{exports,require:name=>{if(!(name in imports))throw Error('Unexpected import '+name);return imports[name];}});return exports;

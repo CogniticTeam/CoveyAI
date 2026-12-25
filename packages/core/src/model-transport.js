@@ -11,6 +11,52 @@ export function modelFetch(url, init) {
   return (modelFetcher ?? globalThis.fetch)(url, init);
 }
 
+// A request may be sent again only when the provider clearly did not run it:
+// rate limiting, declared overload, or a connection that was never opened.
+// A reset, a timeout or a broken stream may already be billed, so those are final.
+const NOT_SENT = /^(?:ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ENETDOWN|ERR_(?:NAME_NOT_RESOLVED|INTERNET_DISCONNECTED|CONNECTION_REFUSED|ADDRESS_UNREACHABLE))$/;
+const LASTING_LIMIT = /quota|billing|balance|credit|allowance|payment|usage.?limit|limit.?(?:reached|exceeded).*(?:day|week|month)|(?:daily|weekly|monthly).*limit|model_pool_|"code"\s*:\s*"?1308(?!\d)|额度|余额|欠费|充值|套餐|订阅|每日|每月|今日/i;
+
+function retryAfterMs(headers) {
+  const value = headers?.get?.('retry-after');
+  if (!value) return null;
+  const seconds = Number(value);
+  const ms = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(value) - Date.now();
+  return Number.isFinite(ms) ? Math.max(0, ms) : null;
+}
+
+// The Covey gateway answers 502 with this text only after it has refunded the request,
+// and allows two requests at a time per account.
+const GATEWAY_REFUNDED = /官方模型请求失败（HTTP (?:429|5\d\d)）/;
+const GATEWAY_BUSY = /并发限制/;
+
+/** Marks an HTTP refusal the caller may retry. Returns the same error. */
+export function markRefusal(error, response, detail = '') {
+  const { status } = response;
+  if ((status === 502 && GATEWAY_REFUNDED.test(detail)) || (status === 429 && GATEWAY_BUSY.test(detail))) {
+    error.refused = { status, afterMs: retryAfterMs(response.headers) };
+  } else if (status === 521 || status === 523) { // the proxy in front could not reach the server at all
+    error.refused = { status, afterMs: retryAfterMs(response.headers) };
+  } else if (status === 503 || status === 529 || (status === 429 && !LASTING_LIMIT.test(`${detail} ${error.code ?? ''}`))) {
+    if (!LASTING_LIMIT.test(String(error.code ?? ''))) error.refused = { status, afterMs: retryAfterMs(response.headers) };
+  }
+  return error;
+}
+
+/** The provider stopped at its output limit; nothing in this response may be executed. */
+export function outputLimitError(message) {
+  return Object.assign(new Error(message), { code: 'OUTPUT_TRUNCATED' });
+}
+
+/** A tool call whose arguments cannot be parsed. It is not executed; the model may send it again. */
+export function invalidToolCallError(message) {
+  return Object.assign(new Error(message), { code: 'INVALID_TOOL_CALL' });
+}
+
+export function emptyResponseError(message) {
+  return Object.assign(new Error(message), { code: 'EMPTY_RESPONSE' });
+}
+
 export function contextLengthError(status, detail) {
   if (![400, 413, 422].includes(status)) return null;
   const pattern = /context_length_exceeded|context_window_exceeded|prompt (?:is )?too long|maximum context length|(?:exceeds?|exceeded) (?:the )?(?:model'?s? )?(?:(?:maximum|available) )?context (?:length|window|size)|context (?:length|window|size) (?:is )?(?:exceeded|too (?:large|long))/i;
@@ -135,7 +181,9 @@ export async function* readModelResponse(response, signal) {
 
 export function modelConnectionError(service, baseURL, cause) {
   // 仅展示稳定错误代码，不回显可能包含凭证的底层错误正文。
-  const code = cause?.cause?.code ?? cause?.code;
+  const code = cause?.cause?.code ?? cause?.code ?? /^net::(ERR_[A-Z_]+)/.exec(cause?.message ?? '')?.[1];
   const detail = typeof code === 'string' && /^[A-Z0-9_]+$/.test(code) ? `，${code}` : '';
-  return new Error(`无法连接${service} ${baseURL}（网络请求失败${detail}）。请稍后重试或检查网络连接。`, { cause });
+  const error = new Error(`无法连接${service} ${baseURL}（网络请求失败${detail}）。请稍后重试或检查网络连接。`, { cause });
+  if (NOT_SENT.test(code)) error.refused = { status: 0, afterMs: null };
+  return error;
 }

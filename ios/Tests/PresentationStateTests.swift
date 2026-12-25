@@ -23,7 +23,7 @@ final class PresentationStateTests: XCTestCase {
     }
 
     func testModalOpenedFromChatDoesNotCreateADrawer() {
-        for route in [AppSheet.models, .settings, .verification] {
+        for route in [AppSheet.models, .settings] {
             var state = AppPresentationState()
             XCTAssertEqual(state.transition(from: nil, to: route), route)
             XCTAssertNil(state.transition(from: route, to: nil))
@@ -58,8 +58,8 @@ final class PresentationStateTests: XCTestCase {
         XCTAssertEqual(state.dismissing(nil, current: .settings), .settings)
         XCTAssertNil(state.dismissing(.settings, current: .settings))
         _ = state.transition(from: nil, to: .history)
-        XCTAssertEqual(state.dismissing(.verification, current: .verification), .history)
-        XCTAssertNil(state.dismissing(.verification, current: nil))
+        XCTAssertEqual(state.dismissing(.settings, current: .settings), .history)
+        XCTAssertNil(state.dismissing(.settings, current: nil))
     }
 
     func testOnlyStandardModalRoutesArePresentedAsSheets() {
@@ -69,6 +69,28 @@ final class PresentationStateTests: XCTestCase {
         XCTAssertNil(state.modal(for: .login))
         XCTAssertEqual(state.modal(for: .settings), .settings)
         XCTAssertEqual(state.modal(for: .models), .models)
-        XCTAssertEqual(state.modal(for: .verification), .verification)
+    }
+}
+
+final class PriceScheduleTests: XCTestCase {
+    private func model(_ schedule: String) throws -> OfficialModel {
+        try JSONDecoder().decode(OfficialModel.self, from: Data(#"{"id":"deepseek-flash","name":"F","efforts":["low"],"enabled":true,"allowed":true,"modes":["chat"]\#(schedule)}"#.utf8))
+    }
+    private let live = #","schedule":{"period":"offpeak","peakMultiple":2,"nextChangeAt":"2026-12-24T01:00:00.000Z","offsetMinutes":480,"windows":[["09:00","12:00"],["14:00","18:00"]]}"#
+
+    func testPeriodSwapsAtItsChangeAndAnOldAnswerSaysNothing() throws {
+        let schedule = try XCTUnwrap(try model(live).option.priceSchedule), next = try XCTUnwrap(schedule.nextChangeAt)
+        XCTAssertEqual(schedule.current(at: next.addingTimeInterval(-1)), .init(isPeak: false, nextChangeAt: next))
+        XCTAssertEqual(schedule.current(at: next), .init(isPeak: true, nextChangeAt: nil))
+        XCTAssertNil(schedule.current(at: next.addingTimeInterval(7201)))
+        let beijing = schedule.localWindows(at: next, timeZone: TimeZone(identifier: "Asia/Shanghai")!), newYork = schedule.localWindows(at: next, timeZone: TimeZone(identifier: "America/New_York")!)
+        XCTAssertEqual(beijing.hours, ["09:00–12:00", "14:00–18:00"]); XCTAssertTrue(beijing.sameClock)
+        XCTAssertEqual(newYork.hours, ["20:00–23:00", "01:00–05:00"]); XCTAssertFalse(newYork.sameClock)
+    }
+
+    func testAMissingOrBrokenScheduleNeverHidesTheModel() throws {
+        for text in ["", #","schedule":null"#, #","schedule":{"period":"x"}"#, live.replacingOccurrences(of: #""09:00","12:00""#, with: #""12:00","09:00""#), live.replacingOccurrences(of: #""12:00""#, with: #""25:00""#)] {
+            XCTAssertNil(try model(text).option.priceSchedule, text)
+        }
     }
 }

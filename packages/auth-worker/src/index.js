@@ -12,11 +12,8 @@ import {handleMobileLiveVoice} from './mobile-live-voice.js';
 import {completeFederatedRegistration,ensureFederatedAuth} from './federated-auth.js';
 import {handleQQAuth} from './qq-auth.js';
 import {invalidUsername,isValidEmail,registrationUsername,usernameTaken} from './auth-registration.js';
-import {authJSON,authError,authLimit,authEmailDispatchAllowed,authIPLimit,authAccountLimit,consumeLegacyCode,digest,readAuthBody,reserveEmailSend,releaseEmailSend} from './auth-security.js';
-import {handleMobileVerification} from './mobile-verification.js';
-import {handleHumanVerification} from './human-verification.js';
+import {authJSON,authError,authLimit,authBudgetSpent,authEmailDispatchAllowed,authIPLimit,authAccountLimit,consumeLegacyCode,digest,readAuthBody,reserveEmailSend,releaseEmailSend} from './auth-security.js';
 import {handleDeepSeekSpeech} from './deepseek-speech.js';
-import {handleDeepSeekDirect} from './deepseek-direct.js';
 import {handleReplyFeedback,handleAdminReplyFeedback} from './reply-feedback.js';
 // Covey 登录/注册服务（Cloudflare Worker + D1 + Resend 邮件）。
 //
@@ -42,11 +39,6 @@ import {handleReplyFeedback,handleAdminReplyFeedback} from './reply-feedback.js'
 //
 // 环境变量：
 //   RESEND_API_KEY（wrangler secret put RESEND_API_KEY；本地 dev 写 .dev.vars）
-//   TURNSTILE_SECRET（wrangler secret put TURNSTILE_SECRET）——Cloudflare
-//     Turnstile 人机验证 secret。密码重置发码及 free_trial 独立验证使用；登录/注册不校验。
-//   TURNSTILE_HOSTNAMES（可选，逗号分隔）——siteverify 返回 hostname 白名单；
-//     未配置默认 "127.0.0.1,localhost,cogniticteam.com"（桌面客户端 token 的 hostname
-//     为 127.0.0.1；生产收紧时删掉本地项即可）。
 // 发件人使用已验证的官网域名。
 //
 // 设计取舍：
@@ -66,11 +58,11 @@ import { querySponsorPage, SponsorQueryFailure } from './sponsors.js';
 import { handlePublicToChat } from './tochat.js';
 import {ensureEnforcement,readEnforcement,gateOfficialRequest,handleUserEnforcement,handleAdminEnforcement} from './enforcement.js';
 import { ensureMobileModelAccess, handleMobileOfficialModels } from './mobile-official-models.js';
+import {handleAdminModels} from './official-model-catalog.js';
 import subscriptionSchemaSql from '../migrations/0003_subscriptions.sql';
 import quotaResetSchemaSql from '../migrations/0004_quota_resets.sql';
 import removeNewUserResetCardsSql from '../migrations/0007_remove_new_user_reset_cards.sql';
 import modelAccessTrialsSql from '../migrations/0008_model_access_trials.sql';
-import humanVerificationSql from '../migrations/0009_human_verification.sql';
 import proTwoWindowsSql from '../migrations/0005_pro_two_windows.sql';
 import {handleUserQuota} from './quota-management.js';
 import {handleSubscriptions} from './subscriptions.js';
@@ -139,10 +131,16 @@ async function sendWelcomeEmail(env, email) {
   });
   if (!res.ok) {
     const detail = await res.text().catch(() => '');
-    console.error(`欢迎邮件发送失败（${email}）：${detail.slice(0, 200)}`);
+    console.error(`欢迎邮件发送失败（${maskEmail(email)}）：${detail.slice(0, 200)}`);
     return;
   }
-  console.log(`欢迎邮件已发送：${email}`);
+  console.log(`欢迎邮件已发送：${maskEmail(email)}`);
+}
+
+// 日志只留首字母和域名，避免把用户邮箱明文写进日志。
+function maskEmail(email) {
+  const [name = '', domain = ''] = String(email).split('@');
+  return `${name.slice(0, 1)}***@${domain}`;
 }
 
 const LOGIN_MAX_FAILS = 5;
@@ -292,7 +290,6 @@ async function ensureSchema(db) {
   await db.exec(proTwoWindowsSql);
   await db.exec(removeNewUserResetCardsSql);
   await db.exec(modelAccessTrialsSql);
-  await db.exec(humanVerificationSql);
   await ensureEnforcement(db);
   await ensureMobileModelAccess(db);
   // 旧版本自动发放的官方模型是生成数据；自定义模型模式下直接清理。
@@ -331,6 +328,11 @@ function hexToBytes(hex) {
   return out;
 }
 
+// Failed admin authentications across every client: 60 per 10 minutes.
+const ADMIN_FAILURE_KEY = 'admin-auth-failures';
+const ADMIN_FAILURE_LIMIT = 60;
+const ADMIN_FAILURE_WINDOW = 600000;
+
 function timingSafeEqual(a, b) {
   if (a.length !== b.length) return false;
   let diff = 0;
@@ -343,7 +345,6 @@ function timingSafeEqual(a, b) {
 async function createSession(db, userId) {
   const token = bytesToHex(crypto.getRandomValues(new Uint8Array(48)));
   const expiresAt = Date.now() + SESSION_TTL_MS;
-  // Authentication is not a free_trial proof. Only /auth/human-verification can grant that.
   await db.prepare('INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)').bind(token,userId,expiresAt).run();
   return token;
 }
@@ -458,7 +459,6 @@ async function handle(request, env, ctx) {
       if (typeof country !== 'string' || !/^[A-Z]{2}$/.test(country) || ['XX', 'ZZ'].includes(country)) country = null;
       return authJSON({ country, regionalRouting });
     }
-    if (p === '/auth/mobile/verification') return handleMobileVerification(request, env, url);
     if (!schemaReady) { await ensureSchema(env.DB); schemaReady = true; }
 
     if (method === 'OPTIONS') {
@@ -478,15 +478,24 @@ async function handle(request, env, ctx) {
     if (p.startsWith('/admin/')) {
       const key = request.headers.get('authorization')?.replace(/^Bearer /, '') || '';
       if (!key || key.length > 512) return bad('管理密钥无效', 401);
-      if (env.ADMIN_TOKEN_SHA256 !== undefined) {
-        const clientIPHeader = env.ADMIN_TRUST_FORWARDED_IP === '1' ? 'x-forwarded-for' : 'cf-connecting-ip';
-        const ip = request.headers.get(clientIPHeader)?.split(',').at(-1)?.trim() || 'local';
-        if (!await authLimit(env.DB, `admin-auth:${ip}`, 120, 60000)) return bad('操作过于频繁，请稍后重试', 429);
-        if (!timingSafeEqual(await digest(key), env.ADMIN_TOKEN_SHA256)) return bad('管理密钥无效', 401);
-      } else if (!env.ADMIN_TOKEN || !timingSafeEqual(key, env.ADMIN_TOKEN)) return bad('管理密钥无效', 401);
+      // Both the digest and the legacy plain token share the same budgets. The per-IP budget alone can be
+      // dodged when the client-IP header is forwarded unchanged, so failures also spend one global budget.
+      const clientIPHeader = env.ADMIN_TRUST_FORWARDED_IP === '1' ? 'x-forwarded-for' : 'cf-connecting-ip';
+      const ip = request.headers.get(clientIPHeader)?.split(',').at(-1)?.trim() || 'local';
+      if (await authBudgetSpent(env.DB, ADMIN_FAILURE_KEY, ADMIN_FAILURE_LIMIT, ADMIN_FAILURE_WINDOW)) return bad('操作过于频繁，请稍后重试', 429);
+      if (!await authLimit(env.DB, `admin-auth:${ip}`, 120, 60000)) return bad('操作过于频繁，请稍后重试', 429);
+      const adminOK = env.ADMIN_TOKEN_SHA256 !== undefined
+        ? timingSafeEqual(await digest(key), String(env.ADMIN_TOKEN_SHA256))
+        : Boolean(env.ADMIN_TOKEN) && timingSafeEqual(key, env.ADMIN_TOKEN);
+      if (!adminOK) {
+        await authLimit(env.DB, ADMIN_FAILURE_KEY, ADMIN_FAILURE_LIMIT, ADMIN_FAILURE_WINDOW);
+        return bad('管理密钥无效', 401);
+      }
       if(['/admin/mobile/policy','/admin/mobile/reports','/admin/mobile/reopen'].includes(p))return handleAdminMobile(request,env);
       if (p === '/admin/feedback' && method === 'GET') return handleAdminReplyFeedback(request, env);
       if(p.startsWith('/admin/enforcement'))return handleAdminEnforcement(request,env);
+      // Channel API keys only (rotate / roll back) plus the read-only catalog; model editing stays retired since v1.1.3.
+      if((p==='/admin/official-models'&&method==='GET')||p==='/admin/model-channels'||p.startsWith('/admin/model-channels/'))return handleAdminModels(request,env);
       if (p === '/admin/presence' && method === 'GET') {
         const hub = env.ACCOUNT_EVENTS.get(env.ACCOUNT_EVENTS.idFromName('accounts'));
         const response = await hub.fetch('https://internal/presence');
@@ -665,7 +674,6 @@ async function handle(request, env, ctx) {
       return handleAsrGateway(env, request, url.pathname.slice('/asr/v1/'.length));
     }
     if (p.startsWith('/official/v1/')) return bad('Not Found', 404);
-    if (p==='/auth/human-verification')return handleHumanVerification(request,env,await userFromRequest(env.DB,request,true));
     if (p === '/tochat/images' || p.startsWith('/tochat/images/')) return bad('图片生成服务已下线', 410);
     if (p==='/auth/apple'||p.startsWith('/auth/apple/')) return handleAppleAuth(request,env,await userFromRequest(env.DB,request,true),{createSession,makeSalt,hashPassword});
     if (p.startsWith('/auth/desktop-qr/')) {
@@ -676,14 +684,15 @@ async function handle(request, env, ctx) {
     if (p.startsWith('/auth/github/')) return handleGitHubAuth(request,env,createSession);
     if (p.startsWith('/auth/qq/')) return handleQQAuth(request,env,createSession);
     if (p==='/auth/federated/register') return completeFederatedRegistration(request,env,{createSession,makeSalt,hashPassword});
-    if (p.startsWith('/quota/')) return handleUserQuota(request,env,await userFromRequest(env.DB,request,true));
+    if (p.startsWith('/quota/')) return handleUserQuota(request,env,await userFromRequest(env.DB,request,true),ctx);
     if (p.startsWith('/billing/app-store/')) {
       const notification = p === '/billing/app-store/notifications' || p === '/billing/app-store/notifications/relay';
       return handleAppStoreSubscriptions(request, env, notification ? null : await userFromRequest(env.DB,request,true), {ctx});
     }
     if (p.startsWith('/billing/')) return handleSubscriptions(request,env,ctx,p==='/billing/afdian/webhook'?null:await userFromRequest(env.DB,request,true));
     if(p.startsWith('/account/enforcement'))return handleUserEnforcement(request,env,await userFromRequest(env.DB,request,true));
-    if (p==='/tochat/deepseek/direct') return handleDeepSeekDirect(request,env,await userFromRequest(env.DB,request,true));
+    // Closed 2026-12-24: it handed the official key to clients. iOS 1.1.2 no longer asks for it.
+    if (p.startsWith('/tochat/deepseek/direct')) return Response.json({code:'app_update_required',detail:'请在 App Store 将 Covey 更新到 1.1.2 或更高版本。/ Please update Covey to 1.1.2 or later in the App Store.'},{status:410,headers:{'cache-control':'no-store','access-control-allow-origin':'*'}});
     if (['/tochat/audio/transcriptions','/tochat/audio/speech'].includes(p)) return handleDeepSeekSpeech(request,env,await userFromRequest(env.DB,request,true));
     if (p.startsWith('/tochat/')) {
       const user=await userFromRequest(env.DB,request,true);

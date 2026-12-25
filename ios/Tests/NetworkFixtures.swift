@@ -35,7 +35,6 @@ final class TestURLProtocol: URLProtocol, @unchecked Sendable {
         self.handler = { request in
             if handleMobileAccess, request.url?.path == "/mobile/moderation" { return try .json(["allowed": true, "closed": false]) }
             if handleMobileAccess, request.url?.path == "/mobile/entitlements" { return try .json(["internal": false, "unlimited": false, "moderationExempt": false]) }
-            if handleMobileAccess, request.url?.path == "/mobile/agents" { return try .json(["agents": []] as [String: Any]) }
             if handleDirectAccess, request.url?.path == "/tochat/deepseek/direct" {
                 XCTAssertEqual(request.httpMethod, "GET")
                 XCTAssertNotNil(request.value(forHTTPHeaderField: "Authorization"))
@@ -82,6 +81,15 @@ final class TestURLProtocol: URLProtocol, @unchecked Sendable {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
+        // A service without background replies: the app then sends the plain request, which is what these tests look at.
+        // ReplyTaskTests has its own stand-in for the service that has them.
+        if let url = request.url, url.path.hasPrefix("/tochat/v1/tasks"),
+           let response = HTTPURLResponse(url: url, statusCode: 404, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"]) {
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(#"{"code":"background_unavailable"}"#.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
         Self.lock.lock()
         Self.captured.append(request)
         let handler = Self.handler
@@ -180,8 +188,7 @@ func fixtureOfficialCatalog(models: [[String: Any]]? = nil) throws -> HTTPFixtur
         "models": models ?? [[
             "id": "deepseek-flash", "name": "DeepSeek Flash", "efforts": ["low", "high"],
             "enabled": true, "allowed": true, "modes": ["chat"]
-        ]],
-        "humanVerification": ["required": false, "verified": true]
+        ]]
     ])
 }
 

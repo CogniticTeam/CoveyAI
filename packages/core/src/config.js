@@ -21,6 +21,9 @@ export const DEFAULT_CONFIG = {
   maxTokensBudget: 24000,      // 上下文 token 预算（估算值），超过即触发驱逐/压缩
   toolOutputLimit: 6000,       // 单个工具输出最大字符数（超出截断）
   maxTurns: 40,                // 单次任务最大 Agent 循环轮数
+  completionCheck: true,       // 结束前核对：测试失败后没有再通过、已开工的任务没做完，或回复停在下一步时继续
+  repeatGuard: true,           // 识别没有新结果的重复调用：先提示，长期无效才停止
+  modelRetries: 3,             // 服务商明确未处理请求（限流、过载、连接未建立）时的重试次数；任务已有进展时会等得更久，0 = 关闭
   temperature: null,           // null = 不发送
   systemPrompt: null,          // null = 使用内置默认（紧凑型）
   // ---- 安全 ----

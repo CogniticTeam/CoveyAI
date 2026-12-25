@@ -12,12 +12,14 @@ struct AppFeedbackNotice: Identifiable, Equatable, Sendable {
 
 struct AppErrorNotice: Identifiable {
     let id = UUID()
-    let title: String?
+    let title: String
     var message: String? = nil
     /// The cancel button's title; "关闭" when nil.
     var dismissTitle: String? = nil
     var isAccountSuspension = false
     let retry: (@MainActor () -> Void)?
+    /// The second button's title; "重试" when nil.
+    var retryTitle: String? = nil
     /// Runs when the cancel button is tapped.
     var onDismiss: (@MainActor () -> Void)? = nil
 
@@ -33,5 +35,13 @@ struct AppErrorNotice: Identifiable {
             retry: nil,
             onDismiss: onDismiss
         )
+    }
+}
+
+extension AppErrorNotice {
+    /// The second button opens the plans when a plan is the way on, and retries when the caller can.
+    init(_ text: AppErrorText, retry: (@MainActor () -> Void)?, openPlans: @escaping @MainActor () -> Void) {
+        self.init(title: text.title, message: text.message, retry: text.offersPlans ? openPlans : text.canRetry ? retry : nil,
+                  retryTitle: text.offersPlans ? L10n.text("查看套餐") : nil)
     }
 }

@@ -16,7 +16,7 @@ import { existsSync } from 'node:fs';
 import { win32 } from 'node:path';
 import { buildChildEnv } from '../security.js';
 import { CommandOutput } from './output.js';
-import { prepareShellSandbox, shellSandboxKey } from './shell-sandbox.js';
+import { prepareShellSandbox, SANDBOX_PREAMBLE, shellSandboxKey } from './shell-sandbox.js';
 
 const DEFAULT_TIMEOUT = 120000;
 /** 常驻 shell 实例（按 cwd 维度复用） */
@@ -108,6 +108,7 @@ class PersistentShell {
     this.proc.on('exit', code => this._die(code));
     // 静音 rc 输出（含主题的 precmd 钩子）+ 固定提示符；同时把 cwd 拉到期望值
     this._write(QUIET_PREAMBLE);
+    if (launch.executable && process.platform === 'darwin') this._write(SANDBOX_PREAMBLE);
     this._write(`cd ${JSON.stringify(cwd)} 2>/dev/null || true\n`);
   }
 
@@ -297,6 +298,7 @@ export function runOnce(command, cwd, timeoutMs, signal, sandbox = {}) {
     let proc;
     try {
       const shell = shellPath();
+      if (launch.executable && process.platform === 'darwin') command = SANDBOX_PREAMBLE + command;
       proc = spawnOwnedProcess(launch.executable || shell,
         launch.executable ? [...launch.args, shell, '-c', command] : ['-c', command], {
           cwd, env: buildChildEnv(process.env, launch.env),

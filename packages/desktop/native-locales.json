@@ -10,7 +10,7 @@
     "Show All": "Show All",
     "Quit Covey": "Quit Covey",
     "File": "File",
-    "New Task": "New Task",
+    "New Conversation": "New Conversation",
     "Open Browser": "Open Browser",
     "Close Window": "Close Window",
     "Edit": "Edit",
@@ -41,7 +41,8 @@
     "You have a new message": "You have a new message",
     "Covey is up to date": "Covey is up to date",
     "Updates are disabled in development": "Updates are disabled in development",
-    "Unable to check for updates": "Unable to check for updates"
+    "Unable to check for updates": "Unable to check for updates",
+    "A new version is available. You can update when the current task finishes": "A new version is available. You can update when the current task finishes"
   },
   "zh-TW": {
     "About Covey": "關於 Covey",
@@ -54,7 +55,7 @@
     "Show All": "顯示全部",
     "Quit Covey": "退出 Covey",
     "File": "檔案",
-    "New Task": "新任務",
+    "New Conversation": "新對話",
     "Open Browser": "開啟瀏覽器",
     "Close Window": "關閉視窗",
     "Edit": "編輯",
@@ -85,7 +86,8 @@
     "You have a new message": "收到一則 Covey 訊息",
     "Covey is up to date": "目前已是最新版本",
     "Updates are disabled in development": "開發版本不檢查更新",
-    "Unable to check for updates": "暫時無法檢查更新"
+    "Unable to check for updates": "暫時無法檢查更新",
+    "A new version is available. You can update when the current task finishes": "發現新版本，目前任務完成後會提示更新"
   },
   "zh-HK": {
     "About Covey": "關於 Covey",
@@ -98,7 +100,7 @@
     "Show All": "顯示全部",
     "Quit Covey": "退出 Covey",
     "File": "文件",
-    "New Task": "新任務",
+    "New Conversation": "新對話",
     "Open Browser": "開啟瀏覽器",
     "Close Window": "關閉窗口",
     "Edit": "編輯",
@@ -129,7 +131,8 @@
     "You have a new message": "收到一則 Covey 消息",
     "Covey is up to date": "目前已是最新版本",
     "Updates are disabled in development": "開發版本不檢查更新",
-    "Unable to check for updates": "暫時無法檢查更新"
+    "Unable to check for updates": "暫時無法檢查更新",
+    "A new version is available. You can update when the current task finishes": "發現新版本，目前任務完成後會提示更新"
   },
   "en-US": {
     "About Covey": "About Covey",
@@ -142,7 +145,7 @@
     "Show All": "Show All",
     "Quit Covey": "Quit Covey",
     "File": "File",
-    "New Task": "New Task",
+    "New Conversation": "New Conversation",
     "Open Browser": "Open Browser",
     "Close Window": "Close Window",
     "Edit": "Edit",
@@ -173,7 +176,8 @@
     "You have a new message": "You have a new message",
     "Covey is up to date": "Covey is up to date",
     "Updates are disabled in development": "Updates are disabled in development",
-    "Unable to check for updates": "Unable to check for updates"
+    "Unable to check for updates": "Unable to check for updates",
+    "A new version is available. You can update when the current task finishes": "A new version is available. You can update when the current task finishes"
   },
   "en-GB": {
     "About Covey": "About Covey",
@@ -186,7 +190,7 @@
     "Show All": "Show All",
     "Quit Covey": "Quit Covey",
     "File": "File",
-    "New Task": "New Task",
+    "New Conversation": "New Conversation",
     "Open Browser": "Open Browser",
     "Close Window": "Close Window",
     "Edit": "Edit",
@@ -217,6 +221,7 @@
     "You have a new message": "You have a new message",
     "Covey is up to date": "Covey is up to date",
     "Updates are disabled in development": "Updates are disabled in development",
-    "Unable to check for updates": "Unable to check for updates"
+    "Unable to check for updates": "Unable to check for updates",
+    "A new version is available. You can update when the current task finishes": "A new version is available. You can update when the current task finishes"
   }
 }

@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:">
+<title>Covey Computer Use</title>
+<link rel="stylesheet" href="guide.css">
+</head>
+<body>
+<main id="guide">
+  <header>
+    <h1 id="title"></h1>
+    <button id="close" type="button" class="close"><svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2.5 2.5l7 7m0-7l-7 7"/></svg></button>
+  </header>
+  <p id="detail" hidden></p>
+  <ol id="steps"></ol>
+  <footer id="foot">
+    <button id="help-toggle" type="button" class="quiet" aria-expanded="false" aria-controls="help"></button>
+    <button id="later" type="button" class="quiet"></button>
+  </footer>
+</main>
+
+<template id="stage-template">
+  <div class="stage">
+    <ol class="how"></ol>
+    <div class="target">
+      <img alt="" draggable="false">
+      <div class="names"><strong></strong><span></span></div>
+      <svg class="grip" viewBox="0 0 10 16" width="10" height="16" aria-hidden="true"><circle cx="2.5" cy="3" r="1.2"/><circle cx="7.5" cy="3" r="1.2"/><circle cx="2.5" cy="8" r="1.2"/><circle cx="7.5" cy="8" r="1.2"/><circle cx="2.5" cy="13" r="1.2"/><circle cx="7.5" cy="13" r="1.2"/></svg>
+    </div>
+    <button type="button" class="primary"></button>
+    <p class="note" role="status"></p>
+    <div id="help" class="help" hidden>
+      <ul></ul>
+      <div class="tools"><button type="button" class="quiet" data-act="copy-path"></button><button type="button" class="quiet" data-act="reveal"></button></div>
+    </div>
+  </div>
+</template>
+<script src="guide.js"></script>
+</body>
+</html>

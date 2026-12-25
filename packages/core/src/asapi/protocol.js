@@ -38,6 +38,8 @@ export const E = {
     ev({ type: 'TOOL_RESULT_START', reply_id, tool_call_id, tool_call_name }),
   toolResultTextDelta: (reply_id, tool_call_id, delta) =>
     ev({ type: 'TOOL_RESULT_TEXT_DELTA', reply_id, tool_call_id, delta }),
+  toolResultDataDelta: (reply_id, tool_call_id, block_id, media_type, data) =>
+    ev({ type: 'TOOL_RESULT_DATA_DELTA', reply_id, tool_call_id, block_id, media_type, data }),
   toolResultEnd: (reply_id, tool_call_id, state, metadata) =>
     ev({ type: 'TOOL_RESULT_END', reply_id, tool_call_id, state, ...(metadata ? { metadata } : {}) }),
   /**
@@ -52,7 +54,7 @@ export const E = {
 };
 
 /** 构造 REQUIRE_USER_CONFIRM 需要的 tool_call 块 */
-export function askingToolCall({ id, name, args, suggestedRules }) {
+export function askingToolCall({ id, name, args, suggestedRules, caution }) {
   return {
     type: 'tool_call',
     id,
@@ -60,6 +62,7 @@ export function askingToolCall({ id, name, args, suggestedRules }) {
     input: JSON.stringify(args ?? {}),
     state: 'asking',
     suggested_rules: suggestedRules || [],
+    ...(caution ? { caution } : {}),
     created_at: now(),
     finished_at: null
   };
@@ -72,13 +75,14 @@ export function askingToolCall({ id, name, args, suggestedRules }) {
  *   ``selected_skill_ids``）。必须落盘：否则刷新页面后 useMessages 重新拉
  *   历史时 metadata 为空，用户气泡上的技能 chip 会凭空消失。
  */
-export function userMsg(text, metadata, extraBlocks) {
+export function userMsg(text, metadata) {
   const t = now();
-  const content = [{ type: 'text', id: uid(), text, created_at: t, finished_at: t }];
-  // 附件块（如图片 data block）：追加在文本后，前端按同样形态渲染气泡
-  for (const b of Array.isArray(extraBlocks) ? extraBlocks : []) {
-    if (b && typeof b === 'object' && b.type) content.push(b);
-  }
+  return userMsgFromBlocks([{ type: 'text', id: uid(), text, created_at: t, finished_at: t }], metadata);
+}
+
+/** 用户消息，内容块保持传入的顺序（文字和附件按用户输入的位置排列）。 */
+export function userMsgFromBlocks(content, metadata) {
+  const t = now();
   return {
     id: uid(), name: 'user', role: 'user',
     content,
@@ -112,6 +116,16 @@ export function assistantMsgShell(reply_id) {
  * 本次运行的增量（internal OpenAI 格式）→ display Msg[]（一条 user + 一条 assistant）。
  * assistant Msg 按 agentscope 语义归并：text 块 + tool_call 块 + tool_result 块同属一条回复。
  */
+/** Largest inline image kept in session history (base64 characters). */
+export const MAX_TOOL_IMAGE_CHARS = 4 * 1024 * 1024;
+
+/** A tool's data-URL image as a display data block, or null when it is not a usable image. */
+export function toolImageBlock(dataUrl, t = now()) {
+  const m = /^data:(image\/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/=]+)$/.exec(typeof dataUrl === 'string' ? dataUrl : '');
+  if (!m || m[2].length > MAX_TOOL_IMAGE_CHARS) return null;
+  return { type: 'data', id: uid(), name: 'image', source: { type: 'base64', media_type: m[1], data: m[2] }, created_at: t };
+}
+
 export function deltaToMsgs(delta, reply_id) {
   const out = [];
   const userTexts = [];
@@ -133,9 +147,15 @@ export function deltaToMsgs(delta, reply_id) {
       }
     } else if (m.role === 'tool') {
       const t = now();
+      // Multimodal tool output arrives as OpenAI parts: text plus image_url data URLs.
+      const parts = Array.isArray(m.content) ? m.content : null;
+      const text = parts ? parts.filter((p) => p?.type === 'text').map((p) => p.text).join('\n') : (m.content ?? '');
       blocks.push({
         type: 'tool_result', id: m.tool_call_id, name: m.tool_name || '',
-        output: [{ type: 'text', id: uid(), text: m.content ?? '', created_at: t, finished_at: t }],
+        output: [
+          { type: 'text', id: uid(), text, created_at: t, finished_at: t },
+          ...(parts ? parts.map((p) => toolImageBlock(p?.image_url?.url, t)).filter(Boolean) : []),
+        ],
         state: m.tool_state === 'error' ? 'error' : 'success',
         metadata: m.tool_metadata,
         created_at: t, finished_at: t
@@ -191,6 +211,12 @@ export function toSessionView(record, status) {
     team: null
   };
 }
+
+/**
+ * 标记用户消息的内容块就是输入时的顺序。没有这个标记的旧记录一律存成「文字、附件」，
+ * 不代表真实位置（前端 lib/messageOrder.ts 据此兼容）。
+ */
+export const INPUT_ORDER = { content_order: 'input' };
 
 /** 用户输入 Msg（ContentBlock[]）→ 纯文本 */
 export function inputToText(input) {

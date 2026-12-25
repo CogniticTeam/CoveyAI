@@ -76,7 +76,7 @@
   gap: 7px;
   min-height: 40px;
   padding: 0 14px;
-  border-radius: 12px;
+  border-radius: 16px;
   background: #292637;
   color: #fff;
   font-size: 0.84rem;
@@ -100,7 +100,7 @@
 
 .tora-subscription-celebration__action:focus-visible,
 .tora-subscription-celebration__close:focus-visible {
-  outline: 2px solid #6348bf;
+  outline: 2px solid color-mix(in srgb, currentColor 45%, transparent);
   outline-offset: 3px;
 }
 

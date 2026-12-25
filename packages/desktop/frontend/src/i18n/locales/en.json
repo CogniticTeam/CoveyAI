@@ -1,4 +1,11 @@
 {
+  "secretMask": {
+    "show": "Show key",
+    "hide": "Hide key",
+    "hiddenStatus": "{{count}} possible key(s) hidden. The original text is what gets sent.",
+    "shownStatus": "Keys are visible and will be hidden when you leave the box",
+    "linkHidden": "A key in this link is hidden. Choose “Show key” first, then open it."
+  },
   "discovery": {
     "title": "Discover",
     "indexSources": "Index sources",
@@ -52,7 +59,8 @@
     "unlinkApp": "Unlink app",
     "serverDesc": "Once enabled, its tools are available in work conversations.",
     "linkDesc": "The app and its linked MCP server share the same on/off setting.",
-    "noApps": "No linked apps yet. Choose Add to link an MCP server."
+    "noApps": "No linked apps yet. Choose Add to link an MCP server.",
+    "skillsHint": "Used automatically when relevant, or type /name"
   },
   "desktopPlugins": {
     "title": "Plugins",
@@ -107,8 +115,8 @@
   "codex": {
     "title": "Use your Codex subscription",
     "subtitle": "Use your ChatGPT allowance. No API key required.",
-    "privacy": "Authorization stays on this device, never in Covey cloud sync. Requests go directly to OpenAI and share your official Codex allowance. Models depend on your account access.",
-    "deviceHint": "Enable device-code authorization in ChatGPT security settings first. Workspace accounts may need administrator approval. Enter the code only on the official OpenAI page.",
+    "privacy": "Stays on this device. Requests go straight to OpenAI and share your Codex allowance.",
+    "deviceHint": "Enable device-code sign-in in ChatGPT security settings. Enter the code only on OpenAI’s site.",
     "login": "Sign in with ChatGPT",
     "waiting": "Waiting for browser authorization…",
     "openBrowser": "Open authorization page",
@@ -116,7 +124,7 @@
     "localOnly": "This device only",
     "connected": "Connected",
     "disconnect": "Disconnect Codex",
-    "disconnectHint": "Remove this device’s Codex authorization and models. Other models and your ChatGPT subscription are not affected.",
+    "disconnectHint": "Removes Codex sign-in and models here. Your subscription is unaffected.",
     "copyCode": "Copy code",
     "copyFailed": "Copy failed. Select and copy the code manually.",
     "loginExpired": "The code expired or authorization was cancelled. Sign in again.",
@@ -127,7 +135,9 @@
   },
   "panelDock": {
     "toggle": "Toggle side panels",
-    "close": "Close panel"
+    "close": "Close panel",
+    "tools": "Tools",
+    "addTool": "Add tool"
   },
   "webPreview": {
     "title": "Website preview",
@@ -136,7 +146,8 @@
     "error": "Preview is unavailable. Check the local server and try again."
   },
   "conversationList": {
-    "title": "Conversations"
+    "title": "Conversations",
+    "pinned": "Pinned"
   },
   "releaseNotes": {
     "title": "What's new",
@@ -146,12 +157,12 @@
     "empty": "This release has no notes.",
     "error": "Could not load release notes.",
     "retry": "Retry",
-    "open": "View full release notes on GitHub",
+    "open": "View full release notes on the website",
     "continue": "Continue with Covey",
     "view": "View release notes"
   },
   "languageDialog": {
-    "title": "Choose a language",
+    "title": "Choose your language",
     "subtitle": "Choose your language",
     "search": "Search languages",
     "noResults": "No matching languages",
@@ -159,7 +170,9 @@
     "switch": "Switch to {{language}}",
     "later": "Not now",
     "close": "Close language selector",
-    "switchError": "Unable to switch language"
+    "switchError": "Unable to switch language",
+    "auto": "Auto-detect",
+    "autoHint": "Follow system language"
   },
   "usageMilestone": {
     "title": "Token milestone reached",
@@ -227,11 +240,30 @@
     "install": "Restart and install",
     "retry": "Retry download",
     "error": "Automatic update failed. Retry or download from the official website.",
-    "quit": "Quit Covey"
+    "quit": "Quit Covey",
+    "manualHint": "Download and install the new version from the website to keep using Covey.",
+    "badge": "Required update",
+    "versionsLabel": "Versions",
+    "currentVersion": "Current version",
+    "newVersion": "New version",
+    "summary": {
+      "preparing": "Covey {{version}} is available. It will download in the background.",
+      "downloading": "Downloading Covey {{version}}. When it finishes, restart to install it.",
+      "ready": "Covey {{version}} is ready. Restart to finish installing.",
+      "error": "The update to {{version}} didn't finish. Try again, or get the installer from the website.",
+      "manual": "This version is no longer supported. Install Covey {{version}} from the website to keep using it."
+    },
+    "preparing": "Starting the download…",
+    "readyTitle": "Download complete",
+    "readyBody": "Covey closes and reopens on {{version}}. This takes a few seconds.",
+    "errorTitle": "Download failed",
+    "manualTitle": "Install from the website",
+    "notesTitle": "What's new",
+    "installAfterDownload": "Restart and install"
   },
   "sponsors": {
     "title": "This month's supporters",
-    "description": "Thank you to the users supporting Covey on Afdian this month. Only display names are shown, not amounts or account details.",
+    "description": "Thanks to this month’s Afdian supporters. Only nicknames are shown.",
     "source": "Data from Afdian",
     "total": "{{count}} supporters",
     "loaded": "{{count}} supporters shown",
@@ -246,70 +278,6 @@
     "leaveDescription": "After confirmation, Covey will open this external website in your system browser.",
     "confirmLeave": "Confirm and open"
   },
-  "polls": {
-    "title": "Polls",
-    "subtitle": "Vote and follow the results",
-    "all": "All polls",
-    "history": "My voting history",
-    "search": "Search",
-    "loadMore": "Load more",
-    "from": "From",
-    "to": "To",
-    "starts": "Starts",
-    "ends": "Ends",
-    "forever": "No deadline",
-    "refresh": "Refresh polls",
-    "startsIn": "Starts in {{time}}",
-    "startingSoon": "Starting soon, checking status…",
-    "dayUnit": "d",
-    "state": {
-      "draft": "Draft",
-      "scheduled": "Not started",
-      "active": "Open",
-      "ended": "Ended",
-      "archived": "Archived"
-    },
-    "type": {
-      "single": "Single choice",
-      "multiple": "Multiple choice",
-      "score": "Score out of 100"
-    },
-    "frequency": {
-      "once": "Once per person",
-      "daily": "Once per day (Beijing time)",
-      "unlimited": "Unlimited"
-    },
-    "maxSelections": "Choose up to {{count}}",
-    "voted": "Voted",
-    "votedCount": "Submitted {{count}} time(s)",
-    "available": "Open to vote",
-    "choose": "Choose a poll on the left",
-    "empty": "No polls yet",
-    "loading": "Loading polls…",
-    "noHistory": "No voting history",
-    "results": "Results",
-    "participants": "{{count}} votes",
-    "countHidden": "Voter count is private",
-    "detailsHidden": "Option details are private",
-    "resultsUnavailable": "Results are not public yet",
-    "autoRefresh": "Refreshes every 5 seconds",
-    "pieHint": "The ring shows each option's share. Multiple-choice selection rates may add up to more than 100%.",
-    "submit": "Submit vote",
-    "submitting": "Submitting…",
-    "confirmVote": "Submit this vote? It cannot be edited afterward.",
-    "submitted": "Vote submitted",
-    "queued": "Saved offline. It will sync when connected; it is not counted until the server confirms it.",
-    "pending": "Pending votes",
-    "waitingSync": "Waiting for server confirmation",
-    "retry": "Retry",
-    "remove": "Remove",
-    "removePending": "Remove this pending vote?",
-    "selectionRequired": "Choose valid options",
-    "scoreRequired": "Enter a whole-number score from 0 to 100 for each option",
-    "submitError": "Vote could not be submitted",
-    "loadError": "Polls could not be loaded",
-    "disabled": "Polls have been disabled by the administrator."
-  },
   "common": {
     "coveyModels": "Covey Models",
     "add": "Add",
@@ -317,8 +285,8 @@
     "cancel": "Cancel",
     "channel": "Channels",
     "chat": "Chat",
-    "new-task": "New Task",
-    "model-switch-warning": "Switching models mid-task loses conversation context, increases token usage, and older history may be compacted away, degrading output quality.",
+    "new-task": "New Conversation",
+    "model-switch-warning": "Switching models mid-task may lose context and use more tokens",
     "automation": "Automation",
     "workflow": "Workflow",
     "close": "Close",
@@ -333,7 +301,7 @@
     "error": "Something went wrong",
     "information": "Information",
     "knowledge": "Knowledge Bases",
-    "loading": "Loading...",
+    "loading": "Loading…",
     "shownCount": "{{count}} shown",
     "selectedCount": "{{selected}} of {{total}} selected",
     "model": "Model",
@@ -379,6 +347,7 @@
     "home": "Back to home"
   },
   "tool": {
+    "awaitingConfirm": "Waiting for approval",
     "names": {
       "Bash": "Run command",
       "Read": "Read file",
@@ -415,7 +384,8 @@
       "TeamDocWrite": "Write team document",
       "TeamDocRead": "Read team document",
       "TeamDelete": "Delete team",
-      "TodoWrite": "Update to-dos"
+      "TodoWrite": "Update to-dos",
+      "Skill": "Use skill"
     },
     "input": "Input",
     "output": "Output",
@@ -445,7 +415,124 @@
       "todo": "{{count}} todos",
       "mcp": "{{count}} MCP calls",
       "separator": ", ",
-      "fallback": "{{count}} tool calls"
+      "fallback": "{{count}} tool calls",
+      "skill": "{{count}} skills"
+    },
+    "media": {
+      "image": "Image",
+      "enlarge": "Enlarge {{name}}",
+      "file": "File"
+    },
+    "skill": {
+      "loading": "Using skill {{name}}",
+      "used": "Used skill {{name}}",
+      "failed": "Couldn’t load skill {{name}}",
+      "stopped": "Stopped loading skill {{name}}"
+    },
+    "display": {
+      "verbs": {
+        "shell": {
+          "done": "Ran",
+          "running": "Running"
+        },
+        "webSearch": {
+          "done": "Searched the web:",
+          "running": "Searching the web:"
+        },
+        "webFetch": {
+          "done": "Read",
+          "running": "Reading"
+        },
+        "create": {
+          "done": "Created",
+          "running": "Creating"
+        },
+        "write": {
+          "done": "Wrote",
+          "running": "Writing"
+        },
+        "edit": {
+          "done": "Edited",
+          "running": "Editing"
+        },
+        "read": {
+          "done": "Read",
+          "running": "Reading"
+        },
+        "image": {
+          "done": "Viewed image",
+          "running": "Viewing image"
+        }
+      },
+      "status": {
+        "success": "Success",
+        "error": "Failed",
+        "interrupted": "Interrupted",
+        "denied": "Denied",
+        "running": "Running",
+        "exitCode": "Exit code {{code}}"
+      },
+      "shell": "Shell",
+      "copy": "Copy",
+      "copied": "Copied",
+      "arguments": "Arguments",
+      "result": "Result",
+      "noOutput": "No output",
+      "viewedImages_one": "Viewed {{count}} image",
+      "viewedImages_other": "Viewed {{count}} images",
+      "group": {
+        "shell_one": "ran {{count}} command",
+        "shell_other": "ran {{count}} commands",
+        "read_one": "read {{count}} file",
+        "read_other": "read {{count}} files",
+        "edit_one": "edited {{count}} file",
+        "edit_other": "edited {{count}} files",
+        "webSearch_one": "searched the web",
+        "webSearch_other": "searched the web {{count}} times",
+        "webFetch_one": "read {{count}} webpage",
+        "webFetch_other": "read {{count}} webpages",
+        "image_one": "viewed {{count}} image",
+        "image_other": "viewed {{count}} images",
+        "search_one": "searched code {{count}} time",
+        "search_other": "searched code {{count}} times",
+        "mcp": "used {{servers}}",
+        "skill_one": "used {{count}} skill",
+        "skill_other": "used {{count}} skills",
+        "todo_one": "updated tasks",
+        "todo_other": "updated tasks",
+        "computer_one": "used the computer {{count}} time",
+        "computer_other": "used the computer {{count}} times",
+        "browser_one": "used the browser {{count}} time",
+        "browser_other": "used the browser {{count}} times",
+        "memory_one": "updated memory",
+        "memory_other": "updated memory",
+        "git_one": "ran {{count}} Git action",
+        "git_other": "ran {{count}} Git actions",
+        "other_one": "called {{count}} tool",
+        "other_other": "called {{count}} tools",
+        "separator": ", ",
+        "and": " and ",
+        "failed_one": "{{count}} failed",
+        "failed_other": "{{count}} failed",
+        "active": {
+          "shell": "running a command",
+          "webSearch": "searching the web",
+          "webFetch": "reading a webpage",
+          "write": "writing a file",
+          "edit": "editing a file",
+          "read": "reading a file",
+          "image": "viewing an image",
+          "search": "searching code",
+          "mcp": "calling an integration",
+          "skill": "loading a skill",
+          "todo": "updating tasks",
+          "computer": "using the computer",
+          "browser": "using the browser",
+          "memory": "working with memory",
+          "git": "running Git",
+          "other": "calling a tool"
+        }
+      }
     }
   },
   "textInput": {
@@ -459,13 +546,14 @@
     "sendWithSkills": "Send with {{count}} skill(s)",
     "selectedSkills": "Selected skills",
     "removeSkill": "Remove {{name}}",
+    "removeImage": "Remove image",
     "skillOnlyPrompt": "Use the skill(s) I attached.",
     "selectedElements": "Referenced elements",
     "removeElement": "Remove element {{tag}}",
     "elementRefLine": "Operate on page element `{{selector}}`",
     "slashMenu": {
       "selectedLabel": "Selected",
-      "hintSelect": "Enter to pick, Space to multi-select",
+      "hintSelect": "Enter to pick, or type /name and your task",
       "hintSend": "Press Enter to send",
       "clear": "Clear",
       "close": "Close",
@@ -474,7 +562,7 @@
       "moreMatches": "{{count}} more match(es) — keep typing to filter",
       "selectedCount": "{{count}} skill(s) selected",
       "keyboardHighlight": "+ keyboard highlight",
-      "clickToMulti": "Click a row to multi-select; Esc to close"
+      "clickToMulti": "Type /name and your task, or click rows to pick several; Esc to close"
     },
     "optimize": "Optimize prompt",
     "optimizing": "Optimizing…",
@@ -512,8 +600,8 @@
     "openInBrowserHint": "Open current page in the system browser",
     "urlPlaceholder": "Enter a URL or search query and press Enter",
     "noTabPick": "No tab is open yet. Enter a URL or search query in the address bar, then pick an element.",
-    "noTabAction": "No tab is open yet. Click + in the top-right corner, or enter a URL or search query in the address bar.",
-    "iframeFallbackHint": "Browser fallback mode (<iframe>) is active: same-origin pages work, but cross-origin sites may reject embedding via X-Frame-Options / CSP. The desktop app uses a real built-in browser (<webview>) without these limits."
+    "noTabAction": "Click + for a new tab, or type a URL above",
+    "iframeFallbackHint": "Fallback mode (<iframe>): most cross-site pages won’t embed. The desktop app uses <webview> without this limit."
   },
   "voice": {
     "micTooltip": "Voice input",
@@ -522,13 +610,35 @@
     "micDenied": "Microphone access denied — please allow it in system settings",
     "transcribeFailed": "Speech recognition failed",
     "emptyTranscript": "Nothing recognized",
-    "keyMissing": "ASR API key is not configured (voice-config.json)"
+    "keyMissing": "ASR API key is not configured (voice-config.json)",
+    "micTooltipHold": "Voice input (or hold {{keys}} to talk)",
+    "listeningHold": "Listening. Release to finish"
   },
   "confirmCard": {
+    "caution": {
+      "planted": "“{{source}}” contains instructions aimed at AI and may be trying to steer Covey. Is this what you want?",
+      "secretOut": "This would send what looks like a key or password to “{{source}}”. Send it?",
+      "secretTyped": "This would type what looks like a key or password. Go ahead?",
+      "skill": "The skill “{{source}}” did not declare this tool. Allow it?",
+      "privateOut": "This conversation has read credentials and outside content. Allow sending data to “{{source}}”?"
+    },
     "toConfirm": "to confirm",
-    "yesWithRule": "Yes, and allow {{toolName}} to execute {{ruleContent}} for this session"
+    "yesWithRule": "Allow {{toolName}} to execute {{ruleContent}} for this session",
+    "allow": "Allow",
+    "alwaysAllowApp": "Always allow Covey to use “{{app}}”",
+    "cancel": "Cancel",
+    "useApp": "Covey wants to use “{{app}}”",
+    "useScreen": "Covey wants to see and use your screen",
+    "steps": "{{count}} steps",
+    "title": "Permission",
+    "allowOnce": "Allow once",
+    "deny": "Deny",
+    "replyPlaceholder": "Or tell Covey what to do instead",
+    "denyAndReply": "Deny and reply"
   },
   "messageBubble": {
+    "image": "Image",
+    "imageFailed": "Couldn't load the image",
     "thinking": "Thinking",
     "thinkingFor": "Thinking for {{duration}}",
     "taskProcess": {
@@ -591,19 +701,34 @@
     "copy": "Copy",
     "actions": "Message actions",
     "deleteFailed": "Could not delete message",
-    "deleteWait": "Wait for the reply to finish before deleting"
+    "deleteWait": "Wait for the reply to finish before deleting",
+    "readAloud": {
+      "start": "Read aloud",
+      "stop": "Stop reading",
+      "failed": "Couldn't read this reply aloud"
+    },
+    "feedback": {
+      "good": "Good response",
+      "bad": "Bad response",
+      "title": "What went wrong?",
+      "description": "Your feedback helps us improve Covey's answers.",
+      "reasons": "Reasons",
+      "reason": {
+        "unsafe": "Harmful or unsafe",
+        "inaccurate": "Not true",
+        "unhelpful": "Not helpful",
+        "other": "Other"
+      },
+      "placeholder": "What would a better answer have been? (optional)",
+      "privacy": "Your feedback is sent to the Covey team along with this reply and your question.",
+      "submit": "Submit",
+      "thanks": "Thanks for the feedback",
+      "failed": "Feedback wasn't sent. Try again later."
+    }
   },
   "questionPanel": {
-    "supplementTitle": "Anything else you'd like to add?",
-    "supplementPlaceholder": "Add supplementary info",
-    "optional": "optional",
-    "of": "of",
     "prev": "Back",
-    "next": "Next",
-    "submit": "Submit",
-    "cancel": "Cancel",
-    "other": "Other",
-    "otherPlaceholder": "Type here"
+    "next": "Next"
   },
   "chat": {
     "inputPlaceholder": "Ask anything",
@@ -618,9 +743,51 @@
     "greetingEvening": "Good evening",
     "greetingNight": "Up late",
     "greetingWithName": "{{greeting}}, {{name}}",
+    "greetingLines": [
+      "What’s on your mind today?",
+      "How can I help?",
+      "Where shall we start?",
+      "Tell me what you’re thinking",
+      "What are you working on?",
+      "Ask me anything",
+      "Writing something new, or fixing something old?",
+      "Bring me the hard part",
+      "Take your time, I’m listening",
+      "What do you want to get done today?",
+      "Let’s work it out together",
+      "Got an idea? Let’s hear it",
+      "Ready when you are",
+      "Stuck on something?",
+      "A small question is a fine place to start",
+      "Start wherever you like"
+    ],
+    "greetingMorningLines": [
+      "New day. What comes first?",
+      "What’s the plan today?",
+      "Clear head this morning. Hard one first?"
+    ],
+    "greetingAfternoonLines": [
+      "How’s the afternoon going?",
+      "Grab some water, then let’s keep going",
+      "What should we move forward this afternoon?"
+    ],
+    "greetingEveningLines": [
+      "Long day. Anything left to wrap up?",
+      "What shall we talk about tonight?",
+      "The day’s nearly done. Want to sort through it?"
+    ],
+    "greetingNightLines": [
+      "It’s late. Don’t stay up too long",
+      "Still up? What’s on your mind",
+      "Quiet hours, good for thinking"
+    ],
     "contextUsage": "Context used: {{used}} of {{total}} ({{percent}}%)",
     "contextUsageNoLimit": "Context used: {{used}}",
     "contextUsageEmpty": "Context usage appears after the first reply",
+    "contextPanelTitle": "Context window:",
+    "contextPanelPercent": "{{percent}}% used ({{left}}% left)",
+    "contextPanelTokens": "{{used}} of {{total}} tokens used",
+    "contextPanelUsedOnly": "{{used}} tokens used",
     "thinking": "Thinking",
     "project": {
       "label": "Projects",
@@ -636,6 +803,7 @@
       "title": "Task interrupted",
       "description": "Continue with the original request and saved progress."
     },
+    "modelRetry": "The model service is busy. Retrying in {{seconds}} s",
     "context": {
       "compact": {
         "title": "Context auto-compressed",
@@ -661,86 +829,6 @@
       "earlier": "Earlier"
     }
   },
-  "dialog-agent-create": {
-    "title": "Create agent",
-    "description": "Define a new agent's identity and behaviour."
-  },
-  "agent-form": {
-    "identity": {
-      "legend": "Agent Identity",
-      "description": "Name and instructions that define this agent's behaviour.",
-      "name": {
-        "label": "Name",
-        "placeholder": "My agent"
-      },
-      "system-prompt": {
-        "label": "System prompt"
-      }
-    },
-    "context-config": {
-      "legend": "Context Config",
-      "description": "Controls how the context window is managed and compressed.",
-      "trigger-ratio": {
-        "label": "Trigger ratio"
-      },
-      "reserve-ratio": {
-        "label": "Reserve ratio"
-      },
-      "tool-result-limit": {
-        "label": "Tool result limit"
-      },
-      "compression-prompt": {
-        "label": "Compression prompt"
-      },
-      "summary-template": {
-        "label": "Summary template"
-      },
-      "max-image-num": {
-        "label": "Max images"
-      }
-    },
-    "react-config": {
-      "legend": "ReAct Config",
-      "description": "Controls the reasoning and action loop behaviour.",
-      "max-iters": {
-        "label": "Max iterations"
-      },
-      "stop-on-reject": {
-        "label": "Stop on reject"
-      },
-      "structured-output-grace-iters": {
-        "label": "Structured output grace",
-        "description": "Extra iterations allowed past the maximum, so a run that hits the limit can still produce the structured output it was asked for."
-      },
-      "interruption-message": {
-        "label": "Interruption reply",
-        "description": "Sent as the agent’s reply when the user interrupts a run."
-      },
-      "interruption-raise-cancelled-error": {
-        "label": "Raise CancelledError",
-        "description": "Re-raise asyncio.CancelledError once an interruption has been handled, instead of swallowing it."
-      }
-    },
-    "invite-config": {
-      "legend": "Invite Config",
-      "description": "Controls whether other agents can borrow this one via AgentInvite.",
-      "invitable": {
-        "label": "Invitable"
-      },
-      "invite-description": {
-        "label": "Invite description",
-        "placeholder": "Briefly describe this agent's expertise; required when invitable is on."
-      }
-    }
-  },
-  "dialog-agent-edit": {
-    "title": "Edit agent",
-    "description": "Update this agent's configuration."
-  },
-  "dialog-agent-delete": {
-    "entity": "agent",
-    "confirm": "Delete"
-  },
   "dialog-session-delete": {
     "entity": "session",
     "confirm": "Delete"
@@ -751,15 +839,14 @@
     "label": "Name",
     "placeholder": "Session name"
   },
-  "dialog-project-rename": {
-    "title": "Rename project",
-    "description": "Changes the project label in the sidebar and welcome message only; folders and session titles are unchanged.",
-    "label": "Project name",
-    "placeholder": "Project name"
-  },
   "session-menu": {
     "rename": "Rename",
-    "delete": "Delete"
+    "delete": "Delete",
+    "pin": "Pin",
+    "unpin": "Unpin",
+    "export": "Export",
+    "exportMarkdown": "Markdown",
+    "exportPdf": "PDF"
   },
   "dialog-credential-create": {
     "title": "Add credential",
@@ -940,21 +1027,21 @@
   },
   "llm-select": {
     "requiresPlan": "Requires {{plan}} or higher",
+    "unlockHint": "Unlocks with {{plan}} or higher",
+    "unlock": "Unlock",
     "trialRemaining": "{{count}} trial messages left",
-    "freeChatModelHint": "Chat remains free. Unsubscribed users get up to 10 free work messages daily; subscribed users use subscription credits in work mode.",
-    "workCredits": "Credits",
-    "paidWorkModelHint": "With an active subscription, work uses subscription credits for input, cached input and output. The 10-message daily free limit does not apply.",
-    "freeWorkModelHint": "Available today: {{remaining}} / {{total}} messages. Up to 10 free work messages daily; complex tasks also have a free usage cap. Resets at midnight GMT+8 without using subscription credits.",
+    "freeWorkModelHint": "{{remaining}} / {{total}} left today. Resets at midnight GMT+8.",
     "freeWorkRemaining": "Available today: {{remaining}} / {{total}}",
-    "freeChatModel": "Free",
     "builtinModels": "Built-in models",
-    "builtinQuotaHint": "Covey Chat work and Covey Code share this allowance.",
+    "officialModels": "Official models",
+    "customModels": "Custom models",
     "placeholder": "Select a model",
     "loading": "Loading…",
     "empty": {
       "title": "No models available",
       "description": "Add a model in Settings to get started."
     },
+    "chooseModel": "Choose a model to get started.",
     "addCredential": "Add Model",
     "clear": "Clear selection",
     "noFallback": "No fallback",
@@ -982,21 +1069,19 @@
     "defaultSet": "Default",
     "recommendedSet": "Recommended models",
     "resetThinking": "Reset thinking intensity",
-    "maximumContext": "Maximum context"
-  },
-  "embedding-select": {
-    "placeholder": "Select an embedding model",
-    "loading": "Loading…",
-    "empty": {
-      "title": "No embedding models available",
-      "description": "Add a model that supports embedding in Settings to get started."
-    },
-    "addCredential": "Add Model"
-  },
-  "chunker-select": {
-    "placeholder": "Select a chunker",
-    "loading": "Loading…",
-    "empty": "No chunkers available"
+    "maximumContext": "Maximum context",
+    "info": {
+      "label": "About {{name}}",
+      "deepseek": "DeepSeek’s fast all-round model. Good for everyday questions, writing, coding and multi-step tasks, and it can read very long content at once.",
+      "peakNow": "It is peak time now",
+      "offPeakNow": "It is off-peak now",
+      "multiple": "Peak time uses {{multiple}}× as much of your allowance as off-peak.",
+      "hours": "Peak: {{hours}} on weekdays, except Chinese public holidays.",
+      "hoursLocal": "Peak in your time zone: {{hours}}, on Beijing weekdays except Chinese public holidays.",
+      "separator": " and ",
+      "untilPeak": "Peak starts {{time}}.",
+      "untilOffPeak": "Off-peak starts {{time}}."
+    }
   },
   "chunker-types": {
     "approx_token": {
@@ -1013,10 +1098,6 @@
       }
     }
   },
-  "dimension-select": {
-    "placeholder": "Select a dimension",
-    "pickModelFirst": "Pick a model first"
-  },
   "permission-mode": {
     "placeholder": "Select permission mode",
     "trigger-tooltip": "Permission Mode",
@@ -1031,7 +1112,9 @@
     "bypass": "Full access",
     "bypass-desc": "The terminal can access local files and the network with system permissions.",
     "dont_ask": "Unattended",
-    "dont_ask-desc": "Anything that would ask is denied — good for scheduled tasks"
+    "dont_ask-desc": "Anything that would ask is denied — good for scheduled tasks",
+    "auto": "Auto",
+    "auto-desc": "Searches, reads files, writes code in the workspace and runs ordinary commands without asking; asks before sending messages, deleting or deploying"
   },
   "dialog-mcp-create": {
     "configLabel": "MCP Configuration",
@@ -1047,7 +1130,7 @@
     "skillDescription": "Are you sure you want to remove this skill from the workspace?"
   },
   "schedule": {
-    "subtitle": "Configure and manage automated tasks - Covey runs workflows on schedule",
+    "subtitle": "Let Covey run tasks on a schedule",
     "calendar": "Calendar",
     "createSchedule": {
       "description": "Set up a recurring or one-time automation task for an agent.",
@@ -1090,7 +1173,28 @@
     "thursday": "Thu",
     "today": "Today",
     "tuesday": "Tue",
-    "wednesday": "Wed"
+    "wednesday": "Wed",
+    "brief": {
+      "kind": "Type",
+      "kinds": {
+        "task": "Automation",
+        "brief": "Scheduled brief"
+      },
+      "kindsDesc": {
+        "task": "Runs the instructions you write",
+        "brief": "Searches the web on schedule and writes a sourced brief"
+      },
+      "topics": "Topics",
+      "topicsPlaceholder": "For example:\nAI industry news\nApple news\nElectric vehicles",
+      "topicsHint": "One per line or separated by commas, up to 8.",
+      "namePlaceholder": "Optional — named after the topics",
+      "defaultName": "{{topics}} brief",
+      "weekdays": "Weekdays (Mon–Fri)",
+      "length": "Length",
+      "short": "Short (3–5 points per topic)",
+      "long": "Detailed (5–8 points per topic)",
+      "note": "Web search only, no local files. Sources linked, repeats skipped. Missed runs catch up within 12 hours."
+    }
   },
   "model-parameters": {
     "title": "Model Parameters",
@@ -1215,121 +1319,6 @@
       "missingSession": "(no session)"
     }
   },
-  "channel": {
-    "credentialBinding": {
-      "tab": "Scan QR code",
-      "manualTab": "Enter manually",
-      "scanHint": "Scan with the platform app and approve to create the credentials.",
-      "authorized": "Approved. Credentials are ready.",
-      "failed": "The binding could not be completed.",
-      "unsafeUrl": "The platform returned a link that cannot be shown safely.",
-      "retry": "Try again"
-    },
-    "title": "Channels",
-    "subtitle": "Connect external platforms like Feishu and Discord so agents work in group chats",
-    "status": "Status",
-    "connected": "Connected",
-    "enable": "Enable",
-    "disable": "Disable",
-    "deleteEntity": "channel",
-    "routing": "Routing",
-    "routingDesc": "Match inbound messages to an agent and a session scope. The last rule matches everything else.",
-    "sectionActive": "Connected",
-    "sectionAdd": "Add Channel",
-    "rules": "{{count}} rules",
-    "empty": {
-      "title": "No channels",
-      "description": "Create a channel to connect your agent to external platforms like Feishu, DingTalk, etc."
-    },
-    "create": {
-      "title": "Create Channel",
-      "titleFor": "Connect {{name}}",
-      "description": "Connect an agent to an external messaging platform.",
-      "channelType": "Platform",
-      "nameLabel": "Name",
-      "namePlaceholder": "e.g. Support desk",
-      "nameDesc": "Tells apart channels on the same platform",
-      "modelDesc": "Initial model for a new session",
-      "permissionMode": "Permission Mode",
-      "permissionModeDesc": "Initial permission mode for a new session",
-      "showToolMessages": "Show Tool Messages",
-      "showToolMessagesDesc": "Display tool call/result messages in the channel.",
-      "showThinking": "Show Thinking",
-      "showThinkingDesc": "Display model reasoning process in the channel."
-    },
-    "fields": {
-      "app_id": {
-        "title": "App ID",
-        "description": "Feishu App ID"
-      },
-      "app_secret": {
-        "title": "App Secret",
-        "description": "Feishu App Secret"
-      },
-      "bot_token": {
-        "title": "Bot Token"
-      },
-      "application_id": {
-        "title": "Application ID"
-      },
-      "only_at_reply": {
-        "title": "Reply only when mentioned",
-        "description": "In group chats, reply only when the bot is @mentioned"
-      },
-      "show_tool_process": {
-        "title": "Show tool process",
-        "description": "Show tool calls and results inline in the reply"
-      },
-      "show_thinking": {
-        "title": "Show thinking",
-        "description": "Show the model's reasoning inline in the reply"
-      }
-    },
-    "edit": {
-      "title": "Edit Channel",
-      "description": "Update routing, model, and reply settings. Platform and credentials are immutable."
-    },
-    "sessionScope": {
-      "per_chat": "Per Chat",
-      "per_chat_user": "Per Chat User"
-    },
-    "sessions": {
-      "title": "Sessions",
-      "empty": "No sessions yet",
-      "openInChat": "Open in chat"
-    },
-    "detail": {
-      "config": "Configuration",
-      "configDesc": "Initial configuration applied to new sessions",
-      "configItem": "Item",
-      "configValue": "Value",
-      "condition": "Condition",
-      "created": "Created",
-      "deleteChannel": "Delete channel",
-      "routingDesc": "How inbound messages map to an agent and session scope",
-      "sessionsDesc": "Sessions this channel has spawned",
-      "selectHint": "Select a channel to see details"
-    },
-    "state": {
-      "stopped": "Stopped",
-      "connecting": "Connecting",
-      "retrying": "Reconnecting",
-      "connected": "Connected",
-      "failed": "Failed"
-    },
-    "binding": {
-      "rule": "Match Rule",
-      "matchKey": "Match field",
-      "matchValue": "Match value",
-      "matchValuePlaceholder": "e.g. a chat_id",
-      "routeTo": "Route to",
-      "scope": "Session scope",
-      "fallback": "Fallback Rule",
-      "fallbackDesc": "Messages not matched by any rule above are routed here",
-      "catchAll": "All other messages",
-      "addRule": "Add rule"
-    }
-  },
   "mcp": {
     "subtitle": "Browse and install MCP servers",
     "hubsLabel": "Hubs",
@@ -1424,11 +1413,10 @@
     "noReadme": "This skill ships no SKILL.md body.",
     "loadFailedTitle": "Couldn't reach the server",
     "loadFailedDescription": "Check the server URL and that the service is running.",
-    "retry": "Retry"
-  },
-  "agent-menu": {
-    "settings": "Settings",
-    "delete": "Delete agent"
+    "retry": "Retry",
+    "invokeLabel": "Use in chat:",
+    "autoUseOn": "Covey uses this skill automatically when a request matches its description.",
+    "autoUseOff": "Turned off: Covey won’t use this skill, and it isn’t offered in the / menu."
   },
   "workdir": {
     "title": "Working directory",
@@ -1457,21 +1445,25 @@
       "general": "General",
       "theme": "Theme",
       "agent": "Agent Role",
-      "model": "Models",
+      "model": "Custom models",
       "memory": "Memory",
       "data": "Data",
       "about": "About",
       "usage": "Usage",
-      "account": "Account"
+      "account": "Account",
+      "subscription": "Plan & usage",
+      "appearance": "Appearance",
+      "personalization": "Personalization",
+      "privacy": "Permissions & privacy"
     },
     "memory": {
       "title": "Memory",
       "desc": "Keep project knowledge and global preferences across conversations.",
-      "inject": "Session injection",
-      "injectDesc": "Recall pinned memories, preferences, and details relevant to each Agent turn.",
-      "distill": "Auto distillation",
-      "distillDesc": "After a successful Covey Code turn, the current model extracts up to three memories supported by the user’s message.",
-      "searchPh": "Search memories (Enter to search)",
+      "inject": "Use memories",
+      "injectDesc": "Refer to relevant memories when replying",
+      "distill": "Remember automatically",
+      "distillDesc": "Save useful details from your chats",
+      "searchPh": "Search memories",
       "contentPh": "Memory content, e.g. tests in this project always run with node --test",
       "projectKeyPh": "Absolute project path",
       "scopeGlobal": "Global",
@@ -1487,7 +1479,7 @@
       "dedupedToast": "This memory already exists",
       "projectGroup": "Project memories",
       "globalGroup": "Global memories",
-      "empty": "No memories yet. Ask the assistant to \"remember…\" in a conversation, or add one here.",
+      "empty": "No memories yet. Say \"remember…\" in a chat, or add one here.",
       "emptySearch": "No matching memories",
       "origin": "View source message",
       "originMissing": "The source message is unavailable.",
@@ -1501,7 +1493,17 @@
       "sources": {
         "manual": "Manual",
         "tool": "Tool",
-        "distill": "Distilled"
+        "distill": "Automatic"
+      },
+      "clear": "Clear all memories",
+      "clearTitle": "Clear memories?",
+      "clearBody": "Choose what to clear. This can’t be undone.",
+      "clearConfirm": "Clear",
+      "clearedToast": "Cleared {{count}} memories",
+      "clearScopes": {
+        "all": "All memories",
+        "global": "Global memories only",
+        "project": "Project memories only"
       }
     },
     "theme": {
@@ -1580,6 +1582,10 @@
         "hi": "Hindi",
         "lzh": "Classical Chinese"
       },
+      "streamMotion": {
+        "title": "Flowing replies",
+        "desc": "Off because your system reduces motion"
+      },
       "chatWidth": {
         "title": "Conversation width",
         "desc": "How wide messages and the input box appear",
@@ -1602,8 +1608,8 @@
         }
       },
       "systemNotifications": {
-        "title": "System message notifications",
-        "desc": "Use system notifications for new messages. The message title and body stay hidden; allow Covey in system notification settings.",
+        "title": "Task notifications",
+        "desc": "Alerts when a task finishes, fails or needs you. Never shows chat content.",
         "test": "Test notification",
         "testing": "Testing…",
         "shown": "The system accepted the notification. If no banner appeared, check notification settings or Focus mode.",
@@ -1620,9 +1626,9 @@
         "needConfirmDesc": "Play when a confirmation or question needs you",
         "kindTitle": "Sound",
         "kindDesc": "Choose the alert sound",
-        "kindDing": "Ding",
-        "kindCrisp": "Crisp",
-        "kindSoft": "Soft",
+        "kindDing": "Crystal",
+        "kindCrisp": "Chime",
+        "kindSoft": "Droplet",
         "kindCustom": "Custom",
         "preview": "Preview",
         "customTitle": "Custom sound",
@@ -1634,43 +1640,47 @@
         "tooLarge": "File too large (max 10MB)",
         "saveFailed": "Failed to save, please retry"
       },
-      "behavior": "Behavior"
+      "behavior": "Behavior",
+      "smartCompletion": {
+        "title": "Smart completion",
+        "desc": "Suggests completions and your next message as you type"
+      }
     },
     "behavior": {
       "presets": {
-        "title": "Execution profile",
-        "desc": "Apply a proven runtime profile, then fine-tune individual limits below if needed.",
+        "title": "Effort",
+        "desc": "Pick a profile, then fine-tune below if needed",
         "fast": {
           "title": "Fast",
-          "desc": "Short tasks with lower cost"
+          "desc": "For short tasks"
         },
         "balanced": {
           "title": "Balanced",
-          "desc": "Recommended for daily work"
+          "desc": "For everyday use"
         },
         "deep": {
           "title": "Thorough",
-          "desc": "Complex tasks with more room to iterate"
+          "desc": "For complex tasks. Uses more."
         }
       },
       "context": {
         "title": "Context token limit",
-        "desc": "When the conversation exceeds this value, earlier history is auto-compressed (default 24000). Lower saves tokens but loses history detail.",
+        "desc": "Older history is compressed past this limit (default 24000)",
         "suffix": "tokens"
       },
       "toolOutput": {
         "title": "Single tool output limit",
-        "desc": "Maximum characters returned by a single tool call (default 6000); longer output is truncated.",
+        "desc": "Longer output is cut off (default 6000)",
         "suffix": "chars"
       },
       "maxTurns": {
         "title": "Max agent iterations",
-        "desc": "Maximum agent loop turns per task (default 40); exceeded runs are force-stopped.",
+        "desc": "Runs stop past this (default 40)",
         "suffix": "turns"
       },
       "shellSandbox": {
         "title": "Command process sandbox",
-        "desc": "Limits where agent Bash and Git commands can write. Disabling it gives commands your user account's file access."
+        "desc": "Bash and Git commands can only write inside the workspace"
       },
       "shellNetwork": {
         "title": "Allow sandboxed commands on the network",
@@ -1682,7 +1692,7 @@
       "subtitle": "Clear local and server-side session data",
       "wipe": {
         "title": "Clear all sessions",
-        "desc": "Deletes all session records, agents, and credentials. This cannot be undone.",
+        "desc": "Deletes all sessions, skills and credentials on this computer. Can’t be undone.",
         "button": "Clear",
         "confirm": "Confirm clear",
         "cancel": "Cancel",
@@ -1692,7 +1702,6 @@
     },
     "about": {
       "title": "About",
-      "tora": "Local Agent workspace · v{{version}}",
       "runtime": "Electron desktop · Local ASAPI service · Bring your own model",
       "websiteTitle": "Official website",
       "website": "Open website",
@@ -1701,18 +1710,31 @@
       "runtimeTitle": "Runtime",
       "update": {
         "title": "Software update",
-        "desc": "Check for a new Covey release. macOS and Windows download in the background, then prompt you to restart and install.",
+        "desc": "Downloads in the background, then asks to restart",
         "check": "Check for updates",
         "checking": "Checking…",
         "uiReady": "Interface update downloaded. It will be applied automatically when idle.",
         "upToDate": "You're up to date.",
         "available": "Covey {{version}} is available. Follow the update prompt to continue.",
         "downloading": "Covey {{version}} is available and downloading in the background.",
+        "deferred": "Covey {{version}} is available. You can update when the current task finishes.",
         "ready": "Covey {{version}} has downloaded and is ready to install.",
         "development": "Updates are unavailable in development builds.",
         "unavailable": "Automatic updates are not available on this platform.",
         "desktopOnly": "Check for updates from the Covey desktop app.",
         "failed": "Could not check for updates: {{error}}"
+      },
+      "version": "Version {{version}}",
+      "support": "Support Covey",
+      "licenses": {
+        "title": "Open-source licenses",
+        "view": "View",
+        "description": "Covey uses the third-party software below. Thank you to everyone who made it.",
+        "search": "Search components or licenses",
+        "empty": "No matching components",
+        "error": "Couldn’t load the licenses",
+        "retry": "Try again",
+        "source": "Source code"
       }
     },
     "errors": {
@@ -1723,44 +1745,33 @@
     },
     "advanced": {
       "title": "Advanced",
-      "subtitle": "Hooks, code index and language servers. Changes apply to the next run.",
+      "subtitle": "Hooks, index and language servers",
       "trace": {
         "title": "Request diagnostics",
-        "desc": "Record diagnostic information for model requests."
+        "desc": "Logs model requests on this computer for troubleshooting"
       },
       "traceFull": {
         "title": "Full request details",
-        "desc": "Include request and response bodies in diagnostics. They may contain sensitive information."
+        "desc": "Logs request and response bodies. May contain sensitive information."
       },
       "hooks": {
         "title": "Lifecycle hooks",
-        "desc": "Run your own commands at UserPromptSubmit / PreToolUse / PostToolUse / Stop. Off means no hook runs at all."
+        "desc": "Run your commands on submit, tool use and stop"
       },
       "changes": {
         "title": "Change-aware context",
-        "desc": "Inject \"recently modified + git-dirty files\" into the system prompt so the model knows the disk may have moved on."
+        "desc": "Tell the model about recently changed and uncommitted files"
       },
       "lsp": {
         "title": "Language servers (LSP)",
-        "desc": "When configured, Lsp goes to a real server for definition / references / diagnostics and gets type info; otherwise it uses the local symbol index.",
-        "none": "No language server detected",
+        "desc": "Adds type information for code",
         "enable": "Enable",
         "enabled": "Enabled",
-        "disable": "Disable",
-        "probeFailed": "Probe failed: {{error}}"
-      },
-      "index": {
-        "title": "Code index",
-        "desc": "Symbol index and semantic inverted index (used by Search). Updated incrementally by mtime; a manual rebuild is rarely needed.",
-        "rebuild": "Rebuild index",
-        "rebuilding": "Rebuilding…",
-        "done": "Index rebuilt: {{files}} files / {{symbols}} symbols / {{tokens}} terms",
-        "noWorkspace": "Pick a working directory in a session first",
-        "stats": "Now: {{files}} files / {{symbols}} symbols"
+        "disable": "Disable"
       },
       "mcp": {
         "title": "MCP servers",
-        "desc": "Model Context Protocol servers over stdio. Their tools join sessions as mcp__server__tool. Saved changes apply on the next run.",
+        "desc": "MCP servers over stdio. Tools appear as mcp__server__tool from the next run.",
         "add": "Add",
         "namePlaceholder": "name (letters, digits, - _)",
         "commandPlaceholder": "command, e.g. npx",
@@ -1774,9 +1785,9 @@
       },
       "trust": {
         "title": "Trust project hooks",
-        "desc": "A workspace's .tora/hooks.json comes from repository content. Trusting it lets that repository run commands — read it first.",
+        "desc": "Lets .tora/hooks.json in this directory run commands. Read it first.",
         "trusted": "Project hooks trusted for this directory",
-        "trust": "Trust the current directory",
+        "trust": "Trust",
         "revoke": "Revoke trust",
         "none": "No working directory yet"
       },
@@ -1784,7 +1795,7 @@
     },
     "usage": {
       "title": "Usage Statistics",
-      "desc": "Aggregated from local sessions and runs (tokens, chat duration, streaks, tool usage)",
+      "desc": "From local sessions",
       "cards": {
         "totalTokens": "Total tokens",
         "peakTokens": "Peak tokens",
@@ -1804,9 +1815,7 @@
       "insights": {
         "title": "Insights",
         "chats": "Total chats",
-        "runs": "Total runs",
         "activeDays": "Active days",
-        "toolRuns": "Tool runs",
         "topModel": "Top model"
       },
       "topTools": {
@@ -1816,8 +1825,7 @@
       },
       "loading": "Loading…",
       "loadFailed": "Failed to load usage stats: {{error}}",
-      "days": "{{count}} days",
-      "refresh": "Refresh"
+      "days": "{{count}} days"
     },
     "account": {
       "title": "Account",
@@ -1858,8 +1866,7 @@
         "usernameTaken": "This username is already taken",
         "codeTooFrequent": "Too many requests, please try again later",
         "codeSendFailed": "Failed to send the code, please try again later",
-        "codeInvalid": "Verification code is invalid or expired",
-        "turnstileFailed": "Human verification failed, please try again"
+        "codeInvalid": "Verification code is invalid or expired"
       },
       "networkWarning": "Could not reach the auth service. Check your network and try again",
       "networkRetryHint": "Your existing sign-in details are preserved. Retry verification when the connection is restored.",
@@ -1868,39 +1875,73 @@
         "profileTitle": "Profile",
         "securityTitle": "Account security",
         "registeredAt": "Joined",
-        "passwordHint": "Update the password you use to sign in to Covey",
         "emailPasswordHint": "Enter your current password to confirm your identity",
         "confirmNewPassword": "Confirm new password",
         "savePassword": "Save password",
         "saveEmail": "Save email",
-        "logoutTitle": "Sign out of this account",
-        "logoutHint": "You will need to sign in again next time.",
         "logoutConfirmTitle": "Sign out?",
         "logoutConfirmDescription": "You will need to sign in again to continue using Covey.",
         "changeAvatar": "Change avatar",
-        "avatarHint": "Click the avatar to change it (PNG / JPG / WebP, auto-cropped & compressed)",
         "avatarSaved": "Avatar updated",
         "changePassword": "Change password",
         "changeEmail": "Change email",
-        "currentEmail": "Current email: {{email}}",
         "newEmail": "New email address",
         "currentPassword": "Current password",
         "newPassword": "New password (at least 8 characters)",
         "save": "Save",
         "passwordSaved": "Password updated",
-        "emailSaved": "Email updated"
+        "emailSaved": "Email updated",
+        "statusTitle": "Account status",
+        "actionsTitle": "Sign-in and account",
+        "emailLabel": "Email"
       },
       "accountLabel": "Username or email",
       "accountPlaceholder": "Username or email",
       "usernameLabel": "Username (2-32 letters, digits or CJK)",
       "codeLabel": "Email verification code",
-      "captchaTitle": "Security check",
-      "captchaLoginDesc": "Complete the human check to sign in",
-      "captchaRegisterDesc": "Complete the human check to create your account",
       "showPassword": "Show password",
       "hidePassword": "Hide password",
       "sendCode": "Send code",
-      "codeCooldown": "Resend in {{s}}s"
+      "codeCooldown": "Resend in {{s}}s",
+      "devices": {
+        "title": "Signed-in devices",
+        "thisDevice": "This device",
+        "activeNow": "Active now",
+        "lastActive": "Active {{time}}",
+        "unknown": "Unnamed device",
+        "signOut": "Sign out",
+        "signOutAll": "Sign out of all devices",
+        "confirmTitle": "Sign out of “{{name}}”?",
+        "confirmBody": "The device is signed out right away and will need to sign in again.",
+        "confirmAllTitle": "Sign out of all devices?",
+        "confirmAllBody": "Every device, including this computer, is signed out right away.",
+        "failed": "That didn't work. Try again.",
+        "loadError": "Couldn't load your devices."
+      },
+      "delete": {
+        "title": "Delete account",
+        "hint": "Permanently deletes your account and all its data on our servers",
+        "open": "Delete account…",
+        "body": "Your account, model settings, subscription benefits and server records are deleted and can't be recovered. Conversations stored on this computer are kept.",
+        "code": "Code sent to {{email}}",
+        "send": "Send code",
+        "resend": "Resend",
+        "confirm": "I understand this can't be undone and want to permanently delete this account.",
+        "action": "Delete permanently",
+        "useApp": "This account signs in with Apple or QQ. Delete it from Settings → Account in the Covey iOS app, where you can confirm your identity.",
+        "loadError": "Couldn't check whether this account can be deleted. Try again later.",
+        "failed": "The account wasn't deleted. Try again."
+      }
+    },
+    "simplify": {
+      "notifications": "Notifications",
+      "alertDetails": "Alert details",
+      "shortcuts": "Shortcuts",
+      "developerOptions": "Developer options",
+      "runtimeParams": "Custom parameters",
+      "customRuntime": "Custom",
+      "importButton": "Import",
+      "sharing": "Sharing"
     }
   },
   "agentSection": {
@@ -1958,67 +1999,64 @@
       "save": "Save connection",
       "getKey": "Get API key"
     },
-    "title": "Models",
-    "subtitle": "Model management",
-    "desc": "Configure API keys to add more available models. The first enabled model becomes the default conversation model.",
+    "title": "Custom models",
     "addModel": "Add model",
-    "empty": "No models yet — click \"Add model\" to connect your first model",
+    "empty": "No custom models yet",
     "loading": "Loading…",
-    "tableHeaders": {
-      "model": "Model",
-      "provider": "Provider",
-      "actions": "Actions"
-    },
     "aria": {
       "edit": "Edit",
       "delete": "Delete",
-      "close": "Close",
-      "back": "Back"
+      "back": "Back",
+      "more": "More actions for {{model}}",
+      "enable": "Enable {{model}}"
     },
     "errors": {
       "noModels": "Provider returned no models",
-      "baseUrlPlaceholder": "Replace placeholders such as {account_id} in the base URL first.",
-      "submitFailed": "Submit failed: {{error}}",
-      "backend": "Backend returned {{status}}",
-      "loginRequired": "Sign in under \"Account\" first — models sync to your account in the cloud"
+      "baseUrlPlaceholder": "Replace {account_id} in the endpoint with your own value first",
+      "submitFailed": "Not saved: {{error}}",
+      "backend": "service returned {{status}}",
+      "loginRequired": "Sign in under \"Account\" first — models sync to your account in the cloud",
+      "baseUrlInvalid": "The endpoint must start with http:// or https://",
+      "changeFailed": "The change wasn’t saved. Check your network and try again.",
+      "offlineSave": "Can’t reach Covey, so nothing was saved. Check your network and try again.",
+      "sessionExpired": "Your sign-in has expired, so nothing was saved. Sign in again and retry.",
+      "deviceSync": "Saved to your account, but this device hasn’t updated yet. It syncs again when you restart Covey."
     },
     "form": {
-      "titleEdit": "Edit model",
-      "titleAdd": "Add via provider",
       "provider": "Provider",
-      "apiKey": "API Key",
-      "apiKeyPlaceholder": "Enter API Key",
-      "apiKeyKeepEmpty": "Leave empty to keep current key",
-      "getApiKey": "Get API key",
+      "apiKey": "API key",
+      "apiKeyPlaceholder": "Enter API key",
+      "getApiKey": "Get a key",
       "model": "Model",
-      "modelPlaceholder": "Select model",
-      "modelInputPlaceholder": "Select or enter model ID (e.g. glm-4.6)",
-      "fetchingModels": "Fetching available models…",
-      "fetchHint": "Models auto-load after entering the API key; you can also type a model ID directly",
-      "manualModelOnly": "This provider doesn't publish a model list. Enter the model ID manually.",
+      "modelInputPlaceholder": "e.g. glm-4.6",
+      "manualModelOnly": "This provider has no model list. Enter the ID yourself.",
       "advanced": "Advanced",
       "vision": {
-        "title": "Vision input",
+        "title": "Image input",
         "auto": "Auto",
         "on": "On",
         "off": "Off",
-        "hint": "Auto detects by model name; vision models such as deepseek-flash, gpt-4o, and qwen-vl accept images"
+        "hint": "Auto decides by model name"
       },
-      "baseUrl": "Endpoint (Base URL)",
-      "saveHint": "Model settings and API keys sync to your Covey account for use across your devices.",
-      "reset": "Reset",
-      "saveEdit": "Save changes",
-      "saveAdd": "Add model",
+      "baseUrl": "Endpoint",
+      "saveHint": "Models and keys sync to your other signed-in devices",
       "selectedCount": "{{count}} selected",
       "selectAll": "Select all",
       "deselectAll": "Clear",
-      "alreadyAdded": "added",
-      "apiKeyReused": "Leave empty to reuse existing key",
-      "keyReusedHint": "This provider already has an API Key configured — leave empty to reuse, just pick models and save."
+      "alreadyAdded": "Added",
+      "connection": "Connection",
+      "status": "Status",
+      "protocol": "API format",
+      "apiKeySaved": "Saved. Leave empty to keep it",
+      "modelId": "Model ID",
+      "otherModel": "Other model ID",
+      "searchModels": "Search models",
+      "noModelMatch": "No matching models",
+      "saveAddCount": "Add {{count}} models",
+      "movesModel": "“{{model}}” is already added with another endpoint. Continuing switches it to this one."
     },
     "providers": {
       "custom": "Custom model",
-      "volcengine": "Volcengine",
       "dashscope": "Alibaba Cloud",
       "siliconflow": "SiliconFlow",
       "stepfun": "StepFun China",
@@ -2029,11 +2067,39 @@
       "sensenova": "SenseNova",
       "hunyuan": "Tencent Cloud",
       "ollama": "Ollama (Local)"
+    },
+    "emptyHint": "Connect with your own API key or ChatGPT subscription. Covey credits are not used.",
+    "default": "Default",
+    "keyMissing": "Key missing",
+    "manage": "Manage",
+    "addTo": "Add a model to {{name}}",
+    "customEndpoint": "Custom endpoint",
+    "customEndpointHint": "Any service compatible with the OpenAI, Anthropic or Gemini API",
+    "searchProviders": "Search providers",
+    "noProviderMatch": "No matching provider. Try a custom endpoint.",
+    "deleteTitle": "Delete “{{model}}”?",
+    "deleteHint": "The model and its saved key are removed from all your devices. This can’t be undone.",
+    "deleteLocalHint": "Removed from this device only. Your ChatGPT sign-in and subscription stay as they are.",
+    "problem": {
+      "offline": "Can’t reach Covey. These are the models saved on this device; you can change them once you’re back online.",
+      "server": "Covey is temporarily unavailable. These are the models saved on this device; you can change them once it’s back.",
+      "signedOut": "Sign in to add your own models",
+      "expired": "Your sign-in has expired. Sign in again under Account."
+    },
+    "connection": {
+      "test": "Test connection",
+      "checking": "Testing",
+      "ok": "Connected",
+      "key": "The key is invalid or lacks permission. Check it and enter it again.",
+      "noList": "The provider answered but has no model list here. Check the endpoint, or enter a model ID.",
+      "rateLimit": "The provider is limiting requests or your quota. Try again later.",
+      "provider": "The provider returned an error. Try again later.",
+      "network": "Can’t reach the provider. Check the endpoint and your network."
     }
   },
   "sessionImport": {
     "title": "Import conversations",
-    "description": "Bring local Codex and Claude Code conversations into Covey. Preview first; existing conversations and source files are kept.",
+    "description": "Import local Codex and Claude Code sessions. Preview first; sources stay untouched.",
     "codex": "Scan local Codex",
     "claude": "Scan local Claude Code",
     "files": "Choose JSON / JSONL files",
@@ -2112,7 +2178,7 @@
     "sourceHelp": "Applies to new Covey Chat conversations. Existing conversations keep their model; custom models do not consume official quota.",
     "official": "Built-in models (default)",
     "custom": "Custom model",
-    "model": "DeepSeek Flash",
+    "model": "DeepSeek-V4.1-Flash-1214",
     "effort": "Thinking effort",
     "low": "Low",
     "medium": "Medium",
@@ -2135,16 +2201,15 @@
     "usStorePrice": "US App Store price",
     "perYear": "/year",
     "localPricing": "See the App Store for pricing in your region.",
-    "appStoreOnly": "Subscribe in the App Store",
-    "appStoreAccount": "Use the same Covey account on your iPhone or iPad.",
+    "appStoreOnly": "Subscribe on iPhone or iPad",
     "workRequiresPro": "Official work models are available on Pro and higher plans.",
     "title": "Subscription and usage",
     "none": "No subscription",
     "remaining": "Remaining",
-    "fiveHour": "Rolling 5 hours",
-    "week": "Rolling 7 days",
-    "month": "Rolling 30 days",
-    "nextRelease": "Next capacity release: {{time}}",
+    "fiveHour": "5-hour limit",
+    "week": "7-day limit",
+    "month": "30-day limit",
+    "nextRelease": "Returns from {{time}}",
     "shared": "Covey Chat work and Covey Code share this allowance.",
     "manage": "Manage subscription",
     "expires": "Expires: {{time}}",
@@ -2173,33 +2238,45 @@
     "planmax5": "More capacity for work",
     "planmax20": "For intensive work",
     "planultra": "Build larger projects",
-    "planultrax": "Capacity for major projects"
-  },
-  "humanVerification": {
-    "loading": "Loading verification…",
-    "waiting": "Complete the verification below",
-    "verified": "Verification passed",
-    "failed": "Verification incomplete. Try again.",
-    "expired": "Verification expired. Try again.",
-    "timeout": "Verification timed out. Try again.",
-    "verifying": "Verifying…",
-    "required": "Complete human verification to use the free trial",
-    "description": "Verify to continue using your free trial.",
-    "continue": "Continue"
+    "planultrax": "Capacity for major projects",
+    "included": {
+      "title": "Included with Chat+ and above",
+      "context": "1M context",
+      "attachments": "20 attachments per message, 30 MB each",
+      "memories": "Unlimited memories",
+      "free": "Free: 128K context, 5 attachments per message (10 MB each), 20 memories."
+    },
+    "orYearly": "or {{price}}/year",
+    "models": {
+      "basic": "DeepSeek, Claude Haiku",
+      "pro": "Plus Claude Sonnet and Opus",
+      "all": "All official models, incl. Claude Fable"
+    },
+    "allowance": {
+      "base": "Basic allowance",
+      "times": "{{times}}× the {{base}} allowance",
+      "atLeast": "At least {{times}}× the {{base}} allowance"
+    },
+    "appStoreNote": "Sign in with the same Covey account. US prices shown; see the App Store for your region."
   },
   "quotaSettings": {
+    "viewAll": "View all",
+    "returns": "Returns {{time}}",
+    "ringLabel": "{{name}}: {{percent}}",
+    "ringSeparator": ", ",
+    "low": "Almost used up",
+    "empty": "Used up",
+    "offline": "You are offline. Your allowance shows once you reconnect.",
+    "offlineStale": "You are offline. Showing your allowance from {{time}}.",
+    "stale": "Could not update. Showing your allowance from {{time}}.",
     "viewQuota": "View usage limits",
     "refresh": "Refresh usage",
     "signIn": "Sign in to Covey to view your account usage.",
     "loadFailed": "Could not load the latest usage. Refresh to try again.",
-    "sharedWork": "Official work requests on Web and Desktop share your account allowance.",
-    "emptyUsage": "Your current plan has no active work allowance.",
+    "emptyUsage": "No allowance available right now.",
     "remainingPercent": "{{value}}% remaining",
-    "creditBalance": "{{available}} of {{limit}} Credits available",
     "resetCards": "Usage reset cards",
-    "cardCount_one": "{{count}} available",
-    "cardCount_other": "{{count}} available",
-    "resetConfirmation": "This uses one reset card and restores your work allowance immediately.",
+    "resetConfirmation": "This uses one reset card and restores your allowance right away.",
     "confirmReset": "Use card",
     "cardUnavailable": "This reset card has already been used or has expired.",
     "resetFailed": "Could not reset your allowance. Refresh and try again.",
@@ -2210,16 +2287,13 @@
     "usage": "Usage",
     "currentPlan": "Current plan",
     "viewPlans": "View plans",
-    "allowance": "Plan limits",
-    "cards": "Usage resets",
-    "available": "Available",
     "history": "History",
     "use": "Use reset card",
     "expired": "Expired",
-    "noCards": "No reset cards available",
     "busy": "Finish the active built-in model task before resetting",
     "resetSuccess": "Allowance reset",
-    "cardsInfo": "Admin-issued cards expire after 30 days. Using one restores all rolling-window allowances and starts their timing again."
+    "sharedPool": "Shared by DeepSeek and Claude, synced across devices",
+    "usedUp": "Allowance used up. It starts to come back on {{time}}. Upgrade your plan, or use a custom model."
   },
   "enforcement": {
     "title": "Account status and appeals",
@@ -2287,8 +2361,6 @@
     "and": "and",
     "privacy": "Privacy policy",
     "minimumPassword": "At least {{count}} characters",
-    "verifyIdentity": "Verify it’s you",
-    "verifyDescription": "Complete the verification to continue.",
     "passwordReset": "Password updated. Log in with your new password.",
     "working": "Working…",
     "passkeyTitle": "Continue with your passkey",
@@ -2319,7 +2391,6 @@
       "email_registered": "This email is already registered. Log in instead.",
       "email_unavailable": "Could not send the email. Try again later.",
       "email_cooldown": "Please wait before requesting another code.",
-      "human_verification_failed": "Verification failed. Try again.",
       "rate_limited": "Too many attempts. Try again later.",
       "auth_rate_limited": "Too many attempts. Try again later.",
       "passkey_failed": "Passkey verification failed. Try again.",
@@ -2376,8 +2447,7 @@
       "continue": "Continue",
       "errorPassword": "Incorrect password.",
       "manageTitle": "Passkeys",
-      "manageDescription": "Sign in with your fingerprint, face or device passcode instead of a password.",
-      "empty": "No passkeys yet.",
+      "manageDescription": "Sign in with your fingerprint, face or device passcode",
       "created": "Added {{date}}",
       "lastUsed": "last used {{date}}",
       "neverUsed": "never used",
@@ -2392,5 +2462,478 @@
     },
     "listSeparator": ", ",
     "crossBorder": "Cross-border data notice"
+  },
+  "conversationSearch": {
+    "nav": "Search",
+    "title": "Search conversations",
+    "placeholder": "Search conversation titles and messages",
+    "searching": "Searching…",
+    "clear": "Clear",
+    "empty": "No conversations yet",
+    "noResults": "No matching conversations",
+    "noResultsHint": "Try different keywords. Separate words with spaces.",
+    "navigate": "Select",
+    "open": "Open",
+    "close": "Close",
+    "groups": {
+      "pinned": "Pinned",
+      "today": "Today",
+      "yesterday": "Yesterday",
+      "week": "Previous 7 days",
+      "month": "Previous 30 days",
+      "older": "Older"
+    },
+    "matchCount": "{{count}} matching messages"
+  },
+  "permissions": {
+    "onboarding": {
+      "title": "System permissions",
+      "desc": "Turn on what you need. Change it later in Settings.",
+      "later": "Not now",
+      "done": "Done"
+    },
+    "items": {
+      "notifications": {
+        "title": "Notifications",
+        "reason": "When a task finishes or needs you"
+      },
+      "microphone": {
+        "title": "Microphone",
+        "reason": "For voice input"
+      },
+      "accessibility": {
+        "title": "Accessibility",
+        "reason": "To click and type while using your computer"
+      },
+      "screen": {
+        "title": "Screen Recording",
+        "reason": "To see the screen while using your computer"
+      },
+      "automation": {
+        "title": "Manage windows (optional)",
+        "reason": "To move and resize windows"
+      }
+    },
+    "status": {
+      "granted": "Allowed",
+      "denied": "Not allowed",
+      "notDetermined": "Not asked yet",
+      "restricted": "Blocked by the system",
+      "unknown": "Unknown"
+    },
+    "allow": "Allow",
+    "openSettings": "Open System Settings",
+    "section": {
+      "title": "Permissions"
+    },
+    "devNote": "Dev build: set notifications and microphone access in the signed Covey app.",
+    "requesting": "Requesting…",
+    "outcome": {
+      "granted": "Allowed.",
+      "denied": "Declined. You can turn it on in System Settings.",
+      "openedSettings": "System Settings is open. This updates once it’s on.",
+      "settingsFailed": "Couldn't open System Settings. Open System Settings → Privacy & Security yourself.",
+      "noPrompt": "macOS didn't show a request. Use Open System Settings to turn it on.",
+      "devBuild": "The dev build can’t request notifications. Test with the signed app.",
+      "notAllowed": "macOS declined the request. Turn notifications on in System Settings.",
+      "timeout": "macOS didn't answer. Use Open System Settings to turn it on.",
+      "failed": "The request failed. Use Open System Settings to turn it on."
+    }
+  },
+  "conversationExport": {
+    "user": "You",
+    "assistant": "Covey",
+    "toolCall": "Tool call",
+    "toolResult": "Tool result",
+    "toolFailed": "Tool error",
+    "exportedAt": "Exported",
+    "image": "Image",
+    "truncated": "(truncated)",
+    "fallbackName": "Covey conversation",
+    "saved": "Exported “{{name}}”",
+    "failed": "Couldn’t export the conversation. Try again."
+  },
+  "findInConversation": {
+    "placeholder": "Find in conversation",
+    "noResults": "No results",
+    "previous": "Previous",
+    "next": "Next",
+    "close": "Close"
+  },
+  "computerOverlay": {
+    "title": "Computer use",
+    "showTitle": "Show Covey’s pointer",
+    "showDesc": "Shown while Covey uses your computer. Click Stop or press {{shortcut}} to stop."
+  },
+  "power": {
+    "title": "Power",
+    "preventSleepTitle": "Stay awake while tasks run",
+    "preventSleepDesc": "The display still turns off. Sleep returns when tasks end.",
+    "lidTitle": "Keep working with the lid closed",
+    "lidDesc": "Only when plugged in. Asks for admin permission once.",
+    "lidStatus": {
+      "authorizing": "Waiting for administrator permission…",
+      "denied": "Administrator permission wasn’t given, so tasks pause when you close the lid. Turn this off and on again to be asked again.",
+      "error": "Couldn’t turn this on. Tasks pause when you close the lid.",
+      "system": "Sleep is already turned off in your system settings, so closing the lid won’t sleep anyway.",
+      "battery": "On battery: your Mac still sleeps when you close the lid. This starts working once you plug in.",
+      "active": "A task is running: you can close the lid and it will keep going."
+    },
+    "leftover": "Covey couldn’t restore your lid-closed sleep setting last time, so your Mac currently won’t sleep when the lid is closed.",
+    "restore": "Restore"
+  },
+  "quickAccess": {
+    "title": "Open Covey from anywhere",
+    "desc": "Press a shortcut in any app, or click the always-on icon, to bring up Covey with a new conversation.",
+    "shortcutTitle": "Global shortcut",
+    "shortcutDesc": "Press it again while Covey is in front to put it away.",
+    "keysTitle": "Shortcut",
+    "keysDesc": "Click, then press the new key combination.",
+    "recording": "Press keys…",
+    "recordingHint": "Include at least one modifier (⌘, ⌃, ⌥ or Ctrl, Alt). Esc cancels.",
+    "change": "Change shortcut",
+    "reset": "Restore default",
+    "problem": {
+      "conflict": "{{keys}} is already used by another app. Try a different combination.",
+      "reserved": "{{keys}} is a system or everyday shortcut. Try a different combination.",
+      "invalid": "{{keys}} can’t be a global shortcut: it needs a modifier other than Shift alone."
+    },
+    "menuBarTitle": "Show icon in the menu bar",
+    "menuBarDesc": "Click it to start a conversation, show Covey or quit.",
+    "trayTitle": "Show icon in the system tray",
+    "trayDesc": "Closing the window keeps Covey in the tray. Right-click for a new chat or Quit."
+  },
+  "alertSettings": {
+    "title": "Alerts by event",
+    "desc": "Choose a sound and notification for each event",
+    "event": "Event",
+    "sound": "Sound",
+    "notification": "Notification",
+    "noNotification": "No notification",
+    "mastersNote": "A column has no effect while its main switch is off",
+    "events": {
+      "completed": {
+        "title": "Done",
+        "desc": "A task or reply finished"
+      },
+      "failed": {
+        "title": "Error",
+        "desc": "A task failed or a message didn’t send"
+      },
+      "needsAction": {
+        "title": "Needs you",
+        "desc": "Waiting for your approval or answer"
+      },
+      "send": {
+        "title": "Sent",
+        "desc": "Your message went out (off by default)"
+      }
+    },
+    "quiet": {
+      "title": "Quiet hours",
+      "desc": "No alerts during the hours you set",
+      "range": "Every day, {{start}} to {{end}}",
+      "rangeOvernight": "Every day, {{start}} to {{end}} the next day",
+      "activeNow": "Quiet hours are on now",
+      "from": "From",
+      "to": "To",
+      "nextDay": "(next day)",
+      "allowNeedsAction": "Still alert when Covey needs you",
+      "allowNeedsActionDesc": "Paused tasks still alert you"
+    }
+  },
+  "pushToTalk": {
+    "title": "Hold to talk",
+    "desc": "Hold a shortcut in the Covey window to record, then release to put the transcript in the message box.",
+    "enabledTitle": "Hold a shortcut to talk",
+    "enabledDesc": "Works while the Covey window is in front. Pauses don't end the recording while you hold.",
+    "keysTitle": "Shortcut",
+    "keysDesc": "Click, then press a new combination.",
+    "recording": "Press a shortcut…",
+    "recordingHint": "Use a modifier other than Shift (F1–F24 work alone). Esc cancels.",
+    "change": "Change the hold-to-talk shortcut",
+    "reset": "Restore default",
+    "problem": {
+      "invalid": "{{keys}} can't be used to hold and talk: add a modifier other than Shift so typing never starts a recording.",
+      "system": "{{keys}} is a system shortcut. Try another combination.",
+      "app": "{{keys}} is already a Covey shortcut. Try another combination.",
+      "quickOpen": "{{keys}} is already the global shortcut to open Covey. Try another combination."
+    }
+  },
+  "attachments": {
+    "reading": "Reading…",
+    "pages": "{{count}} pages",
+    "sheets": "{{count}} sheets",
+    "ocr": "Text recognized",
+    "truncated": "Shortened",
+    "tooMany": "You can add up to {{count}} files at a time",
+    "failed": "Couldn’t add “{{name}}”: {{reason}}",
+    "dropTitle": "Drop to add to the conversation",
+    "dropHint": "PDF, Office, text and images, up to {{count}}"
+  },
+  "shareLinks": {
+    "menu": "Share link…",
+    "title": "Share this conversation",
+    "description": "Create a read-only web link that anyone can open without signing in.",
+    "pointSnapshot": "It's a snapshot of this moment; later messages won't appear.",
+    "pointHidden": "Only your and Covey's text messages are included. Thinking, tool calls, files and attachments stay private, and anything that looks like a key is masked.",
+    "pointRevoke": "Anyone with the link can read it. Revoke it any time here or in Settings → Data; revoking deletes it from the server.",
+    "create": "Create link",
+    "copy": "Copy link",
+    "copied": "Link copied",
+    "open": "Open",
+    "done": "Done",
+    "revoke": "Revoke",
+    "confirmRevoke": "Revoke?",
+    "revoked": "Link revoked",
+    "createFailed": "Couldn't create a share link: {{reason}}",
+    "listTitle": "Shared links",
+    "listDescription": "Revoking disables the link and deletes the server copy",
+    "empty": "None",
+    "meta": "{{date}} · {{count}} messages · {{views}} views"
+  },
+  "knowledgeLocal": {
+    "nav": "Knowledge",
+    "createNote": "Files are indexed on this computer, never uploaded. Select it in a chat’s Knowledge panel to search and cite it.",
+    "retrieval": "Retrieval",
+    "retrievalValue": "Local keyword search"
+  },
+  "nav": {
+    "more": "More",
+    "moreGroup": "More features"
+  },
+  "workspaceMode": {
+    "label": "Mode",
+    "covey": "Covey",
+    "coveyDesc": "Chat and work",
+    "corvo": "Corvo",
+    "corvoDesc": "Build and code",
+    "chatOnly": "This month's Covey allowance is used up. You can keep chatting; tools and actions come back on {{date}}",
+    "quotaTitle": "Covey allowance",
+    "quotaResets": "Resets {{time}}",
+    "quotaChatFree": "Plain chat stays free once it’s used up"
+  },
+  "questionCard": {
+    "title": "Question",
+    "replyPlaceholder": "Or write your own reply",
+    "skip": "Skip",
+    "send": "Send",
+    "close": "Close"
+  },
+  "computerAccess": {
+    "steps": {
+      "accessibility": "Click and type",
+      "screen": "See the screen"
+    },
+    "state": {
+      "granted": "On",
+      "missing": "Off",
+      "waiting": "Waiting",
+      "revoked": "Turned off",
+      "wrongApp": "On for Covey only",
+      "restarting": "Restarting…",
+      "restart": "Needs restart",
+      "unavailable": "Check failed"
+    },
+    "holder": "App to allow: {{app}}",
+    "open": "Turn on",
+    "restart": "Restart",
+    "setUp": "Set up",
+    "later": "Not now",
+    "reason": "See the screen, click and type for you",
+    "card": {
+      "label": "System permissions",
+      "title": "Covey needs system permissions to use this Mac",
+      "revoked": "Computer use was turned off. Turn it on to continue.",
+      "waiting": "Continues once they’re on"
+    },
+    "settings": {
+      "title": "Computer use",
+      "needs": "Turn on both to let Covey use this Mac",
+      "ready": "Ready"
+    }
+  },
+  "images": {
+    "watermark": {
+      "title": "AI watermark",
+      "switch": "Image watermark",
+      "on": "Images you save or copy carry the “AI-generated” watermark.",
+      "off": "Images you save or copy have no watermark. When you publish one, say that AI made it.",
+      "note": "Covey itself always shows the watermark, and the AI label in the file information stays. This applies to every device on your account.",
+      "confirm": "Remove",
+      "readFailed": "Couldn’t load the watermark setting",
+      "changeFailed": "The watermark setting didn’t change. Check your connection and try again.",
+      "copiedMarked": "Copied. This older image still has a watermark.",
+      "savedMarked": "This older image still has a watermark."
+    },
+    "title": "Images",
+    "untitled": "Image without a description",
+    "aiGenerated": "AI-generated",
+    "report": {
+      "title": "Report image",
+      "note": "Your report goes to the team together with the image and its description.",
+      "placeholder": "What’s wrong with this image? Optional.",
+      "submit": "Send report",
+      "done": "Report sent"
+    },
+    "offlineSaved": "You’re offline. This is what was here last time.",
+    "ideasNote": "Sample images are AI-generated",
+    "loadMore": "Load more",
+    "copied": "Image copied",
+    "promptCopied": "Description copied",
+    "tab": {
+      "label": "Image categories",
+      "mine": "Mine",
+      "discover": "Discover"
+    },
+    "search": {
+      "discover": "Search ideas",
+      "mine": "Search my images",
+      "clear": "Clear search",
+      "searching": "Looking through older images…",
+      "count": "{{count}} results"
+    },
+    "empty": {
+      "mine": "Images you create will appear here",
+      "discover": "Browse ideas",
+      "search": "No results for “{{query}}”",
+      "error": "Couldn’t load. Please try again.",
+      "offline": "You’re offline. Try again once you’re connected."
+    },
+    "tile": {
+      "open": "View image: {{prompt}}",
+      "retry": "Reload"
+    },
+    "action": {
+      "edit": "Edit",
+      "save": "Save",
+      "copy": "Copy image",
+      "copyPrompt": "Copy description",
+      "repeat": "Regenerate",
+      "delete": "Delete image"
+    },
+    "fact": {
+      "model": "Model",
+      "size": "Size",
+      "created": "Created"
+    },
+    "viewer": {
+      "previous": "Previous image",
+      "next": "Next image",
+      "zoomIn": "Zoom in",
+      "zoomOut": "Zoom out",
+      "failed": "Couldn’t load the image"
+    },
+    "template": {
+      "use": "Use this description",
+      "choosePhoto": "Choose photo",
+      "photoNote": "Pick one of your photos. You can change the description before sending.",
+      "noSample": "There’s no sample for this template yet"
+    },
+    "composer": {
+      "label": "Describe an image",
+      "editLabel": "Describe the change",
+      "add": "Add reference images",
+      "references": "Reference images",
+      "editing": "Image to edit and references",
+      "base": "Edit",
+      "send": "Create image",
+      "sending": "Submitting",
+      "listening": "Listening…",
+      "drop": "Drop to add images"
+    },
+    "service": {
+      "closed": "Image generation is not available right now",
+      "unreachable": "Can't reach the image service"
+    },
+    "model": {
+      "title": "Image model",
+      "current": "Image model: {{model}}",
+      "requires": "Requires {{plan}}",
+      "changed": "{{model}} needs {{plan}} or a higher plan. {{now}} is selected instead.",
+      "aspect": "Aspect ratio",
+      "resolution": "Resolution",
+      "auto": "Auto",
+      "usage": "{{times}}× usage"
+    },
+    "usage": {
+      "fiveHour": "{{percent}}% of your 5-hour allowance left",
+      "other": "{{percent}}% of your allowance left",
+      "each": ", about {{share}}% per image",
+      "empty": "You’ve used your allowance.",
+      "emptyUntil": "You’ve used your allowance. It returns {{time}}.",
+      "upgrade": "Upgrade",
+      "offline": "You’re offline. Reconnect to create images."
+    },
+    "job": {
+      "stopping": "Stopping",
+      "queued": "Queued",
+      "generating": "Creating",
+      "editing": "Editing",
+      "reconnecting": "Reconnecting",
+      "about": "About {{percent}}%",
+      "estimated": "Estimated from how long images like this usually take",
+      "stop": "Stop",
+      "retry": "Try again",
+      "revise": "Edit description",
+      "dismiss": "Dismiss"
+    },
+    "stop": {
+      "title": "Stop making this image?",
+      "body": "It has already started, so stopping still counts toward your allowance.",
+      "keep": "Keep waiting",
+      "charged": "Stopped. This one counted toward your allowance.",
+      "returned": "Stopped. Your allowance was returned."
+    },
+    "delete": {
+      "title": "Delete this image?",
+      "body": "It will be permanently deleted from every chat and device. This can’t be undone.",
+      "done": "Image deleted"
+    },
+    "consent": {
+      "title": "Who handles your images",
+      "maker": "{{name}} receives your description, reference images and the image being edited, to create or edit images.",
+      "carrier": "{{name}} carries this data, so your descriptions and images pass through its servers.",
+      "agree": "Agree and create",
+      "policy": "Read the privacy policy"
+    },
+    "error": {
+      "generic": "That didn’t work. Please try again.",
+      "connection": "The connection was lost. Check your network and send again.",
+      "type": "Choose a JPEG, PNG or WebP image",
+      "size": "Images can be up to 20 MB"
+    },
+    "hints": [
+      "A snail after the rain",
+      "A library in the clouds",
+      "A card for Grandma",
+      "A forest in origami",
+      "A whale above the city",
+      "A steaming bowl of ramen",
+      "A flower shop on Mars",
+      "Inside an old radio",
+      "A crest for my team",
+      "A carousel in the desert",
+      "Breakfast, but knitted",
+      "Camping with fireflies",
+      "A robot’s first day",
+      "A ticket to the Moon",
+      "Dinosaurs at a bus stop",
+      "Monday, as weather",
+      "A storm in a bottle",
+      "My bedroom, restyled",
+      "A jellyfish lamp",
+      "A hedgehog in a top hat",
+      "A pixel-art sea castle",
+      "An astronaut from 1780",
+      "A stamp with a comet",
+      "A teahouse in bamboo",
+      "Rice fields from above",
+      "A jazz record sleeve",
+      "A picnic, as ants see it",
+      "A classic car in neon",
+      "A travel scrapbook page",
+      "A clock frozen in ice"
+    ]
   }
 }

@@ -35,7 +35,7 @@ async function workerFixture(t){
  const fixture=emptyDatabase();t.after(()=>fixture.sqlite.close());
  const entry=process.env.TORA_AUTH_WORKER_ENTRY||'../src/index.js';
  const{default:worker}=await import(`${entry}?auth-contract-${++workerId}`);
- const env={DB:fixture.DB,TURNSTILE_SECRET:'fixture-only-secret',TURNSTILE_HOSTNAMES:'api.cogniticteam.com'};
+ const env={DB:fixture.DB};
  const ctx={waitUntil(promise){promise.catch(()=>{});}};
  const health=await worker.fetch(new Request(origin+'/health'),env,ctx);
  assert.equal(health.status,200,await health.clone().text());
@@ -44,20 +44,15 @@ async function workerFixture(t){
  return{...fixture,worker,env,ctx,call,get};
 }
 
-test('real direct-DeepSeek route provisions the official key only for a valid unbanned Covey session',async t=>{
+test('the old direct-DeepSeek route never returns the official key, signed in or not',async t=>{
  const {sqlite,env,get}=await workerFixture(t);
  env.DEEPSEEK_API_KEY='official-direct-route-fixture';
  addUser(sqlite);
  sqlite.prepare('INSERT INTO sessions(token,user_id,expires_at) VALUES(?,?,?)').run('valid-direct-fixture',1,Date.now()+60000);
- assert.equal((await get('/tochat/deepseek/direct')).status,401);
- const accepted=await get('/tochat/deepseek/direct','valid-direct-fixture');
- assert.equal(accepted.status,200);
- assert.match(accepted.headers.get('cache-control'),/no-store/);
- assert.equal((await accepted.json()).api_key,env.DEEPSEEK_API_KEY);
- sqlite.prepare('UPDATE users SET banned=1 WHERE id=1').run();
- assert.equal((await get('/tochat/deepseek/direct','valid-direct-fixture')).status,403);
- sqlite.prepare('UPDATE sessions SET expires_at=0 WHERE token=?').run('valid-direct-fixture');
- assert.equal((await get('/tochat/deepseek/direct','valid-direct-fixture')).status,401);
+ for(const answer of [await get('/tochat/deepseek/direct'),await get('/tochat/deepseek/direct','valid-direct-fixture'),await get('/tochat/deepseek/direct/','valid-direct-fixture')]){
+  assert.equal(answer.status,410);
+  const text=await answer.text();assert.match(text,/1\.1\.2/);assert.ok(!text.includes(env.DEEPSEEK_API_KEY));
+ }
 });
 function addUser(sqlite,id=1,email='one@fixture.invalid',username='one'){
  sqlite.prepare('INSERT INTO users(id,email,username,salt,hash,created_at) VALUES(?,?,?,?,?,?)').run(id,email,username,salt,hash,'2026-11-01T00:00:00Z');
@@ -94,7 +89,7 @@ test('Real Worker retires every Passkey route on both origins, without deleting 
  assert.equal((await get('/auth/me','existing-session')).status,200);
 });
 
-test('Password/email login and both signup contracts work without Captcha and never grant free_trial proof',async t=>{
+test('Password/email login and both signup contracts issue sessions',async t=>{
  const{sqlite,call,get}=await workerFixture(t);addUser(sqlite);
  t.mock.method(globalThis,'fetch',async()=>{throw Error('No verification, mail or model request is permitted');});
  const results=[];
@@ -105,17 +100,11 @@ test('Password/email login and both signup contracts work without Captcha and ne
  assert.equal(emailLogin.status,200);results.push(await emailLogin.json());
  for(const [path,email,username] of [['/auth/signup','new@fixture.invalid','modern-user'],['/auth/register','legacy@fixture.invalid','legacy-user']]){
   if(path==='/auth/register')addLegacyCode(sqlite,email);else await addCode(sqlite,email,'signup','123456',null);
-  const registered=await call(path,{email,username,password,code:'123456','cf-turnstile-response':'not-a-proof'});
+  const registered=await call(path,{email,username,password,code:'123456'});
   assert.equal(registered.status,200,await registered.clone().text());
   const profile=await registered.json();assert.equal(profile.username,username);results.push(profile);
  }
- for(const profile of results){
-  assert.match(profile.token,/^[a-f0-9]{96}$/);
-  const response=await get('/auth/human-verification',profile.token);
-  assert.equal(response.status,200);
-  assert.deepEqual(await response.json(),{required:true,verified:false,expiresAt:null});
- }
- assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM human_verification_sessions').get().n,0);
+ for(const profile of results)assert.match(profile.token,/^[a-f0-9]{96}$/);
  assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM sessions').get().n,4);
 });
 
@@ -123,7 +112,7 @@ test('Email code purposes are isolated, replay/guessing are rejected and passwor
  const{sqlite,DB}=database();t.after(()=>sqlite.close());const env={DB},email='one@fixture.invalid';
  const add=(purpose,code='123456')=>addCode(sqlite,email,purpose,code);
  let sessions=0;
- const service={makeSalt:async()=> 'new-salt',hashPassword:async value=>'hashed:'+value,createSession:async(db,id,humanVerified)=>{assert.notEqual(humanVerified,true);const token='new-session-'+(++sessions);await db.prepare('INSERT INTO sessions(token,user_id,expires_at) VALUES(?,?,?)').bind(token,id,Date.now()+60000).run();return token;},sendWelcomeEmail:async()=>{}};
+ const service={makeSalt:async()=> 'new-salt',hashPassword:async value=>'hashed:'+value,createSession:async(db,id)=>{const token='new-session-'+(++sessions);await db.prepare('INSERT INTO sessions(token,user_id,expires_at) VALUES(?,?,?)').bind(token,id,Date.now()+60000).run();return token;},sendWelcomeEmail:async()=>{}};
  const call=(path,body)=>handleAuthEmail(request(path,body),env,path,service);
  await add('signup');assert.equal((await call('/auth/email-login',{email,code:'123456'})).status,400);
  await add('login');assert.equal((await call('/auth/email-login',{email:email.toUpperCase(),code:'123456'})).status,200);assert.equal((await call('/auth/email-login',{email,code:'123456'})).status,400);
@@ -150,7 +139,7 @@ test('An email code is bound to the original account even if the address moves t
  assert.equal(result.status,400);
 });
 
-test('Login/signup dispatch needs no Captcha, keeps hashed codes and preserves the previous issuance on a failed resend',async t=>{
+test('Login/signup dispatch keeps hashed codes and preserves the previous issuance on a failed resend',async t=>{
  let now=1800000000000;t.mock.method(Date,'now',()=>now);
  const{sqlite,env,call}=await workerFixture(t);addUser(sqlite);env.RESEND_API_KEY='fixture-mail-only';
  let sends=0,succeed=true;
@@ -262,32 +251,21 @@ test('Outbound mail pacing resets each second and a paced request can retry',asy
  assert.equal(sends,5);
 });
 
-test('Reset dispatch still requires a login-action proof and reset never reuses it as free_trial proof',async t=>{
+test('Reset dispatch sends a code directly and reset revokes existing sessions',async t=>{
  const{sqlite,env,call,get}=await workerFixture(t);addUser(sqlite);env.RESEND_API_KEY='fixture-mail-only';
- let verificationCalls=0,sends=0,resetCode;
- t.mock.method(globalThis,'fetch',async(url,init)=>{
-  if(url==='https://challenges.cloudflare.com/turnstile/v0/siteverify'){
-   verificationCalls++;const proof=init.body.get('response');
-   return Response.json({success:proof!=='invalid',action:proof==='reset-proof'?'login':'free_trial',hostname:'api.cogniticteam.com'});
-  }
-  assert.equal(url,'https://api.resend.com/emails');sends++;resetCode=JSON.parse(init.body).subject.match(/\d{6}/)[0];return Response.json({});
+ let sends=0;
+ t.mock.method(globalThis,'fetch',async url=>{
+  assert.equal(url,'https://api.resend.com/emails');sends++;return Response.json({});
  });
  const email='one@fixture.invalid';
- for(const proof of [undefined,'invalid','trial-proof']){
-  const denied=await call('/auth/email-code',{email,purpose:'reset','cf-turnstile-response':proof});assert.equal(denied.status,403);
- }
- assert.equal(sends,0);
- assert.equal((await call('/auth/email-code',{email,purpose:'reset','cf-turnstile-response':'reset-proof'})).status,200);assert.equal(sends,1);assert.equal(verificationCalls,3);
+ assert.equal((await call('/auth/email-code',{email,purpose:'reset'})).status,200);assert.equal(sends,1);
+ // The mail carries a one-time link, not the code: replace the stored code with a known one.
+ await addCode(sqlite,email,'reset','123456');
  sqlite.prepare('INSERT INTO sessions VALUES(?,?,?)').run('old-session',1,Date.now()+600000);
- const verified=await call('/auth/reset-verify',{email,code:resetCode});assert.equal(verified.status,200);const{resetToken}=await verified.json();
+ const verified=await call('/auth/reset-verify',{email,code:'123456'});assert.equal(verified.status,200);const{resetToken}=await verified.json();
  assert.equal((await call('/auth/reset-password',{email,password:'changed-password',resetToken})).status,200);
  assert.equal((await get('/auth/me','old-session')).status,401);
- const login=await call('/auth/login',{account:email,password:'changed-password'});assert.equal(login.status,200);const profile=await login.json();
- assert.equal((await(await get('/auth/human-verification',profile.token)).json()).verified,false);
- assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM human_verification_sessions').get().n,0);
- assert.equal((await call('/auth/human-verification',{'cf-turnstile-response':'reset-proof'},profile.token)).status,403);
- assert.equal((await call('/auth/human-verification',{'cf-turnstile-response':'trial-proof'},profile.token)).status,200);
- assert.equal((await(await get('/auth/human-verification',profile.token)).json()).verified,true);
+ assert.equal((await call('/auth/login',{account:email,password:'changed-password'})).status,200);
 });
 
 test('Signup validates input before consuming the intended pool; both pools atomically reject five guesses and replays',async t=>{
@@ -340,7 +318,7 @@ test('Password lock is atomic, shared by username and canonical email, lasts fiv
  assert.equal((await call('/auth/login',{account:'one',password})).status,429);
 });
 
-test('Independent IP and mailbox/account limits still apply without any Captcha or mail/model calls',async t=>{
+test('Independent IP and mailbox/account limits apply without mail or model calls',async t=>{
  const{sqlite,call}=await workerFixture(t);addUser(sqlite);
  t.mock.method(globalThis,'fetch',async()=>{throw Error('No external calls are permitted');});
  for(let i=0;i<40;i++)assert.equal((await call('/auth/email-login',{email:`missing-${i}@fixture.invalid`,code:'000000'},'','192.0.2.20')).status,400);
@@ -355,13 +333,12 @@ test('Independent IP and mailbox/account limits still apply without any Captcha 
 test('Anonymous account lookups use a separate IP budget and cannot exhaust a victim login/reset budget',async t=>{
  const{sqlite,env,call}=await workerFixture(t);addUser(sqlite);env.RESEND_API_KEY='fixture-mail-only';
  t.mock.method(globalThis,'fetch',async(url)=>{
-  if(url==='https://challenges.cloudflare.com/turnstile/v0/siteverify')return Response.json({success:true,action:'login',hostname:'api.cogniticteam.com'});
   assert.equal(url,'https://api.resend.com/emails');return Response.json({});
  });
  for(let i=0;i<40;i++)assert.equal((await call('/auth/check',{account:'one'},'','192.0.2.200')).status,200);
  assert.equal((await call('/auth/check',{account:'one'},'','192.0.2.200')).status,429);
  assert.equal((await call('/auth/login',{account:'one',password},'','198.51.100.200')).status,200);
- assert.equal((await call('/auth/email-code',{email:'one@fixture.invalid',purpose:'reset','cf-turnstile-response':'fixture-reset-proof'},'','198.51.100.201')).status,200);
+ assert.equal((await call('/auth/email-code',{email:'one@fixture.invalid',purpose:'reset'},'','198.51.100.201')).status,200);
  assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM login_attempts').get().n,0);
 });
 

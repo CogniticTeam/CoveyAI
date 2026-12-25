@@ -42,7 +42,14 @@ final class AppLinkTests: XCTestCase {
         }
     }
 
-    func testConversationLinkFromTheLiveActivity() throws {
+    func testDesktopTaskNotificationOpensTheHomePage() throws {
+        XCTAssertTrue(AppLink.opensHome(try XCTUnwrap(URL(string: "cognitic-tora://desktop-tasks"))))
+        for address in ["cognitic-tora://desktop-tasks/1", "https://cogniticteam.com/desktop-tasks", "cognitic-tora://event/subscription"] {
+            XCTAssertFalse(AppLink.opensHome(try XCTUnwrap(URL(string: address))), address)
+        }
+    }
+
+    func testConversationLinkFromANotification() throws {
         let id = UUID()
         XCTAssertEqual(AppLink.conversation(try XCTUnwrap(URL(string: "cognitic-tora://conversation/\(id.uuidString)"))), id)
         for address in [

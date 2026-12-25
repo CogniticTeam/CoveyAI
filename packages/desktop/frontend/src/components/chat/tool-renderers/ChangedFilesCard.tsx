@@ -8,7 +8,12 @@ import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useTranslation } from '@/i18n/useI18n';
 import { requestPanel } from '@/lib/openPanel';
+import { useMaskedText } from '@/lib/secretScope';
 import { cn } from '@/lib/utils';
+
+function MaskedDiff({ diff }: { diff: string }) {
+	return <DiffPreview unifiedDiff={useMaskedText(diff)} />;
+}
 
 /**
  * 回合结束时的「文件更改」汇总卡片：头部为标题 + 总增删行数 + 打开右侧
@@ -105,7 +110,7 @@ export function ChangedFilesCard({ files, verification }: { files: ChangedFileEn
 							</button>
 							{expandedPath === file.path && (
 								<div className="border-t border-border/60 bg-background/50 px-2 py-2">
-									<DiffPreview unifiedDiff={file.diff} />
+									<MaskedDiff diff={file.diff} />
 								</div>
 							)}
 						</div>

@@ -63,14 +63,11 @@
 | **网页版** | 在浏览器里聊天，无需安装 | 较新的浏览器 |
 | **命令行** | 在终端里使用同一个引擎 | Node.js，从本仓库运行 |
 
-使用同一个账号，套餐和额度会在各设备间保持一致。桌面端与 iPhone 之间的聊天同步默认关闭，开启后端到端加密，只同步文字。
+使用同一个账号，套餐和额度会在各设备间保持一致。聊天记录只保存在各自的设备上。
 
 Windows 安装包暂未签名，命令沙箱和电脑操作功能也暂不支持 Windows，详见 [Windows 版说明](https://cogniticteam.com/products/tora/#windows)。
 
 ## 从源码运行
-
-> [!NOTE]
-> 这里的源码是 Covey 桌面端 1.1.3。已发布的应用版本更新，所以上文的部分功能（例如 Covey 和 Corvo 模式）还不在源码中。
 
 需要 Git 和 [Node.js 24](https://nodejs.org/)。
 
@@ -126,7 +123,7 @@ open ios/Covey.xcodeproj
 | [`packages/core`](packages/core) | 智能体引擎：模型协议、工具、权限、上下文、检查点。没有 npm 依赖 |
 | [`packages/desktop`](packages/desktop) | Electron 应用，界面在 `frontend`，使用 React 和 Vite |
 | [`packages/cli`](packages/cli) | 命令行 |
-| [`packages/auth-worker`](packages/auth-worker) | 账号服务：登录、套餐、同步、官方模型 |
+| [`packages/auth-worker`](packages/auth-worker) | 账号服务：登录、套餐、官方模型。线上运行的是更新的版本，不包含在这里 |
 | [`ios`](ios) | SwiftUI 应用 |
 | [`scripts`](scripts) | 测试、检查和打包 |
 | [`docs`](docs) | 使用指南和设计说明 |

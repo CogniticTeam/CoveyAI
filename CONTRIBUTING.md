@@ -107,6 +107,7 @@ Run these for every code change:
 npm test
 npm run build:ui -w @tora/desktop
 npm run lint
+npm run verify:secrets
 ```
 
 `npm test` covers the engine, the command line and the desktop logic. It uses temporary folders and fake model servers, so it needs no API key. On Linux, install `bubblewrap` first, because the command sandbox tests use it. `build:ui` also runs the TypeScript check. `lint` currently reports some existing problems in the interface code, so compare with `main` and do not add new ones.
@@ -121,6 +122,7 @@ Then run what matches your change:
 | Size of the interface bundle | `npm run test:bundle` |
 | Model protocols | `npm run test:providers` |
 | Desktop navigation and window security | `npm run test:desktop-security` |
+| Account service | `npm run test:worker` |
 | iOS logic | `bash ios/test-core.sh` |
 
 Build the interface before you run the interface tests. They use Chrome in the background. If Chrome is in an unusual place, set `TORA_CHROME_PATH`.
@@ -141,7 +143,11 @@ A maintainer reviews the change and may ask for adjustments. Add new commits for
 
 ### Never commit
 
-API keys, passwords, tokens, `.env` or `.dev.vars` files, user data, `node_modules`, build output or installers.
+API keys, passwords, tokens, `.env` or `.dev.vars` files, user data, `node_modules`, build output or installers. To scan for credentials before every commit, install the local hook once:
+
+```bash
+npm run hooks:secret-scan
+```
 
 If a credential does get committed, revoke it straight away. Removing it in a later commit does not make it safe again.
 

@@ -6,10 +6,11 @@ import {
 	type TextBlock,
 	type ToolCallBlock,
 } from '@agentscope-ai/agentscope/message';
+import { motion, useReducedMotion } from 'framer-motion';
 import {
 	TriangleAlert,
 } from 'lucide-react';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 
 
@@ -20,6 +21,7 @@ import {
 	fromLibrary as libraryToSlashItems,
 } from './SlashCommandMenu';
 import { useChatAutoScroll } from './useChatAutoScroll';
+import { maskDeep } from '../../../../../core/src/secret-text.js';
 import { Button } from '../ui/button';
 import { skillApi, type SkillView, type SkillRecord } from '@/api';
 import type { GitStatus } from '@/api';
@@ -28,7 +30,6 @@ import { getDesktopPluginBridge, isDesktopPluginSkillId, useDesktopPluginContrib
 import { ASMessageBubble, AssistantThinkingMessage } from '@/components/chat/ASMessageBubble.tsx';
 import { ConfirmCard } from '@/components/chat/ConfirmCard.tsx';
 import { ContextRing } from '@/components/chat/ContextRing';
-import { FlipCard } from '@/components/chat/FlipCard.tsx';
 import { TextInput } from '@/components/chat/TextInput.tsx';
 import { WorkspacePicker } from '@/components/dialog/WorkspacePicker';
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert.tsx';
@@ -40,17 +41,35 @@ import {
 	MessageScrollerProvider,
 	MessageScrollerViewport,
 } from '@/components/ui/message-scroller.tsx';
-import { Spinner } from '@/components/ui/spinner';
+import { Skeleton, SkeletonGroup } from '@/components/ui/skeleton';
 import { CHAT_WIDTH_MAX, useChatWidth } from '@/hooks/useChatWidth';
 import type { ReplyPhase } from '@/hooks/useMessages';
 import { useSkills } from '@/hooks/useSkills';
 import { useTranslation } from '@/i18n/useI18n';
+import { daySlot, GENERAL_LINE_KEY, greetingIds, greetingText, pickGreetingId, readLastGreeting, rememberGreeting, SALUTATION_ID, SLOT_LINE_KEYS, type DaySlot } from '@/lib/greetings';
+import { suggestTurns, type SuggestMode, type SuggestModelRef } from '@/lib/smartInput';
 import {restoreUIScroll} from '@/lib/uiCheckpoint';
 import { cn } from '@/lib/utils';
 import { getEmail, getUsername } from '@/utils/authStore';
 
-/** How long a load may run before it is worth showing a spinner. */
-const SPINNER_DELAY_MS = 150;
+
+/**
+ * Stands in for a conversation while its messages are read: a question on the
+ * right, an answer's lines on the left, in the widths the real ones use.
+ * Nothing is drawn for a load that ends at once.
+ */
+function ChatSkeleton() {
+	const answer = (widths: string[]) => <div className="flex flex-col gap-3">{widths.map(width => <Skeleton key={width} className={cn('h-4', width)} />)}</div>;
+	return (
+		<SkeletonGroup data-testid="chat-skeleton" className="mx-auto flex min-h-0 w-full max-w-[calc(var(--chat-max)+var(--chat-gutter)*2)] flex-1 flex-col gap-7 overflow-hidden px-[var(--chat-gutter)] pt-6">
+			<Skeleton className="ms-auto h-10 w-[38%] rounded-[18px]" />
+			{answer(['w-[92%]', 'w-[84%]', 'w-[88%]', 'w-[46%]'])}
+			<Skeleton className="ms-auto h-10 w-[24%] rounded-[18px]" />
+			{answer(['w-[78%]', 'w-[90%]', 'w-[62%]'])}
+		</SkeletonGroup>
+	);
+}
+
 
 /**
  * A gap this long between two messages gets a marker stamping when the
@@ -61,10 +80,16 @@ const SPINNER_DELAY_MS = 150;
 
 /** Claude Desktop-style salutation: the part of the day, then the account name. */
 function timeGreetingKey(hour: number) {
-	if (hour >= 5 && hour < 12) return 'chat.greetingMorning';
-	if (hour >= 12 && hour < 18) return 'chat.greetingAfternoon';
-	if (hour >= 18 && hour < 23) return 'chat.greetingEvening';
-	return 'chat.greetingNight';
+	switch (daySlot(hour)) {
+		case 'morning': return 'chat.greetingMorning';
+		case 'afternoon': return 'chat.greetingAfternoon';
+		case 'evening': return 'chat.greetingEvening';
+		default: return 'chat.greetingNight';
+	}
+}
+
+function lineList(value: unknown): string[] {
+	return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
 }
 
 function Greeting({ text }: { text: string }) {
@@ -74,6 +99,16 @@ function Greeting({ text }: { text: string }) {
 	>
 		<span>{text}</span>
 	</h1>;
+}
+
+/** Text of the nearest user turn before `index`, for reply feedback context. */
+function previousUserText(messages: Msg[], index: number): string {
+	for (let at = index - 1; at >= 0; at -= 1) {
+		const message = messages[at];
+		if (message.role !== 'user') continue;
+		return message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n');
+	}
+	return '';
 }
 
 interface ChatContentProps {
@@ -104,8 +139,12 @@ interface ChatContentProps {
 		confirm: boolean,
 		replyId: string,
 		rules?: ToolCallBlock['suggested_rules'],
+		feedback?: string,
 	) => Promise<void>;
-	autoComplete?: (input: string) => string | null;
+	/** Smart input: which conversation the composer belongs to, its mode, and the conversation's model (fallback only). */
+	smartScope?: string;
+	smartMode?: SuggestMode;
+	smartModel?: SuggestModelRef;
 	className?: string;
 	/** Called when the user clicks the stop button. */
 	onInterrupt?: () => void;
@@ -118,11 +157,16 @@ interface ChatContentProps {
 	 * looking, rather than scrolled off the top.
 	 */
 	footerSlot?: React.ReactNode;
+	/**
+	 * Set when footerSlot holds a question card (the ask id): it fades in
+	 * briefly. Permission cards (first-party or subagent) appear instantly.
+	 */
+	footerSlotKey?: string | null;
 	composerNotice?: string;
 	/** @see TextInputProps.allowedInputTypes */
 	allowedInputTypes: string[];
 	/** @see TextInputProps.fileProcessor */
-	fileProcessor: (file: File) => Promise<ContentBlock | null>;
+	fileProcessor: (file: File, name?: string) => Promise<ContentBlock | null>;
 	/** Current working directory, relative to the workspace root. */
 	cwd: string | null;
 	/** 当前目录对应的项目展示名；空态欢迎语会使用它保持项目上下文。 */
@@ -164,11 +208,14 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 	sendDisabled,
 	onSend,
 	onUserConfirm,
-	autoComplete,
+	smartScope = 'default',
+	smartMode = 'work',
+	smartModel,
 	className,
 	onInterrupt,
 	onResume,
 	footerSlot,
+	footerSlotKey,
 	composerNotice,
 	allowedInputTypes,
 	fileProcessor,
@@ -190,9 +237,41 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 	const latestReply = msgs.at(-1);
 	const interrupted = latestReply?.finished_reason === ReplyFinishedReason.INTERRUPTED;
 	const limitReached = latestReply?.finished_reason === ReplyFinishedReason.EXCEED_MAX_ITERS;
+	// A task stopped by an error keeps its finished steps, so it can go on from there.
+	const failedMidway = latestReply?.finished_reason === ReplyFinishedReason.ERROR && String(latestReply.error?.type) !== 'blocked'
+		&& latestReply.content.some(block => block.type === 'tool_result');
 	// 空态没有消息视口；进入会话后跟随新消息，手动上滑时暂停。
 	const isEmpty = !loading && msgs.length === 0;
-	const { viewportRef, contentRef, onScroll, onWheel, onKeyDown, pause, resume: resumeAutoScroll } = useChatAutoScroll(!loading && !isEmpty);
+	const { viewportRef, contentRef, onScroll, onWheel, onKeyDown, onPointerDown, pause, resume: resumeAutoScroll, detached } = useChatAutoScroll(!loading && !isEmpty);
+
+	// ─────── smart input (ghost text) ───────
+	// Next-message prediction only right after a reply finishes while this
+	// conversation is open, never just because an old conversation was opened.
+	const [predictAfter, setPredictAfter] = useState<string | null>(null);
+	const previousPhase = React.useRef(phase);
+	useEffect(() => { setPredictAfter(null); }, [smartScope]);
+	useEffect(() => {
+		const was = previousPhase.current;
+		previousPhase.current = phase;
+		if (was !== 'idle' && phase === 'idle' && latestReply?.role === 'assistant' && !interrupted) setPredictAfter(latestReply.id);
+		else if (phase !== 'idle') setPredictAfter(null);
+	}, [phase, latestReply, interrupted]);
+	const smartMessages = React.useRef(msgs);
+	useLayoutEffect(() => { smartMessages.current = msgs; }, [msgs]);
+	const smartContextKey = `${msgs.length}:${latestReply?.id ?? ''}:${latestReply?.finished_at ?? ''}`;
+	const smartInput = useMemo(() => ({
+		scope: smartScope,
+		contextKey: smartContextKey,
+		predict: !loading && !!predictAfter && predictAfter === latestReply?.id,
+		build: (draft: string) => ({
+			draft,
+			// Completion needs the gist, not the keys; the conversation itself is sent as written.
+			turns: maskDeep(suggestTurns(smartMessages.current)),
+			mode: smartMode,
+			...(projectName ? { project: projectName } : {}),
+			...(smartModel?.model ? { model: smartModel } : {}),
+		}),
+	}), [smartScope, smartContextKey, loading, predictAfter, latestReply?.id, smartMode, projectName, smartModel]);
 
 	// ─────── silent auto-context ───────
 	// Each send attaches an "auto_context" block alongside the user's
@@ -415,20 +494,6 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 	const waitingAssistantMessage = isWaitingForFirstResponse && tailMessage?.role === 'assistant'
 		? tailMessage : undefined;
 
-	// A spinner that appears and vanishes inside a couple of frames reads
-	// as a flicker, not as feedback — so hold it back until the load has
-	// gone on long enough to be worth reporting. The gap renders blank,
-	// which is invisible at this duration.
-	const [showSpinner, setShowSpinner] = useState(false);
-	useEffect(() => {
-		if (!loading) {
-			setShowSpinner(false);
-			return;
-		}
-		const timer = setTimeout(() => setShowSpinner(true), SPINNER_DELAY_MS);
-		return () => clearTimeout(timer);
-	}, [loading]);
-
 	const toConfirmedToolCalls = useMemo(() => {
 		if (msgs.length === 0) return [];
 
@@ -439,13 +504,65 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 	}, [msgs]);
 	const accountName = getUsername() || getEmail()?.split('@')[0] || '';
 	const timeGreeting = t(timeGreetingKey(new Date().getHours()));
+	const salutation = accountName ? t('chat.greetingWithName', { greeting: timeGreeting, name: accountName }) : timeGreeting;
+	const generalLines = lineList(t(GENERAL_LINE_KEY, { returnObjects: true }));
+	const slotLines: Record<DaySlot, string[]> = {
+		morning: lineList(t(SLOT_LINE_KEYS.morning, { returnObjects: true })),
+		afternoon: lineList(t(SLOT_LINE_KEYS.afternoon, { returnObjects: true })),
+		evening: lineList(t(SLOT_LINE_KEYS.evening, { returnObjects: true })),
+		night: lineList(t(SLOT_LINE_KEYS.night, { returnObjects: true })),
+	};
+	// A new line each time the chat becomes empty (a new conversation), kept by id
+	// so re-renders and language switches show the same line.
+	const [greetingId, setGreetingId] = useState<string | null>(null);
+	useLayoutEffect(() => {
+		if (!isEmpty) return;
+		const slot = daySlot(new Date().getHours());
+		const id = pickGreetingId(greetingIds(slot, generalLines.length, slotLines[slot].length), readLastGreeting());
+		rememberGreeting(id);
+		setGreetingId(id);
+		// Lists only change with the language; the id stays valid across it.
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [isEmpty]);
+	const rotatingGreeting = greetingId && greetingId !== SALUTATION_ID
+		? greetingText(greetingId, generalLines, slotLines) ?? salutation
+		: salutation;
 	const greeting = greetingOverride ?? (projectName
 		? t('chat.greetingProject', { project: projectName })
-		: accountName ? t('chat.greetingWithName', { greeting: timeGreeting, name: accountName }) : timeGreeting);
+		: rotatingGreeting);
 
 	// On an empty session the prompt and the input centre together, so every box
 	// down to the message list shrinks to its content instead of filling.
 	const { width: chatWidth } = useChatWidth();
+	const resumeButton = (replyId: string) => (
+		<Button
+			size={'xs'}
+			data-testid="resume-task"
+			disabled={disabled || sendDisabled}
+			onClick={() => {
+				if (onResume) {
+					void onResume(replyId);
+					return;
+				}
+				onSend([
+					{
+						id: crypto.randomUUID(),
+						type: 'text',
+						text: t(
+							'chat.maxItersExceeded.continue',
+						),
+						created_at:
+							new Date().toISOString(),
+						finished_at:
+							new Date().toISOString(),
+					} as TextBlock,
+				]);
+			}}
+		>
+			{t('chat.maxItersExceeded.continue')}
+		</Button>
+	);
+
 	return (
 		<div
 			data-chat-empty={isEmpty}
@@ -458,9 +575,7 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 			)}
 		>
 			{loading ? (
-				<div className="flex flex-1 w-full items-center justify-center">
-					{showSpinner ? <Spinner className="size-5 text-muted-foreground" /> : null}
-				</div>
+				<ChatSkeleton />
 			) : isEmpty ? (
 				// 空态标题保持纯文字。Electron 对文字背景裁剪的兼容渲染曾将
 				// 渐变标题错误绘制成整块白色矩形，因此不再依赖 background-clip。
@@ -476,6 +591,7 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 							onWheel={onWheel}
 							onTouchMove={pause}
 							onKeyDown={onKeyDown}
+							onPointerDown={onPointerDown}
 						>
 							<MessageScrollerContent ref={contentRef} className="mx-auto w-full max-w-[calc(var(--chat-max)+var(--chat-gutter)*2)] pt-6 pb-2 px-[var(--chat-gutter)]">
 								{msgs.map((message, index) => {
@@ -489,11 +605,13 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 										<ASMessageBubble
 											message={message}
 												deleteAction={deleteAction}
+												errorAction={failedMidway && onResume && phase === 'idle' && message === latestReply ? resumeButton(message.id) : undefined}
 												isGenerating={phase !== 'idle' && message.role === 'assistant' && index === msgs.length - 1}
 											skillLibrary={allSkills}
 											onUserConfirm={onUserConfirm}
 											showThinking={message === waitingAssistantMessage}
 											showTimestamp
+											question={message.role === 'assistant' ? previousUserText(msgs, index) : undefined}
 										/>
 									</>}
 										</DeletableMessage>
@@ -518,38 +636,22 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 												{t(interrupted ? 'chat.runInterrupted.description' : 'chat.maxItersExceeded.description')}
 											</AlertDescription>
 											<AlertAction>
-												<Button
-													size={'xs'}
-													data-testid="resume-task"
-													disabled={disabled || sendDisabled}
-													onClick={() => {
-														if (onResume) {
-															void onResume(latestReply.id);
-															return;
-														}
-														onSend([
-															{
-																id: crypto.randomUUID(),
-																type: 'text',
-																text: t(
-																	'chat.maxItersExceeded.continue',
-																),
-																created_at:
-																	new Date().toISOString(),
-																finished_at:
-																	new Date().toISOString(),
-															} as TextBlock,
-														]);
-													}}
-												>
-													{t('chat.maxItersExceeded.continue')}
-												</Button>
+												{resumeButton(latestReply.id)}
 											</AlertAction>
 										</Alert>
 									)}
 							</MessageScrollerContent>
 						</MessageScrollerViewport>
-						<MessageScrollerButton className="rounded-rect" behavior="instant" onClick={resumeAutoScroll} />
+						{/* 阻止组件自带的瞬间跳转，改由 resumeAutoScroll 平滑滑到底部。按钮是否出现
+						    由 useChatAutoScroll 决定（只在用户主动上滑离开底部时），组件自带的
+						    “离底几像素就显示”在平滑跟随时会反复闪现，这里用 data-detached 盖住。 */}
+						<MessageScrollerButton
+							className="rounded-rect data-[detached=false]:pointer-events-none! data-[detached=false]:opacity-0!"
+							data-detached={detached}
+							aria-hidden={!detached || undefined}
+							tabIndex={detached ? undefined : -1}
+							onClick={event => { event.preventDefault(); resumeAutoScroll(); }}
+						/>
 					</MessageScroller>
 				</MessageScrollerProvider>
 			)}
@@ -557,31 +659,32 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 			{/* 输入区不随 loading 卸载：会话切换/恢复的加载窗口里，整块卸载会
 			    连带拆掉 WorkspacePicker 与模型选择器——打开一半的弹层被销毁、
 			    点击全部落空，用户视角就是"选不了文件夹、选不了模型、点不动"。
-			    loading 只影响上方消息区（spinner 有 SPINNER_DELAY_MS 延迟，
+			    loading 只影响上方消息区（骨架屏有延迟，
 			    短窗几乎无感），输入区始终可用。 */}
 			{/* In a conversation the composer and the messages share the width chosen in settings; the new-chat page keeps it centered. */}
 			<div className={cn('relative mx-auto w-[calc(100%-var(--chat-gutter)*2)] pb-1.5', isEmpty ? 'max-w-[46rem]' : 'max-w-(--chat-max)')}>
-					<FlipCard
-						visible={toConfirmedToolCalls.length > 0 || footerSlot !== null}
-						className="absolute bottom-full left-0 right-0 z-50 mx-auto mb-2 max-w-[46rem]"
-					>
+					{/* 权限确认卡没有任何动画：直接出现、直接消失；问题卡只做一次很短的淡入。 */}
+					<div className="absolute bottom-full left-0 right-0 z-50 mx-auto mb-2 max-w-[46rem]">
 						{toConfirmedToolCalls.length > 0 ? (
 							<ConfirmCard
 								key={`${toConfirmedToolCalls[0].replyId}:${toConfirmedToolCalls[0].toolCall.id}`}
 								toolCall={toConfirmedToolCalls[0].toolCall}
-								onUserConfirm={(confirm, rules) =>
+								onUserConfirm={(confirm, rules, feedback) =>
 									onUserConfirm(
 										toConfirmedToolCalls[0].toolCall,
 										confirm,
 										toConfirmedToolCalls[0].replyId,
 										rules,
+										feedback,
 									)
 								}
 							/>
+						) : footerSlotKey ? (
+							<QuestionAppear key={footerSlotKey}>{footerSlot}</QuestionAppear>
 						) : (
 							footerSlot
 						)}
-					</FlipCard>
+					</div>
 					{/* 新聊天保留项目入口；已创建的会话直接显示输入卡片。 */}
 					<TextInput
 						autoFocus={autoFocusInput}
@@ -593,7 +696,7 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 						skillCatalogReady={!library.loading && !library.error && (!getDesktopPluginBridge() || plugins !== undefined)}
 						disabled={disabled}
 						sendDisabled={sendDisabled}
-						autoComplete={autoComplete}
+						smartInput={smartInput}
 						allowedInputTypes={allowedInputTypes}
 						fileProcessor={fileProcessor}
 						phase={phase}
@@ -615,5 +718,19 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 		</div>
 	);
 };
+
+/** 问题卡出现时的克制淡入（120ms，上移 4px）；系统要求减少动态效果时直接出现。 */
+function QuestionAppear({ children }: { children: React.ReactNode }) {
+	const reduce = useReducedMotion();
+	return (
+		<motion.div
+			initial={reduce ? false : { opacity: 0, y: 4 }}
+			animate={{ opacity: 1, y: 0 }}
+			transition={{ duration: 0.12, ease: 'easeOut' }}
+		>
+			{children}
+		</motion.div>
+	);
+}
 
 export const ChatContent = React.memo(ChatContentComponent);

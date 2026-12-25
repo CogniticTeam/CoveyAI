@@ -36,6 +36,7 @@ const builtinToolNames = [
 	'TeamDocRead',
 	'TeamDelete',
 	'TodoWrite',
+	'Skill',
 ] as const;
 
 export function getToolDisplayName(name: string, t: (key: string) => string): string {

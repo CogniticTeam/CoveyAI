@@ -26,7 +26,7 @@ function windowFixture() {
   return { window, calls };
 }
 
-test('后台新消息生成不含正文的系统通知，点击后恢复窗口并打开消息', () => {
+test('后台新消息的系统通知显示标题和开头，没取到消息时用通用文案，点击后恢复窗口并打开消息', () => {
   const { window, calls } = windowFixture();
   const notice = createAccountMessageNotification({ Notification: FakeNotification, window, language: 'zh' });
   assert.deepEqual(notice.options, { title: 'Covey', body: '收到一条 Covey 消息' });
@@ -34,6 +34,9 @@ test('后台新消息生成不含正文的系统通知，点击后恢复窗口�
   assert.equal(notice.shown, true);
   notice.emit('click');
   assert.deepEqual(calls, ['restore', 'show', 'focus', 'notifications:open-messages']);
+  const message = { title: '额度已重置', body: '你好，\n\n本周额度已经**重置**，可以继续使用。' };
+  assert.deepEqual(createAccountMessageNotification({ Notification: FakeNotification, window, message, language: 'zh' }).options,
+    { title: '额度已重置', body: '你好，本周额度已经重置，可以继续使用。' });
   assert.equal(createAccountMessageNotification({ Notification: FakeNotification, window, language: 'en' }).options.body, 'You have a new message');
   assert.equal(createAccountMessageNotification({ Notification: FakeNotification, window, language: 'zh-Hant' }).options.body, '收到一則 Covey 訊息');
 });

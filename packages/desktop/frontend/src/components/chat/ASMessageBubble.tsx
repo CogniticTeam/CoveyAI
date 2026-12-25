@@ -11,30 +11,49 @@ import type {
 import { motion } from 'framer-motion';
 import {
 	Check,
+	ChevronDown,
 	ChevronRight,
 	CirclePlay,
 	Copy,
 	FileText,
 	FileVideo2,
+	ImageOff,
 	TriangleAlert,
 } from 'lucide-react';
 import { Sparkles } from 'lucide-react';
 import * as mime from 'mime-types';
-import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, lazy, memo, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
 
-import { renderToolCall } from './tool-renderers';
+import { SecretRevealButton, SecretText } from './SecretReveal';
+import { renderToolItems } from './tool-renderers';
 import {
 	collectChangedFiles,
-	DiffStats,
 	getResultDiffStats,
-	groupToolState,
 	ToolStateIcon,
 } from './tool-renderers/_shared';
 import { ChangedFilesCard } from './tool-renderers/ChangedFilesCard';
+import { ToolLiveContext, ToolReplyRunningContext } from './tool-renderers/live';
+import { skillNameOf, skillShortName } from './tool-renderers/SkillRenderer';
+import {
+	filePathOf,
+	KindIcon,
+	LineStats,
+	mcpNameParts,
+	serverLabel,
+	toolKind,
+	toolStatus,
+	type ToolKind,
+} from './tool-renderers/ToolCallDisplay';
+import { resultMedia, ToolResultMedia } from './tool-renderers/ToolResultMedia';
 import type { TFunction, ToolCallWithResult } from './tool-renderers/types';
 import type { SkillView } from '@/api';
+import { ImageAttachmentTile, imageBlockSrc } from '@/components/chat/ImageAttachmentTile';
+import { ReadAloudButton, ReplyFeedbackButtons } from '@/components/chat/ReplyActions';
 import {WebPreviewCard} from '@/components/chat/WebPreviewCard';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { InkText } from '@/components/markdown/InkText';
+import { useReplyOpening } from '@/components/markdown/useReplyFade';
+import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import {
 	Attachment,
 	AttachmentContent,
@@ -55,7 +74,11 @@ import {
 import { Marker, MarkerContent } from '@/components/ui/marker';
 import { Message, MessageFooter, MessageContent } from '@/components/ui/message';
 import { useAudioBlock, useReplayController } from '@/context/AudioContext';
+import i18n from '@/i18n';
 import { useTranslation } from '@/i18n/useI18n';
+import { attachmentSummary, type AttachmentBlock } from '@/lib/chatFileAttachments';
+import { attachmentRuns, mergeToolRounds, orderedUserContent } from '@/lib/messageOrder';
+import { isMaskedUrl, SecretScopeContext, useMaskedCalls, useMaskedText, useSecretScope } from '@/lib/secretScope';
 import { cn } from '@/lib/utils';
 import { copyToClipboard, formatTime } from '@/utils/common';
 import 'streamdown/styles.css';
@@ -70,11 +93,29 @@ function MarkdownFallback({ children, className }: { children: string; className
 	return <div className={cn('whitespace-pre-wrap break-words', className)}>{children}</div>;
 }
 
-function LazyMarkdown({ children, ...props }: React.ComponentProps<typeof Markdown>) {
-	const text = typeof children === 'string' ? children : '';
+/** 这条回复是否还在生成。旧记录里的块可能没有 finished_at，不能只看它来判断文字还会不会增长。 */
+const GeneratingContext = createContext(false);
+
+/** 链接里的密钥被遮住时，按显示的地址打开会去错地方：先提示，不打开。 */
+const linkSafety = {
+	enabled: true,
+	onLinkCheck: (url: string) => {
+		if (!isMaskedUrl(url)) return false;
+		toast(i18n.t('secretMask.linkHidden'));
+		return new Promise<boolean>(() => {});
+	},
+};
+
+/** 消息正文与思考的唯一入口：先遮盖疑似密钥再交给 Markdown，流式输出也不会先闪出明文。 */
+function LazyMarkdown({ children, block, ...props }: React.ComponentProps<typeof Markdown> & { block: { id?: string; created_at?: string } }) {
+	const { revealed, settled } = useContext(SecretScopeContext);
+	const generating = useContext(GeneratingContext);
+	const text = useMaskedText(typeof children === 'string' ? children : '', generating && !!props.isAnimating);
+	const opening = useReplyOpening(block.id, block.created_at, generating && !!props.isAnimating);
 	return (
 		<Suspense fallback={<MarkdownFallback className={props.className}>{text}</MarkdownFallback>}>
-			<Markdown {...props}>{children}</Markdown>
+			{/* 切换显示时整段换新，不留上一份文字，也不重播流动效果。 */}
+			<Markdown key={settled ? String(revealed) : undefined} linkSafety={linkSafety} opening={opening && !settled} {...props}>{text}</Markdown>
 		</Suspense>
 	);
 }
@@ -330,8 +371,10 @@ function AudioInlineControl({ block }: { block: DataBlock }) {
  * Copies the message's text to the clipboard, flipping to a check mark
  * for a moment so the click has visible feedback. The surrounding action bar reveals it on hover or keyboard focus.
  */
-function CopyButton({ text }: { text: string }) {
+function CopyButton({ text: source }: { text: string }) {
 	const { t } = useTranslation();
+	// 默认复制遮盖后的内容，点了「显示密钥」才复制原文。
+	const text = useMaskedText(source);
 	const [copySequence, flashCopied] = useState(0);
 	useEffect(() => {
 		if (!copySequence) return;
@@ -386,89 +429,94 @@ export function AssistantThinkingMessage() {
 	return <Message align="start" data-role="assistant"><MessageContent><ThinkingStatus /></MessageContent></Message>;
 }
 
-const MCP_TOOL_PREFIX = 'mcp__';
-
-// Task-management tools are all surfaced under one "updated todos" summary.
-const TODO_TOOLS = new Set(['TaskGet', 'TaskUpdate', 'TaskList', 'TaskCreate']);
-
 /**
- * Bucket a group's calls into per-category counts and total inserted/deleted
- * lines (from Edit/Write result diffs), then build the localized collapsible
- * title. Categories are appended in a fixed order — Bash, Read, Edit/Write,
- * Search (Grep/Glob), Todo, MCP — each omitted when its count is zero. If
- * nothing matches a known category, a generic "called N tools" fallback is used.
+ * The collapsible title of one round of tool calls, in the order the actions
+ * first happened: "Ran 2 commands, searched the web, edited 1 file". While a
+ * call is still running its action is named in the present tense at the end
+ * ("…, searching the web"). Edit/Write line counts are summed for the badge.
  */
-function summarizeToolGroup(calls: ToolCallWithResult[], t: TFunction) {
-	let nBash = 0;
-	let nRead = 0;
-	let nEdit = 0;
-	let nSearch = 0;
-	let nTodo = 0;
-	let nMCP = 0;
+function summarizeToolGroup(calls: ToolCallWithResult[], t: TFunction, replyRunning: boolean) {
+	const order: ToolKind[] = [];
+	const counts = new Map<ToolKind, number>();
+	const servers: string[] = [];
+	const editedFiles = new Set<string>();
 	let insertions = 0;
 	let deletions = 0;
+	let active: ToolKind | undefined;
 
-	for (const { call, result } of calls) {
-		const name = call.name;
-		if (name === 'Bash') {
-			nBash += 1;
-		} else if (name === 'Read') {
-			nRead += 1;
-		} else if (name === 'Edit' || name === 'Write') {
-			nEdit += 1;
-			// Sum the real +/- line changes from the backend-provided diff.
-			const stats = getResultDiffStats(result);
+	for (const pair of calls) {
+		const kind = toolKind(pair);
+		const status = toolStatus(pair, !replyRunning);
+		if (status === 'running' || status === 'asking') {
+			active = kind;
+			continue;
+		}
+		if (!counts.has(kind)) order.push(kind);
+		const amount = kind === 'image' ? Math.max(1, resultMedia(pair.result).length) : 1;
+		counts.set(kind, (counts.get(kind) ?? 0) + amount);
+		if (kind === 'mcp') {
+			const label = serverLabel(mcpNameParts(pair.call.name).server);
+			if (!servers.includes(label)) servers.push(label);
+		}
+		if (kind === 'write' || kind === 'edit') {
+			editedFiles.add(filePathOf(pair) ?? pair.call.id);
+			const stats = getResultDiffStats(pair.result);
 			if (stats) {
 				insertions += stats.insertions;
 				deletions += stats.deletions;
 			}
-		} else if (name === 'Grep' || name === 'Glob') {
-			nSearch += 1;
-		} else if (TODO_TOOLS.has(name)) {
-			nTodo += 1;
-		} else if (name.startsWith(MCP_TOOL_PREFIX)) {
-			nMCP += 1;
 		}
 	}
 
 	const parts: string[] = [];
-	if (nBash > 0) parts.push(t('tool.summary.bash', { count: nBash }));
-	if (nRead > 0) parts.push(t('tool.summary.read', { count: nRead }));
-	if (nEdit > 0) parts.push(t('tool.summary.edit', { count: nEdit }));
-	if (nSearch > 0) parts.push(t('tool.summary.search', { count: nSearch }));
-	if (nTodo > 0) parts.push(t('tool.summary.todo', { count: nTodo }));
-	if (nMCP > 0) parts.push(t('tool.summary.mcp', { count: nMCP }));
-
-	const joined =
-		parts.length > 0
-			? parts.join(t('tool.summary.separator'))
-			: t('tool.summary.fallback', { count: calls.length });
-	// Sentence-case only the very first letter (each i18n part is lower-cased
-	// so commas don't introduce mid-sentence capitals in English; a no-op for
-	// scripts without letter case such as Chinese).
+	let fileCounted = false;
+	for (const kind of order) {
+		if (kind === 'write' || kind === 'edit') {
+			if (fileCounted) continue;
+			fileCounted = true;
+			parts.push(t('tool.display.group.edit', { count: editedFiles.size }));
+		} else if (kind === 'mcp') {
+			parts.push(t('tool.display.group.mcp', { servers: servers.join(t('tool.display.group.and')) }));
+		} else {
+			parts.push(t(`tool.display.group.${kind}`, { count: counts.get(kind) ?? 0 }));
+		}
+	}
+	if (active) parts.push(t(`tool.display.group.active.${active}`));
+	const joined = parts.length > 0
+		? parts.join(t('tool.display.group.separator'))
+		: t('tool.display.group.other', { count: calls.length });
+	// Sentence-case only the very first letter (a no-op for Chinese).
 	const title = joined.length > 0 ? joined[0].toUpperCase() + joined.slice(1) : joined;
+	const leadKind = active ?? toolKind(calls[0]);
+	return { title, insertions, deletions, leadKind };
+}
 
-	return { title, insertions, deletions };
+function isAudioBlock(block: ExtendedContentBlock) {
+	return block.type === 'data' && block.source.media_type.split('/')[0] === 'audio';
 }
 
 /** 最后一段工具/思考之后的正文是结语；此前的正文属于任务过程。 */
 function splitAssistantContent(blocks: ExtendedContentBlock[]) {
-	const visible = blocks.filter((block) => block.type !== 'data');
+	// AI 回复里的图片、文件保持在原来的位置（文字—图片—文字的顺序不变）；只有音频
+	// 在页脚用播放控件呈现。此前所有 data 块都被拿出正文、统一放在消息最底部。
+	const visible = blocks.filter((block) => !isAudioBlock(block));
 	let lastProcessIndex = -1;
 	for (let index = visible.length - 1; index >= 0; index -= 1) {
-		if (visible[index].type !== 'text') {
+		// 图片和文字一样属于正文/结语，工具与思考才算任务过程。
+		if (visible[index].type !== 'text' && visible[index].type !== 'data') {
 			lastProcessIndex = index;
 			break;
 		}
 	}
-	// 进度文字会把连续工具分组拆开；同一轮的工具在过程末尾汇总，
-	// 保留每次调用及结果的顺序，正文和结语仍使用原来的分界。
-	const process = visible.slice(0, lastProcessIndex + 1);
-	const calls = process.flatMap((block) => block.type === 'tool_call_group' ? block.calls : []);
+	// 进度文字会把连续工具分组拆开；同一轮的工具在过程末尾汇总成一行。
+	// 返回了图片的那一步就地收成一行，截图不会被挪到后面的进度文字之后。
 	return {
-		processBlocks: calls.length
-			? [...process.filter((block) => block.type !== 'tool_call_group'), { type: 'tool_call_group' as const, calls }]
-			: process,
+		processBlocks: mergeToolRounds<ExtendedContentBlock, ToolCallWithResult>(
+			visible.slice(0, lastProcessIndex + 1),
+			(block) => block.type === 'tool_call_group' ? block.calls : null,
+			(pair) => resultMedia(pair.result).length > 0,
+			(calls) => ({ type: 'tool_call_group', calls }),
+		),
 		finalBlocks: visible.slice(lastProcessIndex + 1),
 	};
 }
@@ -525,16 +573,64 @@ function AssistantTaskProcess({ message, blocks, finished }: {
 			</button>
 		</CollapsibleTrigger>
 		<CollapsibleContent className="flex flex-col gap-1.5 pt-3" data-task-process-content>
-			{blocks.map((block, index) => <Bubble key={index} variant="ghost">
-				<BubbleContent><ASBlock block={block} /></BubbleContent>
-			</Bubble>)}
+			<ToolReplyRunningContext.Provider value={!finished}>
+				{blocks.map((block, index) => <Bubble key={index} variant="ghost">
+					<BubbleContent><ASBlock block={block} inline /></BubbleContent>
+				</Bubble>)}
+			</ToolReplyRunningContext.Provider>
 		</CollapsibleContent>
+		{!open && <ToolResultMedia blocks={groupMedia(blocks.flatMap((block) => block.type === 'tool_call_group' ? block.calls : []))} />}
 	</Collapsible>;
+}
+
+/**
+ * Skills the reply loaded, kept outside the folded task process — like Claude,
+ * the reader should see which skill shaped the answer without opening the
+ * tool trace. One pill per skill: spinning while it loads, then a check.
+ */
+function SkillUseStrip({ calls, finished }: { calls: ToolCallWithResult[]; finished: boolean }) {
+	const { t } = useTranslation();
+	const seen = new Set<string>();
+	const pills = calls.flatMap((pair) => {
+		const name = skillNameOf(pair.call.input);
+		if (!name || seen.has(name)) return [];
+		seen.add(name);
+		const state = pair.result?.state === 'running' || !pair.result ? (finished ? 'interrupted' : undefined) : pair.result.state;
+		return [{ id: pair.call.id, name, state }];
+	});
+	if (!pills.length) return null;
+	return (
+		<div className="mb-2 flex flex-wrap gap-1.5" data-skill-use-strip>
+			{pills.map(({ id, name, state }) => {
+				const short = skillShortName(name);
+				const label = state === undefined
+					? t('tool.skill.loading', { name: short })
+					: state === 'success'
+						? t('tool.skill.used', { name: short })
+						: state === 'error'
+							? t('tool.skill.failed', { name: short })
+							: t('tool.skill.stopped', { name: short });
+				return (
+					<span key={id} title={name} data-skill-use={name} data-state={state ?? 'running'} role="status"
+						className={cn(
+							'inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border px-2.5 text-xs',
+							state === undefined ? 'border-primary/40 bg-primary/8 text-foreground' : 'bg-muted/50 text-muted-foreground',
+						)}>
+						<Sparkles className="size-3 shrink-0 text-primary" aria-hidden="true" />
+						<span className="min-w-0 truncate">{label}</span>
+						<ToolStateIcon state={state} />
+					</span>
+				);
+			})}
+		</div>
+	);
 }
 
 interface MessageBubbleProps {
 	message: Msg;
 	deleteAction?: React.ReactNode;
+	/** Shown inside the error card, next to what went wrong. */
+	errorAction?: React.ReactNode;
 	/** 当前这条回复仍在生成；防止历史完成标记提前放行操作。 */
 	isGenerating?: boolean;
 	/** 由消息列表统一读取，避免长对话中每个气泡各自订阅技能查询。 */
@@ -543,6 +639,8 @@ interface MessageBubbleProps {
 	showThinking?: boolean;
 	/** 是否渲染发送时间；与操作栏一起悬停／聚焦显示。 */
 	showTimestamp?: boolean;
+	/** The user turn this reply answers; sent with feedback so a rating has context. */
+	question?: string;
 	onUserConfirm: (
 		toolCallBlock: ToolCallBlock,
 		confirm: boolean,
@@ -569,13 +667,16 @@ interface MessageBubbleProps {
 function ASMessageBubbleComponent({
 	message,
 	deleteAction,
+	errorAction,
 	isGenerating = false,
 	skillLibrary,
 	showThinking = false,
 	showTimestamp = false,
+	question = '',
 }: MessageBubbleProps) {
 	const isUser = message.role === 'user';
 	const { t } = useTranslation();
+	const secrets = useSecretScope();
 	const animateSend = isUser &&
 		(message as Msg & { __sendEntrance?: boolean }).__sendEntrance === true &&
 		sendMotionEnabled();
@@ -615,7 +716,7 @@ function ASMessageBubbleComponent({
 			>
 				<Marker variant="separator" className="my-4 text-xs font-normal text-muted-foreground">
 					<MarkerContent className="inline-flex items-center gap-1.5">
-						<span>{systemText}</span>
+						<span><SecretText text={systemText ?? ''} /></span>
 					</MarkerContent>
 				</Marker>
 			</motion.div>
@@ -623,16 +724,14 @@ function ASMessageBubbleComponent({
 	}
 
 	// Audio data blocks are rendered in the footer;
-	// For role="user" messages, the data blocks are rendered as attachments in the
-	// footer, while for role="assistant" messages, the data is rendered in its
-	// original position
+	// every other data block stays at its position in the message.
 	const audioBlocks = message.content.filter(
 		(b): b is DataBlock => b.type === 'data' && b.source.media_type.split('/')[0] === 'audio',
 	);
 
 	const blocks = groupToolCalls(message.content);
 	const { processBlocks, finalBlocks } = isUser
-		? { processBlocks: [], finalBlocks: blocks.filter((block) => block.type !== 'data') }
+		? { processBlocks: [], finalBlocks: [] }
 		: splitAssistantContent(blocks);
 
 	// 历史 Msg 的 finished_reason 可能为空，但 finished_at 已写入。
@@ -645,6 +744,8 @@ function ASMessageBubbleComponent({
 					blocks.flatMap((b) => (b.type === 'tool_call_group' ? b.calls : [])),
 				)
 			: [];
+	const skillCalls = isUser ? [] : blocks.flatMap((b) => (b.type === 'tool_call_group' ? b.calls : []))
+		.filter((pair) => pair.call.name === 'Skill');
 	const webPreview = message.metadata?.web_preview as {entry?:unknown} | undefined;
 	const htmlFile = changedFiles.find(file=>/\.html?$/i.test(file.path));
 
@@ -654,6 +755,17 @@ function ASMessageBubbleComponent({
 		.filter((b): b is TextBlock => b.type === 'text')
 		.map((b) => b.text)
 		.join('\n\n');
+	// A finished task can stop on a tool call with no closing text. Its
+	// progress notes are then the only prose, so copy, read-aloud and
+	// feedback fall back to them instead of disappearing.
+	const replyText = plainText || (isUser ? '' : processBlocks
+		.filter((b): b is TextBlock => b.type === 'text')
+		.map((b) => b.text)
+		.join('\n\n'));
+	// Any finished, non-error reply can be rated, including one that is only
+	// tool output or images.
+	const rateable = !isUser && replyFinished && message.finished_reason !== ReplyFinishedReason.ERROR &&
+		message.content.length > 0;
 
 	const timestamp = showTimestamp && (isUser || replyFinished) ? (
 		<span className="message-timestamp pointer-events-none" data-visibility="hover">
@@ -662,6 +774,8 @@ function ASMessageBubbleComponent({
 	) : null;
 
 	return (
+		<SecretScopeContext.Provider value={secrets.scope}>
+		<GeneratingContext.Provider value={isGenerating}>
 		<motion.div
 			data-send-entrance={animateSend ? 'true' : undefined}
 			className={animateSend ? 'message-send-entrance' : undefined}
@@ -669,14 +783,14 @@ function ASMessageBubbleComponent({
 			animate={{ opacity: 1, y: 0 }}
 			transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
 		>
-			<Message align={isUser ? 'end' : 'start'} data-role={message.role} className="outline-none"
+			<Message align={isUser ? 'end' : 'start'} data-role={message.role} className="outline-none" {...secrets.areaProps}
 				onPointerDown={event => {
 					// Touch has no persistent hover: tapping the message reveals its metadata.
 					if (event.pointerType === 'mouse' || (event.target as Element).closest('button,a,input,textarea,[role="button"]')) return;
 					event.currentTarget.tabIndex = -1;
 					event.currentTarget.focus({preventScroll:true});
 				}}
-				onBlur={event => {if (!event.currentTarget.contains(event.relatedTarget as Node | null)) event.currentTarget.removeAttribute('tabindex');}}>
+				onBlur={event => {secrets.areaProps.onBlur(event); if (!event.currentTarget.contains(event.relatedTarget as Node | null)) event.currentTarget.removeAttribute('tabindex');}}>
 			<MessageContent>
 				{!isUser && showThinking && <ThinkingStatus />}
 				{/* Selected-skill chip row — mirrors what the user attached before
@@ -702,16 +816,29 @@ function ASMessageBubbleComponent({
 						))}
 					</div>
 				)}
+				{!isUser && skillCalls.length > 0 && <SkillUseStrip calls={skillCalls} finished={replyFinished} />}
 				{!isUser && processBlocks.length > 0 && (
 					<AssistantTaskProcess message={message} blocks={processBlocks} finished={replyFinished} />
 				)}
 				{finalBlocks.map((block, index) => (
-					<Bubble key={index} variant={isUser ? 'tinted' : 'ghost'}>
+					<Bubble key={index} variant="ghost">
+						<BubbleContent>
+							<ASBlock block={block} inline />
+						</BubbleContent>
+					</Bubble>
+				))}
+				{/* 用户消息：文字和附件按输入时的位置排列，相邻的附件排成一行。 */}
+				{isUser && attachmentRuns(orderedUserContent(message)).map((run, index) => run.attachments ? (
+					<AttachmentGroup key={index} className="max-w-full">
+						{run.blocks.map((block) => <ASBlock block={block} key={block.id} />)}
+					</AttachmentGroup>
+				) : run.blocks.map((block) => (
+					<Bubble key={index} variant="tinted">
 						<BubbleContent>
 							<ASBlock block={block} />
 						</BubbleContent>
 					</Bubble>
-				))}
+				)))}
 				{!isUser && processBlocks.length > 0 && finalBlocks.length === 0 && replyFinished &&
 					message.finished_reason !== ReplyFinishedReason.ERROR && (
 					<p className="py-2 text-sm text-muted-foreground" data-task-conclusion-missing>
@@ -735,21 +862,15 @@ function ASMessageBubbleComponent({
 						<AlertDescription>
 							{(() => {
 								const raw = message.error?.message?.trim();
-								if (raw) return raw;
+								if (raw) return <SecretText text={raw} />;
 								return t(`messageBubble.error.${message.error?.type ?? 'unknown'}`, {
 									defaultValue: t('messageBubble.error.unknown'),
 								});
 							})()}
 						</AlertDescription>
+						{errorAction && <AlertAction>{errorAction}</AlertAction>}
 					</Alert>
 				)}
-				<AttachmentGroup className="max-w-full">
-					{blocks
-						.filter((block) => block.type === 'data')
-						.map((block, index) => (
-							<ASBlock block={block} key={index} />
-						))}
-				</AttachmentGroup>
 				{message.role === 'user' ? (
 					// 时间和操作紧贴用户气泡，统一悬停显示。
 					<MessageFooter className="-mt-2 gap-1.5 py-0">
@@ -760,9 +881,12 @@ function ASMessageBubbleComponent({
 								{plainText && <CopyButton text={plainText} />}
 							</span>
 						)}
+						{/* 常驻显示，放在最右，和气泡右缘对齐。 */}
+						{secrets.found && <SecretRevealButton revealed={secrets.revealed} onToggle={secrets.toggle} />}
 					</MessageFooter>
 				) : (
 					<MessageFooter className="gap-1.5 font-mono">
+						{secrets.found && <SecretRevealButton revealed={secrets.revealed} onToggle={secrets.toggle} className="-ms-2" />}
 						{timestamp}
 						{/* 播放控件只在消息带音频块时出现。 */}
 						{audioBlocks.length > 0 && (
@@ -773,10 +897,14 @@ function ASMessageBubbleComponent({
 							</div>
 						)}
 						{/* 流式中的半截回复不可复制；旧会话只存 finished_at 时仍要显示。 */}
-						{replyFinished && (plainText || deleteAction) && (
+						{replyFinished && (replyText || deleteAction || rateable) && (
 							<span className="message-actions" data-visibility="hover" dir="ltr" onPointerDown={event=>event.stopPropagation()}>
 								{deleteAction}
-								{plainText && <CopyButton text={plainText} />}
+								{replyText && <CopyButton text={replyText} />}
+								{replyText && <ReadAloudButton id={message.id} text={replyText} />}
+								{rateable && (
+									<ReplyFeedbackButtons messageId={message.id} answer={replyText} question={question} model="covey-desktop" />
+								)}
 							</span>
 						)}
 					</MessageFooter>
@@ -784,6 +912,8 @@ function ASMessageBubbleComponent({
 			</MessageContent>
 		</Message>
 		</motion.div>
+		</GeneratingContext.Provider>
+		</SecretScopeContext.Provider>
 	);
 }
 
@@ -795,6 +925,27 @@ function ASMessageBubbleComponent({
  * new object.
  */
 export const ASMessageBubble = memo(ASMessageBubbleComponent);
+
+/** 工具调用出现不久（流式中），用来区分刚到的内容和打开历史会话时已有的内容。 */
+function isRecent(createdAt: string | undefined) {
+	const time = createdAt ? Date.parse(createdAt) : NaN;
+	return Number.isFinite(time) && Date.now() - time < 10_000;
+}
+
+/**
+ * 思考区：运行中自动展开，让流动输出看得见；结束时自动收起。
+ * 用户手动开合过就以用户为准，之后不再自动改变。
+ */
+function useLiveOpen(running: boolean) {
+	const [state, setState] = useState(() => ({ open: running, touched: false }));
+	const [wasRunning, setWasRunning] = useState(running);
+	if (wasRunning !== running) {
+		setWasRunning(running);
+		if (!state.touched) setState({ open: running, touched: false });
+	}
+	const setOpen = useCallback((open: boolean) => setState({ open, touched: true }), []);
+	return [state.open, setOpen] as const;
+}
 
 /**
  * A thinking block with a live-ticking "thinking for Xs" header. Kept as its
@@ -816,14 +967,15 @@ function ThinkingBlockView({ block }: { block: ThinkingBlock }) {
 	const endMs = isRunning ? now : new Date(block.finished_at!).getTime();
 	const elapsedSeconds = Math.max(0, (endMs - startMs) / 1000);
 	const elapsedText = formatTime(elapsedSeconds);
+	const [open, setOpen] = useLiveOpen(isRunning);
 	return (
-		<Collapsible>
+		<Collapsible open={open} onOpenChange={setOpen} data-thinking-block>
 			<CollapsibleTrigger asChild>
 				{/* shimmer 只能加在真正承载文字的元素上 —— 它会设
 				    -webkit-text-fill-color: transparent 并用渐变当字色，而这个属性
 				    会被子元素继承。加在外层容器上等于把整块文字变透明（容器自己没有
 				    文字可画），界面看起来就是个空位。 */}
-				<div className="group w-full flex items-center gap-2 text-start text-sm tabular-nums text-muted-foreground cursor-pointer">
+				<div className="group flex min-h-8 w-full items-center gap-2 text-start text-sm tabular-nums text-muted-foreground cursor-pointer">
 					<span className={cn(isRunning && 'shimmer')}>
 						{t(
 							elapsedText === '0s'
@@ -835,11 +987,14 @@ function ThinkingBlockView({ block }: { block: ThinkingBlock }) {
 					<ChevronRight className="hidden group-hover:flex group-data-[state=open]:flex size-3 shrink-0 transition-transform group-data-[state=open]:rotate-90" />
 				</div>
 			</CollapsibleTrigger>
-			<CollapsibleContent asChild>
+			{/* 正文直接落在对话背景上，左缘与标题对齐；靠次要字色、小一号的字和上下留白
+			    与正式回答区分。标题行与工具行同高（自带 6px 余量），加上 pt-1 共 10px。思考里的标题不放大，免得比回答还醒目。 */}
+			<CollapsibleContent className="pt-1 pb-2" data-thinking-content>
 				<LazyMarkdown
+					block={block}
 					animated
 					isAnimating={isRunning}
-					className="text-muted-foreground bg-muted p-2 rounded text-sm"
+					className="text-[13px] leading-[1.65] text-muted-foreground [&>:first-child]:mt-0 [&_:is(h1,h2,h3,h4,h5,h6)]:mt-4 [&_:is(h1,h2,h3,h4,h5,h6)]:text-[1em]"
 				>
 					{block.thinking}
 				</LazyMarkdown>
@@ -848,21 +1003,74 @@ function ThinkingBlockView({ block }: { block: ThinkingBlock }) {
 	);
 }
 
-interface ASBlockProps {
-	block: ExtendedContentBlock;
+/**
+ * AI 回复里的内联图片。先占好一个固定比例的框再加载，图片到达和加载完成都不会把
+ * 正文撑开跳动，也就不打扰自动跟随滚动；加载失败时留一个说明占位。
+ */
+function InlineImage({ src, alt }: { src: string; alt: string }) {
+	const { t } = useTranslation();
+	const [state, setState] = useState<'loading' | 'done' | 'error'>('loading');
+	return (
+		<figure className="my-2 w-[36rem] max-w-full shrink-0" data-inline-image={state}>
+			<div className="relative flex aspect-[4/3] max-h-[24rem] w-full items-center justify-center overflow-hidden rounded-xl border border-border bg-muted">
+				{state === 'error' ? (
+					<span className="flex flex-col items-center gap-1 px-4 text-center text-xs text-muted-foreground">
+						<ImageOff className="size-5" />
+						{t('messageBubble.imageFailed')}
+					</span>
+				) : (
+					<img
+						src={src}
+						alt={alt}
+						loading="lazy"
+						decoding="async"
+						onLoad={() => setState('done')}
+						onError={() => setState('error')}
+						className={cn('size-full object-contain transition-opacity duration-200', state === 'loading' ? 'opacity-0' : 'opacity-100')}
+					/>
+				)}
+			</div>
+		</figure>
+	);
 }
 
-export function ASBlock({ block, ...props }: ASBlockProps) {
+interface ASBlockProps {
+	block: ExtendedContentBlock;
+	/** AI 回复正文里的块：图片按原位置以内联大图显示，而不是附件缩略卡片。 */
+	inline?: boolean;
+}
+
+export function ASBlock({ block, inline = false, ...props }: ASBlockProps) {
 	const { t } = useTranslation();
 
 	switch (block.type) {
 		case 'text':
 			return (
-				<LazyMarkdown animated isAnimating={!block.finished_at} {...props}>
+				<LazyMarkdown block={block} animated isAnimating={!block.finished_at} {...props}>
 					{block.text}
 				</LazyMarkdown>
 			);
 		case 'data': {
+			// 本机提取为文字的附件（PDF / 表格 / Word / 截图识别）：只显示卡片，正文不在历史里。
+			// 图片只显示缩略图，不显示文件名；只取了识别文字的图片没有像素，显示图片图标。
+			if (block.source.media_type.startsWith('image/') && !inline) {
+				return <ImageAttachmentTile src={imageBlockSrc(block.source)} />;
+			}
+			if ((block as AttachmentBlock).extracted) {
+				return (
+					<Attachment>
+						<AttachmentMedia variant={'icon'}>
+							<FileText />
+						</AttachmentMedia>
+						<AttachmentContent>
+							<AttachmentTitle>{block.name}</AttachmentTitle>
+							<AttachmentDescription>
+								{attachmentSummary(block as AttachmentBlock, t, (mime.extension(block.source.media_type) || 'file').toUpperCase())}
+							</AttachmentDescription>
+						</AttachmentContent>
+					</Attachment>
+				);
+			}
 			const dataType = block.source.media_type.split('/')[0];
 			if (dataType === 'audio') return null;
 			const data =
@@ -871,21 +1079,7 @@ export function ASBlock({ block, ...props }: ASBlockProps) {
 					: `data:${block.source.media_type};base64,${block.source.data}`;
 			switch (dataType) {
 				case 'image':
-					return (
-						<Attachment>
-							<AttachmentMedia variant={'image'}>
-								<img src={data} alt={block.name || 'Uploaded image'} />
-							</AttachmentMedia>
-							<AttachmentContent>
-								<AttachmentTitle>{block.name}</AttachmentTitle>
-								<AttachmentDescription>
-									{(
-										mime.extension(block.source.media_type) || 'bin'
-									).toUpperCase()}
-								</AttachmentDescription>
-							</AttachmentContent>
-						</Attachment>
-					);
+					return <InlineImage src={data} alt={t('messageBubble.image')} />;
 				case 'video':
 					return (
 						<Attachment>
@@ -984,29 +1178,61 @@ export function ASBlock({ block, ...props }: ASBlockProps) {
 			);
 		}
 		case 'tool_call_group': {
-			const { title, insertions, deletions } = summarizeToolGroup(block.calls, t);
-			return (
-				<Collapsible defaultOpen={false} data-tool-call-group data-tool-count={block.calls.length}>
-					<CollapsibleTrigger asChild>
-						{/* 折叠行是运行中唯一可见的东西，所以它必须自己说明状态：
-						    有工具在跑就转圈（ToolStateIcon 收到 undefined 时就是 spinner），
-						    跑完再换成对勾/叉。此前这里挂的是容器级 shimmer —— 那既没有
-						    转圈，又把整行文字刷成透明，只剩一个箭头，看起来就是个空位。 */}
-						<button type="button" className="group flex min-h-8 w-full items-center gap-2 text-left text-sm text-muted-foreground hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-							<span>{title}</span>
-							<ToolStateIcon state={groupToolState(block.calls)} />
-							<ChevronRight className="size-3 shrink-0 transition-transform group-data-[state=open]:rotate-90" />
-							<DiffStats insertions={insertions} deletions={deletions} />
-						</button>
-					</CollapsibleTrigger>
-					<CollapsibleContent className="flex w-full min-w-0 flex-col gap-y-1 ps-3 pt-1 text-sm text-muted-foreground" data-tool-call-details>
-						{block.calls.map((pair) => renderToolCall(pair, t))}
-					</CollapsibleContent>
-				</Collapsible>
-			);
+			return <ToolCallGroup calls={block.calls} />;
 		}
 
 		default:
 			return null;
 	}
+}
+
+/** Images from tool results, shown on whichever row is visible while the details stay folded. */
+function groupMedia(calls: ToolCallWithResult[]) {
+	return calls.flatMap((pair) => resultMedia(pair.result));
+}
+
+function ToolCallGroup({ calls: source }: { calls: ToolCallWithResult[] }) {
+	const calls = useMaskedCalls(source);
+	const { t } = useTranslation();
+	const replyRunning = useContext(ToolReplyRunningContext);
+	const states = calls.map((pair) => toolStatus(pair, !replyRunning));
+	const running = states.some((state) => state === 'running');
+	const awaiting = states.includes('asking');
+	const failed = states.filter((state) => state === 'error').length;
+	// 进行中的一轮默认展开，能看到每一步；这条回复结束时自动收起。
+	// 历史记录默认折叠，打开旧会话不会铺满工具细节。
+	// 刚出现的工具组（流式中）用流动动画放出标题与参数；历史记录不重播。
+	const [live] = useState(() => running || isRecent(calls[0]?.call.created_at));
+	const [open, setOpen] = useState(() => replyRunning && live);
+	const wasRunning = useRef(replyRunning);
+	useEffect(() => {
+		if (wasRunning.current && !replyRunning) setOpen(false);
+		wasRunning.current = replyRunning;
+	}, [replyRunning]);
+	const { title, insertions, deletions, leadKind } = summarizeToolGroup(calls, t, replyRunning);
+	const media = open ? [] : groupMedia(calls);
+	return (
+				<Collapsible open={open} onOpenChange={setOpen} data-tool-call-group data-tool-count={calls.length}>
+					<CollapsibleTrigger asChild>
+						{/* 折叠行是运行中唯一可见的东西，所以它必须自己说明状态：
+						    有工具在跑时图标转圈，失败的数量直接写出来。不要在这一行挂
+						    shimmer —— 它会把整行文字刷成透明，只剩一个箭头。 */}
+						<button type="button" className="group flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md text-left text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+							<KindIcon kind={leadKind} status={running ? 'running' : undefined} />
+							<span className="min-w-0 truncate"><InkText text={title} reveal={live} /></span>
+							{awaiting && <span className="shrink-0 text-xs text-amber-600 dark:text-amber-400" data-tool-awaiting>{t('tool.awaitingConfirm')}</span>}
+							{failed > 0 && <span className="shrink-0 text-xs text-red-600 dark:text-red-400" data-tool-failed>{t('tool.display.group.failed', { count: failed })}</span>}
+							{(insertions > 0 || deletions > 0) && <LineStats insertions={insertions} deletions={deletions} className="text-xs" />}
+							<ChevronDown aria-hidden="true" className="size-3.5 shrink-0 -rotate-90 transition-transform duration-200 group-data-[state=open]:rotate-0" />
+						</button>
+					</CollapsibleTrigger>
+					<CollapsibleContent className="ms-[0.4375rem] mt-0.5 flex w-full min-w-0 flex-col gap-y-0.5 border-s border-border ps-4 pb-1 text-sm text-muted-foreground" data-tool-call-details>
+						{/* 刚出现的工具，展开后参数与输出也用流动动画放出来。 */}
+						<ToolLiveContext.Provider value={live}>
+							{renderToolItems(calls)}
+						</ToolLiveContext.Provider>
+					</CollapsibleContent>
+					{media.length > 0 && <ToolResultMedia blocks={media} />}
+				</Collapsible>
+	);
 }

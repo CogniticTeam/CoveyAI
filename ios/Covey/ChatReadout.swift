@@ -18,6 +18,10 @@ final class ChatReadoutController: NSObject, ObservableObject, AVSpeechSynthesiz
     private var queuedBuffers = 0
     private var inputFinished = false
     private var receivedAudio: Data?
+    /// Audio that arrived while the player was being started away from the main thread.
+    private var pending: [Data] = []
+    private var preparing = false
+    private weak var model: AppModel?
     private let cache: NSCache<NSString, NSData> = {
         let cache = NSCache<NSString, NSData>(); cache.countLimit = 3; cache.totalCostLimit = 16 * 1024 * 1024; return cache
     }()
@@ -33,18 +37,33 @@ final class ChatReadoutController: NSObject, ObservableObject, AVSpeechSynthesiz
               message.finishReason != "content_filter",
               model.conversation?.messages.contains(where: { $0.id == message.id && $0.text == message.text && $0.replyVersionID == message.replyVersionID }) == true else { return }
         stop()
+        self.model = model
         if model.speechOutputProvider == .system {
-            do {
-                let session = AVAudioSession.sharedInstance()
-                try session.setCategory(.playback, mode: .spokenAudio); try session.setActive(true); ownsAudioSession = true
-                let plain = (try? AttributedString(markdown: message.text)).map { String($0.characters) } ?? message.text
-                let utterance = AVSpeechUtterance(string: plain)
-                let recognizer = NLLanguageRecognizer(); recognizer.processString(plain)
-                let language = recognizer.dominantLanguage?.rawValue ?? L10n.locale.identifier
-                utterance.voice = (model.systemVoiceID.isEmpty ? nil : AVSpeechSynthesisVoice(identifier: model.systemVoiceID)) ?? AVSpeechSynthesisVoice(language: language)
-                systemUtterance = utterance; messageID = message.id; loading = false; request = UUID()
-                systemSpeaker.speak(utterance)
-            } catch { model.show(error); stop() }
+            let id = UUID(); request = id; messageID = message.id; loading = false
+            // From here on the session is this controller's to switch off, also when it is stopped before it is on.
+            ownsAudioSession = true
+            let text = message.text, voiceID = model.systemVoiceID, fallback = L10n.locale.identifier
+            work = Task { @MainActor [weak self, weak model] in
+                do {
+                    // The session and the reading of the text take a few tenths of a second; on the main thread the page stood still.
+                    let utterance = try await VoiceAudioSession.run { () -> AVSpeechUtterance in
+                        let session = AVAudioSession.sharedInstance()
+                        try session.setCategory(.playback, mode: .spokenAudio); try session.setActive(true)
+                        let plain = (try? AttributedString(markdown: text)).map { String($0.characters) } ?? text
+                        let utterance = AVSpeechUtterance(string: plain)
+                        let recognizer = NLLanguageRecognizer(); recognizer.processString(plain)
+                        let language = recognizer.dominantLanguage?.rawValue ?? fallback
+                        utterance.voice = (voiceID.isEmpty ? nil : AVSpeechSynthesisVoice(identifier: voiceID)) ?? AVSpeechSynthesisVoice(language: language)
+                        return utterance
+                    }
+                    guard let self, self.request == id else { return }
+                    self.systemUtterance = utterance
+                    self.systemSpeaker.speak(utterance)
+                } catch {
+                    guard let self, self.request == id else { return }
+                    self.stop(); model?.show(error)
+                }
+            }
             return
         }
         let id = UUID(); request = id; messageID = message.id; loading = true
@@ -98,20 +117,52 @@ final class ChatReadoutController: NSObject, ObservableObject, AVSpeechSynthesiz
 
     private func queue(_ data: Data, request id: UUID) throws {
         guard request == id, data.count > 0, data.count % 2 == 0 else { throw CancellationError() }
-        if engine == nil {
-            let audio = AVAudioSession.sharedInstance()
-            try audio.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
-            try audio.setActive(true); ownsAudioSession = true
-            let engine = AVAudioEngine(), player = AVAudioPlayerNode()
-            engine.attach(player)
-            engine.connect(player, to: engine.mainMixerNode, format: AVAudioFormat(standardFormatWithSampleRate: 24000, channels: 1)!)
-            engine.prepare(); try engine.start(); player.play()
-            self.engine = engine; self.player = player
+        guard let player else {
+            // The first piece starts the player. That is done away from the main thread, where it held the page for
+            // a few tenths of a second; what arrives meanwhile waits here and is played in order.
+            pending.append(data)
+            if !preparing { preparing = true; startPlayer(request: id) }
+            return
         }
+        try schedule(data, on: player, request: id)
+    }
+
+    private func startPlayer(request id: UUID) {
+        ownsAudioSession = true
+        Task { @MainActor [weak self] in
+            do {
+                let (engine, player) = try await VoiceAudioSession.run { () -> (AVAudioEngine, AVAudioPlayerNode) in
+                    let audio = AVAudioSession.sharedInstance()
+                    try audio.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+                    try audio.setActive(true)
+                    let engine = AVAudioEngine(), player = AVAudioPlayerNode()
+                    engine.attach(player)
+                    engine.connect(player, to: engine.mainMixerNode, format: AVAudioFormat(standardFormatWithSampleRate: 24000, channels: 1)!)
+                    engine.prepare(); try engine.start(); player.play()
+                    return (engine, player)
+                }
+                guard let self, self.request == id else {
+                    // Stopped meanwhile. The session was switched off by that stop; only this player is left.
+                    VoiceAudioSession.later { player.stop(); engine.stop() }
+                    return
+                }
+                self.engine = engine; self.player = player; self.preparing = false
+                let waiting = self.pending; self.pending = []
+                for data in waiting { try self.schedule(data, on: player, request: id) }
+                self.finishIfDrained()
+            } catch {
+                guard let self, self.request == id else { return }
+                self.stop()
+                if !(error is CancellationError) { self.model?.show(error) }
+            }
+        }
+    }
+
+    private func schedule(_ data: Data, on player: AVAudioPlayerNode, request id: UUID) throws {
         let format = AVAudioFormat(standardFormatWithSampleRate: 24000, channels: 1)!
         let frames = data.count / 2
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)),
-              let samples = buffer.floatChannelData?[0], let player else { throw ChatError.invalidResponse(L10n.text("无法播放合成语音。")) }
+              let samples = buffer.floatChannelData?[0] else { throw ChatError.invalidResponse(L10n.text("无法播放合成语音。")) }
         buffer.frameLength = AVAudioFrameCount(frames)
         data.withUnsafeBytes { bytes in
             for index in 0..<frames {
@@ -129,16 +180,25 @@ final class ChatReadoutController: NSObject, ObservableObject, AVSpeechSynthesiz
         }
     }
 
-    private func finishIfDrained() { if inputFinished && queuedBuffers == 0 { stop() } }
+    private func finishIfDrained() { if inputFinished && queuedBuffers == 0 && pending.isEmpty && !preparing { stop() } }
 
     func stop() {
         request = nil; work?.cancel(); work = nil
         systemUtterance = nil; systemSpeaker.stopSpeaking(at: .immediate)
-        player?.stop(); engine?.stop(); player = nil; engine = nil
-        queuedBuffers = 0; inputFinished = false; receivedAudio = nil
-        messageID = nil; loading = false
-        if ownsAudioSession { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
-        ownsAudioSession = false
+        let player = self.player, engine = self.engine, owned = ownsAudioSession
+        self.player = nil; self.engine = nil; ownsAudioSession = false
+        queuedBuffers = 0; inputFinished = false; receivedAudio = nil; pending = []; preparing = false
+        // Unchanged values are not set again: each setting has the chat page worked out anew, and this is called often.
+        if messageID != nil { messageID = nil }
+        if loading { loading = false }
+        // Stopping the player and switching the session off held the main thread for a few tenths of a second.
+        // On the queue they keep their place before the next start.
+        if player != nil || engine != nil || owned {
+            VoiceAudioSession.later {
+                player?.stop(); engine?.stop()
+                if owned { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+            }
+        }
     }
 
     func invalidate() { stop(); cache.removeAllObjects() }

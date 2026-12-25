@@ -51,11 +51,6 @@ final class ChatPreferences: AIDataConsentStorage, @unchecked Sendable {
         set { defaults.set(newValue.rawValue, forKey: "chat.language") }
     }
 
-    var autoReadReplies: Bool {
-        get { defaults.object(forKey: "chat.autoReadReplies") as? Bool ?? false }
-        set { defaults.set(newValue, forKey: "chat.autoReadReplies") }
-    }
-
     var speechInputProvider: SpeechInputProvider {
         get { SpeechInputProvider(rawValue: defaults.string(forKey: "chat.speechInputProvider") ?? "") ?? .deepSeek }
         set { defaults.set(newValue.rawValue, forKey: "chat.speechInputProvider") }
@@ -116,6 +111,12 @@ final class ChatPreferences: AIDataConsentStorage, @unchecked Sendable {
     func selectModel(_ id: String?, owner: String) {
         defaults.set(id, forKey: key("selectedModel", owner))
     }
+
+    func imageModel(owner: String) -> String? { defaults.string(forKey: key("imageModel", owner)) }
+    func setImageModel(_ id: String?, owner: String) { defaults.set(id, forKey: key("imageModel", owner)) }
+    /// The last answer of the image service, so the page works at once and through a bad connection.
+    func imageService(owner: String) -> Data? { defaults.data(forKey: key("imageService.v1", owner)) }
+    func setImageService(_ answer: Data?, owner: String) { defaults.set(answer, forKey: key("imageService.v1", owner)) }
 
     static func scope(_ value: String) -> String {
         SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()

@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium } from 'playwright-core';
+import { readLocale } from './lib/locales.mjs';
 
 const home = mkdtempSync(join(tmpdir(), 'tora-streaming-ui-'));
 process.env.TORA_HOME = home;
@@ -13,7 +14,7 @@ const auth = await import('../packages/core/src/codex-auth.js');
 const { startASAPIServer } = await import('../packages/core/src/asapi/server.js');
 const cloudBase = 'https://stream-cloud.fixture.invalid';
 const output = resolve(process.env.TORA_TEST_OUTPUT || 'output/streaming-qa');
-const locale = JSON.parse(readFileSync(new URL('../packages/desktop/frontend/src/i18n/locales/zh.json', import.meta.url), 'utf8'));
+const locale = readLocale('zh');
 const first = '第一段正在流式显示。', second = '第二段继续到达，流式验证完成。';
 const encoder = new TextEncoder();
 const packet = event => encoder.encode(`data: ${JSON.stringify(event)}\r\n\r\n`);

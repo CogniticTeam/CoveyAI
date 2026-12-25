@@ -24,9 +24,9 @@ struct GuestChatService: Sendable {
             if text == "[DONE]" { finished = true; break }
             if text.isEmpty { continue }
             let chunk = try JSONDecoder().decode(GuestChunk.self, from: Data(text.utf8))
-            if chunk.error != nil { throw ChatError.interrupted }
+            if chunk.error != nil { throw ChatError.upstream("") }
             for choice in chunk.choices ?? [] where choice.index == nil || choice.index == 0 {
-                if choice.finish_reason == "content_filter" { throw ChatError.interrupted }
+                if choice.finish_reason == "content_filter" { throw ChatError.http(400, "content_filter", "") }
                 if let text = choice.delta?.content, !text.isEmpty {
                     receivedText = true
                     await append(text)

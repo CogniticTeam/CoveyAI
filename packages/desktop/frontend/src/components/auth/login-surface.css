@@ -54,7 +54,7 @@
 .tora-auth-mark{display:block;margin:0 auto 24px;width:44px;height:44px}.tora-auth-form .tora-auth-description{margin:-12px 0 32px;font-size:15px;line-height:1.65;color:var(--auth-muted);overflow-wrap:anywhere;text-wrap:balance}
 .tora-auth-primary,.tora-auth-secondary{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:56px;padding:14px 22px;margin-top:16px;border-radius:999px;font-size:15px;font-weight:550;line-height:1.4;cursor:pointer;transition:opacity 150ms ease-out,background 150ms ease-out}
 .tora-auth-primary{color:var(--auth-button-text);background:var(--auth-button)}.tora-auth-secondary{border:1px solid var(--auth-line);background:transparent;color:var(--auth-ink)}.tora-auth-primary:hover{opacity:.88}.tora-auth-secondary:hover{background:color-mix(in srgb,var(--auth-ink) 5%,transparent)}.tora-auth-secondary>svg{width:18px;height:18px}.tora-auth-form button:disabled{opacity:.45;cursor:default}.tora-auth-form button:focus-visible,.tora-auth-form a:focus-visible{outline:2px solid var(--auth-ink);outline-offset:4px}
-.tora-auth-link{color:var(--auth-ink);font-size:14px;line-height:1.5;text-decoration:underline;text-underline-offset:3px;border-radius:4px}.tora-auth-entry-register{display:block;margin:24px auto 0;color:var(--auth-muted)}
+.tora-auth-link{color:var(--auth-ink);font-size:14px;line-height:1.5;text-decoration:underline;text-underline-offset:3px;border-radius:6px}.tora-auth-entry-register{display:block;margin:24px auto 0;color:var(--auth-muted)}
 .tora-auth-field{position:relative;display:flex;align-items:center;min-height:58px;margin-block:16px;border:1px solid var(--auth-line);border-radius:999px;text-align:start}.tora-auth-field>span{position:absolute;inset-block-start:-9px;inset-inline-start:20px;padding-inline:4px;background:var(--auth-bg);font-size:12px;line-height:18px;color:var(--auth-muted);opacity:0;pointer-events:none}.tora-auth-field:has(input:focus)>span,.tora-auth-field:has(input:not(:placeholder-shown))>span{opacity:1}.tora-auth-field:has(input:focus){border-color:var(--auth-ink)}.tora-auth-field input{width:100%;min-width:0;min-height:56px;padding:16px 22px;border:0;border-radius:999px;background:transparent;color:var(--auth-ink);font-size:15px;outline:none}.tora-auth-field input::placeholder{color:var(--auth-muted)}.tora-auth-field:has(.tora-auth-eye) input{padding-inline-end:54px}
 .tora-auth-eye{position:absolute;inset-inline-end:14px;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;color:var(--auth-ink)}.tora-auth-eye>svg{width:20px;height:20px}
 .tora-auth-identity{position:relative;display:flex;align-items:center;gap:12px;border:1px solid var(--auth-line);border-radius:999px;padding:17px 22px;margin:16px 0;font-size:14px;text-align:start}.tora-auth-identity>span:not(.tora-auth-identity-label){min-width:0;flex:1;overflow-wrap:anywhere}.tora-auth-identity-label{position:absolute;inset-block-start:-9px;inset-inline-start:20px;background:var(--auth-bg);padding-inline:4px;color:var(--auth-muted);font-size:12px}.tora-auth-identity>button{flex-shrink:0;font-size:13px;text-decoration:underline;text-underline-offset:3px}
@@ -69,47 +69,36 @@
 
 .tora-auth-flow[dir=rtl] .tora-auth-back>svg{transform:rotate(180deg)}
 
-/* Auth motion: immediate controls, a short stagger, and one continuous column. */
-.tora-auth-flow{--auth-reveal-time:380ms;--auth-reveal-distance:10px;--auth-logo-scale:.9;transition:background-color 360ms ease}
-.tora-auth-flow[data-motion=fast]{--auth-reveal-time:260ms;--auth-reveal-distance:6px}
-.tora-auth-flow[data-motion=gentle]{--auth-reveal-time:440ms;--auth-reveal-distance:4px;--auth-logo-scale:.98}
-.tora-auth-form fieldset[data-auth-step]>*{animation:tora-auth-step-in var(--auth-reveal-time) cubic-bezier(.22,1,.36,1) backwards}
-.tora-auth-form fieldset[data-auth-step]>:nth-child(2){animation-delay:35ms}
-.tora-auth-form fieldset[data-auth-step]>:nth-child(3){animation-delay:70ms}
-.tora-auth-form fieldset[data-auth-step]>:nth-child(4){animation-delay:105ms}
-.tora-auth-form fieldset[data-auth-step]>:nth-child(5){animation-delay:140ms}
-.tora-auth-form fieldset[data-auth-step]>:nth-child(n+6){animation-delay:175ms}
-.tora-auth-form fieldset[data-auth-step=entry]>.tora-auth-mark{animation:tora-auth-logo-in 540ms cubic-bezier(.22,1,.36,1) backwards}
-.tora-auth-language,.tora-auth-back{animation:tora-auth-step-in 240ms ease-out backwards;transition:background 180ms ease,transform 180ms ease}
-.tora-auth-primary,.tora-auth-secondary{position:relative;transition:opacity 150ms ease,background 180ms ease,transform 180ms cubic-bezier(.22,1,.36,1),box-shadow 180ms ease}
-@media(hover:hover){
- .tora-auth-primary:hover:not(:disabled),.tora-auth-secondary:hover:not(:disabled){transform:translateY(-2px);box-shadow:0 7px 20px -12px color-mix(in srgb,var(--auth-ink) 40%,transparent)}
- .tora-auth-language:hover,.tora-auth-back:hover{transform:translateY(-1px)}
-}
-.tora-auth-primary:active:not(:disabled),.tora-auth-secondary:active:not(:disabled){transform:translateY(1px) scale(.985);box-shadow:none}
-.tora-auth-field{transition:border-color 180ms ease,box-shadow 180ms ease}
+/* Sign-in motion. Steps, card size and screen changes live in signInMotion.tsx; this part covers what
+   changes in place. Color and opacity only: nothing here moves or scales a control. */
+.tora-auth-flow{--auth-time:160ms;--auth-ease:cubic-bezier(.32,.72,0,1)}
+.tora-auth-flow[data-motion=fast]{--auth-time:110ms}
+.tora-auth-flow[data-motion=gentle]{--auth-time:220ms}
+.tora-auth-form{position:relative}
+.tora-auth-form[data-gliding]{overflow:hidden;overflow:clip}
+.tora-auth-appear,.tora-auth-form fieldset>.tora-auth-error,.tora-auth-form fieldset>.tora-auth-notice{animation:tora-auth-appear var(--auth-time) ease-out backwards}
+.tora-auth-cancel{animation:tora-auth-appear var(--auth-time) ease-out 140ms backwards}
+.tora-auth-back{transition:background var(--auth-time) ease,opacity var(--auth-time) ease}
+.tora-auth-primary,.tora-auth-secondary{position:relative;transition:opacity var(--auth-time) ease,background var(--auth-time) ease}
+.tora-auth-field{transition:border-color var(--auth-time) ease,box-shadow var(--auth-time) ease}
 .tora-auth-field:has(input:focus){box-shadow:0 0 0 3px color-mix(in srgb,var(--auth-ink) 8%,transparent)}
-.tora-auth-field>span{transform:translateY(4px);transition:opacity 150ms ease,transform 180ms ease}
+.tora-auth-field>span{transform:translateY(3px);transition:opacity var(--auth-time) ease,transform var(--auth-time) var(--auth-ease)}
 .tora-auth-field:has(input:focus)>span,.tora-auth-field:has(input:not(:placeholder-shown))>span{transform:translateY(0)}
-.tora-auth-eye{transition:background 150ms ease,transform 150ms ease}
-.tora-auth-eye:active{transform:scale(.9)}
-.tora-auth-password-rule{transition:border-color 180ms ease,color 180ms ease}
+.tora-auth-eye{transition:background var(--auth-time) ease,opacity var(--auth-time) ease}
+.tora-auth-password-rule{transition:border-color var(--auth-time) ease,color var(--auth-time) ease}
 .tora-auth-password-rule[data-valid=true]{border-color:color-mix(in srgb,var(--auth-ink) 65%,transparent)}
-.tora-auth-form fieldset>.tora-auth-error{animation:tora-auth-step-in 180ms ease-out backwards}
-.tora-auth-submit-spinner{width:17px;height:17px;flex-shrink:0;animation:tora-auth-spin 800ms linear infinite}
-.tora-auth-form fieldset[data-auth-step=passkey]>.tora-auth-passkey-mark{animation:tora-auth-wait 1800ms ease-in-out infinite}
-.tora-auth-form fieldset[data-auth-step=passkey]>[role=status]::after{content:'';display:inline-block;width:24px;height:5px;margin-inline-start:7px;background:radial-gradient(circle,var(--auth-muted) 2px,transparent 2.5px) 0 50%/8px 5px repeat-x;animation:tora-auth-dots 1200ms ease-in-out infinite}
-/* Taking focus cancels the reveal immediately: typing never waits for animation. */
-.tora-auth-form fieldset:focus-within>*{animation:none}
-.tora-auth-flow[data-page-motion=false] .tora-auth-form fieldset>*,.tora-auth-flow[data-page-motion=false]>.tora-auth-language,.tora-auth-flow[data-page-motion=false]>.tora-auth-back{animation:none}
-.tora-auth-flow[data-click-motion=false] button{transform:none!important;box-shadow:none!important}
-.tora-auth-flow[data-motion=off] button{transform:none!important}
+.tora-auth-submit-spinner{width:17px;height:17px;flex-shrink:0;animation:tora-auth-spin 800ms linear infinite,tora-auth-appear 160ms ease-out backwards}
+.tora-auth-form fieldset[data-auth-step=passkey]>[role=status]::after{content:'';display:inline-block;width:24px;height:5px;margin-inline-start:7px;background:radial-gradient(circle,var(--auth-muted) 2px,transparent 2.5px) 0 50%/8px 5px repeat-x;animation:tora-auth-dots 1600ms ease-in-out infinite}
+/* The logo on the offline screen stays still, and the success mark draws in one stroke. */
+.tora-auth-gate .brand-breathe{animation:none}
+.tora-auth-gate .check-circle{animation:check-circle-draw 360ms cubic-bezier(.65,0,.35,1) 60ms forwards}
+.tora-auth-gate .check-mark{animation:check-mark-draw 220ms cubic-bezier(.22,1,.36,1) 340ms forwards}
+/* Pictures of what is leaving hold still, except spinners. */
+[data-picture],[data-picture] :not([data-picture-loop]){animation:none!important;transition:none!important}
 .tora-auth-flow[data-motion=off],.tora-auth-flow[data-motion=off] *,.tora-auth-flow[data-motion=off] *::after{animation:none!important;transition:none!important}
-@keyframes tora-auth-step-in{from{opacity:0;transform:translateY(var(--auth-reveal-distance))}to{opacity:1;transform:translateY(0)}}
-@keyframes tora-auth-logo-in{from{opacity:0;transform:translateY(var(--auth-reveal-distance)) scale(var(--auth-logo-scale))}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes tora-auth-appear{from{opacity:0}}
 @keyframes tora-auth-spin{to{transform:rotate(360deg)}}
-@keyframes tora-auth-wait{0%,100%{opacity:.65;transform:scale(.96)}50%{opacity:1;transform:scale(1)}}
-@keyframes tora-auth-dots{0%,100%{opacity:.35;transform:translateY(0)}50%{opacity:1;transform:translateY(-2px)}}
+@keyframes tora-auth-dots{0%,100%{opacity:.35}50%{opacity:1}}
 @media(prefers-reduced-motion:reduce){.tora-auth-flow,.tora-auth-flow *,.tora-auth-flow *::after{animation:none!important;transition:none!important}}
 
 /* Sign-up profile photo: round preview beside its label */
@@ -121,7 +110,7 @@
 .tora-auth-avatar-text{display:flex;flex-direction:column;align-items:flex-start;gap:2px;font-size:14px}
 .tora-auth-waiting{display:flex;align-items:center;justify-content:center;gap:8px}
 .tora-auth-passkey-code{display:flex;flex-direction:column;gap:12px}
-.tora-auth-passkey-code input{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em;text-transform:uppercase}
+.tora-auth-passkey-code input{font-family:var(--covey-font-code,ui-monospace,SFMono-Regular,Menlo,monospace);letter-spacing:.12em;text-transform:uppercase}
 
 /* ===========================================================================
    Sign-in, card layout
@@ -132,30 +121,29 @@
 .tora-auth-flow{--auth-bg:#fff;--auth-page:#f5f6f8;--auth-ink:#1f2329;--auth-muted:#646a73;--auth-line:#d0d3d9;--auth-hair:#e5e6eb;--auth-button:#2563eb;--auth-button-hover:#1d4ed8;--auth-button-text:#fff;background:var(--auth-page);padding:clamp(72px,12vh,128px) 24px 40px}
 .dark .tora-auth-flow,.dark .tora-auth-flow[data-entry=true]{--auth-bg:#1f2023;--auth-page:#141517;--auth-ink:#ebecee;--auth-muted:#9a9fa7;--auth-line:#3a3c41;--auth-hair:#2e3034;--auth-button:#3b82f6;--auth-button-hover:#2563eb;--auth-button-text:#fff}
 .tora-auth-flow[data-entry=true]{padding-block:72px 40px}
-.tora-auth-form{max-width:400px;padding:36px 36px 28px;border:1px solid var(--auth-hair);border-radius:12px;background:var(--auth-bg);box-shadow:0 1px 2px rgb(15 23 42/.04),0 12px 32px -20px rgb(15 23 42/.18);text-align:start}
+.tora-auth-form{max-width:400px;padding:36px 36px 28px;border:1px solid var(--auth-hair);border-radius:16px;background:var(--auth-bg);box-shadow:0 1px 2px rgb(15 23 42/.04),0 12px 32px -20px rgb(15 23 42/.18);text-align:start}
 .dark .tora-auth-form{box-shadow:0 16px 40px -24px rgb(0 0 0/.7)}
 .tora-auth-form h1{margin:0 0 8px;font-size:22px;font-weight:600;line-height:1.35;letter-spacing:-.01em}
 .tora-auth-form h1+*:not(.tora-auth-description){margin-top:24px}
 .tora-auth-form .tora-auth-description{margin:0 0 24px;font-size:14px;line-height:1.6;text-wrap:pretty}
-.tora-auth-mark{width:36px;height:36px;margin:0 0 20px;border-radius:8px}
+.tora-auth-mark{width:36px;height:36px;margin:0 0 20px;border-radius:12px}
 .tora-auth-passkey-mark{width:32px;height:32px;margin:0 0 20px}
-.tora-auth-primary,.tora-auth-secondary{min-height:40px;padding:8px 16px;margin-top:12px;border-radius:8px;font-size:14px;font-weight:500;gap:8px}
+.tora-auth-primary,.tora-auth-secondary{min-height:36px;padding:6px 14px;margin-top:12px;border-radius:12px;font-size:14px;font-weight:500;gap:8px}
 .tora-auth-primary{background:var(--auth-button);color:var(--auth-button-text)}
 .tora-auth-primary:hover:not(:disabled){opacity:1;background:var(--auth-button-hover)}
 .tora-auth-secondary{border-color:var(--auth-line);background:var(--auth-bg)}
 .tora-auth-secondary:hover:not(:disabled){background:color-mix(in srgb,var(--auth-ink) 4%,var(--auth-bg))}
 .tora-auth-secondary>svg{width:16px;height:16px}
-@media(hover:hover){.tora-auth-primary:hover:not(:disabled),.tora-auth-secondary:hover:not(:disabled){transform:none;box-shadow:none}}
-.tora-auth-primary:active:not(:disabled),.tora-auth-secondary:active:not(:disabled){transform:none}
-.tora-auth-primary:focus-visible,.tora-auth-secondary:focus-visible{outline:2px solid color-mix(in srgb,var(--auth-button) 55%,transparent);outline-offset:2px}
-.tora-auth-field{min-height:40px;margin-block:12px 0;border-radius:8px;border-color:var(--auth-line);background:var(--auth-bg)}
-.tora-auth-field input{min-height:38px;padding:8px 12px;border-radius:8px;font-size:14px}
+.tora-auth-primary:active:not(:disabled){background:color-mix(in srgb,var(--auth-button-hover),#000 14%)}
+.tora-auth-primary:focus-visible,.tora-auth-secondary:focus-visible{outline:2px solid color-mix(in srgb,var(--auth-ink) 40%,transparent);outline-offset:2px}
+.tora-auth-field{min-height:36px;margin-block:12px 0;border-radius:12px;border-color:var(--auth-line);background:var(--auth-bg)}
+.tora-auth-field input{min-height:34px;padding:6px 12px;border-radius:12px;font-size:14px}
 .tora-auth-field:has(.tora-auth-eye) input{padding-inline-end:44px}
 .tora-auth-field>span{inset-inline-start:9px;inset-block-start:-9px;background:var(--auth-bg)}
-.tora-auth-field:has(input:focus){border-color:var(--auth-button);box-shadow:0 0 0 3px color-mix(in srgb,var(--auth-button) 16%,transparent)}
-.tora-auth-eye{inset-inline-end:8px;width:28px;height:28px;border-radius:6px;color:var(--auth-muted)}
+.tora-auth-field:has(input:focus){border-color:color-mix(in srgb,var(--auth-ink) 45%,var(--auth-line));box-shadow:0 0 0 3px color-mix(in srgb,var(--auth-ink) 7%,transparent)}
+.tora-auth-eye{inset-inline-end:8px;width:28px;height:28px;border-radius:9px;color:var(--auth-muted)}
 .tora-auth-eye>svg{width:17px;height:17px}
-.tora-auth-identity{border-radius:8px;padding:10px 12px;margin:12px 0;font-size:14px;background:color-mix(in srgb,var(--auth-ink) 3%,var(--auth-bg));border-color:var(--auth-hair)}
+.tora-auth-identity{border-radius:12px;padding:10px 12px;margin:12px 0;font-size:14px;background:color-mix(in srgb,var(--auth-ink) 3%,var(--auth-bg));border-color:var(--auth-hair)}
 .tora-auth-identity-label{inset-inline-start:9px}
 .tora-auth-forgot{margin:10px 0 4px;font-size:13px}
 .tora-auth-link{color:var(--auth-button);text-decoration:none;font-size:13px}
@@ -165,15 +153,14 @@
 .tora-auth-switch{margin:20px 0 0;font-size:13px;text-align:center}
 .tora-auth-entry-register{display:block;margin:20px 0 0;color:var(--auth-muted)}
 .tora-auth-resend{display:block;margin:16px auto 0}
-.tora-auth-password-rule{margin:12px 0;padding:10px 12px;border-radius:8px;border-color:var(--auth-hair);font-size:12px}
-.tora-auth-error{margin:12px 0 0;padding:8px 12px;border-radius:8px;background:color-mix(in srgb,var(--destructive) 8%,var(--auth-bg));font-size:13px}
+.tora-auth-password-rule{margin:12px 0;padding:10px 12px;border-radius:12px;border-color:var(--auth-hair);font-size:12px}
+.tora-auth-error{margin:12px 0 0;padding:8px 12px;border-radius:12px;background:color-mix(in srgb,var(--destructive) 8%,var(--auth-bg));font-size:13px}
 .tora-auth-notice{font-size:13px}
 .tora-auth-legal{margin:24px -36px -28px;padding:14px 36px;border-top:1px solid var(--auth-hair);font-size:12px;line-height:1.6;text-align:center;border-radius:0 0 12px 12px;background:color-mix(in srgb,var(--auth-ink) 2%,var(--auth-bg))}
 .tora-auth-legal a{color:var(--auth-ink);text-decoration:none}
 .tora-auth-legal a:hover{text-decoration:underline}
-.tora-auth-language,.tora-auth-back{inset-block-start:20px;min-height:32px;padding:6px 10px;border-radius:6px;font-size:13px}
+.tora-auth-language,.tora-auth-back{inset-block-start:20px;min-height:32px;padding:6px 10px;border-radius:9px;font-size:13px}
 .tora-auth-language:hover,.tora-auth-back:hover{background:color-mix(in srgb,var(--auth-ink) 6%,transparent);color:var(--auth-ink)}
-@media(hover:hover){.tora-auth-language:hover,.tora-auth-back:hover{transform:none}}
 .tora-auth-form>.tora-auth-link,.tora-auth-form fieldset~.tora-auth-link{display:block;margin:12px auto 0}
 .tora-auth-avatar-pick{border-radius:999px}
 @media(max-width:480px){.tora-auth-form{padding:28px 20px 20px;border:0;box-shadow:none}.tora-auth-legal{margin-inline:-20px;margin-bottom:-20px;padding-inline:20px}}
@@ -196,3 +183,36 @@
 .tora-auth-identity>button{color:var(--auth-button);font-size:13px;text-decoration:none}
 .tora-auth-identity>button:hover{text-decoration:underline;text-underline-offset:3px}
 .tora-auth-password-rule{padding:0;border:0;border-radius:0;background:transparent}
+
+/* Language picker pill, top-right of the sign-in screen. */
+.tora-auth-language-picker{position:absolute;inset-block-start:24px;inset-inline-end:28px;z-index:2}
+@media(max-width:480px){.tora-auth-language-picker{inset-inline-end:16px;inset-block-start:18px}}
+
+/* Spacing. One scale for the whole card: 12 inside a group, 20 between controls, 28 between groups,
+   40 around. Controls are 44px high so text and floating labels have room. */
+.tora-auth-form{padding:40px 40px 32px}
+.tora-auth-mark{margin-bottom:24px}
+.tora-auth-form h1{margin-bottom:12px}
+.tora-auth-form h1+*:not(.tora-auth-description){margin-top:28px}
+.tora-auth-form .tora-auth-description{margin-bottom:28px}
+.tora-auth-primary,.tora-auth-secondary{min-height:44px;padding:10px 16px;margin-top:20px}
+.tora-auth-secondary+.tora-auth-secondary{margin-top:12px}
+.tora-auth-field{min-height:46px;margin-block:20px 0}
+.tora-auth-field input{min-height:44px;padding:10px 14px}
+.tora-auth-field input:focus::placeholder{color:transparent}
+.tora-auth-field:has(.tora-auth-eye) input{padding-inline-end:48px}
+.tora-auth-field>span{inset-inline-start:10px}
+.tora-auth-eye{inset-inline-end:10px}
+.tora-auth-identity{gap:6px 12px;margin:0 0 24px}
+.tora-auth-forgot{margin:16px 0 0}
+.tora-auth-password-rule{margin:14px 0 0}
+.tora-auth-or{margin:28px 0}
+.tora-auth-switch,.tora-auth-entry-register{margin:28px 0 0}
+.tora-auth-resend{margin:24px auto 0}
+.tora-auth-error{margin:20px 0 0;padding:10px 14px}
+.tora-auth-form fieldset~.tora-auth-link{margin:24px auto 0}
+.tora-auth-passkey-code{gap:0}
+.tora-auth-avatar{gap:16px;margin-top:24px}
+.tora-auth-avatar-text{gap:4px}
+.tora-auth-legal{margin:32px -40px -32px;padding:18px 28px}
+@media(max-width:480px){.tora-auth-form{padding:32px 24px 24px}.tora-auth-legal{margin:28px -24px -24px;padding-inline:20px}}

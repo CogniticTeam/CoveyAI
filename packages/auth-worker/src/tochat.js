@@ -1,6 +1,6 @@
 import {defaultCatalog,readOfficialCatalog,resolvedModels,channelApiKey} from './official-model-catalog.js';
-import {readHumanVerification,publicHumanVerification,verificationRequired,trialTurnVerified,verifiedTrialStatement} from './human-verification.js';
 import {hasModelSubscription} from '../../core/src/model-access.js';
+import {OFFICIAL_DEEPSEEK_MODELS} from '../../core/src/builtin-models.js';
 import {readDeepSeekTrial,modelAccessAllowed,modelAccessFailure,reserveTrialStatement,hasOfficialWorkSubscription,OFFICIAL_WORK_MINIMUM_PLAN} from './model-access.js';
 import {validateDeepSeekChat,deepSeekChatExtensions,nativeDeepSeek} from './deepseek-chat.js';
 import {generateOfficialTitle} from './tochat-title.js';
@@ -8,21 +8,28 @@ import {normalizeTitleLanguage} from '../../core/src/title-rules.js';
 import { toResponsesBody, responsesChatStream } from './tochat-responses.js';
 import {readAgentQuota,publicQuota,reserveCreditStatement,progressCredit,settleCreditStatement} from './agent-credits.js';
 import {modelRates} from './subscription-plans.js';
+import {announceAccountChange} from './account-events.js';
 
 // Server catalog is authoritative; default metadata only bootstraps a fresh database.
 const fallbackCatalog=defaultCatalog();
 const fallbackModels=resolvedModels(fallbackCatalog);
 const modelConfig=(id,models=fallbackModels)=>Object.hasOwn(models,id)?models[id]:null;
 const publicModelId = 'deepseek-flash';
+// Public DeepSeek models other than Flash are billed from credits in every mode (no free chat, no trial).
+const creditOnlyModel = id => id !== publicModelId;
 const toChatCatalog = catalog => {
-  const model = resolvedModels(catalog)[publicModelId];
-  return model && nativeDeepSeek(publicModelId, model) ? { [publicModelId]: model } : {};
+  const resolved = resolvedModels(catalog), out = {};
+  for (const id of OFFICIAL_DEEPSEEK_MODELS) {
+    const model = resolved[id];
+    if (model && nativeDeepSeek(id, model)) out[id] = model;
+  }
+  return out;
 };
 function listModelMetadata(env,quota,models,publicCatalog=false) {
   return Object.entries(models).map(([id,model])=>({
     id,name:model.name,provider:model.provider,context:model.context,maxOutput:model.maxOutput,efforts:model.efforts,
-    minimumPlan:publicCatalog?null:model.minimumPlan,
-    allowed:publicCatalog||modelAccessAllowed(id,quota,model.minimumPlan),
+    minimumPlan:publicCatalog?(creditOnlyModel(id)?OFFICIAL_WORK_MINIMUM_PLAN:null):model.minimumPlan,
+    allowed:publicCatalog?(!creditOnlyModel(id)||hasOfficialWorkSubscription(quota.subscription)):modelAccessAllowed(id,quota,model.minimumPlan),
     ...(publicCatalog?{workAllowed:hasOfficialWorkSubscription(quota.subscription),minimumWorkPlan:OFFICIAL_WORK_MINIMUM_PLAN}:{}),
     input_modalities:model.inputModalities,modes:model.modes,rates:model.rates,
     enabled:model.enabled&&model.channel?.enabled&&!model.channel?.deleted&&(!!model.channel?.keyCipher||!!env[model.secret])&&env.TOCHAT_ENABLED!=='0',
@@ -43,16 +50,17 @@ export function quotaPeriods(now=Date.now()) {
   const monday = midnight-((shifted.getUTCDay()+6)%7)*86400000;
   return {day,week:new Date(monday).toISOString().slice(0,10),dailyReset:new Date(midnight+86400000-8*3600000).toISOString(),weeklyReset:new Date(monday+7*86400000-8*3600000).toISOString()};
 }
-export async function readToChatQuota(db,userId,now=Date.now(),humanVerification={required:false,verified:true,expiresAt:null}) {
+export async function readToChatQuota(db,userId,now=Date.now()) {
   const quota=await readAgentQuota(db,userId,now);
-  return {...publicQuota(quota),chatUnlimited:true,trial:await readDeepSeekTrial(db,userId),humanVerification};
+  return {...publicQuota(quota),chatUnlimited:true,trial:await readDeepSeekTrial(db,userId)};
 }
 export function validateToChatBody(body,kind,models=fallbackModels,mode=kind) {
   if(body?.model==='claude-opus-5')throw Error('Claude Opus 5 已下架，请选择其他官方模型');
   if (!body || !modelConfig(body.model,models) || !Array.isArray(body.messages) || !body.messages.length || body.messages.length>1000) throw Error('模型或消息格式无效');
   if(!modelConfig(body.model,models).enabled)throw Error('此模型已下架');
   if(!modelConfig(body.model,models).modes.includes(mode))throw Error('此模型不支持当前模式');
-  const effort=body.reasoning_effort||(models[body.model].efforts.includes('high')?'high':models[body.model].efforts[0]);
+  // Desktop v1.1.3 sends reasoning_effort 'none' with thinking disabled; treat it as no effort.
+  const effort=(body.reasoning_effort==='none'&&body.thinking?.type==='disabled'?undefined:body.reasoning_effort)||(models[body.model].efforts.includes('high')?'high':models[body.model].efforts[0]);
   const efforts=modelConfig(body.model,models).efforts||(body.model.startsWith('gpt-6')?['low','medium','high','xhigh','max']:body.model==='gemini-3.8-flash'?['low','medium','high','max']:['low','high','max']);
   if (!efforts.includes(effort)) throw Error('此模型不支持该思考强度');
   if (body.tools && (!Array.isArray(body.tools)||body.tools.length>100)) throw Error('工具格式无效');
@@ -89,7 +97,6 @@ export async function reserveToChat(db,params) {
   const credit=params.credit;
   await db.batch([
     ...(params.priceStatement?[params.priceStatement]:[]),
-    ...(params.verifiedSessionHash?[verifiedTrialStatement(db,userId,messageId,params.verifiedSessionHash,now)]:[]),
     ...(params.trial?[reserveTrialStatement(db,{userId,messageId,fingerprint:params.trial.fingerprint,now})]:[]),
     ...(credit?[reserveCreditStatement(db,{userId,requestId,now,...credit})]:[]),
     db.prepare('INSERT INTO tochat_turns(user_id,message_id,day,kind,fingerprint,created_at) VALUES(?,?,?,?,?,?) ON CONFLICT(user_id,message_id) DO NOTHING').bind(userId,messageId,p.day,kind,fingerprint,now),
@@ -121,8 +128,6 @@ export async function handleToChat(request,env,ctx,user,{deepSeekOnly=false,mobi
   const desktop = request.headers.get('x-tora-feature') === 'tocode';
   let catalog;try{catalog=mobileModels?{revision:0}:await readOfficialCatalog(env);}catch{return fail('模型配置暂不可用，请稍后重试',503);}
   const models=mobileModels||(deepSeekOnly?toChatCatalog(catalog):resolvedModels(catalog));
-  const humanState=await readHumanVerification(env,request,user.id);
-  const humanStatus=publicHumanVerification(humanState);
   if(path==='/tochat/title'&&request.method==='POST'){
     let input;try{const raw=await request.text();if(new TextEncoder().encode(raw).length>4096)return fail('标题输入过大',413);input=JSON.parse(raw);}catch{return fail('标题输入无效');}
     if(!modelConfig(input?.model,models)||typeof input?.userText!=='string'||!input.userText.trim()||input.userText.length>400)return fail('标题输入无效');
@@ -131,26 +136,25 @@ export async function handleToChat(request,env,ctx,user,{deepSeekOnly=false,mobi
     const gate=env.ACCOUNT_EVENTS.get(env.ACCOUNT_EVENTS.idFromName('titles:'+user.id));
     let permit;try{permit=await (await gate.fetch('https://internal/title-permit',{method:'POST'})).json();}catch{return fail('标题服务暂不可用',503);}
     if(!permit.allowed)return fail('标题请求过于频繁',429);
-    const titleQuota=await readToChatQuota(env.DB,user.id,Date.now(),humanStatus);
+    const titleQuota=await readToChatQuota(env.DB,user.id,Date.now());
     if(!models[input.model].enabled)return fail('此模型已下架',403);
     if(!models[input.model].channel?.enabled||models[input.model].channel.deleted||env.TOCHAT_ENABLED==='0')return fail('官方模型暂不可用',503);
     if(!deepSeekOnly&&!modelAccessAllowed(input.model,titleQuota,models[input.model].minimumPlan))return json(modelAccessFailure(input.model,models[input.model].minimumPlan),403);
-    if(!deepSeekOnly&&input.model==='deepseek-flash'&&!titleQuota.subscription&&humanState.required&&!humanState.verified)return json(verificationRequired(),403);
     const selected=modelConfig(input.model,models);
     const candidate=modelConfig('gemini-3.8-flash',models);
-    const fast=!deepSeekOnly&&selected.url.startsWith('https://shuliuyun.com/')&&env.SHULIUYUN_API_KEY&&candidate?.enabled&&candidate.channel?.enabled&&!candidate.channel.deleted&&new URL(candidate.url).origin===new URL(selected.url).origin&&modelAccessAllowed(candidate.id,titleQuota,candidate.minimumPlan)?candidate:selected;
+    const fast=deepSeekOnly&&models[publicModelId]?.enabled?models[publicModelId]:!deepSeekOnly&&selected.url.startsWith('https://shuliuyun.com/')&&candidate?.enabled&&(!!candidate.channel?.keyCipher||!!env[candidate.secret])&&candidate.channel?.enabled&&!candidate.channel.deleted&&new URL(candidate.url).origin===new URL(selected.url).origin&&modelAccessAllowed(candidate.id,titleQuota,candidate.minimumPlan)?candidate:selected;
     const namingInput={...input,model:fast.id};
     let namingKey;try{namingKey=await channelApiKey(env,fast.channel);}catch{return fail('标题服务暂不可用',503);}
     const result=await generateOfficialTitle({...env,OFFICIAL_REQUEST_KEY:namingKey},namingInput,{...fast,secret:'OFFICIAL_REQUEST_KEY'});return json(result.data,result.status);
   }
   if(path==='/tochat/quota'&&request.method==='GET') {
-    const quota=await readToChatQuota(env.DB,user.id,Date.now(),humanStatus);
+    const quota=await readToChatQuota(env.DB,user.id,Date.now());
     const listed=listModelMetadata(env,quota,models,deepSeekOnly);
     return json({...(deepSeekOnly?publicToChatQuota(quota):quota),catalogRevision:catalog.revision,enabled:listed.some(model=>model.enabled),model:publicModelId,models:listed});
   }
   if(path==='/tochat/v1/models'&&request.method==='GET') {
     const mode=desktop?'tocode':request.headers.get('x-tochat-mode')==='work'?'work':'chat';
-    const quota=await readToChatQuota(env.DB,user.id,Date.now(),humanStatus);
+    const quota=await readToChatQuota(env.DB,user.id,Date.now());
     return json({data:listModelMetadata(env,quota,models,deepSeekOnly).filter(model=>
       model.enabled&&model.modes.includes(mode)&&(mode==='chat'||model.workAllowed!==false))});
   }
@@ -164,12 +168,13 @@ export async function handleToChat(request,env,ctx,user,{deepSeekOnly=false,mobi
   let body,checked;
   try{
     body=JSON.parse(raw);
-    if(deepSeekOnly&&body?.model&&body.model!==publicModelId)return fail('Covey 官方模型仅提供 DeepSeek Flash',410);
+    if(deepSeekOnly&&body?.model&&!Object.hasOwn(models,body.model))return fail('Covey 官方模型仅提供 DeepSeek',410);
     if(desktop&&modelConfig(body?.model,models)&&!models[body.model].modes.includes('tocode'))return fail('此模型不支持 Covey Code',403);
     checked=validateToChatBody(body,kind,models,desktop?'tocode':kind);
   }catch(error){return fail(error.message,error.status||400);}
-  const publicAccess=deepSeekOnly?await readToChatQuota(env.DB,user.id,Date.now(),humanStatus):null;
-  if(publicAccess&&kind==='work'&&!hasOfficialWorkSubscription(publicAccess.subscription)){
+  const creditOnly=deepSeekOnly&&creditOnlyModel(body.model);
+  const publicAccess=deepSeekOnly?await readToChatQuota(env.DB,user.id,Date.now()):null;
+  if(publicAccess&&(kind==='work'||creditOnly)&&!hasOfficialWorkSubscription(publicAccess.subscription)){
     return json(modelAccessFailure(publicModelId,OFFICIAL_WORK_MINIMUM_PLAN),403);
   }
   const selected=modelConfig(body.model,models);
@@ -198,13 +203,12 @@ export async function handleToChat(request,env,ctx,user,{deepSeekOnly=false,mobi
     const expected=JSON.parse(existing.expected_tools||'[]');
     if(!expected.every(id=>body.messages.some(m=>m.role==='tool'&&m.tool_call_id===id))) return fail('缺少对应的联网工具结果');
   }
-  const access=publicAccess??await readToChatQuota(env.DB,user.id,Date.now(),humanStatus);
+  const access=publicAccess??await readToChatQuota(env.DB,user.id,Date.now());
   const trial=!deepSeekOnly&&body.model==='deepseek-flash'&&!hasModelSubscription(body.model,access.subscription,selected.minimumPlan);
   let trialFingerprint;
   if(trial){
     const prior=await env.DB.prepare('SELECT * FROM model_trial_turns WHERE user_id=? AND message_id=?').bind(user.id,messageId).first();
     if(!prior&&!modelAccessAllowed(body.model,access,selected.minimumPlan))return json(modelAccessFailure(body.model,selected.minimumPlan),403);
-    if(humanState.required&&!humanState.verified&&!await trialTurnVerified(env.DB,user.id,messageId,humanState.sessionHash))return json(verificationRequired(),403);
     if(prior&&existing?.state!=='waiting_tools')return fail('此体验消息已完成或正在执行，请发送新的消息',409);
     if(existing?.state==='waiting_tools'){
       const expected=JSON.parse(existing.expected_tools||'[]');
@@ -213,7 +217,7 @@ export async function handleToChat(request,env,ctx,user,{deepSeekOnly=false,mobi
     const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(lastUser.content)));
     trialFingerprint=Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('');
   }else if(!deepSeekOnly&&!modelAccessAllowed(body.model,access,selected.minimumPlan))return json(modelAccessFailure(body.model,selected.minimumPlan),403);
-  const metered=kind==='work'&&!trial;
+  const metered=(kind==='work'||creditOnly)&&!trial;
   const quota=metered?await readAgentQuota(env.DB,user.id):null;
   if(deepSeekOnly&&quota&&!hasOfficialWorkSubscription(quota.subscription)){
     return json(modelAccessFailure(publicModelId,OFFICIAL_WORK_MINIMUM_PLAN),403);
@@ -226,15 +230,19 @@ export async function handleToChat(request,env,ctx,user,{deepSeekOnly=false,mobi
   const output=metered?Math.min(checked.output,Math.floor((available-inputCost)/rate.output)):checked.output;
   if(output<1) return json({detail:quota?.subscription?'官方工作额度已耗尽或无法覆盖当前上下文，请等待滚动窗口释放额度':'请先订阅后使用官方工作模型',quota:quota?publicQuota(quota):null},429);
   const reserved=inputCost+output*rate.output;
-  try{await reserveToChat(env.DB,{userId:user.id,messageId,requestId,kind,fingerprint,reserved:0,priceStatement:metered?env.DB.prepare('INSERT INTO official_request_prices(user_id,request_id,catalog_revision,rates,created_at) VALUES(?,?,?,?,?)').bind(user.id,requestId,catalog.revision,JSON.stringify(selected.rates),Date.now()):null,verifiedSessionHash:trial&&humanState.required?humanState.sessionHash:null,trial:trial?{fingerprint:trialFingerprint}:null,credit:metered?{model:body.model,feature:request.headers.get('x-tora-feature')==='tocode'?'tocode':'work',reserved}:null});}
+  try{await reserveToChat(env.DB,{userId:user.id,messageId,requestId,kind,fingerprint,reserved:0,priceStatement:metered?env.DB.prepare('INSERT INTO official_request_prices(user_id,request_id,catalog_revision,rates,created_at) VALUES(?,?,?,?,?)').bind(user.id,requestId,catalog.revision,JSON.stringify(selected.rates),Date.now()):null,trial:trial?{fingerprint:trialFingerprint}:null,credit:metered?{model:body.model,feature:request.headers.get('x-tora-feature')==='tocode'?'tocode':kind,reserved}:null});}
   catch(error){if(/MODEL_TRIAL/.test(error.message))return json(modelAccessFailure(body.model,selected.minimumPlan),/ID_REUSED/.test(error.message)?409:403);return fail(/LIMIT|SUBSCRIPTION/.test(error.message)?'官方工作额度或并发限制已达到，请等待额度释放':'此消息已经完成、正在执行或标识重复，请勿重复提交',/LIMIT|SUBSCRIPTION/.test(error.message)?429:409);}
-  const settle=options=>settleToChat(env.DB,{userId:user.id,messageId,requestId,trial,...options,creditStatement:metered?settleCreditStatement(env.DB,{userId:user.id,requestId,model:body.model,env:billingEnv,...options}):null});
+  const settle=async options=>{
+    await settleToChat(env.DB,{userId:user.id,messageId,requestId,trial,...options,creditStatement:metered?settleCreditStatement(env.DB,{userId:user.id,requestId,model:body.model,env:billingEnv,...options}):null});
+    // Credits spent here show on the account's other devices (Desktop ↔ iOS) at once.
+    if(metered)announceAccountChange(env,ctx,user.id,'quota-changed');
+  };
   const abort=new AbortController();
   let upstream;
   try{upstream=await fetch(selected.url,{
     // Workers only supports follow/manual. Reject 3xx below without forwarding the key.
     method:'POST',redirect:'manual',headers:{'content-type':'application/json',authorization:`Bearer ${apiKey}`},signal:AbortSignal.any([abort.signal,AbortSignal.timeout(300000)]),
-    body:JSON.stringify(selected.protocol==='responses'?{...upstreamBody,max_output_tokens:output}:{model:selected.upstreamModel,messages:body.messages.map(({tora_response_items,...message})=>message),tools:body.tools,tool_choice:body.tools?.length?'auto':undefined,...(selected.thinking?{thinking:selected.thinking}:body.model==='deepseek-flash'?{thinking:{type:'enabled'}}:{}),...(selected.effortParameter==='none'?{}:selected.effortParameter==='output_config'?{output_config:{effort:checked.effort}}:{reasoning_effort:body.model==='gemini-3.8-flash'&&checked.effort==='max'?'high':checked.effort}),max_tokens:output,stream:true,stream_options:{include_usage:true},...deepSeekChatExtensions(body,selected)}),
+    body:JSON.stringify(selected.protocol==='responses'?{...upstreamBody,max_output_tokens:output}:{model:selected.upstreamModel,messages:body.messages.map(({tora_response_items,...message})=>message),tools:body.tools,tool_choice:body.tools?.length?'auto':undefined,...(selected.thinking?{thinking:selected.thinking}:nativeDeepSeek(body.model,selected)?{thinking:{type:'enabled'}}:{}),...(selected.effortParameter==='none'?{}:selected.effortParameter==='output_config'?{output_config:{effort:checked.effort}}:{reasoning_effort:body.model==='gemini-3.8-flash'&&checked.effort==='max'?'high':checked.effort}),max_tokens:output,stream:true,stream_options:{include_usage:true},...deepSeekChatExtensions(body,selected)}),
   });}catch{await settle({unknown:true});return fail('官方模型连接失败，请稍后重试',502);}
   if(!upstream.ok){
     await settle({failed:true});

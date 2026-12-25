@@ -76,12 +76,12 @@ async function main() {
   let r = await realFetch(base + '/health');
   assert.equal((await r.json()).status, 'ok');
 
-  await test('人机验证需要已登录账号，已下线的模型网关不能作为自定义模型', async () => {
+  await test('官方额度需要已登录账号，已下线的模型网关不能作为自定义模型', async () => {
     let upstreamCalls = 0;
     globalThis.fetch = async () => { upstreamCalls++; throw new Error('unexpected upstream request'); };
     try {
-      const verification = await realFetch(base + '/admin/tochat-human-verification', { method: 'POST' });
-      assert.equal(verification.status, 401);
+      const quota = await realFetch(base + '/admin/tochat-quota');
+      assert.equal(quota.status, 401);
       const retired = await realFetch(base + '/admin/config', {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ baseURL: 'https://retired.fixture.invalid/official/v1' }),
@@ -115,38 +115,13 @@ async function main() {
     agentId = data.agents[0].id;
   });
 
-  await test('agent schema v2（表单分区）', async () => {
-    const r = await realFetch(base + '/agent/schema/v2');
-    const { schema } = await r.json();
-    for (const k of ['name', 'system_prompt', 'context_config', 'react_config', 'invite_config']) {
-      assert.ok(schema.properties[k], `缺少 ${k}`);
+  await test('Agent 角色写接口已移除，只保留只读列表', async () => {
+    for (const [path, method] of [['/agent/', 'POST'], ['/agent/schema/v2', 'GET'], [`/agent/${agentId}`, 'PATCH'], [`/agent/${agentId}`, 'DELETE']]) {
+      const r = await realFetch(base + path, { method, headers: { 'content-type': 'application/json' }, body: method === 'GET' ? undefined : '{}' });
+      assert.equal(r.status, 404, `${method} ${path}`);
     }
-    assert.equal(schema.properties.system_prompt.format, 'textarea');
-  });
-
-  await test('agent 创建/更新/删除', async () => {
-    const { setModelFetcher } = await import('../src/model-transport.js');
-    setModelFetcher(async (_url, init) => {
-      assert.match(JSON.parse(init.body).messages[0].content, /Agent Role content safety reviewer/);
-      return Response.json({ choices: [{ message: { content: '{"blocked_categories":[],"companion":false}' } }] });
-    });
-    try {
-      let r = await realFetch(base + '/agent/', {
-        method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ name: '测试Agent', system_prompt: '你是测试' })
-      });
-      assert.equal(r.status, 200);
-      const { agent_id } = await r.json();
-      r = await realFetch(base + `/agent/${agent_id}`, {
-        method: 'PATCH', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ name: '改名' })
-      });
-      assert.equal((await r.json()).data.name, '改名');
-      r = await realFetch(base + `/agent/${agent_id}`, { method: 'DELETE' });
-      assert.equal(r.status, 200);
-      r = await realFetch(base + '/agent/');
-      assert.equal((await r.json()).total, 1); // 默认 Covey 还在
-    } finally { setModelFetcher(null); }
+    const r = await realFetch(base + '/agent/');
+    assert.equal((await r.json()).total, 1);
   });
 
   console.log('--- 凭证与模型（自接入）---');
@@ -743,8 +718,6 @@ async function main() {
   await test('空态端点形状', async () => {
     for (const [path, check] of [
       ['/schedule/', (d) => Array.isArray(d.schedules)],
-      ['/channels/types', (d) => Array.isArray(d)],
-      ['/channels/', (d) => Array.isArray(d)],
       ['/hub/mcp', (d) => Array.isArray(d)],
       ['/hub/skill', (d) => Array.isArray(d)],
       ['/skill', (d) => Array.isArray(d)],

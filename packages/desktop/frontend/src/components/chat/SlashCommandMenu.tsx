@@ -15,6 +15,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import i18n from '@/i18n';
 import { useTranslation } from '@/i18n/useI18n';
+import { skillDescription } from '@/lib/skillText';
 import { cn } from '@/lib/utils';
 
 /**
@@ -298,6 +299,7 @@ function SlashRow({
 }) {
 	const label = item.display_name || item.name;
 	const isCommand = item.kind === 'command';
+	const description = isCommand ? '' : skillDescription(item);
 	return (
 		<li>
 			<button
@@ -336,7 +338,14 @@ function SlashRow({
 						{label.slice(0, 1).toUpperCase()}
 					</AvatarFallback>
 				</Avatar>
-				<span className="min-w-0 flex-1 truncate font-medium">{label}</span>
+				{/* Like Claude's menu: name first, then the description the agent
+				    also reads when it decides to use the skill on its own. */}
+				<span className="flex min-w-0 flex-1 items-baseline gap-2">
+					<span className="max-w-[55%] shrink-0 truncate font-medium">{label}</span>
+					{!isCommand && description && (
+						<span className="min-w-0 truncate text-xs text-muted-foreground" data-slash-description>{description}</span>
+					)}
+				</span>
 				{/* The hint is what the template expects in place of $ARGUMENTS —
 				    e.g. `/review [文件路径]`, so the user knows what to type next. */}
 				{isCommand && item.argument_hint ? (
@@ -436,4 +445,22 @@ export function fromLibrary(skills: SkillView[]): SlashItem[] {
 		tags: s.tags,
 		icon_url: s.icon_url,
 	}));
+}
+
+/**
+ * `/pdf summarize report.pdf` → the `pdf` skill plus the task text, the way
+ * Claude runs `/skill-name args`. Matches the full name, the display name or
+ * the last part of a namespaced name (`@owner/repo/pdf`, `plugin:handoff`).
+ * Commands are left alone: picking one fills the composer instead.
+ */
+export function matchSlashSkill(value: string, items: SlashItem[]): { item: SlashItem; token: string; rest: string } | null {
+	const match = /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(value.trim());
+	if (!match) return null;
+	const token = match[1].toLowerCase();
+	const short = (name: string) => name.split(/[/:]/).filter(Boolean).at(-1)?.toLowerCase();
+	const skills = items.filter((item) => item.kind !== 'command');
+	const item = skills.find((it) => it.name.toLowerCase() === token)
+		?? skills.find((it) => (it.display_name ?? '').toLowerCase() === token)
+		?? skills.find((it) => short(it.name) === token);
+	return item ? { item, token: match[1], rest: (match[2] ?? '').trim() } : null;
 }

@@ -1,6 +1,7 @@
 // 仅供 test-browser-electron.mjs 使用的隔离 Electron 壳，不启动真实用户实例。
 const { app, BrowserWindow } = require('electron');
 
+app.commandLine.appendSwitch('use-mock-keychain'); // 测试不碰系统钥匙串
 app.setPath('userData', process.env.TORA_BROWSER_TEST_USER_DATA);
 app.whenReady().then(() => {
 	const win = new BrowserWindow({

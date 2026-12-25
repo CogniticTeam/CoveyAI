@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
+import { readLocale } from './lib/locales.mjs';
 process.env.TORA_HOME = mkdtempSync(join(tmpdir(), 'tora-translation-ui-'));
 const { startASAPIServer } = await import('../packages/core/src/asapi/server.js');
 const server = await startASAPIServer({ port: 0 });
@@ -69,7 +70,7 @@ try {
   }
   // 其余界面语言必须发送各自的目标代码，不能再统一退回英文。
   for (const language of ['en-GB', 'en-US', 'zh-HK', 'zh-TW', 'ja', 'ko', 'fr', 'de', 'it', 'ar', 'es', 'pt', 'ru', 'hi', 'lzh']) {
-    const locale = JSON.parse(readFileSync(new URL(`../packages/desktop/frontend/src/i18n/locales/${language}.json`, import.meta.url), 'utf8'));
+    const locale = readLocale(language);
     const apiLanguage = {'en-GB':'en','en-US':'en','zh-HK':'zh-Hant','zh-TW':'zh-Hant'}[language] ?? language;
     const optionKey = language === 'en-GB' ? 'enGB' : language === 'en-US' ? 'enUS' : language === 'zh-HK' ? 'zhHK' : language === 'zh-TW' ? 'zhTW' : language;
     const label = locale.inbox.translateToLanguage.replace('{{language}}', locale.settings.general.language[optionKey]);

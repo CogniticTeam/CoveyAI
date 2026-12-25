@@ -19,9 +19,9 @@ struct SSEParser {
     }
 
     mutating func feed(_ data: Data) throws -> [String] {
-        guard !isFinished, !hasFailed else { throw ChatError.invalidResponse(L10n.text("流式响应已结束或格式无效。")) }
+        guard !isFinished, !hasFailed else { throw ChatError.malformedResponse(L10n.text("流式响应已结束或格式无效。")) }
         do {
-            guard maxEventBytes > 0 else { throw ChatError.invalidResponse(L10n.text("流式响应大小限制无效。")) }
+            guard maxEventBytes > 0 else { throw ChatError.malformedResponse(L10n.text("流式响应大小限制无效。")) }
             var events: [String] = []
             for byte in data {
                 try validateUTF8(byte)
@@ -39,7 +39,7 @@ struct SSEParser {
                     // Count raw, non-delimiter bytes, including comments and ignored fields.
                     // Both an unfinished line and all lines in one event are bounded before appending.
                     guard line.count < maxEventBytes, eventBytes < maxEventBytes else {
-                        throw ChatError.invalidResponse(L10n.text("流式响应事件过大。"))
+                        throw ChatError.malformedResponse(L10n.text("流式响应事件过大。"))
                     }
                     line.append(byte)
                     eventBytes += 1
@@ -53,11 +53,11 @@ struct SSEParser {
     }
 
     mutating func finish() throws -> [String] {
-        guard !hasFailed else { throw ChatError.invalidResponse(L10n.text("流式响应格式无效。")) }
+        guard !hasFailed else { throw ChatError.malformedResponse(L10n.text("流式响应格式无效。")) }
         if isFinished { return [] }
         do {
-            guard maxEventBytes > 0 else { throw ChatError.invalidResponse(L10n.text("流式响应大小限制无效。")) }
-            guard utf8Remaining == 0 else { throw ChatError.invalidResponse(L10n.text("流式响应不是有效的 UTF-8。")) }
+            guard maxEventBytes > 0 else { throw ChatError.malformedResponse(L10n.text("流式响应大小限制无效。")) }
+            guard utf8Remaining == 0 else { throw ChatError.malformedResponse(L10n.text("流式响应不是有效的 UTF-8。")) }
             var events: [String] = []
             if !line.isEmpty { try consumeLine(into: &events) }
             dispatch(into: &events)
@@ -70,7 +70,7 @@ struct SSEParser {
     }
 
     private mutating func consumeLine(into events: inout [String]) throws {
-        guard utf8Remaining == 0 else { throw ChatError.invalidResponse(L10n.text("流式响应不是有效的 UTF-8。")) }
+        guard utf8Remaining == 0 else { throw ChatError.malformedResponse(L10n.text("流式响应不是有效的 UTF-8。")) }
         var content = line[...]
         defer { line.removeAll(keepingCapacity: true) }
         if isFirstLine {
@@ -96,7 +96,7 @@ struct SSEParser {
         // SSE syntax is ASCII bytes, not grapheme clusters: a combining mark may follow ':' or ' '.
         guard field.elementsEqual([0x64, 0x61, 0x74, 0x61]) else { return }
         guard let text = String(bytes: value, encoding: .utf8) else {
-            throw ChatError.invalidResponse(L10n.text("流式响应不是有效的 UTF-8。"))
+            throw ChatError.malformedResponse(L10n.text("流式响应不是有效的 UTF-8。"))
         }
         if hasData { dataBuffer.append("\n") }
         dataBuffer.append(text)
@@ -113,7 +113,7 @@ struct SSEParser {
     private mutating func validateUTF8(_ byte: UInt8) throws {
         if utf8Remaining > 0 {
             guard byte >= nextUTF8Minimum, byte <= nextUTF8Maximum else {
-                throw ChatError.invalidResponse(L10n.text("流式响应不是有效的 UTF-8。"))
+                throw ChatError.malformedResponse(L10n.text("流式响应不是有效的 UTF-8。"))
             }
             utf8Remaining -= 1
             nextUTF8Minimum = 0x80
@@ -145,7 +145,7 @@ struct SSEParser {
             nextUTF8Maximum = 0x8F
         default:
             // Reject overlong encodings, surrogates, stray continuations, and values above U+10FFFF.
-            throw ChatError.invalidResponse(L10n.text("流式响应不是有效的 UTF-8。"))
+            throw ChatError.malformedResponse(L10n.text("流式响应不是有效的 UTF-8。"))
         }
     }
 }

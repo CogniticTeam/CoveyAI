@@ -44,7 +44,7 @@ export function HooksPanel({ hooks, loading, onRefresh, onTrustProjectHooks }: H
 						<Badge variant="outline">{hook.matcher}</Badge>
 						<span className="ml-auto text-muted-foreground">{hook.source}</span>
 					</div>
-					<div className="mt-1 truncate font-mono text-muted-foreground" title={hook.command}>{hook.command}</div>
+					<div className="mt-1 truncate font-code text-muted-foreground" title={hook.command}>{hook.command}</div>
 				</div>
 			))}
 			{(hooks?.errors ?? []).map((error, index) => <p key={index} className="text-rose-600 dark:text-rose-400">✗ {error}</p>)}

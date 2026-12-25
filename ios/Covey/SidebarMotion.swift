@@ -8,9 +8,9 @@ struct SidebarMotion<Content: View>: View {
     var isTransitioning: Bool
     var reduceMotion: Bool
     var maximumFrameRate: Int
+    @ObservedObject var clock: SidebarDisplayClock
     var onSettled: () -> Void
     @ViewBuilder var content: (Double) -> Content
-    @StateObject private var clock = SidebarDisplayClock()
 
     private var input: SidebarMotionInput {
         SidebarMotionInput(progress: progress, dragging: isDragging, active: isTransitioning,
@@ -44,9 +44,17 @@ private struct SidebarMotionInput: Equatable {
     let maximumFrameRate: Int
 }
 
+/// Slides the history list in by itself. Handing the progress down through the environment would draw every row of the
+/// list again with each frame.
+struct DrawerSlide: ViewModifier {
+    @ObservedObject var clock: SidebarDisplayClock
+    let distance: CGFloat
+    func body(content: Content) -> some View { content.offset(x: -distance * (1 - clock.progress)) }
+}
+
 /// One display-synchronized clock owns dragging, release and interrupted/reversed slides.
 @MainActor
-private final class SidebarDisplayClock: ObservableObject {
+final class SidebarDisplayClock: ObservableObject {
     @Published private(set) var progress = 0.0
     private var link: CADisplayLink?
     private var mode: Mode = .idle

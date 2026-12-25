@@ -19,7 +19,7 @@ export const MEMORY_KINDS = ['preference', 'fact', 'pitfall', 'convention'];
 export const MEMORY_SCOPES = ['global', 'project'];
 export const MEMORY_SOURCES = ['tool', 'distill', 'manual'];
 
-const DEFAULT_CONFIG = { distill_enabled: false, inject_enabled: true };
+const DEFAULT_CONFIG = { distill_enabled: false, inject_enabled: true, plan_memory_limit: null };
 const DEDUP_THRESHOLD = 0.85; // 字符 bigram Jaccard 相似度阈值，≥ 视为同一条
 
 const now = () => new Date().toISOString();
@@ -141,7 +141,26 @@ function assertContent(text) {
   if (typeof text !== 'string' || !text.trim()) throw new MemoryValidationError('content 不能为空');
   const t = text.trim();
   if (t.length > CONTENT_MAX) throw new MemoryValidationError(`content 超长（${t.length} > ${CONTENT_MAX} 字符），请精简为自包含的短句`);
+  if (looksSecret(t)) throw new MemoryValidationError('内容疑似包含密钥、令牌或密码，没有保存。记忆里不要放凭证。');
   return t;
+}
+
+// 常见凭证形态：API key / token 前缀、私钥块、JWT、"password: xxx" 之类的赋值。
+const SECRET_PATTERNS = [
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
+  /\b(?:sk|pk|rk)-(?:proj-|ant-|live-|test-)?[A-Za-z0-9_-]{16,}/,
+  /\b(?:ghp|gho|ghu|ghs|ghr|github_pat)_[A-Za-z0-9_]{20,}/,
+  /\bxox[abposr]-[A-Za-z0-9-]{10,}/,
+  /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/,
+  /\bAIza[0-9A-Za-z_-]{30,}/,
+  /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/,
+  /(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?token|密码|口令|密钥)\s*(?:[:=：]|是|为)\s*\S{6,}/i,
+];
+
+/** 内容是否像凭证（保存与同步前都会检查，命中即拒绝）。 */
+export function looksSecret(text) {
+  const value = String(text || '');
+  return SECRET_PATTERNS.some(pattern => pattern.test(value));
 }
 
 // ---------- CRUD ----------
@@ -203,6 +222,9 @@ export function saveMemory({ content, kind = 'fact', scope, project_key = '', so
     } else if (text !== best.content || kind !== best.kind) delete memory.origin;
     list[list.indexOf(best)] = memory;
   } else {
+    // The account's plan may cap how many memories are kept (free: 20; Chat+ and higher: none).
+    const planLimit = loadMemoryConfig().plan_memory_limit;
+    if (planLimit && list.length >= planLimit) throw new MemoryValidationError(`免费版最多保存 ${planLimit} 条记忆，升级 Chat+ 可保存更多`);
     memory = {
       id: uid(),
       created_at: now(),
@@ -260,6 +282,21 @@ export function deleteMemory(id, { projectKey } = {}) {
   return true;
 }
 
+/**
+ * 清除记忆：scope 'global' 只清全局，'project' 只清 projectKey 对应项目（缺省为全部项目），
+ * 不传 scope 清除全部。返回删除条数。开着同步时，被删的全局记忆会以删除记录同步到其他设备。
+ */
+export function clearMemories({ scope, projectKey } = {}) {
+  const list = readAll();
+  const key = projectKey ? projectKeyOf(projectKey) : '';
+  const hit = (m) => !scope ||
+    (scope === 'global' && m.scope === 'global') ||
+    (scope === 'project' && m.scope === 'project' && (!key || m.project_key === key));
+  const next = list.filter((m) => !hit(m));
+  if (next.length !== list.length) writeAll(next);
+  return list.length - next.length;
+}
+
 /** 本地评分检索：得分 > 0 才返回，limit 钳制到 [1, 50]。 */
 export function searchMemories(query, { limit = 10 } = {}) {
   const terms = tokenize(query);
@@ -280,6 +317,7 @@ export function loadMemoryConfig() {
   return {
     distill_enabled: !!cfg.distill_enabled,
     inject_enabled: cfg.inject_enabled === undefined ? true : !!cfg.inject_enabled,
+    plan_memory_limit: Number.isInteger(cfg.plan_memory_limit) && cfg.plan_memory_limit > 0 ? cfg.plan_memory_limit : null,
   };
 }
 
@@ -288,6 +326,7 @@ export function saveMemoryConfig(patch = {}) {
   if (patch && typeof patch === 'object') {
     if ('distill_enabled' in patch) next.distill_enabled = !!patch.distill_enabled;
     if ('inject_enabled' in patch) next.inject_enabled = !!patch.inject_enabled;
+    if ('plan_memory_limit' in patch) next.plan_memory_limit = Number.isInteger(patch.plan_memory_limit) && patch.plan_memory_limit > 0 ? patch.plan_memory_limit : null;
   }
   writeJson(CONFIG_PATH, next);
   return next;

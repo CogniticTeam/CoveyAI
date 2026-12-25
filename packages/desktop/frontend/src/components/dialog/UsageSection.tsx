@@ -5,7 +5,7 @@
  *   · 活动洞察 + 最常用的工具
  * 数据来自 GET /admin/usage-stats（core 侧聚合本地用量 + sessions）。
  */
-import { Box, Loader2, RefreshCw } from 'lucide-react';
+import { Box, Loader2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -77,9 +77,9 @@ function shade(v: number, max: number): string {
   const r = v / max;
   // 5 档实色灰阶（禁半透明后用色阶表达强度，深浅两主题各自可读）
   if (r > 0.75) return 'bg-primary';
-  if (r > 0.5) return '#565b63 dark:bg-[#c9cdd4]';
-  if (r > 0.25) return '#8e939a dark:bg-[#8b9099]';
-  return '#c7cbd1 dark:bg-[#4a4e57]';
+  if (r > 0.5) return 'bg-[#565b63] dark:bg-[#c9cdd4]';
+  if (r > 0.25) return 'bg-[#8e939a] dark:bg-[#8b9099]';
+  return 'bg-[#c7cbd1] dark:bg-[#4a4e57]';
 }
 
 type Mode = 'daily' | 'weekly' | 'cumulative';
@@ -186,9 +186,7 @@ export function UsageSection() {
 
   const insights = [
     { label: t('settings.usage.insights.chats'), value: String(stats.chatCount) },
-    { label: t('settings.usage.insights.runs'), value: String(stats.totalRuns) },
     { label: t('settings.usage.insights.activeDays'), value: String(stats.activeDays) },
-    { label: t('settings.usage.insights.toolRuns'), value: String(stats.totalToolRuns) },
     { label: t('settings.usage.insights.topModel'), value: stats.topModels[0]?.name ?? '—' },
   ];
 
@@ -212,7 +210,6 @@ export function UsageSection() {
       <div>
         <div className="flex items-center justify-between">
           <div className="text-sm font-medium">{t('settings.usage.activity.title')}</div>
-          <div className="flex items-center gap-2">
           <div className="ink-seg items-stretch">
             {(['daily', 'weekly', 'cumulative'] as Mode[]).map((m) => (
               <button
@@ -228,21 +225,12 @@ export function UsageSection() {
                 {t(`settings.usage.activity.${m}`)}
               </button>
             ))}
-            <button
-              type="button"
-              onClick={() => void refresh()}
-              title={t('settings.usage.refresh')}
-              className="flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
-            >
-              <RefreshCw className="size-3.5" />
-            </button>
-            </div>
           </div>
         </div>
-        <div className="relative mt-3 overflow-x-auto rounded-xl border border-border bg-card p-4">
+        <div className="relative mt-3 rounded-xl border border-border bg-card p-4">
           <div className="flex gap-[3px]">
             {grid.weeks.map((col, wi) => (
-              <div key={wi} className="flex flex-col gap-[3px]">
+              <div key={wi} className="flex min-w-0 flex-1 flex-col gap-[3px]">
                 {col.map((c) => {
                   const d = new Date(c.ts);
                   const inRange = c.ts <= Date.now();
@@ -250,7 +238,7 @@ export function UsageSection() {
                   return (
                     <div
                       key={c.ts}
-                      className={`heat-cell-in size-[11px] rounded-[3px] motion-safe:hover:scale-125 ${inRange ? shade(v, maxOf[mode]) : 'bg-transparent'}`}
+                      className={`heat-cell-in aspect-square w-full rounded-[3px] motion-safe:hover:scale-125 ${inRange ? shade(v, maxOf[mode]) : 'bg-transparent'}`}
                       style={{ animationDelay: `${wi * 12}ms`, animationFillMode: 'backwards' }}
                       onMouseMove={(e) => {
                         if (!inRange) return;
@@ -305,7 +293,7 @@ export function UsageSection() {
                   <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-muted">
                     <Box className="size-3.5 text-muted-foreground" />
                   </span>
-                  <span className="min-w-0 flex-1 truncate font-medium">${tool.name}</span>
+                  <span className="min-w-0 flex-1 truncate font-medium">{tool.name}</span>
                   <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
                     {t('settings.usage.topTools.runs', { count: tool.count })}
                   </span>

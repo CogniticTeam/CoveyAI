@@ -4,11 +4,12 @@ import { existsSync, mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
+import { readLocale } from './lib/locales.mjs';
 
 const chrome = [process.env.TORA_CHROME_PATH, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find((path) => path && existsSync(path));
 if (!chrome) throw new Error('找不到 Chrome/Chromium，请设置 TORA_CHROME_PATH');
-const zhLocale=JSON.parse(readFileSync(new URL('../packages/desktop/frontend/src/i18n/locales/zh.json',import.meta.url),'utf8'));
-const enLocale=JSON.parse(readFileSync(new URL('../packages/desktop/frontend/src/i18n/locales/en.json',import.meta.url),'utf8'));
+const zhLocale=readLocale('zh');
+const enLocale=readLocale('en');
 const testHome = mkdtempSync(join(tmpdir(), 'tora-language-dialog-'));
 process.env.TORA_HOME = testHome;
 const { startASAPIServer } = await import('../packages/core/src/asapi/server.js');
@@ -67,7 +68,7 @@ try {
   assert.ok(Math.abs(filteredBounds.width - dialogBounds.width) < 1, '搜索结果变化应保持共享选择器宽度');
   assert.ok(Math.abs(filteredBounds.y + filteredBounds.height / 2 - dialogBounds.y - dialogBounds.height / 2) < 1, '自适应高度的选择器应保持垂直居中');
   await search.fill('');
-  assert.equal(await dialog.locator('button[aria-pressed]').count(), 5);
+  assert.equal(await dialog.locator('button[aria-pressed]').count(), 6, '5 种语言加「自动检测」');
   await page.screenshot({ path: join(tmpdir(), 'tora-language-search-login.png') });
 
   const cardBounds = await card.boundingBox();
@@ -76,7 +77,7 @@ try {
   assert.ok(Math.abs(cardBounds.x - cardAfter.x) < 1 && Math.abs(cardBounds.y - cardAfter.y) < 1,
     '打开语言弹窗后登录卡片不应移动');
   await search.fill('english');
-  await dialog.getByRole('button', { name: 'English (US)', exact: true }).click();
+  await dialog.getByRole('button', { name: /^English \(US\)/ }).click();
   await dialog.waitFor({ state: 'hidden' });
   assert.equal(await page.evaluate(() => localStorage.getItem('tora_language_preference')), 'en-US');
   assert.equal(await card.locator('[data-auth-step="entry"]').isVisible(), true);

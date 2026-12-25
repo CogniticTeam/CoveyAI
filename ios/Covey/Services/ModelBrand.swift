@@ -6,11 +6,10 @@ enum ModelBrand: String, Sendable {
     case grok = "Grok", hunyuan = "Hunyuan", mistral = "Mistral", meta = "Meta", stepFun = "StepFun", miMo = "MiMo"
     case alibabaCloud = "AlibabaCloud", siliconFlow = "SiliconFlow", volcengine = "Volcengine"
     case openRouter = "OpenRouter", ppio = "PPIO", ollama = "Ollama", zai = "ZAI"
-    case apple, unknown
+    case unknown
 
     static func resolve(_ option: ChatModel?) -> Self {
         guard let option else { return .unknown }
-        if option.source == .appleLocal || option.source == .appleCloud { return .apple }
         if option.source == .chatGPT { return .openAI }
         // Resolve the actual model before its hosting service. Display names may be arbitrary aliases.
         let model = option.model.lowercased()

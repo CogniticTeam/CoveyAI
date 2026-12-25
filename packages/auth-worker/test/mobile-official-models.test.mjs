@@ -35,7 +35,7 @@ function fixture(t) {
   };
   const calls = [];
   const env = {
-    DB, ABUSE_ENFORCEMENT_ENABLED: '0', TURNSTILE_DEV_BYPASS: '1',
+    DB, ABUSE_ENFORCEMENT_ENABLED: '0', 
     DEEPSEEK_API_KEY: 'deepseek-fixture', TORA_IOS_OPENAI_API_KEY: 'openai-fixture',
     MOBILE_CHINA_RELAY_KEY: 'c'.repeat(64),
     MOBILE_APP_ATTEST: { fetch: async () => new Response(null, { status: 204 }) },
@@ -76,50 +76,30 @@ test('mobile catalogs are separate and grants require attested, edition-bound en
   const edition = env.MOBILE_CHINA_RELAY_KEY;
   const models = async options => (await (await call('', options)).json()).models.map(row => row.id);
   assert.deepEqual(await models({ edition }), []);
-  assert.deepEqual(await models(), ['deepseek-v4-pro', 'gpt-6.1-sol', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6-luna']);
+  assert.deepEqual(await models(), ['gpt-6.1-sol', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6-luna']);
   assert.equal((await call('', { edition: 'f'.repeat(64) })).status, 403);
   assert.equal((await call('', { account: null })).status, 401);
-  assert.equal((await call('/chat/completions', { body: message('gpt-6.2-sol') })).status, 403);
   const local = await enroll(call, { edition });
   assert.equal((await call('/attest', { edition, body: local.proof })).status, 403);
-  assert.equal((await call('/chat/completions', { grant: local.grant, body: message('gpt-6.2-sol') })).status, 403);
-  assert.equal((await call('/chat/completions', { edition, grant: local.grant, token: 'session-two', body: message('deepseek-v4-pro') })).status, 403);
-  assert.equal((await call('/chat/completions', { edition, grant: local.grant, body: message('gpt-6.2-sol') })).status, 400);
-  assert.equal((await call('/chat/completions', { edition, grant: local.grant, body: message('deepseek-v4-pro') })).status, 400);
   env.IP_COUNTRY = { fetch: async () => Response.json({ country: 'CN' }) };
   assert.equal((await call('/challenge', { body: {} })).status, 403);
 });
 
-test('allowed iOS requests use pinned upstreams and separate server keys', async t => {
-  const { DB, call, env, calls } = fixture(t);
+test('the uncharged iOS chat endpoint is closed for everyone and calls no provider', async t => {
+  const { DB, call, env } = fixture(t);
   await ensureMobileModelAccess(DB);
-  const outgoing = [];
-  t.mock.method(globalThis, 'fetch', async (url, init) => {
-    const request = JSON.parse(init.body);
-    outgoing.push({ url, key: init.headers.authorization, model: request.model });
-    const chunks = url.includes('openai.com') ? [
-      { type: 'response.output_text.delta', delta: 'OK' },
-      { type: 'response.completed', response: { usage: { input_tokens: 3, output_tokens: 1, total_tokens: 4 } } },
-    ] : [{ choices: [{ delta: { content: 'OK' }, finish_reason: 'stop' }], usage: { total_tokens: 4 } }];
-    return new Response(chunks.map(chunk => 'data: ' + JSON.stringify(chunk) + '\n\n').join('') + 'data: [DONE]\n\n', {
-      headers: { 'content-type': 'text/event-stream' },
-    });
-  });
-  const overseas = await enroll(call, { token: 'session-two' });
-  assert.equal((await call('/chat/completions', { token: 'session-two', grant: overseas.grant, claimedFeature: 'tocode', body: message('gpt-6.2-sol') })).status, 403);
-  for (const [model, options] of [
-    ['deepseek-v4-pro', { token: 'session-two', grant: overseas.grant }],
-    ['gpt-6.1-sol', { token: 'session-two', grant: overseas.grant }],
-  ]) {
+  const upstream = t.mock.method(globalThis, 'fetch', () => { throw new Error('Unexpected upstream call'); });
+  const { grant } = await enroll(call);
+  for (const options of [{ grant }, { account: null }, { edition: env.MOBILE_CHINA_RELAY_KEY }]) for (const model of ['deepseek-v4-pro', 'gpt-6.1-sol']) {
     const response = await call('/chat/completions', { ...options, body: message(model) });
-    assert.equal(response.status, 200);
-    assert.match(await response.text(), /OK/);
+    assert.equal(response.status, 410);
+    const { code, detail } = await response.json();
+    assert.equal(code, 'model_retired');
+    assert.match(detail, /DeepSeek Flash/);
   }
-  await Promise.all(calls);
-  assert.deepEqual(outgoing, [
-    { url: 'https://api.deepseek.com/v1/chat/completions', key: 'Bearer deepseek-fixture', model: 'deepseek-v4-pro' },
-    { url: 'https://api.openai.com/v1/responses', key: 'Bearer openai-fixture', model: 'gpt-6.1-sol' },
-  ]);
+  assert.equal((await call('/chat/completions/', { grant, body: message('deepseek-v4-pro') })).status, 410);
+  assert.equal((await call('/other', { grant, body: {} })).status, 404);
+  assert.equal(upstream.mock.callCount(), 0);
 });
 
 test('live voice enforces edition and session policy before connecting upstream', async t => {

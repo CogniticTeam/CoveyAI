@@ -32,15 +32,14 @@ struct DeepSeekSearchService: Sendable {
         }
     }
 
-    func search(_ query: String, apiKey: String) async throws -> Results {
+    func search(_ query: String, apiKey: String, origin: URL) async throws -> Results {
         struct Body: Encodable { let query: String; let count = 5; let need_content = false }
         let text = String(query.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.prefix(128))
         guard !text.isEmpty else { return Results(results: []) }
-        let result = try await client.response(at: DeepSeekEndpoint.search, method: "POST", token: apiKey,
+        let result = try await client.response(at: DeepSeekEndpoint.search(origin), method: "POST", token: apiKey,
             body: JSONEncoder().encode(Body(query: text)), maxBytes: 1_048_576, rejectRedirects: true, timeout: 45)
         guard result.response.statusCode == 200 else {
-            throw ChatError.http(result.response.statusCode, [401, 403].contains(result.response.statusCode) ? "deepseek_credentials" : nil,
-                L10n.text("DeepSeek 搜索暂不可用，请稍后重试。"))
+            throw DeepSeekEndpoint.failure(result.response, data: result.data, fallback: L10n.text("DeepSeek 搜索暂不可用，请稍后重试。"))
         }
         guard result.response.value(forHTTPHeaderField: "Content-Type")?.lowercased().contains("application/json") == true,
               let value = try? JSONDecoder().decode(Results.self, from: result.data) else {

@@ -5,7 +5,7 @@ labels: ["新提交", "enhancement"]
 body:
   - type: markdown
     attributes:
-      value: "请阅读 [提交注意事项](https://github.com/CognitictTeam/ToraAI/blob/main/.github/ISSUE_GUIDELINES.md)。日常求助请前往 Discussions。English proposals are welcome."
+      value: "请阅读 [提交注意事项](https://github.com/CogniticTeam/CoveyAI/blob/main/.github/ISSUE_GUIDELINES.md)。日常求助请前往 Discussions。English proposals are welcome."
   - type: checkboxes
     id: checks
     attributes:

@@ -1,0 +1,24 @@
+Covey
+Copyright 2026 CogniticTeam
+
+Covey is released under the GNU Affero General Public License, version 3. See LICENSE.
+
+This product includes software developed by others, under their own licenses:
+
+- The Desktop and web chat interface started from the web UI of AgentScope
+  (https://github.com/agentscope-ai/agentscope, examples/web_ui), Copyright 2024 Alibaba,
+  Apache License 2.0. CogniticTeam has modified it since September 2026.
+  docs/third-party/agentscope-files.md lists the modified files.
+  License: scripts/third-party/texts/agentscope.txt
+- User interface components from shadcn/ui, Copyright 2023 shadcn, MIT License.
+  License: scripts/third-party/texts/shadcn-ui.txt
+- IBM Plex Sans SC and TC (a modified subset, renamed Covey Han), Instrument Sans and
+  JetBrains Mono, SIL Open Font License 1.1.
+  Licenses: packages/desktop/frontend/public/licenses/
+- Icons from flag-icons (MIT), Lobe Icons (MIT) and Simple Icons (CC0 1.0).
+  Product names and logos belong to their owners.
+- The reasoning slider design from dsh-codex-effort-slider, MIT License.
+
+Every package in a released build is listed with its original license text in the build itself:
+licenses/THIRD-PARTY-NOTICES.txt, also shown under Settings > About > Open-source licenses.
+scripts/third-party/licenses.mjs writes that list.

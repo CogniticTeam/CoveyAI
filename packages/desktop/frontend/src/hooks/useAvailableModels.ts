@@ -1,10 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo } from 'react';
 
-import { credentialApi, modelApi } from '@/api';
+import { credentialApi, memoryApi, modelApi } from '@/api';
 import type { ChatModelConfig, CredentialView, ModelCard } from '@/api';
+import { QUOTA_CHANGED, SUBSCRIPTION_CHANGED } from '@/lib/accountSync';
 import { queryClient } from '@/lib/query-client';
-import { TOCHAT_MODELS, isBuiltinCredential, type BuiltinQuota, type ToChatModelAvailability } from '@/lib/tochatModels';
+import { TOCHAT_MODELS, isBuiltinCredential, officialModelName, toChatModel, type BuiltinQuota, type ToChatModelAvailability } from '@/lib/tochatModels';
 import { fetchBuiltinQuota, syncBuiltinModelAuth } from '@/utils/modelSync';
 
 export interface CredentialWithModels {
@@ -27,8 +28,17 @@ export function isChatModelAvailable(groups: Record<string, CredentialWithModels
 	return true;
 }
 
+/** Thinking levels of an official model. Claude always thinks; DeepSeek can also have thinking turned off. */
+function officialThinkingProperties(model:ToChatModelAvailability){
+ const efforts=toChatModel(model.id,[model]).efforts;
+ if(!efforts.length)return {};
+ return model.pool
+  ?{thinkingEffort:{type:'string',enum:efforts,default:/fable/.test(model.id)?'high':'medium'}}
+  :{thinking:{type:'boolean',default:true},thinkingEffort:{type:'string',enum:efforts,default:'high'}};
+}
+
 export function quotaModelCards(models:ToChatModelAvailability[]):ModelCard[]{
- return models.filter(model=>model.enabled).map(model=>({type:'chat_model',name:model.id,label:model.name||model.id,status:'active',deprecated_at:null,input_types:(model.input_modalities||['text','image']).flatMap(type=>type==='image'?['image/jpeg','image/png','image/webp','image/gif']:type==='audio'?['audio/mpeg','audio/wav','audio/flac','audio/aac','audio/mp4']:type==='video'?['video/mp4','video/quicktime']:['text']),output_types:['text'],context_size:model.context||128000,output_size:model.maxOutput||16384,parameter_schema:{type:'object',properties:{}},parameters_overrides:{}}));
+ return models.filter(model=>model.enabled).map(model=>({type:'chat_model',name:model.id,label:officialModelName(model.id)||model.name||model.id,status:'active',deprecated_at:null,input_types:(model.input_modalities||['text','image']).flatMap(type=>type==='image'?['image/jpeg','image/png','image/webp','image/gif']:type==='audio'?['audio/mpeg','audio/wav','audio/flac','audio/aac','audio/mp4']:type==='video'?['video/mp4','video/quicktime']:['text']),output_types:['text'],context_size:model.context||128000,output_size:model.maxOutput||16384,parameter_schema:{type:'object',properties:officialThinkingProperties(model)},parameters_overrides:{}}));
 }
 
 /**
@@ -71,6 +81,7 @@ async function fetchGroups(includeBuiltin = true): Promise<Record<string, Creden
 					const response = await fetchBuiltinQuota(AbortSignal.timeout(15000));
 					if (!response.ok) throw new Error('Built-in models unavailable');
 					quota = await response.json() as BuiltinQuota;
+					if (quota.limits) void syncPlanMemoryLimit(quota.limits.memories);
 					if(quota.catalogRevision!==undefined && quota.models)models=quotaModelCards(quota.models);
 				}
 				// Reverse-alphabetical, which is how the providers' naming
@@ -90,6 +101,16 @@ async function fetchGroups(includeBuiltin = true): Promise<Record<string, Creden
 	);
 
 	return result;
+}
+
+let syncedMemoryLimit: number | null | undefined;
+/** Tells core how many memories this account's plan keeps (free: 20, Chat+ and higher: no cap). */
+async function syncPlanMemoryLimit(limit: number | null) {
+	if (syncedMemoryLimit === limit) return;
+	syncedMemoryLimit = limit;
+	try {
+		await memoryApi.saveConfig({ plan_memory_limit: limit });
+	} catch { syncedMemoryLimit = undefined; }
 }
 
 /**
@@ -115,8 +136,11 @@ export function useAvailableModels(live = false, includeBuiltin = false) {
 	useEffect(() => {
 		const changed = () => { void queryClient.invalidateQueries({ queryKey: AVAILABLE_MODELS_KEY }); void queryClient.invalidateQueries({queryKey:['builtin-quota']}); };
 		window.addEventListener('tora-auth-changed', changed);
-		window.addEventListener('tora-subscription-changed', changed);
-		return () => {window.removeEventListener('tora-auth-changed', changed);window.removeEventListener('tora-subscription-changed', changed);};
+		// Credits spent elsewhere only change the live quota, not the model list.
+		const quotaChanged = () => void queryClient.invalidateQueries({queryKey:['builtin-quota']});
+		window.addEventListener(SUBSCRIPTION_CHANGED, changed);
+		window.addEventListener(QUOTA_CHANGED, quotaChanged);
+		return () => {window.removeEventListener('tora-auth-changed', changed);window.removeEventListener(SUBSCRIPTION_CHANGED, changed);window.removeEventListener(QUOTA_CHANGED, quotaChanged);};
 	}, []);
 	const builtin = Object.values(data ?? {}).flat().find(item => isBuiltinCredential(item.credential.id));
 	const liveQuota=useQuery({queryKey:['builtin-quota'],enabled:!!builtin,refetchInterval:live?2000:30000,queryFn:async()=>{const response=await fetchBuiltinQuota(AbortSignal.timeout(15000));if(!response.ok)throw Error('Built-in models unavailable');return await response.json() as BuiltinQuota;}});

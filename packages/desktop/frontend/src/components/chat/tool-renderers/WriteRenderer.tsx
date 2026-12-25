@@ -1,5 +1,6 @@
 import { defaultRenderBody } from './DefaultRenderer';
 import { DiffPreview } from './DiffPreview';
+import { ToolText } from './ToolText';
 import type { ToolRenderer } from './types';
 import {
 	DiffStats,
@@ -18,7 +19,7 @@ export const WriteRenderer: ToolRenderer = {
 
 	renderConfirmBody: (call) => (
 		<div className="w-full max-w-full overflow-hidden break-words">
-			<div className="text-secondary-foreground">{tryGetFilePath(call.input)}</div>
+			<div className="text-secondary-foreground"><ToolText text={tryGetFilePath(call.input) ?? ''} /></div>
 		</div>
 	),
 
@@ -31,7 +32,7 @@ export const WriteRenderer: ToolRenderer = {
 		return (
 			<>
 				<span className={toolLabelClass}>{getToolDisplayName(pair.call.name, t)}</span>
-				{fileName && <span className={toolArgClass}>{fileName}</span>}
+				{fileName && <span className={toolArgClass}><ToolText text={fileName} /></span>}
 				{stats && <DiffStats insertions={stats.insertions} deletions={stats.deletions} />}
 			</>
 		);

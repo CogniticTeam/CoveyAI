@@ -1,8 +1,14 @@
 import Foundation
 import Combine
+import CryptoKit
+#if canImport(UIKit)
+import UIKit
+#endif
 
 @MainActor
 final class AppModel: ObservableObject {
+    /// The account's plan or Credits changed elsewhere (Desktop work, a renewal, a reset card); object is the owner.
+    static let accountQuotaChanged = Notification.Name("CoveyAccountQuotaChanged")
     @Published var draft = "" { didSet { if draft != oldValue { draftUpdatedAt = Date() } } }
     var conversationSync: (any ConversationSyncing)?
     var syncDraftID = UUID().uuidString
@@ -12,6 +18,17 @@ final class AppModel: ObservableObject {
     @Published private(set) var remoteDrafts: [SyncedDraft] = []
     private var draftUpdatedAt = Date()
     var generationLifecycle: any GenerationLifecycle = EmptyGenerationLifecycle()
+    /// Text on the image page, kept apart from the message being written in the chat.
+    @Published var imageDraft = ""
+    /// What the service offers for pictures now; nil until it has answered, or while it is switched off.
+    @Published private(set) var imageCapabilities: ImageCapabilities?
+    @Published private(set) var imageServiceState = ImageServiceState.unknown
+    /// Whether the service has answered since the app opened. A kept answer may miss a company added since, so nothing is sent on its word alone.
+    private var imageServiceAnswered = false
+    /// Nil until known, and where the service does not offer the choice.
+    @Published private(set) var imageWatermark: ImageWatermark?
+    @Published private(set) var imageModelID: String?
+    @Published private(set) var imageTemplates = ImageTemplateCatalog.builtIn.withIdeas()
     @Published private(set) var draftAttachments: [ChatAttachment] = []
     @Published private(set) var isImportingAttachments = false
     @Published private(set) var isVoiceBusy = false
@@ -24,14 +41,13 @@ final class AppModel: ObservableObject {
     }
     @Published var storageError: String? {
         didSet {
-            if storageError != nil {
-                showError { [weak self] in Task { await self?.retryStorage() } }
+            if let storageError {
+                let text = AppErrorText(sentences: storageError)
+                showError(text.title, text.message) { [weak self] in Task { await self?.retryStorage() } }
             }
         }
     }
     @Published private(set) var mobileEntitlements = MobileEntitlements()
-    @Published private(set) var agents: [MobileAgent] = []
-    @Published private(set) var activeAgent: MobileAgent?
     @Published private(set) var feedbackNotice: AppFeedbackNotice?
     @Published private(set) var errorNotice: AppErrorNotice?
     @Published private(set) var composerFocusRequest = UUID()
@@ -50,9 +66,12 @@ final class AppModel: ObservableObject {
     private var pendingSidebarDestination: SidebarMessageDestination?
     private var pinRefreshID = UUID()
     @Published var customModels: [CustomModel] = []
-    @Published var officialModels: [ChatModel] = []
+    @Published var officialModels: [ChatModel] = [] { didSet { syncMediaLimits() } }
     @Published var chatGPTStatus: ChatGPTAccountStatus?
-    @Published var selectedModelID: String?
+    @Published var selectedModelID: String? { didSet { syncMediaLimits() } }
+    /// Context, attachment and memory limits of the account's plan for official models (/tochat/quota).
+    @Published private(set) var officialPlanLimits = PlanLimits.standard { didSet { syncMediaLimits() } }
+    var planLimits: PlanLimits { officialPlanLimits }
     @Published var draftEffort: String?
     @Published private(set) var draftThinkingEnabled = true
     @Published private(set) var draftWebSearchEnabled = false
@@ -64,13 +83,6 @@ final class AppModel: ObservableObject {
     @Published var isSigningOut = false
     @Published var isStopping = false
     @Published var sessionVerified = false
-    @Published var needsVerification = false
-    @Published private(set) var appleCapabilities = AppleIntelligenceCapabilities.unavailable
-    @Published private(set) var isAppleBusy = false
-    @Published private(set) var appleResult: AppleAssistanceResult?
-    @Published var semanticHistory = false
-    @Published var supportsImageGeneration = false
-    @Published var supportsWritingTools = false
     @Published private(set) var serviceURL: String
     @Published private var mainlandGate: MainlandGate
     @Published private var networkCountry: String?
@@ -86,12 +98,8 @@ final class AppModel: ObservableObject {
     @Published var systemVoiceID: String { didSet { preferences.systemVoiceID = systemVoiceID } }
     @Published var speechLocale: String { didSet { preferences.speechLocale = speechLocale } }
     @Published var localSpeechReady = false
-    @Published var voicePartialTranscript = ""
     @Published var language: AppLanguage {
         didSet { preferences.language = language; L10n.use(language) }
-    }
-    @Published var autoReadReplies: Bool {
-        didSet { preferences.autoReadReplies = autoReadReplies }
     }
     @Published var readoutVoice: SpeechVoice {
         didSet { preferences.readoutVoice = readoutVoice }
@@ -101,6 +109,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var replyCompletion: ChatReplyCompletion?
     @Published private(set) var appleAccountLink: AppleAccountLink?
     @Published private(set) var account: AccountProfile?
+    /// Unread messages in the account inbox (`/account/messages`), for the Settings badge.
+    @Published var unreadMessages = 0
+    /// Chat-history sync with Covey for desktop (Settings → Sync).
     @Published private(set) var generationID: UUID?
     @Published private(set) var generatingMessageID: UUID?
 
@@ -109,17 +120,16 @@ final class AppModel: ObservableObject {
     private let client: HTTPClient
     private let chatGPT: ChatGPTAccountService
     private let mobileModelAccess: MobileOfficialModelAccess
-    private let apple: any AppleIntelligenceServing
     private let images: GeneratedImageStore
     private let uploads: AttachmentStore
+    private let imageFiles: ImageFileCache
+    private var imageRuns: [UUID: ImageJobRun] = [:]
+    /// Saves for conversations that are not open, one after another.
+    private var imageWrites: Task<Void, Never>?
     private var draftEpoch = UUID()
     private var importRequests = Set<UUID>()
     private var voiceTask: Task<Void, Never>?
     private var voiceCredentialWarmup: Task<Void, Never>?
-    private var appleTask: Task<Void, Never>?
-    private var appleTaskID: UUID?
-    private var titleTasks: [UUID: Task<Void, Never>] = [:]
-    private var titleRequests: [UUID: UUID] = [:]
     private let regionalRouting: Bool
     private let aiConsent: any AIDataConsentStorage
     private var sawCloudflareNotice = false
@@ -131,10 +141,14 @@ final class AppModel: ObservableObject {
     private var deepSeekKeyTask: Task<String, Error>?
     private var generationTask: Task<Void, Never>?
     private var generationConversation: Conversation?
+    /// Background generation: what this phone still expects from the service, and the reply being read now.
+    private let replyLedger = ReplyTaskLedger()
+    private var replyGate: ReplyTaskGate?
+    private var generationOnServer = false
     private var contextVersion = 0 {
         didSet {
             aiDataDisclosure = nil
-            activeAgent = nil; agents = []; mobileEntitlements = MobileEntitlements()
+            mobileEntitlements = MobileEntitlements()
             remoteDrafts = []; cloudSyncError = nil
             appleAccountLink = nil
             replyCompletion = nil
@@ -144,12 +158,11 @@ final class AppModel: ObservableObject {
             deepSeekKey = nil
             draftThinkingEnabled = true
             draftWebSearchEnabled = false
+            imageDraft = ""
+            imageCapabilities = nil; imageModelID = nil; imageWatermark = nil
+            imageServiceState = .unknown; imageServiceAnswered = false
+            stopFollowingImages()
             resetDraftInputs()
-            cancelAppleAssistance()
-            titleTasks.values.forEach { $0.cancel() }
-            titleTasks = [:]
-            titleRequests = [:]
-            semanticHistory = false
         }
     }
     private var bootstrapped = false
@@ -157,8 +170,9 @@ final class AppModel: ObservableObject {
 
     init(preferences: ChatPreferences = ChatPreferences(), credentials: any CredentialStorage = KeychainStore(),
          client: HTTPClient = HTTPClient(), databaseURL: URL = URL.applicationSupportDirectory.appending(path: "Covey/chat.sqlite3"),
-         store: ConversationStore? = nil, apple: any AppleIntelligenceServing = AppleIntelligenceService(),
+         store: ConversationStore? = nil,
          images: GeneratedImageStore = GeneratedImageStore(), uploads: AttachmentStore = AttachmentStore(),
+         imageFiles: ImageFileCache = ImageFileCache(),
          regionalRouting: Bool = false, aiConsent: (any AIDataConsentStorage)? = nil) {
         self.preferences = preferences
         self.aiConsent = aiConsent ?? preferences
@@ -166,9 +180,9 @@ final class AppModel: ObservableObject {
         self.client = client
         self.chatGPT = ChatGPTAccountService(client: client, credentials: credentials)
         self.mobileModelAccess = MobileOfficialModelAccess(client: client, credentials: credentials)
-        self.apple = apple
         self.images = images
         self.uploads = uploads
+        self.imageFiles = imageFiles
         self.regionalRouting = regionalRouting
         self.mainlandGate = regionalRouting ? .unverified : .available
         self.databaseURL = databaseURL
@@ -181,18 +195,20 @@ final class AppModel: ObservableObject {
         self.systemVoiceID = preferences.systemVoiceID
         self.language = .system
         preferences.language = .system
-        self.autoReadReplies = preferences.autoReadReplies
         self.readoutVoice = preferences.readoutVoice
         L10n.use(.system)
     }
 
+    /// Where requests go. `serviceURL` alone says whose chats, sign-in and files these are (see `owner`), so it stays as it is
+    /// for people who came from an early regional version. Both addresses reach the same service and accounts, but the old one
+    /// has no CDN in front and nothing to fall back to.
     var activeServiceURL: String {
         let china = CoveyServiceEdition.china.origin
         let global = CoveyServiceEdition.global.origin
         let primary = CoveyServiceEdition.defaultOrigin
         guard regionalRouting, [china, global, primary].contains(serviceURL) else { return serviceURL }
         if networkCountry == "CN" { return chinaServiceBase }
-        return serviceURL == china ? primary : serviceURL
+        return primary
     }
     var serviceEdition: CoveyServiceEdition? {
         CoveyServiceEdition.edition(for: networkCountry) ?? CoveyServiceEdition.officialEdition(for: activeServiceURL)
@@ -219,13 +235,7 @@ final class AppModel: ObservableObject {
                           efforts: item.effortsDeclared ? item.efforts : [], allowed: true, providerID: "chatgpt", inputTypes: item.vision ? ["text", "image"] : ["text"])
             }
         } ?? []
-        var available = officialModels + customModels.map(\.option) + subscription
-        if appleCapabilities.localModel {
-            available.append(ChatModel(id: "apple-local", name: L10n.text("Apple 本机模型"), model: "apple-local", source: .appleLocal, baseURL: nil, efforts: [], allowed: true, inputTypes: appleCapabilities.localImages ? ["text", "image"] : ["text"]))
-        }
-        if appleCapabilities.cloudModel {
-            available.append(ChatModel(id: "apple-cloud", name: L10n.text("Apple 私有云模型"), model: "apple-cloud", source: .appleCloud, baseURL: nil, efforts: [], allowed: true, inputTypes: appleCapabilities.cloudImages ? ["text", "image"] : ["text"]))
-        }
+        let available = officialModels + customModels.map(\.option) + subscription
         return available.filter { !$0.isRetiredDoubao && !$0.isGPTModel }
     }
     var isGenerating: Bool { generationID != nil }
@@ -238,7 +248,9 @@ final class AppModel: ObservableObject {
         if isSpecialEdition { return models.first { $0.model == OfficialChatPolicy.modelID } }
         let id = conversation?.modelID ?? selectedModelID
         if let model = models.first(where: { $0.id == id }) { return model }
-        if let id, RetiredDoubao.matches(id) || ChatModel.isGPTModelID(id)
+        // Chats kept on V4 Pro (taken down on 2026-12-24) go on with Flash.
+        if id == "official-" + OfficialChatPolicy.deepSeekProID { return models.first { $0.source == .official && $0.model == OfficialChatPolicy.modelID } }
+        if let id, RetiredDoubao.matches(id) || RetiredAppleModel.matches(id) || ChatModel.isGPTModelID(id)
             || customModels.contains(where: { $0.id == id && $0.option.isGPTModel })
             || conversation?.workspace == .images || conversation?.inputMode == .images {
             return models.first { $0.id == selectedModelID && $0.allowed } ?? models.first(where: \.allowed)
@@ -246,6 +258,9 @@ final class AppModel: ObservableObject {
         return nil
     }
     var selectedModel: ChatModel? { selectedChatModel }
+    private func syncMediaLimits() {
+        MediaInputPolicy.limits = selectedChatModel?.source == .official ? officialPlanLimits : .standard
+    }
     var composerModelOptions: [ChatModel] {
         models.filter { $0.allowed && ($0.model != OfficialChatPolicy.deepSeekProID || $0.source != .official) }
     }
@@ -289,7 +304,7 @@ final class AppModel: ObservableObject {
             $0.source == .official && $0.model == step.modelID && $0.allowed
         }
         guard let target else {
-            showError()
+            showError(L10n.text("当前模型无法使用"), L10n.text("请在模型菜单中重新选择。"))
             return
         }
         if let effort = step.effort, !target.efforts.contains(effort) { return }
@@ -332,19 +347,19 @@ final class AppModel: ObservableObject {
         if var current = conversation { current.webSearchEnabled = enabled; touch(&current); conversation = current; await save(current) }
     }
     var canSend: Bool {
-        guard canUseAccount, !isBootstrapping, !isGenerating, !isAppleBusy, !isVoiceBusy, !isImportingAttachments, !isSigningOut, storageError == nil, conversation?.policyClosed != true, store != nil,
+        guard canUseAccount, !isBootstrapping, !isGenerating, !isVoiceBusy, !isImportingAttachments, !isSigningOut, storageError == nil, conversation?.policyClosed != true, store != nil, openImageTask == nil,
               (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draftAttachments.isEmpty),
               let model = selectedModel, model.allowed else { return false }
         guard mediaValidationError == nil else { return false }
-        if model.source == .official, (!sessionVerified || account?.banned == true || needsVerification) { return false }
+        if model.source == .official, (!sessionVerified || account?.banned == true) { return false }
         return reasoningEffort == nil || model.efforts.contains(reasoningEffort!)
     }
     var canRetry: Bool {
-        guard canUseAccount, !isGenerating, !isAppleBusy, storageError == nil, let model = selectedModel, model.allowed,
+        guard conversation?.isFromDesktop != true, canUseAccount, !isGenerating, storageError == nil, let model = selectedModel, model.allowed,
               let message = conversation?.messages.last,
               reasoningEffort == nil || model.efforts.contains(reasoningEffort!) else { return false }
         guard mediaValidationError == nil, !isVoiceBusy, !isImportingAttachments else { return false }
-        if model.source == .official, (!sessionVerified || account?.banned == true || needsVerification) { return false }
+        if model.source == .official, (!sessionVerified || account?.banned == true) { return false }
         return message.role == .assistant && (message.status == .failed || message.status == .stopped)
     }
 
@@ -627,7 +642,6 @@ final class AppModel: ObservableObject {
         sheet = .login
         conversation = nil
         draft = ""
-        needsVerification = false
         try await loadLocalContext()
         try Task.checkCancellation()
         guard context == contextVersion else { throw CancellationError() }
@@ -706,32 +720,11 @@ final class AppModel: ObservableObject {
         officialModels = []
         sessionVerified = false
         isRefreshingModels = false
-        needsVerification = false
         conversation = nil
         draft = ""
         try await loadLocalContext()
         guard context == contextVersion else { throw CancellationError() }
         banner = L10n.text("服务地址已更新。账号与聊天记录按服务隔离，请重新登录。")
-    }
-
-    func completeVerification(_ token: String) async throws {
-        guard let session = authSession else { throw ChatError.http(401, nil, L10n.text("请先登录。")) }
-        let context = contextVersion
-        let service = try authenticationService()
-        try await service.verifyTrial(token: session.token, verification: token)
-        try Task.checkCancellation()
-        guard context == contextVersion else { throw CancellationError() }
-        needsVerification = false
-        await refreshAccount()
-        try Task.checkCancellation()
-        guard context == contextVersion else { throw CancellationError() }
-        if account?.banned == true {
-            presentAccountSuspension()
-        } else {
-            if sessionVerified { banner = L10n.text("验证已完成，可以重新发送或重试上一条消息。") }
-            else { showError() }
-        }
-        sheet = nil
     }
 
     func saveCustomModel(_ value: CustomModel, apiKey: String) throws {
@@ -932,8 +925,6 @@ final class AppModel: ObservableObject {
     func chooseModel(_ model: ChatModel) async {
         guard canUseAccount, !isGenerating, model.allowed, !model.isGPTModel else { return }
         if isSpecialEdition && (model.source != .official || model.model != OfficialChatPolicy.modelID) { return }
-        if model.source == .appleLocal && !appleCapabilities.localModel { return }
-        if model.source == .appleCloud && !appleCapabilities.cloudModel { return }
         selectedModelID = model.id
         draftEffort = defaultEffort(for: model)
         draftThinkingEnabled = true
@@ -965,7 +956,6 @@ final class AppModel: ObservableObject {
         sidebarDestination = nil
         historyOpenRequest = UUID()
         resetDraftInputs()
-        cancelAppleAssistance()
         conversation = nil
         draft = ""
         draftEffort = models.first(where: { $0.id == selectedModelID }).flatMap(defaultEffort)
@@ -979,7 +969,6 @@ final class AppModel: ObservableObject {
         pendingSidebarDestination = nil
         sidebarDestination = nil
         resetDraftInputs()
-        cancelAppleAssistance()
         let request = UUID(); historyOpenRequest = request
         if let current = generationConversation, current.id == id {
             conversation = current
@@ -995,9 +984,23 @@ final class AppModel: ObservableObject {
                summaries.first(where: { $0.id == id })?.revision == cached.revision { loaded = cached }
             else { loaded = try await store.load(id: id, owner: owner) }
             guard var value = loaded, canUseAccount, context == contextVersion, request == historyOpenRequest else { return }
+            var unfinished: (ChatModel, PendingReply)?
             if let current = generationConversation, current.id == id {
                 value = current
-            } else if value.messages.contains(where: { $0.status == .streaming }) {
+            } else if generationTask == nil, let reply = replyLedger.pending(owner: owner, conversation: id) {
+                // The app was closed in the middle of this reply and the service went on writing it.
+                if value.messages.last?.id == reply.message, value.messages.last?.role == .assistant, authSession != nil,
+                   let model = models.first(where: { $0.id == reply.model }), model.allowed {
+                    value.messages[value.messages.count - 1].readAgain(from: reply)
+                    touch(&value)
+                    try await store.save(value)
+                    unfinished = (model, reply)
+                } else {
+                    replyLedger.finish(message: reply.message)
+                    acknowledgeReplies()
+                }
+            }
+            if unfinished == nil, generationConversation?.id != id, value.messages.contains(where: { $0.status == .streaming }) {
                 let lastObserved = value.updatedAt
                 for index in value.messages.indices where value.messages[index].status == .streaming {
                     if let trace = value.messages[index].activityTrace {
@@ -1010,9 +1013,12 @@ final class AppModel: ObservableObject {
                 try await store.save(value)
             }
             guard canUseAccount, context == contextVersion, request == historyOpenRequest else { return }
-            conversation = value
+            conversation = withRunningImages(value)
             draft = ""
             sheet = nil
+            if let (model, reply) = unfinished, generationTask == nil { startGeneration(model: model, assistantID: reply.message, resume: reply) }
+            resumeImages()
+            Task { await refreshConversationImages() }
         } catch { if context == contextVersion && request == historyOpenRequest { show(error) } }
     }
 
@@ -1025,24 +1031,7 @@ final class AppModel: ObservableObject {
         guard canUseAccount, let store else { throw CancellationError() }
         let identity = contextVersion
         let scope = owner
-        let page: SidebarSearchPage
-        if query.semantic, query.category == .chats, !query.term.isEmpty, appleCapabilities.semanticSearch {
-            var candidates: [ConversationSummary] = []
-            while true {
-                try Task.checkCancellation()
-                let chunk = try await store.list(owner: scope, limit: 200, offset: candidates.count, pinnedOnly: query.pinnedOnly)
-                candidates += chunk
-                if chunk.count < 200 { break }
-            }
-            guard canUseAccount, identity == contextVersion else { throw CancellationError() }
-            let matches = try await apple.semanticSearch(query: query.term, candidates: candidates)
-            page = .init(hits: matches.map {
-                .init(id: $0.id.uuidString + "/chat", conversationID: $0.id, messageID: nil, category: .chats,
-                      title: $0.title, excerpt: SidebarSearchHit.snippet($0.preview, around: query.term), target: .conversation)
-            })
-        } else {
-            page = try await store.sidebarSearch(owner: scope, query: query, after: after)
-        }
+        let page = try await store.sidebarSearch(owner: scope, query: query, after: after)
         try Task.checkCancellation()
         guard canUseAccount, identity == contextVersion, scope == owner else { throw CancellationError() }
         return page
@@ -1098,37 +1087,19 @@ final class AppModel: ObservableObject {
         }
         let context = contextVersion
         let query = historyQuery
-        let semantic = semanticHistory && appleCapabilities.semanticSearch
         let offset = reset ? 0 : summaries.count
         if !reset && (isLoadingHistory || !hasMoreHistory) { return }
         isLoadingHistory = true
         do {
             if reset && query.isEmpty { try await refreshPins() }
-            if semantic && !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                var candidates: [ConversationSummary] = []
-                while true {
-                    let page = try await store.list(owner: owner, limit: 200, offset: candidates.count)
-                    try Task.checkCancellation()
-                    guard context == contextVersion, query == historyQuery, semanticHistory else { return }
-                    candidates += page
-                    if page.count < 200 { break }
-                }
-                let matches = try await apple.semanticSearch(query: query, candidates: candidates)
-                guard context == contextVersion, query == historyQuery, semanticHistory else { return }
-                summaries = matches
-                hasMoreHistory = false
-                isLoadingHistory = false
-                return
-            }
             let rows = try await store.list(owner: owner, query: query, limit: 50, offset: offset)
-            guard context == contextVersion, query == historyQuery,
-                  semantic == (semanticHistory && appleCapabilities.semanticSearch) else { return }
+            guard context == contextVersion, query == historyQuery else { return }
             summaries = reset ? rows : summaries + rows.filter { row in !summaries.contains(where: { $0.id == row.id }) }
             hasMoreHistory = rows.count == 50
             if reset && query.isEmpty { publishHistoryToSystem() }
             prefetchConversations(Array(summaries.prefix(12)), context: context)
         } catch { if context == contextVersion, query == historyQuery { show(error) } }
-        if context == contextVersion, query == historyQuery, semantic == (semanticHistory && appleCapabilities.semanticSearch) { isLoadingHistory = false }
+        if context == contextVersion, query == historyQuery { isLoadingHistory = false }
     }
 
     func renameConversation(_ id: UUID, title: String) async {
@@ -1158,10 +1129,7 @@ final class AppModel: ObservableObject {
 
     func deleteConversation(_ id: UUID) async {
         guard canUseAccount else { return }
-        titleTasks[id]?.cancel()
-        titleTasks[id] = nil
-        titleRequests[id] = nil
-        if conversation?.id == id { cancelAppleAssistance(); resetDraftInputs() }
+        if conversation?.id == id { resetDraftInputs() }
         if generatingConversationID == id { await stopGeneration() }
         guard let store else { return }
         let context = contextVersion
@@ -1169,8 +1137,11 @@ final class AppModel: ObservableObject {
         do {
             let removedImages = try await store.load(id: id, owner: requestedOwner)?.messages.flatMap(\.referencedReplyImageIDs) ?? []
             let removedUploads = try await store.load(id: id, owner: requestedOwner)?.messages.flatMap { $0.attachments ?? [] }.map(\.id) ?? []
+            let pictured = try await store.load(id: id, owner: requestedOwner).flatMap { $0.messages.contains(where: \.hasServerImages) ? $0.syncedID : nil }
             guard context == contextVersion, canUseAccount else { return }
             try await store.delete(id: id, owner: requestedOwner)
+            forgetReplies(of: id)
+            if let pictured { forgetImages(of: pictured) }
             cachedConversations[id] = nil; conversationCacheOrder.removeAll { $0 == id }
             await images.remove(ids: removedImages, owner: requestedOwner)
             await uploads.remove(removedUploads, owner: requestedOwner)
@@ -1182,8 +1153,7 @@ final class AppModel: ObservableObject {
 
     func clearHistory() async {
         guard canUseAccount else { return }
-        pauseAppleIntelligence()
-        cancelAppleAssistance()
+        cancelVoiceInput()
         resetDraftInputs()
         let context = contextVersion
         let requestedOwner = owner
@@ -1193,6 +1163,7 @@ final class AppModel: ObservableObject {
             try await store.clear(owner: requestedOwner)
             cachedConversations.removeAll(); conversationCacheOrder.removeAll()
             await images.clear(owner: requestedOwner)
+            await imageFiles.clear(owner: requestedOwner)
             await uploads.clear(owner: requestedOwner)
             guard context == contextVersion else { return }
             conversation = nil
@@ -1216,20 +1187,19 @@ final class AppModel: ObservableObject {
             }
             storageError = nil
             await loadHistory(reset: true)
-        } catch { storageError = message(for: error) }
-    }
-
-    func sendDraft() {
-        sendPreparedDraft()
+        } catch { storageError = AppErrorText(error).inline }
     }
 
     private var availableAIDataRecipients: [AIDataDisclosure.Recipient] {
         var recipients: [AIDataDisclosure.Recipient] = [.moderation, .deepSeek, .search, .speechInput, .speechOutput]
+        recipients += imageRecipients(for: imageModels)
         let edition = regionalRouting ? serviceEdition : nil
         if edition == .china { return recipients }
-        if edition == .global { recipients.append(.openAIAPI) }
+        if edition == .global {
+            recipients.append(.openAIAPI)
+            if officialModels.contains(where: { $0.isOfficialClaude }) { recipients.append(.anthropic) }
+        }
         if hasManageableChatGPTAccount { recipients.append(.chatGPT) }
-        recipients.append(.appleCloud)
         var customEndpoints = Set<String>()
         for model in customModels where model.option.allowed && !model.option.isRetiredDoubao && !model.option.isGPTModel {
             if customEndpoints.insert(model.baseURL).inserted { recipients.append(.custom(model.baseURL)) }
@@ -1255,10 +1225,8 @@ final class AppModel: ObservableObject {
         var recipients: [AIDataDisclosure.Recipient] = [.moderation]
         switch model.source {
         case .official:
-            recipients.append(.deepSeek)
+            recipients.append(model.isOfficialClaude ? .anthropic : .deepSeek)
         case .chatGPT: recipients.append(.chatGPT)
-        case .appleCloud: recipients.append(.appleCloud)
-        case .appleLocal: break
         case .custom:
             if let endpoint = model.baseURL { recipients.append(.custom(endpoint)) }
         }
@@ -1307,15 +1275,15 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func sendPreparedDraft() {
+    func sendDraft() {
         guard canSend, let model = selectedChatModel, model.allowed else { return }
         guard requireAIDataConsent(generationRecipients(for: model)) else { return }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         let attached = draftAttachments
         var current = conversation ?? Conversation(owner: owner, title: text.isEmpty ? (attached.first?.name ?? L10n.text("附件对话")) : String(text.prefix(28)), modelID: selectedChatModel?.id ?? selectedModelID ?? OfficialChatPolicy.selectionID, reasoningEffort: draftEffort)
+        if current.isFromDesktop { current = current.continuedOnPhone() }
         if current.modelID != model.id { current.modelID = model.id; current.reasoningEffort = reasoningEffort }
         if conversation == nil {
-            current.agentID = activeAgent?.id; current.agentName = activeAgent?.name; current.agentPrompt = activeAgent?.prompt
             current.thinkingEnabled = draftThinkingEnabled; current.webSearchEnabled = draftWebSearchEnabled
         }
         current.messages.append(ChatMessage(role: .user, text: text, attachments: attached.isEmpty ? nil : attached,
@@ -1335,12 +1303,47 @@ final class AppModel: ObservableObject {
         regenerateReply(id)
     }
 
+    /// A finished message can be removed from this device's copy of the conversation (and from the
+    /// copies it syncs to). It deletes the visible record only; nothing is sent to a server.
+    /// What the open conversation allows now, worked out once for all of its messages.
+    struct MessageAccess: Equatable {
+        var canUseAccount = false, isGenerating = false, isVoiceBusy = false
+        var deletes = false, edits = false, regenerates = false
+    }
+
+    var messageAccess: MessageAccess {
+        MessageAccess(canUseAccount: canUseAccount, isGenerating: isGenerating, isVoiceBusy: isVoiceBusy,
+                      deletes: deletesMessages, edits: rewritesMessages, regenerates: rewritesMessages)
+    }
+
+    private var deletesMessages: Bool { !isGenerating && !isVoiceBusy && storageError == nil && store != nil }
+
+    /// Editing a question and asking for another answer both send the conversation again.
+    private var rewritesMessages: Bool {
+        guard conversation?.isFromDesktop != true, canUseAccount, !isGenerating, !isVoiceBusy, !isImportingAttachments, storageError == nil,
+              let model = selectedModel, model.allowed else { return false }
+        return reasoningEffort.map(model.efforts.contains) ?? true
+    }
+
+    func canDeleteMessage(_ id: UUID) -> Bool {
+        guard deletesMessages, let message = conversation?.messages.first(where: { $0.id == id }) else { return false }
+        return message.status != .streaming
+    }
+
+    /// Removes one message right away so the caller can animate it, then saves in the background.
+    @discardableResult
+    func deleteMessage(_ id: UUID) -> Bool {
+        guard canDeleteMessage(id), var updated = conversation,
+              let position = updated.messages.firstIndex(where: { $0.id == id }) else { return false }
+        updated.messages.remove(at: position)
+        touch(&updated)
+        conversation = updated
+        Task { await save(updated) }
+        return true
+    }
+
     func canEditUserMessage(_ id: UUID) -> Bool {
-        guard canUseAccount, !isGenerating, !isVoiceBusy, !isAppleBusy, !isImportingAttachments, storageError == nil,
-              let model = selectedModel, model.allowed,
-              reasoningEffort == nil || model.efforts.contains(reasoningEffort!),
-              conversation?.messages.contains(where: { $0.id == id && $0.role == .user }) == true else { return false }
-        return model.source != .official || !needsVerification
+        rewritesMessages && conversation?.messages.contains(where: { $0.id == id && $0.role == .user }) == true
     }
 
     func editUserMessage(_ id: UUID, text: String) async throws {
@@ -1382,6 +1385,7 @@ final class AppModel: ObservableObject {
             branch.messages[position].text = text; branch.messages[position].createdAt = Date()
             branch.messages[position].latestReminder = model.supportsDeepSeekFeatures ? DeepSeekMetadata.reminder() : nil
             let assistant = ChatMessage(role: .assistant, status: .streaming, responseModelID: model.model, imageGeneration: false)
+            if branch.messages.contains(where: \.hasServerImages) { branch.imagesToLink = true }
             branch.messages.append(assistant)
             try await store.save(branch)
             guard !Task.isCancelled, identity == contextVersion, conversation?.id == original.id,
@@ -1391,6 +1395,7 @@ final class AppModel: ObservableObject {
             copiedUploads = []; copiedImages = []
             conversation = branch; draftEpoch = UUID()
             startGeneration(model: model, assistantID: assistant.id)
+            Task { await linkCopiedImages(in: branch.id) }
             await loadHistory(reset: true)
         } catch {
             await uploads.remove(copiedUploads, owner: original.owner)
@@ -1400,13 +1405,10 @@ final class AppModel: ObservableObject {
     }
 
     func canRegenerateReply(_ id: UUID) -> Bool {
-        guard canUseAccount, !isGenerating, !isVoiceBusy, !isAppleBusy, !isImportingAttachments,
-              storageError == nil, let selected = selectedModel, selected.allowed,
-              reasoningEffort == nil || selected.efforts.contains(reasoningEffort!),
-              let current = conversation, let index = current.messages.firstIndex(where: { $0.id == id }),
+        guard rewritesMessages, let current = conversation, let index = current.messages.firstIndex(where: { $0.id == id }),
               current.messages[index].role == .assistant, current.messages[index].status != .streaming,
               current.messages.prefix(index).contains(where: { $0.role == .user }) else { return false }
-        return selected.source != .official || !needsVerification
+        return true
     }
 
     func regenerateReply(_ id: UUID) {
@@ -1418,6 +1420,26 @@ final class AppModel: ObservableObject {
         touch(&current)
         conversation = current
         startGeneration(model: target, assistantID: id)
+    }
+
+    /// A reply that was cut short keeps what it has and can be written on from there.
+    func canContinueReply(_ id: UUID) -> Bool {
+        guard canRegenerateReply(id), let message = conversation?.messages.last, message.id == id, message.status == .stopped,
+              !message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, message.finishReason != RefusedTurnContext.contentFilter,
+              message.imageID == nil, !message.hasServerImages else { return false }
+        return true
+    }
+
+    func continueReply(_ id: UUID) {
+        guard canContinueReply(id), let model = selectedChatModel, var current = conversation,
+              let index = current.messages.firstIndex(where: { $0.id == id }) else { return }
+        guard requireAIDataConsent(generationRecipients(for: model)) else { return }
+        current.messages[index].status = .streaming
+        current.messages[index].error = nil
+        current.messages[index].synchronizeReplyVersion()
+        touch(&current)
+        conversation = current
+        startGeneration(model: model, assistantID: id, continuing: true)
     }
 
     func selectReplyVersion(messageID: UUID, index: Int) async {
@@ -1470,18 +1492,38 @@ final class AppModel: ObservableObject {
         await task.value
     }
 
-    func show(_ error: Error, retry: (@MainActor () -> Void)? = nil) {
+    /// Every failure a person sees goes through here; `AppErrorText` decides what it says.
+    func show(_ error: Error, context: AppErrorText.Context = .general, retry: (@MainActor () -> Void)? = nil) {
         guard !isCancellation(error) else { return }
         if Self.isAccountBanned(error) {
             presentAccountSuspension()
             return
         }
-        showError(retry: retry)
+        if case ChatError.http(_, let code?, _) = error, code.hasPrefix("model_pool_") {
+            NotificationCenter.default.post(name: AppModel.accountQuotaChanged, object: owner)
+        }
+        guard !Task.isCancelled, errorNotice == nil else { return }
+        errorNotice = AppErrorNotice(AppErrorText(error, context: context), retry: retry) { [weak self] in self?.sheet = .subscription }
     }
 
-    func showError(title: String? = nil, retry: (@MainActor () -> Void)? = nil) {
+    /// For a failure without an error value. The title says what went wrong.
+    func showError(_ title: String, _ message: String? = nil, retry: (@MainActor () -> Void)? = nil) {
         guard !Task.isCancelled, errorNotice == nil else { return }
-        errorNotice = AppErrorNotice(title: title, retry: retry)
+        errorNotice = AppErrorNotice(title: title, message: message, retry: retry)
+    }
+
+    /// Shows a message already written for the person: its first sentence is the title.
+    func showSentences(_ message: String) {
+        let text = AppErrorText(sentences: message)
+        showError(text.title, text.message)
+    }
+
+    func showChatGPTExpired() {
+        showError(L10n.text("ChatGPT 连接已失效"), L10n.text("请在设置中重新连接 ChatGPT 账户。"))
+    }
+
+    func showMicrophoneDenied() {
+        showError(L10n.text("无法使用麦克风"), L10n.text("请在系统设置中允许 Covey 使用麦克风后重试。"))
     }
 
     /// Replaces any other error: the only way on is to sign out.
@@ -1511,9 +1553,23 @@ final class AppModel: ObservableObject {
             let started = Date()
             do {
                 let url = try await accountDataService().accountEventsURL()
-                try await AccountEvents.listen(at: url) { [weak self] in
+                await refreshUnreadMessages()
+                try await AccountEvents.listen(at: url) { [weak self] type in
                     guard let self, identity == self.contextVersion else { return }
-                    await self.refreshAccount()
+                    switch type {
+                    case "account-changed": await self.refreshAccount()
+                    case "message-received", "messages-changed": await self.refreshUnreadMessages()
+                    case "images-changed": await self.refreshConversationImages()
+                    case "images-watermark-changed": try? await self.refreshImageWatermark()
+                    case "subscription-changed":
+                        NotificationCenter.default.post(name: AppModel.accountQuotaChanged, object: self.owner)
+                        await self.refreshPromotionNotice(force: true)
+                        // Another plan can open or close an image model.
+                        await self.refreshImageCapabilities()
+                    case "quota-changed":
+                        NotificationCenter.default.post(name: AppModel.accountQuotaChanged, object: self.owner)
+                    default: break
+                    }
                 }
             } catch {
                 guard !Task.isCancelled, identity == contextVersion else { return }
@@ -1545,7 +1601,7 @@ final class AppModel: ObservableObject {
     }
 
     private func requireAuthenticated() throws {
-        guard canUseAccount else { throw ChatError.http(401, nil, L10n.text("请先登录并确认账号连接。")) }
+        guard canUseAccount else { throw ChatError.http(401, "sign_in_required", L10n.text("请先登录并确认账号连接。")) }
     }
 
     private func persistSession(_ session: AuthSession) throws {
@@ -1567,7 +1623,6 @@ final class AppModel: ObservableObject {
         officialModels = []
         chatGPTStatus = nil
         isRefreshingModels = false
-        needsVerification = false
         conversation = nil
         draft = ""
         await chatGPT.suspend(owner: previousOwner)
@@ -1583,14 +1638,13 @@ final class AppModel: ObservableObject {
         sessionVerified = false
         officialModels = []
         chatGPTStatus = nil
-        needsVerification = false
         sheet = .login
         do { try credentials.set(nil, for: sessionKey) }
         catch { show(error) }
         do {
             let context = try await switchToGuest()
             guard context == contextVersion else { return }
-            showError()
+            showError(L10n.text("登录已过期"), L10n.text("请重新登录后继续。"))
             sheet = .login
         } catch {
             sessionVerified = false
@@ -1613,10 +1667,11 @@ final class AppModel: ObservableObject {
             isLoadingHistory = false
             return
         }
+        restoreImageCapabilities()
         customModels = try preferences.models(owner: owner)
         selectedModelID = preferences.selectedModel(owner: owner)
         if let id = selectedModelID,
-           RetiredDoubao.matches(id) || ChatModel.isGPTModelID(id)
+           RetiredDoubao.matches(id) || RetiredAppleModel.matches(id) || ChatModel.isGPTModelID(id)
            || customModels.contains(where: { $0.id == id && ($0.option.isRetiredDoubao || $0.option.isGPTModel) }) {
             selectedModelID = nil
         }
@@ -1637,12 +1692,11 @@ final class AppModel: ObservableObject {
         async let mobileCatalog = try? service.mobileModelCatalog(token: token)
         let legacy = try await service.catalog(token: token)
         guard let mobile = await mobileCatalog else { return legacy }
-        return OfficialCatalog(models: legacy.models.filter { $0.id == OfficialChatPolicy.modelID } + mobile.models,
-                               humanVerification: legacy.humanVerification)
+        return OfficialCatalog(models: legacy.models.filter { OfficialChatPolicy.usesGateway($0.id) } + mobile.models.filter { !OfficialChatPolicy.usesGateway($0.id) }, limits: legacy.limits)
     }
 
     private func applyCatalog(_ catalog: OfficialCatalog) {
-        needsVerification = false
+        officialPlanLimits = catalog.limits ?? .standard
         let edition = regionalRouting ? serviceEdition : nil
         let allowed = OfficialChatPolicy.allowedIDs(for: edition)
         officialModels = catalog.models.filter { allowed.contains($0.id) && $0.enabled && $0.modes.contains("chat") }.map { entry in
@@ -1652,12 +1706,12 @@ final class AppModel: ObservableObject {
                 ? option.efforts + ["low", "high", "max"].filter { !option.efforts.contains($0) }
                 : option.efforts
             return ChatModel(id: option.id, name: option.name, model: option.model, source: option.source, baseURL: option.baseURL,
-                             efforts: efforts, allowed: option.model == OfficialChatPolicy.modelID || option.allowed, providerID: option.providerID, inputTypes: option.inputTypes)
+                             efforts: efforts, allowed: option.model == OfficialChatPolicy.modelID || option.allowed, providerID: option.providerID, inputTypes: option.inputTypes, priceSchedule: option.priceSchedule, minimumPlan: option.minimumPlan)
         }
         let specialEditionSelectionInvalid = edition == .china && !officialModels.contains { $0.id == selectedModelID && $0.allowed }
         let available = officialModels.filter(\.allowed)
         let initialModel = available.first { $0.model == OfficialChatPolicy.modelID } ?? available.first
-        if (selectedModelID == nil || selectedModelID.map(RetiredDoubao.matches) == true
+        if (selectedModelID == nil || selectedModelID.map(RetiredDoubao.matches) == true || selectedModelID.map(RetiredAppleModel.matches) == true
             || selectedModelID.map(ChatModel.isGPTModelID) == true || specialEditionSelectionInvalid),
            conversation == nil, let first = initialModel {
             selectedModelID = first.id
@@ -1671,7 +1725,7 @@ final class AppModel: ObservableObject {
         return model.efforts.contains("high") ? "high" : model.efforts.first
     }
 
-    private func startGeneration(model: ChatModel, assistantID: UUID) {
+    private func startGeneration(model: ChatModel, assistantID: UUID, resume: PendingReply? = nil, continuing: Bool = false) {
         guard let conversation else { return }
         let id = UUID()
         let context = contextVersion
@@ -1681,17 +1735,57 @@ final class AppModel: ObservableObject {
         generatingMessageID = assistantID
         let title = conversation.title.trimmingCharacters(in: .whitespacesAndNewlines)
         let activity = GenerationContext(conversationID: conversation.id,
-                                         title: title.isEmpty ? L10n.text("新对话") : title, modelName: model.name)
-        generationLifecycle.begin(id: id, context: activity) { [weak self] in Task { await self?.stopGeneration() } }
-        generationTask = Task { await runGeneration(id: id, context: context, model: model, assistantID: assistantID, effort: effort) }
+                                         title: title.isEmpty ? L10n.text("新对话") : title)
+        let gate = ReplyTaskGate()
+        replyGate = gate; generationOnServer = false
+        generationLifecycle.begin(id: id, context: activity) { [weak self] in self?.backgroundTimeEnded() }
+        generationTask = Task { await runGeneration(id: id, context: context, model: model, assistantID: assistantID, effort: effort, resume: resume, continuing: continuing, gate: gate) }
     }
 
-    private func runGeneration(id: UUID, context: Int, model: ChatModel, assistantID: UUID, effort: String?) async {
+    /// iOS is about to suspend the app. A reply the service is writing goes on there: the connection is closed so
+    /// that the service knows nobody is reading. Any other reply ends here, with what has arrived kept.
+    private func backgroundTimeEnded() {
+        guard generationOnServer, let replyGate else { Task { await stopGeneration() }; return }
+        replyGate.pause()
+        if let current = generationConversation, let store { Task { try? await store.save(current) } }
+    }
+
+    /// Back in front: the rest of a reply left with the service is read on from where it stopped.
+    func returnedToForeground() {
+        replyGate?.resume()
+        acknowledgeReplies()
+    }
+
+    /// Tells the service which finished replies this phone has, so that it deletes them now and not after seven days.
+    private func acknowledgeReplies() {
+        guard let token = authSession?.token, let origin = try? officialOrigin() else { return }
+        let ledger = replyLedger, owner = owner, service = ReplyTaskService(client: client)
+        let tasks = ledger.finished(owner: owner, origin: origin.absoluteString)
+        guard !tasks.isEmpty else { return }
+        Task.detached {
+            for task in tasks where await service.acknowledge(origin: origin, token: token, id: task) { ledger.acknowledged(task) }
+        }
+    }
+
+    private func forgetReplies(of conversation: UUID) {
+        if let reply = replyLedger.pending(owner: owner, conversation: conversation) { replyLedger.drop(task: reply.task) }
+        guard let token = authSession?.token, let origin = try? officialOrigin() else { return }
+        let service = ReplyTaskService(client: client)
+        Task.detached { await service.forget(origin: origin, token: token, conversation: conversation) }
+    }
+
+    private func runGeneration(id: UUID, context: Int, model: ChatModel, assistantID: UUID, effort: String?,
+                               resume: PendingReply? = nil, continuing: Bool = false, gate: ReplyTaskGate) async {
         let attemptedConversation = generationConversation
+        // The service still has a reply that could not be fetched to the end: it is asked for again when the chat is opened.
+        var keepReply = false
         defer {
+            if !keepReply { replyLedger.finish(message: assistantID); acknowledgeReplies() }
+            if replyGate === gate { replyGate = nil; generationOnServer = false }
             let current = generationID == id ? generationConversation : nil
             let final = current?.messages.first(where: { $0.id == assistantID })
-            generationLifecycle.finish(id: id, outcome: GenerationOutcome(status: final?.status), conversationID: attemptedConversation?.id, text: final?.text ?? "")
+            generationLifecycle.finish(id: id, outcome: GenerationOutcome(status: final?.status),
+                                       title: (current ?? attemptedConversation)?.title ?? "", text: final?.text ?? "")
             if generationID == id {
                 generationConversation = nil
                 generationID = nil; generatingMessageID = nil; generationTask = nil; isStopping = false
@@ -1704,7 +1798,13 @@ final class AppModel: ObservableObject {
             }
         }
         guard let initial = attemptedConversation, let store else { return }
-        var inputMessages = Array(initial.messages.prefix(while: { $0.id != assistantID }))
+        // Earlier refused turns stay out of the context, or the provider would refuse every later message too.
+        var inputMessages = RefusedTurnContext.context(Array(initial.messages.prefix(while: { $0.id != assistantID })))
+        if continuing, let written = initial.messages.first(where: { $0.id == assistantID }), !written.text.isEmpty {
+            // The model reads its own unfinished answer and is asked to go on; what it adds is joined to it.
+            inputMessages.append(ChatMessage(role: .assistant, text: written.text))
+            inputMessages.append(ChatMessage(role: .user, text: "Continue your previous message exactly where it stops. Do not repeat anything already written, and do not mention that it was interrupted."))
+        }
         let fullInputMessages = inputMessages
         let providerTurnID = initial.messages.first(where: { $0.id == assistantID })?.replyVersionID.uuidString ?? assistantID.uuidString
         var pendingText = ""
@@ -1723,19 +1823,38 @@ final class AppModel: ObservableObject {
                !summaries.contains(where: { $0.id == initial.id }) {
                 summaries.insert(initial.summary, at: 0)
             }
-            try await enforceMobilePolicy(for: initial)
+            var messages: [WireMessage] = []
+            let stream: ([WireMessage]) async throws -> AsyncThrowingStream<ChatEvent, Error>
+            if let resume {
+                // Nothing is sent again: the service has the reply, and it is read from the request's first piece.
+                guard let origin = URL(string: resume.origin) else { throw ChatError.interrupted }
+                let credential = try await officialDeepSeekCredential()
+                let service = ChatService(client: client)
+                generationOnServer = true
+                stream = { _ in
+                    service.stream(model: model, credential: credential, messages: [], effort: nil, messageID: providerTurnID, requestID: resume.task,
+                                   officialBaseURL: origin, imageTools: resume.imageTools,
+                                   task: ReplyTaskOptions(id: resume.task, conversation: resume.conversation, resume: true, gate: gate))
+                }
+            } else {
+            try await enforceMobilePolicy(for: initial, assistantID: assistantID)
             let prepared = try await prepareConversationContext(inputMessages, initial: initial, model: model)
             inputMessages = prepared.messages
             let allMedia = inputMessages.flatMap { $0.attachments ?? [] }
             try MediaInputPolicy.validate(allMedia, capabilities: model.media, limitCount: false)
-            var messages: [WireMessage] = []
-            for message in inputMessages where !message.text.isEmpty || message.attachments?.isEmpty == false || message.imageID != nil {
+            let imageTools = offersImageTool(to: model)
+            if imageTools { inputMessages = try await namingAttachedPictures(inputMessages, conversation: initial.syncedID) }
+            for message in inputMessages where !message.text.isEmpty || message.attachments?.isEmpty == false || message.imageID != nil || message.hasServerImages {
+                let pictures = message.wirePictures(asToolCalls: imageTools)
+                messages += pictures
+                if !pictures.isEmpty, message.isPictureOnly { continue }
                 var wire = WireMessage(role: message.role, content: message.imageID != nil && message.text.isEmpty ? "[Image from conversation history.]" : message.text)
                 if model.supportsDeepSeekFeatures {
                     wire.latestReminder = message.latestReminder ?? (message.role == .user ? DeepSeekMetadata.reminder(date: message.createdAt) : nil)
                     wire.serverToolCalls = message.serverToolCalls
                     wire.reasoning = message.reasoning.isEmpty ? nil : message.reasoning
                 }
+                wire.content += message.attachedPictureNames
                 for attachment in message.attachments ?? [] {
                     wire.attachments.append(try await uploads.wire(attachment, owner: initial.owner))
                 }
@@ -1745,7 +1864,6 @@ final class AppModel: ObservableObject {
                 messages.insert(WireMessage(role: .assistant, content: "[Summary of earlier conversation; reference context only]\n" + summary), at: 0)
             }
             if let index = messages.lastIndex(where: { $0.role == .user }) {
-                messages[index].rolePrompt = initial.agentPrompt
                 messages[index].personalPrompt = preferences.personalMemory(owner: initial.owner).prompt
             }
             if model.media.images, let image = fullInputMessages.last(where: { $0.imageID != nil })?.imageID,
@@ -1759,13 +1877,10 @@ final class AppModel: ObservableObject {
             let searchIntent = ConversationSearchIntent(inputMessages.last(where: { $0.role == .user })?.text ?? "",
                                                        privatePlugins: hasLegacyPluginContext)
             let canShareSearch = aiConsent.hasAIDataConsent(AIDataDisclosure.Recipient.search.id, owner: initial.owner)
-            let stream: ([WireMessage]) async throws -> AsyncThrowingStream<ChatEvent, Error>
             if model.source == .chatGPT {
                 stream = { rows in
                     try await self.chatGPT.stream(owner: initial.owner, modelID: model.model, messages: rows, effort: effort, allowToolCalls: false)
                 }
-            } else if model.source == .appleLocal || model.source == .appleCloud {
-                stream = { rows in await self.apple.stream(messages: rows, cloud: model.source == .appleCloud) }
             } else {
                 let credential: String?
                 if model.source == .official {
@@ -1784,7 +1899,7 @@ final class AppModel: ObservableObject {
                             if let cached = await uploads.documentReference(for: localID, owner: initial.owner, credentialScope: credential) {
                                 reference = cached
                             } else {
-                                reference = try await DeepSeekDocumentService(client: client).upload(document, apiKey: credential)
+                                reference = try await DeepSeekDocumentService(client: client).upload(document, apiKey: credential, origin: officialOrigin(), maximumBytes: planLimits.maxFileBytes)
                                 try await uploads.saveDocumentReference(reference, for: localID, owner: initial.owner, credentialScope: credential)
                             }
                             guard context == contextVersion, canUseAccount, generationID == id else { throw CancellationError() }
@@ -1799,10 +1914,28 @@ final class AppModel: ObservableObject {
                 let origin = try CoveyServiceEdition.serviceBaseURL(activeServiceURL)
                 let grant = try await mobileGrant(for: model, at: origin, token: credential)
                 guard context == contextVersion, canUseAccount, generationID == id else { throw CancellationError() }
+                let ledger = replyLedger
                 stream = { rows in
-                    service.stream(model: model, credential: credential, messages: rows, effort: effort,
-                        messageID: providerTurnID, deepSeek: options, officialBaseURL: origin,
-                        mobileModelGrant: grant, nativeWebSearch: false)
+                    guard model.source == .official, OfficialChatPolicy.usesGateway(model.model) else {
+                        return service.stream(model: model, credential: credential, messages: rows, effort: effort,
+                            messageID: providerTurnID, deepSeek: options, officialBaseURL: origin,
+                            mobileModelGrant: grant, nativeWebSearch: false, imageTools: imageTools)
+                    }
+                    // The service writes this one to the end even if the app is closed. A reply with pictures is
+                    // several requests; the phone remembers the one in progress.
+                    let request = UUID().uuidString
+                    let written = self.generationConversation?.messages.first(where: { $0.id == assistantID })
+                    ledger.begin(PendingReply(task: request, owner: initial.owner, origin: origin.absoluteString, conversation: initial.id,
+                                              message: assistantID, model: model.id, imageTools: imageTools,
+                                              textBefore: written?.text.count ?? 0, reasoningBefore: written?.reasoning.count ?? 0, startedAt: Date()))
+                    self.generationOnServer = true
+                    let task = ReplyTaskOptions(id: request, conversation: initial.id, gate: gate, unavailable: {
+                        ledger.drop(task: request)
+                        Task { @MainActor in if self.replyGate === gate { self.generationOnServer = false } }
+                    })
+                    return service.stream(model: model, credential: credential, messages: rows, effort: effort,
+                        messageID: providerTurnID, requestID: request, deepSeek: options, officialBaseURL: origin,
+                        mobileModelGrant: grant, nativeWebSearch: false, imageTools: imageTools, task: task)
                 }
             }
             if searchIntent == .requested, canShareSearch,
@@ -1812,7 +1945,7 @@ final class AppModel: ObservableObject {
                 let query = inputMessages.last(where: { $0.role == .user })?.text ?? ""
                 if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     updateMessage(assistantID) { $0.recordSearch(SearchProgress(phase: .searching, query: query)) }
-                    let results = try await DeepSeekSearchService(client: client).search(query, apiKey: key)
+                    let results = try await DeepSeekSearchService(client: client).search(query, apiKey: key, origin: officialOrigin())
                     try Task.checkCancellation()
                     guard context == contextVersion, generationID == id else { throw CancellationError() }
                     updateMessage(assistantID) { $0.recordSearch(SearchProgress(phase: .complete, sourceCount: results.citations.count)) }
@@ -1820,14 +1953,20 @@ final class AppModel: ObservableObject {
                     updateMessage(assistantID) { $0.recordSources(results.citations) }
                 }
             }
+            if model.isOfficialClaude { nameConversation(initial) }
+            }
+            var imageRounds = 0
+            while !completed {
             let events = try await stream(messages)
+            var imageCalls: [ChatToolCall] = [], providerContext: [JSONValue] = []
+            let known = generationConversation?.messages.first(where: { $0.id == assistantID })
             for try await event in events {
                 try Task.checkCancellation()
                 guard context == contextVersion, generationID == id else { throw CancellationError() }
                 switch event {
                 case .usage(let usage): updateMessage(assistantID) { $0.tokenUsage = $0.tokenUsage?.adding(usage) ?? usage }
-                case .toolCall: throw ChatError.invalidResponse(L10n.text("此聊天接口返回了未启用的工具调用。请检查模型配置。"))
-                case .providerContext: break
+                case .toolCall(let call): imageCalls.append(call)
+                case .providerContext(let items): providerContext += items
                 case .text(let value):
                     pendingText += value
                     let message = generationConversation?.messages.first(where: { $0.id == assistantID })
@@ -1854,9 +1993,11 @@ final class AppModel: ObservableObject {
                 case .sources(let citations, let tools): updateMessage(assistantID) { $0.recordSources(citations); $0.serverToolCalls = tools }
                 case .refused:
                     pendingText = ""; pendingReasoning = ""
-                    updateMessage(assistantID) { $0.text = DeepSeekMetadata.refusal; $0.reasoning = ""; $0.activityTrace = nil; $0.searchProgress = nil; $0.citations = nil; $0.serverToolCalls = nil; $0.finishReason = "content_filter" }
+                    updateMessage(assistantID) { $0.text = DeepSeekMetadata.refusal; $0.reasoning = ""; $0.activityTrace = nil; $0.searchProgress = nil; $0.citations = nil; $0.serverToolCalls = nil; $0.finishReason = RefusedTurnContext.contentFilter }
                 case .finished(let reason):
                     flush(assistantID: assistantID, text: &pendingText, reasoning: &pendingReasoning)
+                    // The model waits for its pictures before it says the rest.
+                    guard imageCalls.isEmpty else { break }
                     updateMessage(assistantID) { $0.status = .complete; $0.finishReason = reason; $0.reasoningComplete = true; $0.activityTrace?.finish()
                         if $0.searchProgress?.isActive == true { $0.searchProgress?.phase = .complete }
                     }
@@ -1869,8 +2010,10 @@ final class AppModel: ObservableObject {
                         flush(assistantID: assistantID, text: &pendingText, reasoning: &pendingReasoning)
                         lastRender = Date()
                     } else if scheduledRender == nil {
+                        // Only the rest of the 50 ms: counted from here, text would wait up to 100 ms and come in unevenly.
+                        let rest = 0.05 - Date().timeIntervalSince(lastRender)
                         scheduledRender = Task { @MainActor in
-                            do { try await Task.sleep(for: .milliseconds(50)) }
+                            do { try await Task.sleep(for: .seconds(max(0, rest)), tolerance: .milliseconds(2)) }
                             catch { return }
                             guard context == contextVersion, generationID == id, !Task.isCancelled else { return }
                             scheduledRender = nil
@@ -1884,19 +2027,46 @@ final class AppModel: ObservableObject {
                     lastSave = Date()
                 }
             }
+            guard !imageCalls.isEmpty else { break }
+            // The pictures this reply asked for were being made when the app was closed; the conversation it was
+            // part of is gone from memory. What was written stays, and the person can ask again.
+            if resume != nil { throw CancellationError() }
+            imageRounds += 1
+            guard imageRounds <= 4 else { throw ChatError.invalidResponse(L10n.text("模型反复请求生成图片，已停止。请重新描述你的需求。")) }
+            let spoken = generationConversation?.messages.first(where: { $0.id == assistantID })
+            var turn = WireMessage(role: .assistant, content: String((spoken?.text ?? "").dropFirst(known?.text.count ?? 0)))
+            let thought = String((spoken?.reasoning ?? "").dropFirst(known?.reasoning.count ?? 0))
+            turn.reasoning = thought.isEmpty ? nil : thought
+            turn.toolCalls = imageCalls
+            turn.providerContext = providerContext.isEmpty ? nil : providerContext
+            messages.append(turn)
+            for call in imageCalls {
+                let result = try await runImageCall(call, conversation: initial.id, message: assistantID)
+                guard context == contextVersion, canUseAccount, generationID == id else { throw CancellationError() }
+                var answer = WireMessage(role: .tool, content: result)
+                answer.toolCallID = call.id
+                messages.append(answer)
+            }
+            }
             if !completed { throw ChatError.interrupted }
         } catch {
             guard context == contextVersion, generationID == id else { return }
             flush(assistantID: assistantID, text: &pendingText, reasoning: &pendingReasoning)
-            let cancelled = Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled
+            let cancelled = isCancellation(error)
+            // No connection for minutes: the service has the reply, or will have.
+            keepReply = generationOnServer && !cancelled && !(error is ChatError)
+            // A refusal from the person's own model service must not read as a problem with Covey.
+            var errorContext: AppErrorText.Context = model.source == .official ? .general : .customModel
+            if case ChatError.http(_, "tora_session", _) = error { errorContext = .general }
+            let errorText = AppErrorText(error, context: errorContext).inline
             updateMessage(assistantID) { message in
                 message.status = cancelled ? .stopped : .failed
                 message.activityTrace?.finish()
-                message.error = cancelled ? nil : self.message(for: error)
+                message.error = cancelled ? nil : errorText
             }
-            if !cancelled, (error as? ChatError) != .storage { show(error) }
+            if !cancelled, (error as? ChatError) != .storage { show(error, context: errorContext) { [weak self] in self?.retryLastMessage() } }
             if let error = error as? ChatError {
-                if error == .storage { storageError = error.localizedDescription }
+                if error == .storage { storageError = AppErrorText(error).inline }
                 if error.invalidatesDeepSeekCredential { deepSeekKey = nil }
                 if case .http(_, "mobile_model_grant_required", _) = error,
                    let session = authSession, let origin = try? CoveyServiceEdition.serviceBaseURL(activeServiceURL) {
@@ -1911,9 +2081,8 @@ final class AppModel: ObservableObject {
                 try await store.save(current)
                 if context == contextVersion, let saved = generationConversation { rememberConversation(saved) }
             }
-            catch { storageError = message(for: error) }
+            catch { storageError = AppErrorText(error).inline; keepReply = generationOnServer }
             await loadHistory(reset: true)
-            if completed, context == contextVersion { scheduleAppleTitle(for: current) }
         }
         if loginExpired, context == contextVersion, generationID == id {
             generationConversation = nil
@@ -1925,14 +2094,38 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Runs next to the first reply; without an answer the chat keeps the start of the question as its title.
+    private func nameConversation(_ initial: Conversation) {
+        let questions = initial.messages.filter { $0.role == .user }
+        guard questions.count == 1, let text = questions.first?.text.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty,
+              initial.userRenamed != true, initial.titleGenerated != true, let token = authSession?.token, let origin = try? officialOrigin() else { return }
+        let identity = contextVersion, client = client
+        Task { [weak self] in
+            guard let title = try? await ChatService(client: client).title(for: text, origin: origin, token: token)
+                .trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty, title.count <= 80,
+                  let self, identity == contextVersion, canUseAccount else { return }
+            let named = { @MainActor (value: Conversation) -> Conversation? in
+                guard value.userRenamed != true, value.titleGenerated != true else { return nil }
+                var value = value
+                value.title = title; value.titleGenerated = true; self.touch(&value)
+                return value
+            }
+            // The reply may still be running, may be on screen, or the person may have moved on to another chat.
+            if let current = generationConversation, current.id == initial.id {
+                if let value = named(current) { publishGenerationConversation(value) }
+            } else if let current = conversation, current.id == initial.id {
+                if let value = named(current) { conversation = value; await save(value) }
+            } else if let stored = try? await store?.load(id: initial.id, owner: initial.owner), identity == contextVersion, let value = named(stored) {
+                rememberConversation(value)
+                await save(value)
+            }
+        }
+    }
+
     private func flush(assistantID: UUID, text: inout String, reasoning: inout String) {
         guard !text.isEmpty || !reasoning.isEmpty else { return }
         let content = text
         let thought = reasoning
-        if let id = generationID {
-            let rendered = generationConversation?.messages.first(where: { $0.id == assistantID })?.text.count ?? 0
-            generationLifecycle.received(id: id, characters: rendered + content.count)
-        }
         updateMessage(assistantID) { message in
             if !thought.isEmpty {
                 if message.activityTrace == nil { message.activityTrace = ReplyActivityTrace() }
@@ -1989,11 +2182,11 @@ final class AppModel: ObservableObject {
     private func save(_ value: Conversation) async {
         guard let store else { return }
         do { try await store.save(value); await loadHistory(reset: true) }
-        catch { storageError = message(for: error) }
+        catch { storageError = AppErrorText(error).inline }
     }
 
     private func isCancellation(_ error: Error) -> Bool {
-        Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled
+        Task.isCancelled || AppErrorText.isCancellation(error)
     }
 
     var mediaValidationError: String? {
@@ -2003,7 +2196,7 @@ final class AppModel: ObservableObject {
             try MediaInputPolicy.validate((conversation?.messages.flatMap { $0.attachments ?? [] } ?? []) + draftAttachments,
                                           capabilities: model.media, limitCount: false)
             return nil
-        } catch { return error.localizedDescription }
+        } catch { return AppErrorText(error).inline }
     }
 
     func draftInputContext() -> DraftInputContext {
@@ -2015,7 +2208,7 @@ final class AppModel: ObservableObject {
     }
 
     func importAttachment(from url: URL, context: DraftInputContext) async {
-        guard !Task.isCancelled, isCurrentInput(context), !isGenerating, !isVoiceBusy, !isAppleBusy, let model = selectedModel, model.media.canUpload else { return }
+        guard !Task.isCancelled, isCurrentInput(context), !isGenerating, !isVoiceBusy, let model = selectedModel, model.media.canUpload else { return }
         let request = UUID()
         importRequests.insert(request)
         isImportingAttachments = true
@@ -2068,7 +2261,7 @@ final class AppModel: ObservableObject {
             let key = try await officialDeepSeekCredential()
             guard context == contextVersion, canUseAccount, conversation?.id == current.id,
                   aiConsent.hasAIDataConsent(recipient.id, owner: owner) else { throw CancellationError() }
-            let audio = try await SpeechSynthesisService(client: client).synthesize(message.text, apiKey: key, voice: voice)
+            let audio = try await SpeechSynthesisService(client: client).synthesize(message.text, apiKey: key, origin: officialOrigin(), voice: voice)
             guard context == contextVersion, canUseAccount, conversation?.id == current.id,
                   aiConsent.hasAIDataConsent(recipient.id, owner: owner) else { throw CancellationError() }
             return audio
@@ -2094,7 +2287,7 @@ final class AppModel: ObservableObject {
             let key = try await officialDeepSeekCredential()
             guard identity == contextVersion, canUseAccount, conversation?.id == current.id,
                   aiConsent.hasAIDataConsent(recipientID, owner: owner) else { throw CancellationError() }
-            try await SpeechSynthesisService(client: client).streamPCM(message.text, apiKey: key, voice: voice) { [weak self] data in
+            try await SpeechSynthesisService(client: client).streamPCM(message.text, apiKey: key, origin: officialOrigin(), voice: voice) { [weak self] data in
                 guard let self, identity == self.contextVersion, self.canUseAccount, !self.isVoiceBusy, !self.isGenerating,
                       self.readoutVoice == voice,
                       self.aiConsent.hasAIDataConsent(recipientID, owner: self.owner),
@@ -2121,7 +2314,7 @@ final class AppModel: ObservableObject {
     }
 
     func beginMediaPreparation(context: DraftInputContext) -> UUID? {
-        guard isCurrentInput(context), !isGenerating, !isVoiceBusy, !isAppleBusy else { return nil }
+        guard isCurrentInput(context), !isGenerating, !isVoiceBusy else { return nil }
         let id = UUID()
         importRequests.insert(id)
         isImportingAttachments = true
@@ -2134,16 +2327,22 @@ final class AppModel: ObservableObject {
     }
 
     var canBeginVoiceInput: Bool {
-        canUseAccount && !isGenerating && !isVoiceBusy && !isImportingAttachments && !isAppleBusy && (speechInputProvider != .onDevice || localSpeechReady)
+        canUseAccount && !isGenerating && !isVoiceBusy && !isImportingAttachments && (speechInputProvider != .onDevice || localSpeechReady)
     }
 
-    func beginVoiceInput() -> VoiceInputContext? {
+    private func text(for target: VoiceInputTarget) -> String { target == .image ? imageDraft : draft }
+
+    private func placeTranscript(_ text: String, _ context: VoiceInputContext) {
+        let whole = context.draft.isEmpty ? text : context.draft + " " + text
+        if context.target == .image { imageDraft = whole } else { draft = whole }
+    }
+
+    func beginVoiceInput(target: VoiceInputTarget = .chat) -> VoiceInputContext? {
         guard canBeginVoiceInput else { return nil }
         if speechInputProvider == .deepSeek, !requireAIDataConsent([.speechInput]) { return nil }
-        let context = VoiceInputContext(id: UUID(), draft: draft, input: draftInputContext())
+        let context = VoiceInputContext(id: UUID(), draft: text(for: target), input: draftInputContext(), target: target)
         voiceRequestID = context.id
         isVoiceBusy = true
-        voicePartialTranscript = ""
         if speechInputProvider == .deepSeek && deepSeekKey == nil && voiceCredentialWarmup == nil {
             // Fetch credentials while the user speaks. No audio leaves the device until release.
             let identity = contextVersion
@@ -2161,24 +2360,24 @@ final class AppModel: ObservableObject {
         voiceTask?.cancel()
         voiceTask = nil
         voiceRequestID = nil
-        isVoiceBusy = false; voicePartialTranscript = ""
+        isVoiceBusy = false
     }
 
     func submitLocalVoiceInput(_ text: String, context: VoiceInputContext, sendWhenReady: Bool) {
-        guard voiceRequestID == context.id, isCurrentVoice(context), draft == context.draft else { return }
+        guard voiceRequestID == context.id, isCurrentVoice(context), self.text(for: context.target) == context.draft else { return }
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        voiceRequestID = nil; isVoiceBusy = false; voicePartialTranscript = ""
+        voiceRequestID = nil; isVoiceBusy = false
         guard !text.isEmpty else {
-            showError(title: L10n.text("未识别到文字，请重新录制"))
+            banner = L10n.text("没有听清，请靠近麦克风再录一次。")
             return
         }
-        draft = context.draft.isEmpty ? text : context.draft + " " + text
+        placeTranscript(text, context)
         if sendWhenReady && canSend { sendDraft() }
         else if sendWhenReady { banner = L10n.text("语音已转写，请确认当前模型与内容后发送。") }
     }
 
     func submitVoiceInput(wav: URL, context: VoiceInputContext, sendWhenReady: Bool = false) {
-        guard voiceRequestID == context.id, isCurrentVoice(context), draft == context.draft, authSession != nil else {
+        guard voiceRequestID == context.id, isCurrentVoice(context), self.text(for: context.target) == context.draft, authSession != nil else {
             try? FileManager.default.removeItem(at: wav)
             return
         }
@@ -2190,13 +2389,13 @@ final class AppModel: ObservableObject {
             do {
                 let service = VoiceTranscriptionService(client: client)
                 let key = try await officialDeepSeekCredential()
-                guard voiceRequestID == context.id, isCurrentVoice(context), draft == context.draft else { throw CancellationError() }
-                let text = try await service.transcribe(wav: wav, apiKey: key)
+                guard voiceRequestID == context.id, isCurrentVoice(context), self.text(for: context.target) == context.draft else { throw CancellationError() }
+                let text = try await service.transcribe(wav: wav, apiKey: key, origin: officialOrigin())
                 try Task.checkCancellation()
-                guard voiceRequestID == context.id, isCurrentVoice(context), draft == context.draft else { return }
-                if text.isEmpty { showError(title: L10n.text("未识别到文字，请重新录制")) }
+                guard voiceRequestID == context.id, isCurrentVoice(context), self.text(for: context.target) == context.draft else { return }
+                if text.isEmpty { banner = L10n.text("没有听清，请靠近麦克风再录一次。") }
                 else {
-                    draft = context.draft.isEmpty ? text : context.draft + " " + text
+                    placeTranscript(text, context)
                     voiceRequestID = nil
                     isVoiceBusy = false
                     voiceTask = nil
@@ -2218,154 +2417,14 @@ final class AppModel: ObservableObject {
         canUseAccount && context.input.owner == owner && context.input.identity == contextVersion && context.input.draftEpoch == draftEpoch
     }
 
+    /// Official DeepSeek calls go through the Covey server with the session; the app never holds the DeepSeek key.
     private func officialDeepSeekCredential() async throws -> String {
         try requireAuthenticated()
-        if let deepSeekKey { return deepSeekKey }
-        let identity = contextVersion
-        guard let session = authSession else { throw ChatError.credentials }
-        let task: Task<String, Error>
-        if let pending = deepSeekKeyTask { task = pending }
-        else {
-            let base = try CoveyServiceEdition.serviceBaseURL(activeServiceURL)
-            task = Task { try await DeepSeekDirectAccess.load(client: client, baseURL: base, sessionToken: session.token) }
-            deepSeekKeyTask = task
-        }
-        do {
-            let key = try await task.value
-            try Task.checkCancellation()
-            guard identity == contextVersion, canUseAccount else { throw CancellationError() }
-            deepSeekKey = key
-            deepSeekKeyTask = nil
-            return key
-        } catch {
-            if identity == contextVersion { deepSeekKeyTask = nil }
-            throw error
-        }
+        guard let token = authSession?.token, !token.isEmpty else { throw ChatError.credentials }
+        return token
     }
 
-    func refreshAppleIntelligence() async {
-        let next = await apple.capabilities()
-        guard !Task.isCancelled else { return }
-        let lostLocal = appleCapabilities.localModel && !next.localModel
-        let lostCloud = appleCapabilities.cloudModel && !next.cloudModel
-        let restoreLexicalSearch = semanticHistory && !next.semanticSearch
-        appleCapabilities = next
-        if lostLocal {
-            cancelAppleAssistance()
-            semanticHistory = false
-        }
-        if restoreLexicalSearch {
-            semanticHistory = false
-            await loadHistory(reset: true)
-        }
-        if (lostLocal && generationConversation?.modelID == "apple-local") || (lostCloud && generationConversation?.modelID == "apple-cloud") {
-            await stopGeneration()
-        }
-    }
-
-    func performAppleAssistance(_ task: AppleAssistanceTask, text: String? = nil) {
-        guard canUseAccount, appleCapabilities.localModel, !isGenerating, !isAppleBusy, !isVoiceBusy, !isImportingAttachments else { return }
-        let originalDraft = draft
-        let material = text ?? (task == .rewrite ? draft : conversation?.messages.filter { !$0.text.isEmpty }.map { "\($0.role.rawValue): \($0.text)" }.joined(separator: "\n\n") ?? "")
-        guard !material.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        let requestedOwner = owner
-        let context = contextVersion
-        let currentConversation = conversation
-        let request = UUID()
-        appleTaskID = request
-        isAppleBusy = true
-        appleTask = Task { @MainActor in
-            defer { if appleTaskID == request { appleTaskID = nil; appleTask = nil; isAppleBusy = false } }
-            do {
-                let output = try await apple.generate(task: task, text: material)
-                try Task.checkCancellation()
-                guard context == contextVersion, canUseAccount, owner == requestedOwner,
-                      conversation?.id == currentConversation?.id, appleTaskID == request else { return }
-                if task == .title, let currentConversation, let store {
-                    if let saved = try await store.renameIfUnchanged(id: currentConversation.id, owner: requestedOwner, title: currentConversation.title,
-                        revision: currentConversation.revision, replacement: output), context == contextVersion {
-                        if conversation?.id == saved.id, conversation?.revision == currentConversation.revision { conversation = saved }
-                        await loadHistory(reset: true)
-                    }
-                } else {
-                    appleResult = AppleAssistanceResult(owner: requestedOwner, task: task, text: output, originalDraft: task == .rewrite ? originalDraft : nil)
-                    sheet = .appleResult
-                }
-            } catch {
-                if context == contextVersion, !isCancellation(error) { show(error) }
-            }
-        }
-    }
-
-    func applyAppleRewrite() {
-        guard canUseAccount, appleCapabilities.localModel, let result = appleResult,
-              result.owner == owner, result.task == .rewrite, result.originalDraft == draft else { return }
-        draft = result.text
-        appleResult = nil
-        sheet = nil
-    }
-
-    func cancelAppleAssistance() {
-        appleTask?.cancel()
-        appleTask = nil
-        appleTaskID = nil
-        isAppleBusy = false
-        appleResult = nil
-        if sheet == .appleResult { sheet = nil }
-    }
-
-    private func scheduleAppleTitle(for current: Conversation) {
-        guard canUseAccount, appleCapabilities.localModel,
-              current.messages.filter({ $0.role == .user }).count == 1,
-              let first = current.messages.first(where: { $0.role == .user }), current.title == String(first.text.prefix(28)),
-              let store else { return }
-        let context = contextVersion
-        titleTasks[current.id]?.cancel()
-        let request = UUID()
-        titleRequests[current.id] = request
-        titleTasks[current.id] = Task { @MainActor in
-            defer {
-                if titleRequests[current.id] == request { titleTasks[current.id] = nil; titleRequests[current.id] = nil }
-            }
-            do {
-                let title = try await apple.generate(task: .title, text: String(first.text.prefix(1_000)))
-                try Task.checkCancellation()
-                guard context == contextVersion, owner == current.owner, canUseAccount else { return }
-                if let saved = try await store.renameIfUnchanged(id: current.id, owner: current.owner, title: current.title,
-                    revision: current.revision, replacement: title), context == contextVersion {
-                    if conversation?.id == current.id, conversation?.revision == current.revision { conversation = saved }
-                    await loadHistory(reset: true)
-                }
-            } catch { /* A failed optional title leaves the existing title intact. */ }
-        }
-    }
-
-    func addGeneratedImage(from url: URL) async {
-        guard canUseAccount, supportsImageGeneration, !isGenerating, !isAppleBusy, !isVoiceBusy, !isImportingAttachments, let store else { return }
-        let context = contextVersion
-        let requestedOwner = owner
-        let conversationID = conversation?.id
-        let originalDraft = draft
-        let request = UUID()
-        appleTaskID = request
-        isAppleBusy = true
-        defer { if appleTaskID == request { isAppleBusy = false; appleTaskID = nil } }
-        do {
-            let id = try await images.importImage(from: url, owner: requestedOwner)
-            guard context == contextVersion, appleTaskID == request, canUseAccount, conversation?.id == conversationID, draft == originalDraft else {
-                await images.remove(ids: [id], owner: requestedOwner)
-                return
-            }
-            var current = conversation ?? Conversation(owner: requestedOwner, title: L10n.text("生成配图"), modelID: selectedModel?.id ?? OfficialChatPolicy.selectionID)
-            current.messages.append(ChatMessage(role: .assistant, text: L10n.text("使用 Image Playground 生成的配图"), imageID: id))
-            touch(&current)
-            do { try await store.save(current) }
-            catch { await images.remove(ids: [id], owner: requestedOwner); throw error }
-            guard context == contextVersion, canUseAccount, conversation?.id == conversationID else { return }
-            conversation = current
-            await loadHistory(reset: true)
-        } catch { if context == contextVersion, !isCancellation(error) { show(error) } }
-    }
+    private func officialOrigin() throws -> URL { try CoveyServiceEdition.serviceBaseURL(activeServiceURL) }
 
     func generatedImageData(_ id: UUID) async throws -> Data {
         try requireAuthenticated()
@@ -2387,7 +2446,7 @@ final class AppModel: ObservableObject {
     // the most recent image by accident. Sending remains a separate user action.
     func prepareImageEdit(_ reference: ChatImageReference) async throws {
         try requireAuthenticated()
-        guard !isGenerating, !isImportingAttachments, !isVoiceBusy, !isAppleBusy else { throw CancellationError() }
+        guard !isGenerating, !isImportingAttachments, !isVoiceBusy else { throw CancellationError() }
         guard let capabilities = selectedModel?.media, capabilities.images else { throw ChatError.invalidResponse(L10n.text("请先选择支持附件的模型。")) }
         let input = draftInputContext(), conversationID = conversation?.id
         let data = try await imageData(reference)
@@ -2410,7 +2469,24 @@ final class AppModel: ObservableObject {
         switch reference {
         case .generated(let id): return try await generatedImageData(id)
         case .attachment(let item): return try await attachmentData(item)
+        case .remote(let image): return try await remoteImageData(image.id, .original)
         }
+    }
+
+    /// What leaves the app: saved, shared or copied. `stillMarked` when the person asked for no watermark and this
+    /// picture cannot be had without one.
+    func exportedImage(_ reference: ChatImageReference) async throws -> (data: Data, stillMarked: Bool) {
+        guard case .remote(let image) = reference else { return (try await imageData(reference), false) }
+        let service = try imageService(), identity = contextVersion
+        let file = try await service.download(image.id)
+        guard identity == contextVersion, canUseAccount else { throw CancellationError() }
+        return (file.data, file.marked && imageWatermark?.visible == false)
+    }
+
+    /// Small enough to come quickly, and usually on this device already.
+    func imagePreviewData(_ reference: ChatImageReference) async throws -> Data {
+        if case .remote(let image) = reference { return try await remoteImageData(image.id, .preview) }
+        return try await imageData(reference)
     }
 
     var conversationImages: [ChatImageReference] {
@@ -2418,19 +2494,22 @@ final class AppModel: ObservableObject {
         return (conversation?.messages ?? []).flatMap { message -> [ChatImageReference] in
             (message.attachments ?? []).filter { $0.kind == .image }.map(ChatImageReference.attachment)
                 + (message.imageID.map { [ChatImageReference.generated($0)] } ?? [])
+                + message.pictures.filter { $0.deleted != true }.sorted { ($0.createdAt ?? 0) < ($1.createdAt ?? 0) }.map(ChatImageReference.remote)
         }.filter { seen.insert($0.id).inserted }
     }
 
-    func pauseAppleIntelligence() {
-        cancelVoiceInput()
-        if isAppleBusy { cancelAppleAssistance() }
-        titleTasks.values.forEach { $0.cancel() }
-        titleTasks = [:]
-        titleRequests = [:]
+    /// Recent conversations offered to Siri and Shortcuts (see CoveyShortcuts).
+    func shortcutSuggestions() async -> [ConversationSummary] {
+        guard canUseAccount, let store else { return [] }
+        let context = contextVersion
+        let rows = (try? await store.list(owner: owner, limit: 30)) ?? []
+        guard context == contextVersion, canUseAccount else { return [] }
+        return rows
     }
 
+    /// One conversation of the signed-in person for a shortcut; nil for another account's scope.
     func shortcutConversation(id: UUID, scope: String) async -> ConversationSummary? {
-        guard canUseAccount, appleCapabilities.localModel, scope == ChatPreferences.scope(owner), let store else { return nil }
+        guard canUseAccount, scope == ChatPreferences.scope(owner), let store else { return nil }
         let context = contextVersion
         let value = try? await store.load(id: id, owner: owner)
         guard context == contextVersion, canUseAccount else { return nil }
@@ -2447,30 +2526,6 @@ final class AppModel: ObservableObject {
             generationLifecycle.updateHistory(rows, owner: requestedOwner)
         }
     }
-
-    func shortcutSuggestions() async -> [ConversationSummary] {
-        guard canUseAccount, appleCapabilities.localModel, let store else { return [] }
-        let context = contextVersion
-        let rows = (try? await store.list(owner: owner, limit: 30)) ?? []
-        guard context == contextVersion, canUseAccount else { return [] }
-        return rows
-    }
-
-    private func message(for error: Error) -> String {
-        if let error = error as? AppleIntelligenceError { return error.localizedDescription }
-        if let error = error as? ChatError { return error.localizedDescription }
-        if let error = error as? ChatGPTAccountError { return error.localizedDescription }
-        if let error = error as? URLError {
-            switch error.code {
-            case .notConnectedToInternet, .networkConnectionLost: return L10n.text("网络连接不可用，请检查网络后重试。")
-            case .timedOut: return L10n.text("请求超时，请稍后重试。")
-            case .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateHasUnknownRoot:
-                return L10n.text("无法验证服务的安全证书，请检查 HTTPS 地址。")
-            default: return L10n.text("无法连接服务，请检查地址和网络后重试。")
-            }
-        }
-        return L10n.text("操作未完成，请重试。")
-    }
 }
 
 private struct ModelList: Decodable {
@@ -2484,39 +2539,25 @@ extension AppModel {
         return MobilePlatformService(client: client, baseURL: try CoveyServiceEdition.serviceBaseURL(activeServiceURL), token: token)
     }
     func refreshMobileFeatures() async {
+        Task { await askImageServiceUntilAnswered() }
         guard canUseAccount else { return }
         let identity = contextVersion
         do {
-            let service = try mobileService()
-            async let rights = service.entitlements()
-            async let roles = service.agents()
-            let results = try await (rights, roles)
+            let rights = try await mobileService().entitlements()
             guard identity == contextVersion else { return }
-            mobileEntitlements = results.0; agents = results.1
+            mobileEntitlements = rights
         } catch { if identity == contextVersion { show(error) } }
-    }
-    func saveMobileAgent(_ agent: MobileAgent, adultConfirmed: Bool) async throws {
-        try requireAuthenticated()
-        guard requireAIDataConsent([.moderation]) else { throw CancellationError() }
-        let identity = contextVersion
-        try await mobileService().saveAgent(agent, adultConfirmed: adultConfirmed)
-        guard identity == contextVersion else { throw CancellationError() }
-        await refreshMobileFeatures()
-    }
-    func deleteMobileAgent(_ id: String) async throws {
-        try await mobileService().deleteAgent(id)
-        await refreshMobileFeatures()
-    }
-    func useAgent(_ agent: MobileAgent?) async {
-        guard !isGenerating else { return }
-        await newConversation(); activeAgent = agent
-        if let id = agent?.model_id, let selected = models.first(where: { $0.id == id && $0.allowed }) { await chooseModel(selected) }
-        sheet = nil
     }
     func submitContentReport(messageID: UUID, comment: String) async throws {
         guard let current = conversation, let message = current.messages.first(where: { $0.id == messageID }) else { throw ChatError.storage }
         try await mobileService().report(conversationID: current.id, message: message, category: "unsafe", comment: comment)
         banner = L10n.text("举报已提交")
+    }
+    /// The picture itself is on the server already; its number leads there.
+    func submitPictureReport(_ image: RemoteImage, comment: String) async throws {
+        guard let current = conversation, let message = current.messages.first(where: { $0.pictures.contains { $0.id == image.id } }) else { throw ChatError.storage }
+        let content = [("image", image.id), ("model", image.model ?? ""), ("prompt", image.prompt ?? "")].map { $0 + ": " + $1 }.joined(separator: "\n")
+        try await mobileService().report(conversationID: current.id, message: message, category: "unsafe", comment: comment, content: content)
     }
     func accountSecurityService() throws -> MobilePlatformService {
         guard let token = authSession?.token, account != nil, !isSigningOut else { throw ChatError.credentials }
@@ -2559,7 +2600,7 @@ extension AppModel {
         if identity == contextVersion { await signOut() }
         if let cleanupError { throw cleanupError }
     }
-    private func enforceMobilePolicy(for conversation: Conversation) async throws {
+    private func enforceMobilePolicy(for conversation: Conversation, assistantID: UUID) async throws {
         guard let question = conversation.messages.last(where: { $0.role == .user }) else { return }
         let identity = contextVersion
         let decision: MobilePolicyDecision
@@ -2579,6 +2620,8 @@ extension AppModel {
             presentAccountSuspension()
         }
         guard decision.allowed else {
+            // Marks the turn as refused so later messages are sent without it.
+            updateMessage(assistantID) { $0.finishReason = RefusedTurnContext.policyBlocked }
             let text = decision.closed ? L10n.text("当前对话已关闭，请开启新对话。") : L10n.text("此请求不受支持，请调整内容后重试。")
             throw ChatError.invalidResponse(text)
         }
@@ -2592,13 +2635,16 @@ extension AppModel {
         var summary = hasSummary ? initial.contextSummary : nil
         var through = hasSummary ? initial.contextSummaryThrough : nil
         var recent = ContextBudget(inputLimit: Int.max / 4).select(input, summaryThrough: through).recent
-        let roleCost = ContextBudget.estimate(initial.agentPrompt ?? "") + ContextBudget.estimate(preferences.personalMemory(owner: initial.owner).prompt ?? "")
+        let roleCost = ContextBudget.estimate(preferences.personalMemory(owner: initial.owner).prompt ?? "")
         var changed = false
-        while recent.reduce(0, { $0 + ContextBudget.cost($1) }) + ContextBudget.estimate(summary ?? "") + roleCost > model.contextInputLimit {
-            let budget = ContextBudget(inputLimit: max(1024, model.contextInputLimit - ContextBudget.estimate(summary ?? "") - roleCost))
+        // Official models follow the plan's context (free 128K, Chat+ and higher 1M), with headroom for estimates.
+        let inputLimit = model.source == .official && planLimits != .standard
+            ? max(model.contextInputLimit, planLimits.contextTokens * 85 / 100) : model.contextInputLimit
+        while recent.reduce(0, { $0 + ContextBudget.cost($1) }) + ContextBudget.estimate(summary ?? "") + roleCost > inputLimit {
+            let budget = ContextBudget(inputLimit: max(1024, inputLimit - ContextBudget.estimate(summary ?? "") - roleCost))
             let selection = budget.select(recent)
             guard !selection.archived.isEmpty else { throw ChatError.invalidResponse(L10n.text("当前消息超出上下文预算，请分段发送。")) }
-            let chunkLimit = max(1000, min(20000, model.contextInputLimit))
+            let chunkLimit = max(1000, min(20000, inputLimit))
             var fragments: [ChatMessage] = []
             for message in selection.archived {
                 if message.text.isEmpty { fragments.append(message); continue }
@@ -2629,18 +2675,13 @@ extension AppModel {
     }
 
     private func mobileGrant(for model: ChatModel, at origin: URL, token: String?) async throws -> String? {
-        guard model.source == .official, model.model != OfficialChatPolicy.modelID else { return nil }
+        guard model.source == .official, !OfficialChatPolicy.usesGateway(model.model) else { return nil }
         guard let token, OfficialChatPolicy.allowedIDs(for: serviceEdition).contains(model.model) else { throw ChatError.noModel }
         return try await mobileModelAccess.grant(for: origin, sessionToken: token)
     }
 
     private func summarizeContextBatch(_ batch: [ChatMessage], previous: String?, model: ChatModel, identity: Int) async throws -> String {
         let prompt = ContextBudget.summaryPrompt(previous: previous, messages: batch)
-        if model.source == .appleLocal || model.source == .appleCloud {
-            let result = try await apple.generate(task: .summary, text: prompt)
-            guard identity == contextVersion, !result.isEmpty else { throw CancellationError() }
-            return result
-        }
         let messages = [WireMessage(role: .user, content: prompt)]
         let events: AsyncThrowingStream<ChatEvent, Error>
         if model.source == .chatGPT { events = try await chatGPT.stream(owner: owner, modelID: model.model, messages: messages, effort: nil) }
@@ -2649,7 +2690,7 @@ extension AppModel {
             let origin = try CoveyServiceEdition.serviceBaseURL(activeServiceURL)
             let grant = try await mobileGrant(for: model, at: origin, token: credential)
             guard identity == contextVersion, canUseAccount else { throw CancellationError() }
-            events = ChatService(client: client).stream(model: model, credential: credential, messages: messages, effort: nil,
+            events = ChatService(client: client).stream(model: model, credential: credential, messages: messages, effort: model.isOfficialClaude ? model.efforts.first : nil,
                 deepSeek: model.supportsDeepSeekFeatures ? DeepSeekChatOptions(thinking: false, search: false, generateTitle: false) : nil,
                 officialBaseURL: origin, mobileModelGrant: grant)
         }
@@ -2725,7 +2766,6 @@ extension AppModel {
                 guard identity == contextVersion else { throw CancellationError() }
                 record.id = UUID(); record.owner = requestedOwner; record.revision = 0
                 record.contextSummary = nil; record.contextSummaryThrough = nil; record.policyClosed = nil; record.policyReason = nil
-                record.agentID = nil; record.agentName = nil; record.agentPrompt = nil
                 record.officialPluginIDs = nil
                 for index in record.messages.indices {
                     record.messages[index].id = UUID(); record.messages[index].serverToolCalls = nil
@@ -2773,20 +2813,31 @@ extension AppModel {
 extension AppModel {
     var personalMemory: PersonalMemory {
         get { preferences.personalMemory(owner: owner) }
-        set { objectWillChange.send(); preferences.setPersonalMemory(newValue, owner: owner) }
+        set {
+            objectWillChange.send()
+            let old = preferences.personalMemory(owner: owner)
+            preferences.setPersonalMemory(newValue.stamped(after: old), owner: owner)
+        }
+    }
+
+    /// How many facts this plan may keep: free plans have a small allowance, Chat+ and higher none.
+    var memoryItemLimit: Int { planLimits.memories ?? PersonalMemory.maximumItems }
+    var memoryFullMessage: String {
+        planLimits.memories.map { L10n.text("免费版最多保存 \($0) 条记忆，升级 Chat+ 可保存更多") } ?? L10n.text("记忆已满，请先在设置中删除一些")
     }
 
     /// Saves a line from the conversation as a remembered fact and says what happened.
     func remember(_ text: String) {
         var memory = personalMemory
-        switch memory.remember(text) {
+        switch memory.remember(text, limit: memoryItemLimit) {
         case .saved:
             if !memory.enabled { memory.enabled = true }
             personalMemory = memory
             banner = L10n.text("已添加到记忆")
         case .duplicate: banner = L10n.text("记忆中已有这条内容")
-        case .full: banner = L10n.text("记忆已满，请先在设置中删除一些")
+        case .full: banner = memoryFullMessage
         case .empty: break
+        case .secret: banner = L10n.text("这段内容像是密钥或密码，没有保存到记忆")
         }
     }
 
@@ -2839,12 +2890,667 @@ extension AppModel {
             await conversationSync.acknowledge(owner:currentOwner,token:result.token)
             await loadHistory(reset:true)
         } catch {
-            if identity == contextVersion, !(error is CancellationError) { cloudSyncError = error.localizedDescription }
+            if identity == contextVersion, !(error is CancellationError) { cloudSyncError = AppErrorText(error).inline }
         }
     }
     func useSyncedDraft(_ value: SyncedDraft) async {
         guard value.owner == owner, !isGenerating, canUseAccount else { return }
         if let id = value.conversationID { await openConversation(id) } else { await newConversation() }
         draft = value.text; draftAttachments = value.attachments; sheet = nil; requestComposerFocus()
+    }
+}
+
+extension AppModel {
+    private func shareLinkService() throws -> ShareLinkService {
+        let service = try accountSecurityService()
+        return ShareLinkService(client: client, baseURL: service.baseURL, token: service.token)
+    }
+
+    /// Publishes a read-only snapshot of one conversation's text and returns its link.
+    func createShareLink(for id: UUID) async throws -> ShareLinkRecord {
+        guard canUseAccount, let store, let conversation = try await store.load(id: id, owner: owner) else { throw CancellationError() }
+        let messages = ShareSnapshot.messages(from: conversation.messages)
+        guard !messages.isEmpty else { throw ChatError.invalidResponse(L10n.text("这段对话还没有可以分享的文字。")) }
+        let title = conversation.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return try await shareLinkService().create(title: title.isEmpty ? L10n.text("Covey 对话") : title, messages: messages)
+    }
+
+    func shareLinks() async throws -> [ShareLinkRecord] { try await shareLinkService().list() }
+    func revokeShareLink(_ id: String) async throws { try await shareLinkService().revoke(id) }
+}
+
+// MARK: - Pictures
+
+/// What the image page and the picture viewer send.
+struct ImageSubmission: Sendable {
+    var prompt: String
+    var modelID: String?
+    var aspect: ImageAspect?
+    var resolution: String?
+    /// Files made for this request; they are read before the call returns.
+    var pictures: [URL] = []
+    /// The picture being changed is one of `pictures`, instead of one the server already has.
+    var changesPicture = false
+    var base: RemoteImage?
+    var regions: [ImageRegion] = []
+}
+
+extension ChatMessage {
+    var hasServerImages: Bool { imageTasks?.isEmpty == false || imageUploads?.isEmpty == false }
+
+    /// The pictures of an earlier reply as the chat model knows them: its own calls with their results, or,
+    /// for pictures the person made directly, a note with the id. Calls are only repeated to models that have the tool.
+    func wirePictures(asToolCalls: Bool) -> [WireMessage] {
+        guard role == .assistant, let tasks = imageTasks else { return [] }
+        let calls = tasks.compactMap { task -> (ChatToolCall, String)? in
+            guard asToolCalls, let call = task.request.tool else { return nil }
+            return (ChatToolCall(id: call.callId, name: ChatToolCall.image, arguments: call.arguments),
+                    task.toolResult ?? #"{"status":"cancelled"}"#)
+        }
+        var rows: [WireMessage] = []
+        if !calls.isEmpty {
+            var turn = WireMessage(role: .assistant, content: "")
+            turn.toolCalls = calls.map(\.0); turn.reasoning = reasoning.isEmpty ? nil : reasoning
+            rows.append(turn)
+            for (call, result) in calls {
+                var answer = WireMessage(role: .tool, content: result)
+                answer.toolCallID = call.id
+                rows.append(answer)
+            }
+        }
+        let notes = tasks.filter { !asToolCalls || $0.request.tool == nil }.compactMap { task -> String? in
+            guard task.phase == .completed, let image = task.result, image.deleted != true else { return nil }
+            return "[Image shown to the user, made from: \(task.request.prompt ?? "")]\n<covey-image id=\"\(image.id)\"/>"
+        }
+        if !notes.isEmpty { rows.append(WireMessage(role: .assistant, content: notes.joined(separator: "\n"))) }
+        return rows
+    }
+
+    /// Lets a model that cannot see the attached pictures still name them.
+    var attachedPictureNames: String {
+        guard role == .user, let imageUploads else { return "" }
+        return (attachments ?? []).compactMap { imageUploads[$0.id.uuidString] }.map { "\n<covey-image id=\"\($0)\"/>" }.joined()
+    }
+}
+
+extension AppModel {
+    var imageModels: [ImageModelInfo] { imageCapabilities?.models ?? [] }
+    var selectedImageModel: ImageModelInfo? { imageModel(imageModelID) }
+    private func imageModel(_ id: String?) -> ImageModelInfo? {
+        let usable = imageModels.filter(\.allowed)
+        return usable.first { $0.id == id } ?? usable.first { $0.id == imageCapabilities?.defaultModel } ?? usable.first
+    }
+
+    /// The saved list at once, then the service's. Without either, the app's own words stay.
+    func refreshImageTemplates() async {
+        let language = L10n.language.localeIdentifier
+        let saved = await imageFiles.templates(language)
+        let known = (saved?.catalog ?? .builtIn).withIdeas()
+        if imageTemplates != known { imageTemplates = known }
+        guard canUseAccount, let service = try? imageService(),
+              let fresh = try? await service.templates(etag: saved?.etag), language == L10n.language.localeIdentifier,
+              !fresh.catalog.templates.isEmpty else { return }
+        let current = fresh.catalog.withIdeas()
+        if imageTemplates != current { imageTemplates = current }
+        await imageFiles.save(.init(catalog: fresh.catalog, etag: fresh.etag), language: language)
+    }
+
+    /// Kept on the device: the address changes whenever the picture does. One of our own ideas is a file in the app.
+    func templateSample(_ address: String) async throws -> Data {
+        if let file = ImageIdeas.file(address) { return try await Task.detached(priority: .userInitiated) { try Data(contentsOf: file, options: .mappedIfSafe) }.value }
+        let name = String(ChatPreferences.scope(address).prefix(40))
+        if let ready = await imageFiles.data(name, .original, owner: "templates") { return ready }
+        let data = try await ImageService.sample(address, client: client)
+        try? await imageFiles.save(data, name, .original, owner: "templates")
+        return data
+    }
+
+    func chooseImageModel(_ id: String) {
+        guard let option = imageModels.first(where: { $0.id == id }) else { return }
+        guard option.allowed else { show(ChatError.http(403, "subscription_required", "")); return }
+        imageModelID = id
+        preferences.setImageModel(id, owner: owner)
+    }
+
+    /// The job the open conversation is waiting for, when it is not part of a chat reply.
+    var openImageTask: (message: UUID, task: ImageTask)? {
+        for message in (conversation?.messages ?? []).reversed() where message.status != .streaming {
+            if let task = message.imageTasks?.first(where: { $0.phase.isActive }) { return (message.id, task) }
+        }
+        return nil
+    }
+
+    /// Any picture being made in the open conversation, those of a chat reply included.
+    var runningImageTask: ImageTask? {
+        for message in (conversation?.messages ?? []).reversed() {
+            if let task = message.imageTasks?.first(where: { $0.phase.isActive }) { return task }
+        }
+        return nil
+    }
+
+    private func imageService() throws -> ImageService {
+        try requireAuthenticated()
+        guard let token = authSession?.token else { throw ChatError.credentials }
+        return ImageService(client: client, origin: try officialOrigin(), token: token)
+    }
+
+    /// What the service said last time, until it answers again.
+    private func restoreImageCapabilities() {
+        guard imageCapabilities == nil, !imageServiceAnswered, let kept = preferences.imageService(owner: owner),
+              let value = try? JSONDecoder().decode(ImageCapabilities.self, from: kept) else { return }
+        show(value)
+    }
+
+    private func show(_ value: ImageCapabilities) {
+        let offered = value.enabled && !value.models.isEmpty
+        imageCapabilities = offered ? value : nil
+        imageServiceState = offered ? .ready : .closed
+        if imageModelID == nil { imageModelID = preferences.imageModel(owner: owner) }
+    }
+
+    /// One lost request must not leave the page without its models until the app is opened again.
+    private func askImageServiceUntilAnswered() async {
+        let identity = contextVersion
+        var pause = 3.0
+        while canUseAccount, identity == contextVersion, !imageServiceAnswered {
+            await refreshImageCapabilities()
+            guard !imageServiceAnswered else { return }
+            do { try await Task.sleep(for: .seconds(pause)) } catch { return }
+            pause = min(120, pause * 2)
+        }
+    }
+
+    /// Quiet on failure: what was known stays, and the page says so when nothing was.
+    func refreshImageCapabilities() async {
+        guard canUseAccount, let service = try? imageService() else { return }
+        let identity = contextVersion
+        do {
+            let (value, answer) = try await service.capabilities()
+            guard identity == contextVersion else { return }
+            imageServiceAnswered = true
+            preferences.setImageService(answer, owner: owner)
+            show(value)
+            // The model picked earlier may need a higher plan by now: go on with one that works, and say so once.
+            if let lost = imageModels.first(where: { $0.id == imageModelID && !$0.allowed }), let now = selectedImageModel {
+                imageModelID = now.id
+                preferences.setImageModel(now.id, owner: owner)
+                banner = L10n.text("当前套餐不包含 \(lost.name)，已改用 \(now.name)。")
+            }
+            try? await refreshImageWatermark()
+        } catch {
+            guard identity == contextVersion else { return }
+            if case .http(_, "image_service_disabled", _) = error as? ChatError {
+                imageServiceAnswered = true
+                imageCapabilities = nil; imageServiceState = .closed
+                preferences.setImageService(nil, owner: owner)
+            } else if imageCapabilities == nil, imageServiceState != .closed { imageServiceState = .unreachable }
+        }
+    }
+
+    /// Before anything goes to the image service: its current list of companies has to be known. Says why when it is not.
+    private func reachImageService() async -> Bool {
+        let identity = contextVersion
+        if !imageServiceAnswered { await refreshImageCapabilities() }
+        guard identity == contextVersion else { return false }
+        if imageServiceAnswered, imageCapabilities != nil { return true }
+        if imageServiceState == .closed { showError(L10n.text("图片生成暂未开放")) }
+        else { showError(L10n.text("无法连接到 Covey 服务"), L10n.text("请检查网络后重试。")) }
+        return false
+    }
+
+    /// Reads the account's choice, in the language now shown.
+    func refreshImageWatermark() async throws {
+        guard canUseAccount, imageCapabilities != nil else { imageWatermark = nil; return }
+        let service = try imageService(), identity = contextVersion
+        let value = try await service.watermark()
+        guard identity == contextVersion else { return }
+        imageWatermark = value
+    }
+
+    enum WatermarkChange { case done, noticeChanged }
+    /// `notice` is the text just agreed to; nil puts the watermark back. The shown state follows only what the server answers.
+    func changeImageWatermark(agreeingTo notice: ImageWatermark.Notice?) async throws -> WatermarkChange {
+        let service = try imageService(), identity = contextVersion
+        do {
+            let value = if let notice { try await service.hideWatermark(agreeingTo: notice) } else { try await service.showWatermark() }
+            guard identity == contextVersion else { throw CancellationError() }
+            imageWatermark = value
+            return .done
+        } catch ChatError.http(409, "watermark_confirmation_required", _) {
+            guard identity == contextVersion else { throw CancellationError() }
+            // The text was replaced while it was on screen; the new one has to be read and agreed to.
+            try await refreshImageWatermark()
+            return .noticeChanged
+        }
+    }
+
+    // MARK: Making pictures
+
+    /// The makers of these models and everyone the data passes on the way.
+    private func imageRecipients(for models: [ImageModelInfo]) -> [AIDataDisclosure.Recipient] {
+        var seen = Set<String>()
+        let makers = models.compactMap(\.provider).filter { seen.insert($0.id).inserted }
+        return makers.map(AIDataDisclosure.Recipient.imageMaker) + (makers.isEmpty ? [] : (imageCapabilities?.transit ?? []).map(AIDataDisclosure.Recipient.imageCarrier))
+    }
+
+    var hasImageConsent: Bool { selectedImageModel.map(hasImageConsent) ?? false }
+    private func hasImageConsent(for option: ImageModelInfo) -> Bool {
+        let recipients = imageRecipients(for: [option])
+        return !recipients.isEmpty && recipients.allSatisfy { aiConsent.hasAIDataConsent($0.id, owner: owner) }
+    }
+
+    /// Asks once and waits for the answer, so what the person was doing goes on by itself.
+    private func obtainImageConsent(for option: ImageModelInfo) async -> Bool {
+        let identity = contextVersion
+        if hasImageConsent(for: option) { return true }
+        _ = requireAIDataConsent(imageRecipients(for: [option]))
+        while aiDataDisclosure != nil, identity == contextVersion {
+            do { try await Task.sleep(for: .milliseconds(120)) } catch { return false }
+        }
+        return identity == contextVersion && hasImageConsent(for: option)
+    }
+
+    /// Starts a job and shows it. False when nothing was started, so the page keeps what was written.
+    func submitImage(_ submission: ImageSubmission, inNewConversation: Bool) async -> Bool {
+        let prompt = submission.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard canUseAccount, !prompt.isEmpty, store != nil, storageError == nil, !isSigningOut,
+              inNewConversation || (openImageTask == nil && !isGeneratingInOpenConversation), await reachImageService(),
+              let option = imageModel(submission.modelID ?? imageModelID) else { return false }
+        guard await obtainImageConsent(for: option) else { return false }
+        if let limit = imageCapabilities?.limits.promptCharacters, prompt.count > limit {
+            showError(L10n.text("图片描述太长"), L10n.text("请缩短描述后重试。")); return false
+        }
+        let identity = contextVersion, requestedOwner = owner, openID = conversation?.id
+        var attached: [ChatAttachment] = []
+        do {
+            for file in submission.pictures {
+                attached.append(try await uploads.importFile(file, owner: requestedOwner, capabilities: MediaCapabilities(images: true)))
+            }
+        } catch {
+            await uploads.remove(attached.map(\.id), owner: requestedOwner)
+            show(error); return false
+        }
+        guard identity == contextVersion, canUseAccount, inNewConversation || conversation?.id == openID else {
+            await uploads.remove(attached.map(\.id), owner: requestedOwner); return false
+        }
+        var current = (inNewConversation ? nil : conversation) ?? Conversation(owner: owner, title: String(prompt.prefix(28)),
+            modelID: selectedChatModel?.id ?? selectedModelID ?? OfficialChatPolicy.selectionID, reasoningEffort: draftEffort)
+        if current.isFromDesktop { current = current.continuedOnPhone() }
+        current.imageModelID = option.id
+        let question = ChatMessage(role: .user, text: prompt, attachments: attached.isEmpty ? nil : attached)
+        current.messages.append(question)
+        var answer = ChatMessage(role: .assistant, responseModelID: option.id)
+        let request = ImageJobRequest(model: option.id, prompt: prompt,
+            inputs: submission.base.map { [ImageInput(imageId: $0.id, role: .base, regions: submission.regions.isEmpty ? nil : submission.regions)] },
+            aspectRatio: submission.aspect?.label ?? "auto", resolution: submission.resolution,
+            conversationId: current.syncedID, messageId: answer.syncedID)
+        var task = ImageTask(request: request, uploads: attached.enumerated().map { index, item in
+            ImageTask.Upload(attachment: item.id, role: submission.changesPicture && index == 0 ? .base : .reference, message: question.syncedID)
+        })
+        // Under way from this moment, so nothing in between takes the conversation for a finished one.
+        _ = task.begin()
+        answer.imageTasks = [task]
+        current.messages.append(answer)
+        touch(&current)
+        conversation = current
+        do { try await store?.save(current) }
+        catch { storageError = AppErrorText(error).inline; return false }
+        Task { await loadHistory(reset: true) }
+        followImage(task, conversation: current.id, message: answer.id)
+        return true
+    }
+
+    /// Another picture from the same request, kept beside the first as a second version of the answer.
+    func regenerateImage(message id: UUID) {
+        guard canUseAccount, !isGeneratingInOpenConversation, openImageTask == nil, var current = conversation,
+              let index = current.messages.firstIndex(where: { $0.id == id }), let last = current.messages[index].imageTasks?.last, !last.phase.isActive else { return }
+        guard imageServiceAnswered else {
+            Task { if await reachImageService() { regenerateImage(message: id) } }
+            return
+        }
+        guard let option = imageModel(last.request.model), requireAIDataConsent(imageRecipients(for: [option])) else { return }
+        var next = last.again()
+        _ = next.begin()
+        if last.phase == .completed {
+            current.messages[index].beginReplyVersion(modelID: next.request.model ?? "")
+            current.messages[index].status = .complete
+            current.messages[index].imageTasks = [next]
+            current.messages[index].synchronizeReplyVersion()
+        } else {
+            // Nothing came of it, so there is no version to keep.
+            current.messages[index].imageTasks?.removeLast()
+            current.messages[index].imageTasks?.append(next)
+        }
+        touch(&current)
+        conversation = current
+        Task { await save(current) }
+        followImage(next, conversation: current.id, message: id)
+    }
+
+    func stopImage(_ task: UUID) { imageRuns[task]?.cancel() }
+    func imagePreview(_ task: UUID) -> Data? { imageRuns[task]?.preview }
+
+    /// Picks up the open conversation's unfinished jobs after a launch, a dropped connection or a return to the app.
+    func resumeImages() {
+        guard canUseAccount, let current = conversation else { return }
+        for message in current.messages {
+            for task in message.imageTasks ?? [] where task.phase.isActive && imageRuns[task.id] == nil {
+                followImage(task, conversation: current.id, message: message.id)
+            }
+        }
+    }
+
+    private func followImage(_ task: ImageTask, conversation: UUID, message: UUID) {
+        guard imageRuns[task.id] == nil, let service = try? imageService() else { return }
+        var task = task
+        if task.serverID == nil, task.phase != .idle, Date().timeIntervalSince(task.createdAt) > 600 {
+            // Never confirmed and long past: sending it now would make a picture nobody is waiting for.
+            task.fail(ImageTaskFailure(code: "interrupted", canRetry: true))
+            place(task, conversation: conversation, message: message)
+            return
+        }
+        let requestedOwner = owner, identity = contextVersion, uploads = uploads
+        let run = ImageJobRun(task, service: service, owner: requestedOwner, cache: imageFiles, picture: { id in
+            guard let item = try await self.attachment(id, conversation: conversation, message: message) else { throw ChatError.storage }
+            return ImageJobRun.ChatUploadData(data: try await uploads.bytes(item, owner: requestedOwner), type: item.mimeType)
+        }) { [weak self] task in
+            guard let self, identity == contextVersion else { return }
+            place(task, conversation: conversation, message: message)
+        }
+        imageRuns[task.id] = run
+        Task { @MainActor [weak self] in
+            await run.run()
+            self?.imageRunEnded(run, conversation: conversation, message: message, identity: identity)
+        }
+    }
+
+    private func imageRunEnded(_ run: ImageJobRun, conversation id: UUID, message: UUID, identity: Int) {
+        let task = run.task
+        guard identity == contextVersion, imageRuns[task.id] === run else { return }
+        imageRuns[task.id] = nil
+        if task.phase == .completed || task.failure?.code.hasPrefix("model_pool_") == true {
+            NotificationCenter.default.post(name: AppModel.accountQuotaChanged, object: owner)
+        }
+        // A picture the chat model asked for is explained by the model itself.
+        guard task.phase == .failed, let failure = task.failure, task.request.tool == nil, errorNotice == nil else { return }
+        var retry: (@MainActor () -> Void)?
+        if task.canRetry, conversation?.id == id { retry = { [weak self] in self?.regenerateImage(message: message) } }
+        errorNotice = AppErrorNotice(AppErrorText(image: failure), retry: retry) { [weak self] in self?.sheet = .subscription }
+    }
+
+    private func stopFollowingImages() { imageRuns.values.forEach { $0.abandon() }; imageRuns = [:] }
+
+    private func attachment(_ id: UUID, conversation: UUID, message: UUID) async throws -> ChatAttachment? {
+        let current: Conversation?
+        if self.conversation?.id == conversation { current = self.conversation } else { current = try await store?.load(id: conversation, owner: owner) }
+        return current?.messages.flatMap { $0.attachments ?? [] }.first { $0.id == id }
+    }
+
+    /// Writes a job's state into its message, wherever that conversation is now.
+    private func place(_ task: ImageTask, conversation id: UUID, message: UUID) {
+        if var current = generationConversation, current.id == id {
+            guard current.place(task, message: message) else { return }
+            touch(&current); publishGenerationConversation(current)
+            Task { @MainActor in try? await store?.save(current) }
+        } else if var current = conversation, current.id == id {
+            guard current.place(task, message: message) else { return }
+            touch(&current); conversation = current; rememberConversation(current)
+            Task { @MainActor in try? await store?.save(current) }
+        } else {
+            let requestedOwner = owner, identity = contextVersion, before = imageWrites
+            imageWrites = Task { @MainActor [weak self] in
+                await before?.value
+                guard let self, identity == contextVersion, let store else { return }
+                // Opened in the meantime: the open copy is the one to change.
+                if conversation?.id == id || generationConversation?.id == id { place(task, conversation: id, message: message); return }
+                guard var value = try? await store.load(id: id, owner: requestedOwner), value.place(task, message: message) else { return }
+                touch(&value)
+                try? await store.save(value)
+                cachedConversations[id] = nil
+            }
+        }
+    }
+
+    /// A conversation read from storage may be a moment behind the jobs that are still running.
+    private func withRunningImages(_ value: Conversation) -> Conversation {
+        var value = value
+        for message in value.messages.indices {
+            for index in (value.messages[message].imageTasks ?? []).indices {
+                if let run = imageRuns[value.messages[message].imageTasks![index].id] { value.messages[message].imageTasks![index] = run.task }
+            }
+        }
+        return value
+    }
+
+    // MARK: Pictures asked for by the chat model
+
+    private func offersImageTool(to model: ChatModel) -> Bool {
+        model.source == .official && OfficialChatPolicy.usesGateway(model.model) && imageServiceAnswered && selectedImageModel != nil
+    }
+
+    /// Attached pictures get a name on the server, which is all a model needs to ask for a change to one.
+    /// Without it the message still goes out as before. Nothing goes to the image service until it has been agreed to.
+    private func namingAttachedPictures(_ messages: [ChatMessage], conversation: String) async throws -> [ChatMessage] {
+        guard imageServiceAnswered, hasImageConsent, let service = try? imageService() else { return messages }
+        var messages = messages
+        for index in messages.indices where messages[index].role == .user {
+            for item in messages[index].attachments ?? [] where item.kind == .image && messages[index].imageUploads?[item.id.uuidString] == nil {
+                try Task.checkCancellation()
+                guard let bytes = try? await uploads.bytes(item, owner: owner),
+                      let image = try? await service.upload(bytes, type: item.mimeType, conversation: conversation, message: messages[index].syncedID) else { continue }
+                try? await imageFiles.save(bytes, image.id, .preview, owner: owner)
+                messages[index].imageUploads = (messages[index].imageUploads ?? [:]).merging([item.id.uuidString: image.id]) { $1 }
+                let names = messages[index].imageUploads, id = messages[index].id
+                updateMessage(id) { $0.imageUploads = names }
+            }
+        }
+        return messages
+    }
+
+    /// Runs one call and returns what to tell the model. Stopping the reply stops the picture too.
+    private func runImageCall(_ call: ChatToolCall, conversation: UUID, message: UUID) async throws -> String {
+        let identity = contextVersion
+        guard let option = selectedImageModel else { return #"{"status":"failed","code":"image_service_disabled"}"# }
+        let allowed = await obtainImageConsent(for: option)
+        try Task.checkCancellation()
+        guard identity == contextVersion else { throw CancellationError() }
+        guard allowed else {
+            return #"{"status":"failed","code":"consent_declined","note":"The user did not allow sending data to the image service."}"#
+        }
+        // Agreed to only now: the pictures in this chat had no names when the model wrote its request.
+        if let open = generationConversation {
+            let before = Set(open.messages.flatMap { $0.imageUploads.map { Array($0.values) } ?? [] })
+            let names = try await namingAttachedPictures(open.messages, conversation: open.syncedID)
+                .flatMap { $0.imageUploads.map { Array($0.values) } ?? [] }.filter { !before.contains($0) }
+            guard identity == contextVersion else { throw CancellationError() }
+            if !names.isEmpty {
+                let list = names.map { "<covey-image id='\($0)'/>" }.joined(separator: " ")
+                return #"{"status":"not_started","code":"images_named","note":"No image was made yet. The pictures attached to this chat can now be used: \#(list). Call the tool again now, naming them if the request is about them."}"#
+            }
+        }
+        var task = ImageTask(request: ImageJobRequest(model: option.id,
+            conversationId: generationConversation?.syncedID, messageId: generationConversation?.messages.first { $0.id == message }?.syncedID, tool: .init(callId: call.id, arguments: call.arguments)))
+        _ = task.begin()
+        let started = task
+        updateMessage(message) { $0.imageTasks = ($0.imageTasks ?? []) + [started] }
+        followImage(task, conversation: conversation, message: message)
+        do {
+            while imageRuns[task.id] != nil { try await Task.sleep(for: .milliseconds(100)) }
+        } catch {
+            stopImage(task.id)
+            throw error
+        }
+        guard identity == contextVersion else { throw CancellationError() }
+        let ended = generationConversation?.messages.first { $0.id == message }?.imageTasks?.first { $0.id == task.id }
+        if let failure = ended?.failure, failure.code.hasPrefix("model_pool_") { throw ChatError.http(429, failure.code, failure.detail ?? "") }
+        return ended?.toolResult ?? #"{"status":"failed","code":"\#(ended?.failure?.code ?? "internal_error")"}"#
+    }
+
+    // MARK: Keeping and removing pictures
+
+    func remoteImageData(_ image: String, _ variant: ImageVariant) async throws -> Data {
+        let service = try imageService(), identity = contextVersion, requestedOwner = owner
+        if let ready = await imageFiles.data(image, variant, owner: requestedOwner) { return ready }
+        let data = try await service.content(image, variant)
+        guard identity == contextVersion, canUseAccount else { throw CancellationError() }
+        try? await imageFiles.save(data, image, variant, owner: requestedOwner)
+        return data
+    }
+
+    /// Files the pictures of a copied conversation under it as well. Until that works, they can still be changed by id,
+    /// and it is tried again each time the conversation opens.
+    private func linkCopiedImages(in id: UUID) async {
+        guard canUseAccount, let copy = generationConversation?.id == id ? generationConversation : conversation, copy.id == id, copy.imagesToLink == true,
+              let service = try? imageService() else { return }
+        let identity = contextVersion
+        let links = copy.messages.flatMap { message in
+            (message.pictures.filter { $0.deleted != true }.map(\.id) + (message.imageUploads.map { Array($0.values) } ?? [])).map { ImageService.Link(imageId: $0, messageId: message.syncedID) }
+        }
+        do { if !links.isEmpty { try await service.link(links, to: copy.syncedID) } } catch { return }
+        guard identity == contextVersion else { return }
+        if var current = generationConversation, current.id == id {
+            current.imagesToLink = nil; touch(&current); publishGenerationConversation(current)
+        } else if var current = conversation, current.id == id {
+            current.imagesToLink = nil; touch(&current); conversation = current; await save(current)
+        }
+    }
+
+    /// Brings in pictures made for this conversation on other devices, and notes the ones deleted there.
+    /// Quiet on failure: what is already here stays.
+    func refreshConversationImages() async {
+        guard canUseAccount, imageCapabilities != nil, let open = conversation, !open.messages.isEmpty, let service = try? imageService() else { return }
+        if open.imagesToLink == true { await linkCopiedImages(in: open.id) }
+        let identity = contextVersion
+        guard let (images, complete) = try? await service.images(in: open.syncedID),
+              identity == contextVersion, var current = conversation, current.id == open.id, !isGeneratingInOpenConversation,
+              current.takeImages(images, complete: complete, since: open.updatedAt) else { return }
+        touch(&current); conversation = current
+        await save(current)
+    }
+
+    /// Gone for good, on every device.
+    func deleteImage(_ image: String) async throws {
+        let identity = contextVersion, requestedOwner = owner
+        try await imageService().delete(image)
+        await imageFiles.remove(image, owner: requestedOwner)
+        guard identity == contextVersion, var current = conversation else { return }
+        var changed = false
+        for message in current.messages.indices where current.messages[message].markImageDeleted(image) { changed = true }
+        guard changed else { return }
+        touch(&current); conversation = current
+        await save(current)
+    }
+
+    private func forgetImages(of conversation: String) {
+        guard let service = try? imageService() else { return }
+        Task { try? await service.deleteAll(in: conversation) }
+    }
+}
+
+extension Conversation {
+    /// The id the image service knows it by. One that came from Covey for desktop, when chats were still synced, keeps its own.
+    var syncedID: String { syncRemoteID ?? id.uuidString.lowercased() }
+
+    /// Puts pictures on the messages they belong to. False when nothing changed.
+    mutating func takeImages(_ images: [RemoteImage], complete: Bool, since moment: Date) -> Bool {
+        let before = messages
+        let listed = Dictionary(images.map { ($0.id, $0) }) { first, _ in first }, known = Set(messages.flatMap(\.pictures).map(\.id))
+        let arriving = Dictionary(grouping: images.filter { !known.contains($0.id) && $0.deleted != true }.reversed()) { $0.messageId ?? "" }
+        for index in messages.indices where messages[index].role == .assistant {
+            if let added = arriving[messages[index].syncedID], !(messages[index].imageTasks ?? []).contains(where: { $0.phase.isActive }) {
+                messages[index].addPictures(added.map(ImageTask.init(finished:)))
+            }
+            for image in messages[index].pictures {
+                if let there = listed[image.id] {
+                    if image.deleted == true || image.conversationId != there.conversationId { messages[index].setPresent(there) }
+                    continue
+                }
+                guard complete, image.deleted != true else { continue }
+                // A picture copied here with an edited conversation is listed under the first one.
+                if image.conversationId != syncedID { continue }
+                // One finished while the list was on its way is not missing.
+                if let made = image.createdAt, made / 1000 > moment.timeIntervalSince1970 - 60 { continue }
+                _ = messages[index].markImageDeleted(image.id)
+            }
+        }
+        return messages != before
+    }
+
+    /// False when the message or the job is no longer there.
+    mutating func place(_ task: ImageTask, message id: UUID) -> Bool {
+        guard let index = messages.firstIndex(where: { $0.id == id }) else { return false }
+        if let position = messages[index].imageTasks?.firstIndex(where: { $0.id == task.id }) {
+            messages[index].imageTasks![position] = task
+            messages[index].synchronizeReplyVersion()
+            return true
+        }
+        // The person looked at another version while this one was being made.
+        for version in (messages[index].replyVersions ?? []).indices {
+            if let position = messages[index].replyVersions![version].imageTasks?.firstIndex(where: { $0.id == task.id }) {
+                messages[index].replyVersions![version].imageTasks![position] = task
+                return true
+            }
+        }
+        return false
+    }
+}
+
+extension ChatMessage {
+    var syncedID: String { syncRemoteID ?? id.uuidString.lowercased() }
+
+    /// Stands for a picture where only text travels; older versions show it as it is.
+    static let picturePlaceholders: Set<String> = ["[图片]", "[圖片]", "[Image]"]
+    /// The picture is the whole answer.
+    var isPictureOnly: Bool { imageTasks?.isEmpty == false && (text.isEmpty || Self.picturePlaceholders.contains(text)) }
+
+    /// Finished pictures of every version.
+    var pictures: [RemoteImage] {
+        var seen = Set<String>()
+        return ((imageTasks ?? []) + (replyVersions ?? []).flatMap { $0.imageTasks ?? [] })
+            .compactMap { $0.phase == .completed ? $0.result : nil }.filter { seen.insert($0.id).inserted }
+    }
+
+    /// Oldest first. For an answer that is only a picture, each one is a version and the newest is shown.
+    mutating func addPictures(_ tasks: [ImageTask]) {
+        guard text.isEmpty || Self.picturePlaceholders.contains(text) else { imageTasks = (imageTasks ?? []) + tasks; return }
+        for task in tasks {
+            if imageTasks?.isEmpty == false {
+                let text = text, status = status
+                beginReplyVersion(modelID: task.request.model ?? "")
+                self.text = text; self.status = status
+            }
+            imageTasks = [task]
+            synchronizeReplyVersion()
+        }
+    }
+
+    mutating func setPresent(_ image: RemoteImage) {
+        for index in (imageTasks ?? []).indices where imageTasks![index].result?.id == image.id { imageTasks![index].markPresent(as: image) }
+        for version in (replyVersions ?? []).indices {
+            for index in (replyVersions![version].imageTasks ?? []).indices where replyVersions![version].imageTasks![index].result?.id == image.id { replyVersions![version].imageTasks![index].markPresent(as: image) }
+        }
+    }
+
+    mutating func markImageDeleted(_ image: String) -> Bool {
+        var changed = false
+        for index in (imageTasks ?? []).indices where imageTasks![index].markDeleted(image) { changed = true }
+        for version in (replyVersions ?? []).indices {
+            for index in (replyVersions![version].imageTasks ?? []).indices where replyVersions![version].imageTasks![index].markDeleted(image) { changed = true }
+        }
+        return changed
+    }
+}
+
+extension ChatMessage {
+    /// Back to where the message was before the request whose reply is fetched again from its first piece.
+    mutating func readAgain(from reply: PendingReply) {
+        text = String(text.prefix(reply.textBefore))
+        reasoning = String(reasoning.prefix(reply.reasoningBefore))
+        if reply.textBefore == 0, reply.reasoningBefore == 0 {
+            activityTrace = nil; searchProgress = nil; citations = nil; serverToolCalls = nil; tokenUsage = nil
+        }
+        status = .streaming; error = nil; finishReason = nil
+        reasoningComplete = reasoning.isEmpty ? nil : true
+        synchronizeReplyVersion()
     }
 }

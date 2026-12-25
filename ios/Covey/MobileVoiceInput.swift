@@ -22,6 +22,25 @@ extension MobileAudioRecording {
     var partialTranscript: ((String) -> Void)? { get { nil } set {} }
 }
 
+/// Switching the microphone on or off can hold a thread for a tenth of a second and more, so it is done away from the
+/// main thread, where it stopped the animation that begins with the same tap. One queue keeps the order of the requests.
+enum VoiceAudioSession {
+    private static let queue = DispatchQueue(label: "com.cogniticteam.covey.voice-session", qos: .userInitiated)
+
+    static func run<Value>(_ work: @escaping () throws -> Value) async throws -> Value {
+        try await withCheckedThrowingContinuation { (done: CheckedContinuation<Unchecked<Value>, Error>) in
+            queue.async { done.resume(with: Result { Unchecked(try work()) }) }
+        }.value
+    }
+
+    static func later(_ work: @escaping () -> Void) { queue.async(execute: work) }
+
+    struct Unchecked<Value>: @unchecked Sendable {
+        let value: Value
+        init(_ value: Value) { self.value = value }
+    }
+}
+
 @MainActor
 final class MobileAudioRecorder: NSObject, ObservableObject, AVAudioRecorderDelegate, MobileAudioRecording {
     @Published private(set) var recording = false
@@ -45,25 +64,38 @@ final class MobileAudioRecorder: NSObject, ObservableObject, AVAudioRecorderDele
         let granted = await AVAudioApplication.requestRecordPermission()
         guard operation == request else { return }
         guard granted else { cancel(); failed?(L10n.text("请在系统设置中允许 Covey 使用麦克风后重试。")); return }
+        let url = FileManager.default.temporaryDirectory.appending(path: "tora-voice-" + UUID().uuidString + ".wav")
         do {
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.record, mode: .measurement, options: [.allowBluetoothHFP])
-            try session.setAllowHapticsAndSystemSoundsDuringRecording(true)
-            try session.setActive(true)
-            if session.isInputGainSettable {
-                originalInputGain = session.inputGain
-                try? session.setInputGain(max(session.inputGain, 0.8))
-            }
-            let url = FileManager.default.temporaryDirectory.appending(path: "tora-voice-" + UUID().uuidString + ".wav")
             file = url
-            let value = try AVAudioRecorder(url: url, settings: [AVFormatIDKey: kAudioFormatLinearPCM,
-                AVSampleRateKey: 16_000, AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16,
-                AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false])
+            // The same steps in the same order as before, only not on the main thread.
+            let (value, gain) = try await VoiceAudioSession.run { [self] () -> (AVAudioRecorder, Float?) in
+                let session = AVAudioSession.sharedInstance()
+                try session.setCategory(.record, mode: .measurement, options: [.allowBluetoothHFP])
+                try session.setAllowHapticsAndSystemSoundsDuringRecording(true)
+                try session.setActive(true)
+                var gain: Float?
+                if session.isInputGainSettable {
+                    gain = session.inputGain
+                    try? session.setInputGain(max(session.inputGain, 0.8))
+                }
+                let value = try AVAudioRecorder(url: url, settings: [AVFormatIDKey: kAudioFormatLinearPCM,
+                    AVSampleRateKey: 16_000, AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16,
+                    AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false])
+                value.delegate = self
+                value.isMeteringEnabled = true
+                guard value.record(forDuration: 28) else { throw CocoaError(.fileWriteUnknown) }
+                try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: url.path)
+                return (value, gain)
+            }
+            guard operation == request else {
+                // Cancelled while the microphone was being switched on.
+                value.delegate = nil; value.stop()
+                try? FileManager.default.removeItem(at: url)
+                deactivateMicrophoneIfIdle(restoring: gain)
+                return
+            }
+            originalInputGain = gain
             recorder = value
-            value.delegate = self
-            value.isMeteringEnabled = true
-            guard value.record(forDuration: 28) else { throw CocoaError(.fileWriteUnknown) }
-            try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: url.path)
             preparing = false
             recording = true
             CoveyHaptics.prepareVoice()
@@ -77,7 +109,11 @@ final class MobileAudioRecorder: NSObject, ObservableObject, AVAudioRecorderDele
                     do { try await Task.sleep(for: .milliseconds(20)) } catch { break }
                 }
             }
-        } catch { cancel(); failed?(L10n.text("无法开始录音，请检查麦克风是否被占用后重试。")) }
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+            guard operation == request else { return }
+            cancel(); failed?(L10n.text("无法开始录音，请检查麦克风是否被占用后重试。"))
+        }
     }
 
     func stop() {
@@ -133,13 +169,15 @@ final class MobileAudioRecorder: NSObject, ObservableObject, AVAudioRecorderDele
         }
     }
 
-    private func deactivateMicrophoneIfIdle() {
+    private func deactivateMicrophoneIfIdle(restoring unused: Float? = nil) {
         guard operation == nil, recorder == nil else { return }
-        let session = AVAudioSession.sharedInstance()
-        let gain = originalInputGain; originalInputGain = nil
-        guard session.category == .record else { return }
-        if let gain, session.isInputGainSettable { try? session.setInputGain(gain) }
-        try? session.setActive(false, options: .notifyOthersOnDeactivation)
+        let gain = originalInputGain ?? unused; originalInputGain = nil
+        VoiceAudioSession.later {
+            let session = AVAudioSession.sharedInstance()
+            guard session.category == .record else { return }
+            if let gain, session.isInputGainSettable { try? session.setInputGain(gain) }
+            try? session.setActive(false, options: .notifyOthersOnDeactivation)
+        }
     }
 }
 
@@ -156,23 +194,68 @@ extension EnvironmentValues {
     }
 }
 
+/// What changes many times a second while recording: the volume, the time and the words heard so far.
+/// Only the views that draw these observe it. Published by the controller, every sample had the whole chat page worked out again.
+@MainActor
+final class VoiceMeter: ObservableObject {
+    private(set) var elapsed: Double = 0
+    private(set) var level: Double = 0
+    /// One bar for each `waveformInterval` since `started`: the loudest moment in it. A bar never changes once it is in.
+    private(set) var bars: [Double] = []
+    private(set) var started = CACurrentMediaTime()
+    /// When listening ended. The waveform stands still from here on.
+    private(set) var stopped: CFTimeInterval?
+    private var peak = 0.0
+    private(set) var transcript = ""
+
+    fileprivate func begin() {
+        objectWillChange.send()
+        elapsed = 0; level = 0; transcript = ""; peak = 0
+        started = CACurrentMediaTime(); stopped = nil
+        bars.removeAll(keepingCapacity: true)
+    }
+
+    fileprivate func sample(level: Double, elapsed: Double) {
+        objectWillChange.send()
+        self.elapsed = elapsed; self.level = level
+        peak = max(peak, level)
+        let due = Int((CACurrentMediaTime() - started) / MobileVoiceController.waveformInterval)
+        guard due > bars.count else { return }
+        bars.append(contentsOf: repeatElement(peak, count: due - bars.count))
+        peak = 0
+    }
+
+    func freeze() {
+        guard stopped == nil else { return }
+        objectWillChange.send(); stopped = CACurrentMediaTime()
+    }
+
+    fileprivate func heard(_ text: String) {
+        guard text != transcript else { return }
+        objectWillChange.send(); transcript = text
+    }
+
+    fileprivate func end() {
+        guard level != 0 || !transcript.isEmpty else { return }
+        objectWillChange.send(); level = 0; transcript = ""
+    }
+}
+
 @MainActor
 final class MobileVoiceController: ObservableObject {
     @Published private(set) var modeEnabled = false
     @Published private(set) var permissionReady = false
     @Published private(set) var phase = VoiceHoldState.idle
-    @Published private(set) var elapsed: Double = 0
-    @Published private(set) var level: Double = 0
-    @Published private(set) var waveformSamples: [Double] = []
-    private(set) var waveformTime = CACurrentMediaTime()
-    static let waveformInterval = 0.045
+    let meter = VoiceMeter()
+    /// A new bar every fifth of a second, so the waveform moves 30 points a second: calm enough to follow.
+    static let waveformInterval = 0.2
     private var recorder: (any MobileAudioRecording)?
     private var context: VoiceInputContext?
     private var recordedFile: URL?
     private var recordedTranscript: String?
     private var sendsWhenReady = true
     private var work: Task<Void, Never>?
-    private var meter: Task<Void, Never>?
+    private var metering: Task<Void, Never>?
     private var permissionTask: Task<Void, Never>?
     private var modeEpoch = UUID()
     var isCapturing: Bool { phase.isCapturing }
@@ -198,32 +281,31 @@ final class MobileVoiceController: ObservableObject {
             guard let self, let model, !Task.isCancelled, epoch == self.modeEpoch, self.modeEnabled else { return }
             self.permissionReady = allowed
             if allowed { CoveyHaptics.prepareVoice() }
-            if !allowed { self.modeEnabled = false; model.showError() }
+            if !allowed { self.modeEnabled = false; model.showMicrophoneDenied() }
         }
     }
 
-    func begin(model: AppModel, fromEditor: Bool = false, sendWhenReady: Bool = true, willStart: () -> Void = {}) {
+    func begin(model: AppModel, fromEditor: Bool = false, sendWhenReady: Bool = true, target: VoiceInputTarget = .chat, willStart: () -> Void = {}) {
         guard (fromEditor || (modeEnabled && permissionReady)), phase == .idle, let recorder,
               model.canBeginVoiceInput else { return }
         // Respond to recognition before model snapshots, publishers, keyboard
         // dismissal or microphone work can occupy the main thread.
         CoveyHaptics.voicePulse()
-        guard let request = model.beginVoiceInput() else { return }
+        guard let request = model.beginVoiceInput(target: target) else { return }
         willStart()
         sendsWhenReady = sendWhenReady
         context = request
         phase.begin()
-        elapsed = 0
-        level = 0
-        waveformSamples.removeAll(keepingCapacity: true)
+        meter.begin()
+        DisplayClock.quicken()
         recorder.transcriptionCompleted = { [weak self, weak model] text in
             guard let self, let model, self.context?.id == request.id, model.voiceRequestID == request.id else { return }
             self.recordedTranscript = text
             if self.phase == .finishing { self.submit(model: model, request: request) }
         }
-        recorder.partialTranscript = { [weak model] text in
-            guard let model, model.voiceRequestID == request.id else { return }
-            model.voicePartialTranscript = text
+        recorder.partialTranscript = { [weak self, weak model] text in
+            guard let self, let model, model.voiceRequestID == request.id else { return }
+            self.meter.heard(text)
         }
         recorder.completed = { [weak self, weak model] url in
             guard let self, let model, self.context?.id == request.id, model.voiceRequestID == request.id else {
@@ -232,10 +314,11 @@ final class MobileVoiceController: ObservableObject {
             self.recordedFile = url
             if self.phase == .finishing { self.submit(model: model, request: request) }
         }
-        recorder.failed = { [weak self, weak model] _ in
+        recorder.failed = { [weak self, weak model] reason in
             guard let self, let model, self.context?.id == request.id, model.voiceRequestID == request.id else { return }
             self.cancel(model: model, feedback: self.phase.isCapturing)
-            model.showError()
+            // Nothing to decide about a recording that was too short: a line at the top says so and goes away.
+            if reason == L10n.text("录音过短或未完成，请重试。") { model.banner = reason } else { model.showSentences(reason) }
         }
         work = Task { @MainActor [weak self, weak model] in
             guard let self, let model, self.phase.isCapturing, model.voiceRequestID == request.id, !Task.isCancelled else { return }
@@ -245,20 +328,16 @@ final class MobileVoiceController: ObservableObject {
                 self.permissionReady = allowed
                 if !allowed {
                     self.cancel(model: model)
-                    model.showError()
+                    model.showMicrophoneDenied()
                     return
                 }
             }
             await recorder.start()
         }
-        meter = Task { @MainActor [weak self] in
+        metering = Task { @MainActor [weak self] in
             while !Task.isCancelled, let self, self.phase.isCapturing {
-                self.elapsed = recorder.elapsed
-                self.level = max(0, min(1, recorder.level))
-                self.waveformTime = CACurrentMediaTime()
-                self.waveformSamples.append(self.level)
-                if self.waveformSamples.count > 200 { self.waveformSamples.removeFirst() }
-                do { try await Task.sleep(for: .seconds(Self.waveformInterval)) } catch { break }
+                self.meter.sample(level: max(0, min(1, recorder.level)), elapsed: recorder.elapsed)
+                do { try await Task.sleep(for: .seconds(1.0 / 30)) } catch { break }
             }
         }
     }
@@ -275,12 +354,12 @@ final class MobileVoiceController: ObservableObject {
         var next = phase
         let result = next.release()
         if result != .ignore { CoveyHaptics.voicePulse() }
-        if next != phase { phase = next }
+        if next != phase { phase = next; DisplayClock.quicken() }
         switch result {
         case .ignore: return
         case .cancel: cancel(model: model, feedback: false)
         case .submit:
-            meter?.cancel()
+            metering?.cancel()
             guard let context else { cancel(model: model, feedback: false); return }
             if recordedFile != nil || recordedTranscript != nil { submit(model: model, request: context) }
             else if recorder?.recording == true { recorder?.stop() }
@@ -310,11 +389,12 @@ final class MobileVoiceController: ObservableObject {
 
     private func resetCapture() {
         let ownsRecording = context != nil || recorder?.recording == true || recorder?.preparing == true
-        guard ownsRecording || phase != .idle || work != nil || meter != nil || recordedFile != nil else { return }
-        work?.cancel(); meter?.cancel()
+        guard ownsRecording || phase != .idle || work != nil || metering != nil || recordedFile != nil else { return }
+        work?.cancel(); metering?.cancel()
         if ownsRecording { recorder?.cancel() }
-        work = nil; meter = nil; context = nil; phase = .idle
-        level = 0
+        work = nil; metering = nil; context = nil
+        if phase != .idle { phase = .idle; DisplayClock.quicken() }
+        self.meter.end()
         if let recordedFile { try? FileManager.default.removeItem(at: recordedFile) }
         recordedFile = nil; recordedTranscript = nil
     }
@@ -342,7 +422,7 @@ struct MobileVoiceInput: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(!model.canUseAccount || (!model.isVoiceBusy && (model.isGenerating || model.isAppleBusy || model.isImportingAttachments)))
+        .disabled(!model.canUseAccount || (!model.isVoiceBusy && (model.isGenerating || model.isImportingAttachments)))
         .accessibilityLabel(model.isVoiceBusy ? L10n.text("取消语音输入") : controller.modeEnabled ? L10n.text("切换键盘输入") : L10n.text("语音输入"))
         .accessibilityHint(L10n.text("切换到按住说话，松手后转写并发送，上滑取消"))
     }
@@ -358,7 +438,7 @@ struct HoldToSpeakInput: View {
         NativeHoldToSpeakInput(
             title: model.isVoiceBusy && !controller.isCapturing ? L10n.text("正在转写…") : !controller.permissionReady ? L10n.text("正在准备麦克风…") : L10n.text("按住说话"),
             enabled: isEnabled && model.canUseAccount && controller.permissionReady &&
-                (controller.isCapturing || (!model.isVoiceBusy && !model.isGenerating && !model.isAppleBusy && !model.isImportingAttachments)),
+                (controller.isCapturing || (!model.isVoiceBusy && !model.isGenerating && !model.isImportingAttachments)),
             began: { controller.begin(model: model, willStart: onBegin) },
             moved: { controller.drag(vertical: $0) },
             ended: { controller.release(model: model) },
@@ -379,7 +459,7 @@ struct AttachmentVoiceHold: View {
     var body: some View {
         NativeHoldToSpeakInput(
             title: L10n.text("按住说话"),
-            enabled: isEnabled && model.canUseAccount && !model.isGenerating && !model.isAppleBusy && !model.isImportingAttachments,
+            enabled: isEnabled && model.canUseAccount && !model.isGenerating && !model.isImportingAttachments,
             began: {
                 if model.isVoiceBusy && !controller.isCapturing { controller.cancel(model: model) }
                 else { controller.begin(model: model, fromEditor: true, willStart: onBegin) }
@@ -498,22 +578,24 @@ final class VoiceHoldControl: UIControl {
 }
 
 struct VoiceRecordingOverlay: View {
-    @EnvironmentObject private var model: AppModel
     @ObservedObject var controller: MobileVoiceController
+    @ObservedObject private var meter: VoiceMeter
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(controller: MobileVoiceController) { self.controller = controller; meter = controller.meter }
 
     var body: some View {
         GeometryReader { geometry in
             let cancelling = controller.phase == .cancelling
             VStack(spacing: 40) {
-                Text(cancelling ? L10n.text("松开取消") : controller.elapsed >= 27.8 ? L10n.text("已达 28 秒，松手发送") : L10n.text("松手发送，上滑取消"))
+                Text(cancelling ? L10n.text("松开取消") : meter.elapsed >= 27.8 ? L10n.text("已达 28 秒，松手发送") : L10n.text("松手发送，上滑取消"))
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(cancelling ? Color.red : CoveyColor.ink.opacity(0.7))
-                VoiceSoundWaves(level: controller.level, reduceMotion: reduceMotion, cancelling: cancelling)
+                VoiceSoundWaves(level: meter.level, reduceMotion: reduceMotion, cancelling: cancelling)
                     .frame(maxWidth: 320)
                     .frame(height: 60)
-                if !model.voicePartialTranscript.isEmpty {
-                    Text(model.voicePartialTranscript).font(.callout).multilineTextAlignment(.center)
+                if !meter.transcript.isEmpty {
+                    Text(meter.transcript).font(.callout).multilineTextAlignment(.center)
                         .lineLimit(3).frame(maxWidth: 440).padding(.horizontal, 20)
                 }
             }
@@ -532,7 +614,7 @@ struct VoiceRecordingOverlay: View {
             .frame(maxHeight: .infinity, alignment: .bottom)
             .accessibilityElement(children: .combine)
             .accessibilityLabel(cancelling ? L10n.text("松开取消录音") : L10n.text("正在录音，松手发送，上滑取消"))
-            .accessibilityValue(controller.elapsed >= 27.8 ? L10n.text("已达 28 秒，松手发送") : L10n.text("已录音 \(Int(controller.elapsed)) 秒"))
+            .accessibilityValue(meter.elapsed >= 27.8 ? L10n.text("已达 28 秒，松手发送") : L10n.text("已录音 \(Int(meter.elapsed)) 秒"))
         }
         .ignoresSafeArea(.all, edges: .bottom)
         .allowsHitTesting(false)

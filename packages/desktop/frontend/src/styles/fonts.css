@@ -1,0 +1,34 @@
+/* Desktop 专用的字体栈，只由 main.tsx 引入，不要在共用的 index.css 里引入（网页版保持系统字体）。
+   字体文件由 scripts/fonts/build-ui-fonts.py 生成，经 index.html 里的 fonts/fonts.css 从本地加载。
+
+   字母和数字用 Covey Sans（Instrument Sans），汉字和全角标点用 Covey Han（IBM Plex Sans SC / TC），
+   字体里没有的字符按顺序回退到系统字体。中文界面的破折号、省略号跟随汉字，弯引号跟随英文。 */
+:root {
+	--tora-system-font:
+		-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
+		'Microsoft YaHei', 'Noto Sans SC', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+	--covey-font-han: 'Covey Han SC', 'Covey Han TC';
+	--covey-font-ui: 'Covey Sans', var(--covey-font-han), var(--tora-system-font);
+	--covey-font-code: 'Covey Mono', var(--covey-font-han), ui-monospace, SFMono-Regular, Menlo, Consolas, var(--tora-system-font);
+}
+:root:lang(zh) {
+	--covey-font-ui: 'Covey Punct SC', 'Covey Sans', var(--covey-font-han), var(--tora-system-font);
+}
+/* 繁体界面优先用繁体字形，简体字再回退到简体字体。 */
+:root:lang(zh-TW),
+:root:lang(zh-HK),
+:root:lang(zh-Hant) {
+	--covey-font-han: 'Covey Han TC', 'Covey Han SC';
+	--covey-font-ui: 'Covey Punct TC', 'Covey Sans', var(--covey-font-han), var(--tora-system-font);
+}
+
+/* 代码一律等宽、不连字，“=>”“===”按原样显示。 */
+:where(pre, code, samp),
+.font-code {
+	font-family: var(--covey-font-code);
+	font-variant-ligatures: none;
+}
+:where(pre, code) :where(code, span) { font-family: inherit; }
+
+/* 英文字体的数字默认不等宽，表格里要对齐。 */
+table { font-variant-numeric: tabular-nums; }

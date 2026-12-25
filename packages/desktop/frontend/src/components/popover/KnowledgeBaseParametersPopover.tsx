@@ -69,7 +69,7 @@ function resolve(prop: JSONSchemaProperty): {
  * `KnowledgeBaseMiddleware.Parameters.model_json_schema()`) but with a
  * hand-rolled label/control grid so labels stay flush-left and inputs
  * align in a single right-hand column — same pattern as
- * {@link ModelParametersPopover}. Enums render as
+ * the model parameters popover. Enums render as
  * {@link LlmSelect}-style `DropdownMenu` triggers instead of the native
  * `<Select>` used by the shared {@link SchemaForm}.
  *

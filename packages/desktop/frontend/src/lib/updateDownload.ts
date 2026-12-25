@@ -46,3 +46,10 @@ export function formatRemainingTime(seconds: number, language: string) {
   if (duration >= 60) return [unit(Math.floor(duration / 60), 'minute'), duration % 60 ? unit(duration % 60, 'second') : ''].filter(Boolean).join(' ');
   return unit(duration, 'second');
 }
+
+export function formatBytes(bytes: number | null | undefined, language: string) {
+  if (!nonnegative(bytes)) return null;
+  const units = ['B', 'KB', 'MB', 'GB'];
+  const index = bytes > 0 ? Math.min(3, Math.max(0, Math.floor(Math.log10(bytes) / 3))) : 0;
+  return `${new Intl.NumberFormat(numberLocale(language), { maximumFractionDigits: index >= 2 ? 1 : 0 }).format(bytes / 1000 ** index)} ${units[index]}`;
+}

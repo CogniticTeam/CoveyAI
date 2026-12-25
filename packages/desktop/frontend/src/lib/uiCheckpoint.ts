@@ -3,7 +3,7 @@ import {useEffect} from 'react';
 export const UI_CHECKPOINT_EVENT='tora-ui:checkpoint';
 const KEY='tora-ui-checkpoint-v1';
 type Snapshot={route:string;account:string;time:number;values:Record<string,unknown>;scroll:number[]};
-type CheckpointEvent=CustomEvent<{save:(key:string,value:unknown)=>void;deny:()=>void}>;
+type CheckpointEvent=CustomEvent<{save:(key:string,value:unknown)=>void;deny:()=>void;force?:boolean}>;
 const account=()=>{
  const auth=(window as unknown as {toraAuth?:{getEmail:()=>string|null;getUsername?:()=>string|null}}).toraAuth;
  const username=auth?.getUsername?.();
@@ -14,7 +14,33 @@ export function restoreUIState<T>(key:string,fallback:T):T{
  try{const snapshot=JSON.parse(sessionStorage.getItem(KEY)||'null') as Snapshot|null;
   if(snapshot&&snapshot.route===route()&&snapshot.account===account()&&Date.now()-snapshot.time<10*60*1000&&Object.hasOwn(snapshot.values,key))return snapshot.values[key] as T;
  }catch{/* A damaged snapshot must never prevent startup. */}
- return fallback;
+ const draft=DRAFT_KEYS.includes(key)?readUpdateDraft():null;
+ return draft&&Object.hasOwn(draft.values,key)?draft.values[key] as T:fallback;
+}
+// Unsent composer text survives the required-update page and the restart that installs it. Unlike the hot-UI
+// snapshot it lives in localStorage, and it is not tied to one conversation because the composer is not either.
+const DRAFT_KEYS=['draft-text','draft-commands','draft-elements'];
+const DRAFT_STORE='covey:update-draft:v1';
+const DRAFT_TTL=7*24*60*60*1000;
+type UpdateDraft={account:string;page:string;time:number;values:Record<string,unknown>};
+const page=()=>window.location.pathname.split('/')[1]||'chat';
+const emptyValue=(value:unknown)=>value===''||value==null||(Array.isArray(value)&&value.length===0);
+function readUpdateDraft():UpdateDraft|null{
+ try{const draft=JSON.parse(localStorage.getItem(DRAFT_STORE)||'null') as UpdateDraft|null;
+  return draft&&draft.values&&draft.account===account()&&draft.page===page()&&Date.now()-draft.time<DRAFT_TTL?draft:null;
+ }catch{return null;}
+}
+function writeUpdateDraft(draft:UpdateDraft){
+ try{
+  if(Object.values(draft.values).every(emptyValue)){localStorage.removeItem(DRAFT_STORE);return;}
+  const data=JSON.stringify(draft);if(data.length<=1024*1024)localStorage.setItem(DRAFT_STORE,data);
+ }catch{/* Storage failure must never stop the update. */}
+}
+export function saveUpdateDraft(){
+ const values:Record<string,unknown>={};
+ window.dispatchEvent(new CustomEvent(UI_CHECKPOINT_EVENT,{detail:{force:true,save:(key:string,value:unknown)=>{if(DRAFT_KEYS.includes(key))values[key]=value;},deny:()=>{}}}));
+ // No composer on screen (or the page is already up): keep whatever was saved before.
+ if(Object.keys(values).length)writeUpdateDraft({account:account(),page:page(),time:Date.now(),values});
 }
 export function useUICheckpoint(key:string,value:unknown,blocked:boolean|(()=>boolean)=false){
  useEffect(()=>{
@@ -24,7 +50,9 @@ export function useUICheckpoint(key:string,value:unknown,blocked:boolean|(()=>bo
     snapshot.values[key]=value;const data=JSON.stringify(snapshot);if(data.length<=1024*1024)sessionStorage.setItem(KEY,data);
    }
   }catch{/* Storage failure only postpones the next update. */}
-  const save=(event:Event)=>{const detail=(event as CheckpointEvent).detail;if(typeof blocked==='function'?blocked():blocked){detail.deny();return;}detail.save(key,value);};
+  // Same for the text saved by the update page: editing or sending it replaces the saved copy.
+  if(DRAFT_KEYS.includes(key)){const draft=readUpdateDraft();if(draft)writeUpdateDraft({...draft,values:{...draft.values,[key]:value}});}
+  const save=(event:Event)=>{const detail=(event as CheckpointEvent).detail;if(typeof blocked==='function'?blocked():blocked){detail.deny();if(!detail.force)return;}detail.save(key,value);};
   window.addEventListener(UI_CHECKPOINT_EVENT,save);return()=>window.removeEventListener(UI_CHECKPOINT_EVENT,save);
  },[key,value,blocked]);
 }

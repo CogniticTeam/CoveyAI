@@ -36,7 +36,6 @@ struct AuthenticationView: View {
     @State private var formCodeCooldown = Date.distantPast
     @State private var loginCodeDelivery: LoginCodeDelivery?
     @State private var formHistory: [Method] = []
-    @State private var resetChallenge: ResetChallenge?
     @State private var registration: PendingRegistration?
     @State private var operation: Task<Void, Never>?
     @State private var operationID: UUID?
@@ -59,11 +58,6 @@ struct AuthenticationView: View {
         let context: FormContext
         let sentAt: Date?
         let resendAt: Date
-    }
-
-    private struct ResetChallenge: Identifiable {
-        let id = UUID()
-        let context: FormContext
     }
 
     private struct PendingRegistration {
@@ -164,7 +158,6 @@ struct AuthenticationView: View {
             .onChange(of: account) { _, _ in
                 code = ""
                 formCodeSent = false
-                resetChallenge = nil
                 notice = nil
             }
             .onChange(of: model.serviceURL) { _, _ in returnToEntry() }
@@ -231,34 +224,12 @@ struct AuthenticationView: View {
             }
             .background(CoveyColor.paper.ignoresSafeArea())
         }
-        .fullScreenCover(item: $resetChallenge) { challenge in
-            NavigationStack {
-                VerificationChallengeView(purpose: .login) { token in
-                    continueAfterVerification(token, challenge: challenge)
-                }
-                .navigationTitle(L10n.text("安全验证"))
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button(L10n.text("取消")) {
-                            CoveyHaptics.tap()
-                            resetChallenge = nil
-                        }
-                        .frame(minWidth: 44, minHeight: 44)
-                        .keyboardShortcut(.cancelAction)
-                    }
-                }
-            }
-            .background(CoveyColor.paper.ignoresSafeArea())
-        }
         .accessibilityAction(.escape) {
             CoveyHaptics.tap()
             if showAgreement {
                 declineAgreement()
             } else if showHelp {
                 showHelp = false
-            } else if resetChallenge != nil {
-                resetChallenge = nil
             } else {
                 back()
             }
@@ -503,6 +474,17 @@ struct AuthenticationView: View {
 
     private var signInMethods: some View {
         VStack(spacing: 12) {
+            Button(action: signInWithPasskey) {
+                Label(L10n.text("使用通行密钥登录"), systemImage: "person.badge.key")
+                    .font(.body.weight(.medium))
+                    .frame(maxWidth: .infinity, minHeight: 48)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(CoveyColor.ink)
+            .background(CoveyColor.signInProviderSurface, in: Capsule())
+            .overlay { Capsule().strokeBorder(CoveyColor.line, lineWidth: 1).allowsHitTesting(false) }
+            .contentShape(Capsule())
+            .accessibilityIdentifier("login-passkey")
             providerButton(.google, authorize: signInWithGoogle)
             providerButton(.apple, authorize: signInWithApple)
             providerButton(.github, authorize: signInWithGitHub)
@@ -1036,7 +1018,7 @@ struct AuthenticationView: View {
                 try Task.checkCancellation()
                 guard stage == .methods, submitted == cleanAccount, identity == model.identityGeneration else { throw CancellationError() }
                 if !exists, !emailValid {
-                    model.showError()
+                    model.showError(L10n.text("请使用邮箱继续"), L10n.text("用户名只能登录已有账号。请检查用户名，或输入邮箱登录或注册。"))
                     return
                 }
                 clearFormCredentials()
@@ -1095,6 +1077,29 @@ struct AuthenticationView: View {
         authorizeAfterTerms {
             appleAuthorization.start(model: model, linking: false, window: window,
                                      onRegistration: beginFederatedSignup)
+        }
+    }
+
+    private func signInWithPasskey() {
+        guard stage == .methods else { return }
+        CoveyHaptics.tap()
+        let identity = model.identityGeneration
+        authorizeAfterTerms {
+            perform(requiresForm: false) {
+                guard let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+                    .flatMap(\.windows).first(where: \.isKeyWindow) else { throw PasskeySignIn.Failure.unavailable }
+                let service = try model.authenticationService()
+                let session: AuthSession
+                do {
+                    session = try await service.passkeySignIn(anchor: window, language: L10n.language.resolved().rawValue)
+                } catch PasskeySignIn.Failure.canceled {
+                    throw CancellationError()
+                }
+                try Task.checkCancellation()
+                guard identity == model.identityGeneration else { throw CancellationError() }
+                try await model.acceptSession(session, from: service.baseURL, rememberPasswordAccount: false)
+                if model.account?.banned == true { returnToEntry() }
+            }
         }
     }
 
@@ -1212,7 +1217,6 @@ struct AuthenticationView: View {
         code = ""
         formCodeSent = false
         passwordVisible = false
-        resetChallenge = nil
         registration = nil
         notice = nil
     }
@@ -1279,13 +1283,9 @@ struct AuthenticationView: View {
     private func requestApprovedCode() {
         focusedField = nil
         let context = formContext
-        if method == .reset {
-            resetChallenge = ResetChallenge(context: context)
-        } else {
-            perform {
-                let service = try model.authenticationService()
-                try await sendFormCode(using: service, context: context)
-            }
+        perform {
+            let service = try model.authenticationService()
+            try await sendFormCode(using: service, context: context)
         }
     }
 
@@ -1306,24 +1306,6 @@ struct AuthenticationView: View {
         }
         try checkContext(context)
         didSendCode()
-    }
-
-    private func continueAfterVerification(_ token: String, challenge: ResetChallenge) {
-        guard resetChallenge?.id == challenge.id else { return }
-        resetChallenge = nil
-        guard stage == .form, method == .reset, challenge.context == formContext,
-              !busy, !model.isSigningOut, cooldownUntil <= Date(), hasAgreedToTerms else { return }
-        guard !token.isEmpty, token.count <= 2048, token.rangeOfCharacter(from: .whitespacesAndNewlines) == nil else {
-            model.showError()
-            return
-        }
-        perform {
-            try checkContext(challenge.context)
-            let service = try model.authenticationService()
-            try await service.sendCode(email: challenge.context.account, purpose: .reset, verification: token)
-            try checkContext(challenge.context)
-            didSendCode()
-        }
     }
 
     private func didSendCode() {
@@ -1365,13 +1347,14 @@ struct AuthenticationView: View {
                       (error as? URLError)?.code != .cancelled else { return }
                 if method == .federatedSignup, case ChatError.http(_, let code, _) = error,
                    code == "registration_expired" || code == "identity_registered" {
-                    model.show(error)
+                    model.show(error, context: .signIn)
                     back()
                     return
                 }
-                _ = await model.recoverChinaLoginRoute(after: error)
+                let switched = await model.recoverChinaLoginRoute(after: error)
                 guard operationID == id, !Task.isCancelled else { return }
-                model.show(error)
+                if switched { model.showSentences(L10n.text("已切换到备用登录线路，请重新提交。")) }
+                else { model.show(error, context: .signIn) }
             }
         }
     }

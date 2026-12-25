@@ -10,14 +10,9 @@
 // session 层注入的 CSP 为 script-src 'self'，内联脚本会被静默拦截
 // （pre-paint 不执行 → 深色模式下加载页闪白）。
 const KEY = 'tora.theme';
-const BACKGROUND_KEY = 'tora.background';
-const CUSTOM_BACKGROUND_KEY = 'tora.background.custom';
-const BACKGROUND_CHANGED_EVENT = 'tora:background-changed';
 const MOTION_MODE_KEY = 'tora.motion.mode';
-const MOTION_CLICK_KEY = 'tora.motion.click';
 const MOTION_PAGE_KEY = 'tora.motion.page';
 const MOTION_CHANGED_EVENT = 'tora:motion-changed';
-const BACKGROUND_OPTIONS = new Set(['none', 'custom']);
 const readStored = (key) => {
 	try { return localStorage.getItem(key); } catch { return null; }
 };
@@ -37,56 +32,33 @@ const applyTheme = () => {
 	// 纠正主进程建窗时的猜测（跟系统），并让主进程记住本次主题。
 	window.toraWindow?.reportTheme?.(useDark);
 };
-const applyBackground = () => {
-	const root = document.documentElement;
-	const saved = readStored(BACKGROUND_KEY);
-	const custom = readStored(CUSTOM_BACKGROUND_KEY);
-	const safeCustom = custom && custom.length <= 2500000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(custom);
-	const choice = BACKGROUND_OPTIONS.has(saved) ? saved : 'none';
-	root.dataset.appBackground = choice === 'custom' && !safeCustom ? 'none' : choice;
-	if (choice === 'custom' && safeCustom) root.style.setProperty('--app-custom-wallpaper', `url("${custom}")`);
-	else root.style.removeProperty('--app-custom-wallpaper');
+// 主题页（自定义壁纸、自定义字体）和多模型议会已移除：清掉旧版本留下的偏好，用户没有入口再改它们。
+const RETIRED_PREFERENCES = ['tora.background', 'tora.background.custom', 'tora.theme.font', 'covey:council:draft:v1'];
+const clearRetiredPreferences = () => {
+	for (const key of RETIRED_PREFERENCES) {
+		try { localStorage.removeItem(key); } catch { /* 存储不可用时没有可清理的偏好 */ }
+	}
 };
 const applyMotion = () => {
 	const saved = readStored(MOTION_MODE_KEY);
 	const mode = ['off', 'gentle', 'standard', 'fast'].includes(saved) ? saved : 'system';
 	const effective = reducedMotionQuery.matches || mode === 'off' ? 'off' : mode === 'system' ? 'standard' : mode;
-	const clickEnabled = effective !== 'off' && readStored(MOTION_CLICK_KEY) !== '0';
 	const pageEnabled = effective !== 'off' && readStored(MOTION_PAGE_KEY) !== '0';
-	const profiles = {
-		off: { duration: '0ms', scale: '1' },
-		gentle: { duration: '170ms', scale: '0.99' },
-		standard: { duration: '120ms', scale: '0.985' },
-		fast: { duration: '80ms', scale: '0.99' },
-	};
+	// 按下变色的过渡时长；点击不做缩放或位移。
+	const clickDuration = { off: '0ms', gentle: '170ms', standard: '120ms', fast: '80ms' };
 	const root = document.documentElement;
 	root.dataset.motion = effective;
-	root.dataset.motionClick = clickEnabled ? 'on' : 'off';
 	root.dataset.motionPage = pageEnabled ? 'on' : 'off';
-	root.style.setProperty('--tora-click-duration', profiles[effective].duration);
-	root.style.setProperty('--tora-press-scale', profiles[effective].scale);
+	root.style.setProperty('--tora-click-duration', clickDuration[effective]);
 };
+clearRetiredPreferences();
 applyTheme();
-applyBackground();
 applyMotion();
 darkQuery.addEventListener('change', applyTheme);
 reducedMotionQuery.addEventListener('change', applyMotion);
-window.addEventListener(BACKGROUND_CHANGED_EVENT, applyBackground);
 window.addEventListener(MOTION_CHANGED_EVENT, applyMotion);
 window.addEventListener('storage', (event) => {
 	if (event.key === KEY) applyTheme();
-	if (event.key === BACKGROUND_KEY || event.key === CUSTOM_BACKGROUND_KEY) applyBackground();
-	if ([MOTION_MODE_KEY, MOTION_CLICK_KEY, MOTION_PAGE_KEY].includes(event.key)) applyMotion();
+	if ([MOTION_MODE_KEY, MOTION_PAGE_KEY].includes(event.key)) applyMotion();
 });
 
-// Restore the chosen local font before React mounts; no font files are loaded.
-const applyFont = () => {
- const family = readStored('tora.theme.font');
- if (family && family.length <= 160 && !/[\u0000-\u001f\u007f]/.test(family)) {
-  const quoted = '"' + family.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
-  document.documentElement.style.setProperty('--tora-ui-font', quoted + ', var(--tora-system-font)');
- } else document.documentElement.style.removeProperty('--tora-ui-font');
-};
-applyFont();
-window.addEventListener('tora:font-changed', applyFont);
-window.addEventListener('storage', event => { if (event.key === 'tora.theme.font') applyFont(); });

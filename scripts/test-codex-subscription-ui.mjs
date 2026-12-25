@@ -95,7 +95,9 @@ try {
   await page.waitForFunction(async base => (await (await fetch(base + '/admin/codex/status')).json()).models[0].enabled, base);
   assert.ok(mirrors.every(body => !body.includes('codex_subscription')));
   assert.ok(cloudRequests.every(body => !/private-oauth|private-device|code_verifier/.test(body)));
-  await row.getByRole('button', { name: '删除', exact: true }).click();
+  await row.getByRole('button', { name: 'fixture-codex 的更多操作', exact: true }).click();
+  await page.getByRole('menuitem', { name: '删除' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '删除', exact: true }).click();
   await row.waitFor({ state: 'hidden' });
   await page.getByRole('button', { name: '添加模型', exact: true }).click();
   await page.getByTestId('add-codex-subscription').click();

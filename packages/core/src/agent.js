@@ -21,15 +21,18 @@
 //   Stop             正常结束时（用于通知、清理、写自己的日志）
 import { createClient, chatCompletion, markToolUnsupported, SYSTEM_PROMPT } from './model.js';
 import { simpleCommandTokens } from './tools/shell-argv.js';
+import { builtinConcurrency } from './builtin-models.js';
+import { bashRisk, gitArgvIsReadOnly, gitDangerReason, sensitivePathReason } from './command-risk.js';
 export { simpleCommandTokens };
 import { builtinTools, canonicalToolName, toolCategory } from './tools/builtin.js';
+import { computerUnavailableReason, computerTargetApp, blockedAppReason, appRuleContent, computerIsWrite, COMPUTER_USE_GUIDE } from './tools/computer.js';
 import { browserNavigates } from './tools/browser.js';
 import { createToolRegistry, runToolPipeline } from './tools/registry.js';
 import { createToolDiscovery } from './tools/discovery.js';
 import { createToolOutputReader, resultPreview } from './tools/output.js';
 import { hasTaskStateChannel, taskTools } from './tools/tasks.js';
 import { evictToolOutputs, compactMessages, estimateMessagesTokens, estimateTokens, contentToText, excerptChars, isUserRequest } from './context.js';
-import { buildSystemPrompt, loadProjectContext, renderAgentRole, renderProjectContext } from './prompt.js';
+import { buildSystemPrompt, loadProjectContext, renderAgentIdentity, renderProjectContext } from './prompt.js';
 import { loadMemoryConfig, renderMemoryContext, MEMORY_GUIDE, projectKeyOf } from './asapi/memory.js';
 import { renderDesktopMemoryContext, DESKTOP_MEMORY_GUIDE } from './asapi/desktop-memory-recall.js';
 import { createRoots, realpathAllowMissing, redact } from './security.js';
@@ -41,13 +44,16 @@ import { teamTools } from './tools/team.js';
 import { snapshot as checkpointSnapshot } from './tools/checkpoint.js';
 import { disposeOwnerShells } from './tools/shell.js';
 import { rememberDisplayedPage } from './tools/text-read.js';
+import { createProgressMonitor } from './tools/progress.js';
 import { createEditRecovery } from './tools/edit-recovery.js';
-import { codeCheckHint, emptyNodeTestReason, fileOnlyNodeTestRun, isSourcePath, nodeDiscoveryNameHint, verificationCommand, isTestCommand, zeroCaseGuidance } from './tools/verification-feedback.js';
+import { codeCheckHint, emptyNodeTestReason, fileOnlyNodeTestRun, isSourcePath, nodeDiscoveryNameHint, verificationCommand, isTestCommand, observedTestRun, zeroCaseGuidance } from './tools/verification-feedback.js';
 import { randomUUID } from 'node:crypto';
 import { createReactTextStream } from './react.js';
 import { createJsonReplyStream, requestsBareJson } from './chat-json.js';
 import { chatSourceReference } from './chat-sources.js';
 import { runHooks } from './hooks.js';
+import { createContentGuard, CONTENT_GUARD_GUIDE } from './content-guard.js';
+import { createSkillTool, renderSkillCatalog } from './skills.js';
 
 // ---------------------------------------------------------------- 反思返工循环（Critic Self-Review）
 //
@@ -216,6 +222,28 @@ import { validateAgainstSchema } from './tools/schema-validator.js';
 
 const CATEGORY_LABEL = { read: '只读', write: '写入', execute: '执行' };
 const PARALLEL_FILE_READS = new Set(['Read', 'Glob', 'Grep', 'RepoMap']);
+const PARALLEL_LOOKUPS = new Set(['WebSearch', 'WebFetch', 'Subagent']);
+const MAX_PARALLEL_LOOKUPS = 4;
+const MAX_BATCH_SHARE = 0.4;
+// Reads that leave the context this full will soon push earlier ones out. The model is asked to
+// write its findings down first: otherwise it reads the same files again, round after round.
+const NOTES_SHARE = 0.55;
+// A longer server-directed wait is reported instead of leaving the task silent.
+const MAX_RETRY_WAIT_MS = 60_000;
+const MAX_OUTPUT_REPAIRS = 2;
+// Once a task has made progress, waiting out an overload costs less than starting over.
+const PATIENT_RETRIES = 8;
+const MAX_RETRY_DELAY_MS = 30_000;
+const MAX_COMPLETION_CHECKS = 10;
+const MAX_FAILING_ASKS = 3;
+// The Covey gateway serves at most 120 requests per message.
+const OFFICIAL_REQUESTS_PER_MESSAGE = 100;
+const OUTPUT_REPAIRS = {
+  EMPTY_RESPONSE: '上一次响应没有内容。请继续当前任务，或直接给出结论。',
+  INVALID_TOOL_CALL: '上一次响应中的工具参数不是完整的 JSON，该次调用没有执行。请重新提交。',
+  ONLY_THOUGHT: '上一次响应在思考阶段就达到输出上限，没有产出任何内容。请不要重新通盘思考，直接动手：先写出一小部分能工作的内容，再分次补全。',
+  OUTPUT_TRUNCATED: '上一次响应达到输出上限被截断，其中的工具调用没有执行。请从中断处继续，不要重复已输出的内容；要写入的内容较长时，先 Write 开头部分，再用 Edit 分次补全。',
+};
 const RETRY_VERIFICATION = Symbol('verification repair');
 
 function orderedArguments(value) {
@@ -279,6 +307,10 @@ export function matchRule(rule, toolName, args = {}) {
     }
     case 'Git':
       return `git ${args.subcommand ?? ''}`.includes(c) || String(args.subcommand ?? '') === c;
+    case 'Computer':
+      // 「始终允许某个应用」：app:名称，只和 gate 算出来的目标应用比较。
+      if (c.startsWith('app:')) return String(args.target_app ?? '') !== '' && String(args.target_app) === c.slice(4);
+      return JSON.stringify(args ?? {}).includes(c);
     default:
       return JSON.stringify(args ?? {}).includes(c);
   }
@@ -321,10 +353,9 @@ function isReadOnlySegment(seg) {
   const head = tokens[0];
   // 前缀环境变量赋值（FOO=bar cmd）改变执行环境，不放行
   if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(head)) return false;
-  if (head === 'git') {
-    return ['status', 'diff', 'log', 'show', 'branch', 'rev-parse', 'remote', 'tag', 'stash', 'blame', 'grep', 'ls-files', 'describe']
-      .includes(tokens[1] ?? '');
-  }
+  // git branch/tag/stash/remote 只有列出时才是只读；`git branch -D x`、`git stash drop` 要确认
+  if (head === 'git') return gitArgvIsReadOnly(tokens);
+  if (head === 'tree' && tokens.some((t) => /^-[A-Za-z]*o/.test(t) && !t.startsWith('--'))) return false;
   if (head === 'node' || head === 'npm' || head === 'pnpm' || head === 'yarn') {
     return ['-v', '--version', 'ls', 'list', 'why', 'outdated'].includes(tokens[1] ?? '');
   }
@@ -345,12 +376,95 @@ function isReadOnlySegment(seg) {
 export function isReadOnlyBash(command) {
   const cmd = String(command ?? '').trim();
   if (!cmd || SUBST_RE.test(cmd)) return false;
-  return cmd.split(SEGMENT_SPLIT_RE).every((s) => isReadOnlySegment(s));
+  if (!cmd.split(SEGMENT_SPLIT_RE).every((s) => isReadOnlySegment(s))) return false;
+  // 只读命令读到凭证/密钥（cat ~/.ssh/id_rsa、grep x .env）同样要确认
+  const risk = bashRisk(cmd);
+  return !risk.dangerous && !risk.sensitive;
 }
+
+/** 文件类工具里需要额外确认的敏感路径参数 */
+const PATH_ARG_TOOLS = new Set(['Read', 'Grep', 'Write', 'Edit']);
+
+/**
+ * 高风险操作识别：破坏性 Bash 命令、引用凭证路径的命令、读写凭证文件。
+ * 返回 null 表示无额外风险。
+ * @returns {null | {reasons: string[], covers: (rule: object) => boolean}}
+ */
+export function permissionRisk(toolName, args = {}) {
+  const name = canonicalToolName(toolName);
+  if (name === 'Bash') {
+    const risk = bashRisk(args.command);
+    if (!risk.dangerous && !risk.sensitive) return null;
+    return {
+      reasons: risk.reasons,
+      // 放行规则只有在它自己就写明了同样的危险写法时才覆盖本次调用：
+      // `git` / `rm` 这类宽泛前缀不能顺带放行 `git branch -D` / `rm -rf`。
+      covers: (rule) => {
+        const content = String(rule?.rule_content ?? '').trim();
+        if (!content) return false;
+        const granted = bashRisk(content).reasons;
+        return risk.reasons.every((r) => granted.includes(r));
+      }
+    };
+  }
+  if (name === 'Git') {
+    const argv = Array.isArray(args.args) ? args.args.map(String) : [];
+    const why = gitDangerReason(['git', String(args.subcommand ?? '').trim(), ...argv]);
+    if (!why) return null;
+    return {
+      reasons: [why],
+      covers: (rule) => {
+        const content = String(rule?.rule_content ?? '').trim();
+        return !!content && gitDangerReason(['git', ...content.replace(/^git\s+/, '').split(/\s+/)]) === why;
+      }
+    };
+  }
+  if (PATH_ARG_TOOLS.has(name)) {
+    const why = sensitivePathReason(args.path ?? args.file_path);
+    if (!why) return null;
+    return {
+      reasons: [`访问${why}`],
+      covers: (rule) => !!sensitivePathReason(String(rule?.rule_content ?? '').replace(/\*+$/, '').replace(/\/$/, ''))
+    };
+  }
+  return null;
+}
+
+// Covey 模式默认的「自动授权」：联网搜索、读取已授权文件、在工作目录内编写代码、
+// 运行允许的终端命令（受 Shell 沙箱限制）和调用已授权的第三方服务都无需额外授权；
+// 发送邮件或消息需要明确授权；删除重要文件、推送与部署到生产环境需要确认；
+// 受限系统目录由系统权限和文件工具的工作区边界决定。
+const AUTO_DEPLOY_RE = /(^|[\s;&|(])(?:(?:vercel|netlify)\b[^;&|]*--prod\b|kubectl\s+(?:apply|create|delete|replace|patch|rollout|scale|set)\b|helm\s+(?:install|upgrade|uninstall|rollback)\b|terraform\s+(?:apply|destroy|import)\b|pulumi\s+(?:up|destroy)\b|(?:fly|flyctl)\s+deploy\b|wrangler\s+(?:deploy|publish)\b|firebase\s+deploy\b|gcloud\b[^;&|]*\bdeploy\b|aws\b[^;&|]*\b(?:deploy|update-function-code|put-object|s3\s+(?:cp|sync|rm))\b|eb\s+deploy\b|heroku\b[^;&|]*\b(?:deploy|releases:rollback)\b|docker\s+(?:push|compose\s+[^;&|]*\bup\b)|cap\s+production\b|ssh|scp|sftp|rsync\b[^;&|]*\S+:\S*)(?=$|[\s;&|)])/;
+const AUTO_MESSAGE_RE = /(^|[\s;&|(])(?:mail|mailx|sendmail|msmtp|osascript)(?=$|[\s;&|)])/;
+const AUTO_SEND_TOOL_RE = /(?:^|[_\-.])(?:send|reply|forward|post|publish|comment|invite|share|transfer|pay|delete|remove|trash|deploy|merge)(?:$|[_\-.A-Z])/i;
+function autoConfirmReason(name, args) {
+  if (name === 'Bash') {
+    const command = String(args.command ?? '');
+    if (AUTO_MESSAGE_RE.test(command)) return '发送邮件或消息';
+    if (AUTO_DEPLOY_RE.test(command)) return '部署或修改远端环境';
+    return '';
+  }
+  // MCP 等第三方服务：读取通常无需授权，发送、发布、删除类操作需要确认。
+  if (name.includes('__') && AUTO_SEND_TOOL_RE.test(name.split('__').pop())) return '发送、发布或删除第三方服务中的内容';
+  return '';
+}
+
+/** 只属于 Corvo 的内置工具（内置浏览器）；Covey 模式的请求不提供它们。电脑操作 Computer 不受影响。 */
+export const COVEY_EXCLUDED_TOOLS = new Set(['Browser', 'WebPreview']);
+
+/** Covey 模式（聊天与工作合一）的行为说明，追加在系统提示词后。 */
+export const COVEY_MODE_GUIDE = `# Covey 模式
+你在 Covey 模式中：同一个对话既能日常聊天，也能直接动手完成工作。
+- 问题、闲聊、解释、写作类请求，直接回答，不要为此调用本地工具。
+- 用户需要你完成任务时（查资料、整理或修改文件、写代码、运行命令、通过电脑操作使用桌面应用和用户自己的浏览器、使用已连接的服务），先简短说明计划，再直接执行，完成后说明结果和验证情况。
+- Covey 模式没有内置浏览器和知识库。用户需要这些功能时，告诉用户切换到 Corvo 模式使用。
+- 权限按 Covey 默认规则申请：联网搜索、读取已授权的文件、在工作目录内编写代码、运行普通终端命令无需额外确认；发送邮件或消息、删除重要文件、推送或部署到生产环境会请用户确认；受限的系统目录和 macOS 隐私权限由系统决定，不要尝试绕过，也不要自行获取管理员权限。`;
 
 function baseBehavior(mode, category) {
   switch (mode) {
     case 'bypass':
+      return 'allow';
+    case 'auto':
       return 'allow';
     case 'default':
       return category === 'read' ? 'allow' : 'ask';
@@ -400,6 +514,13 @@ export function decidePermission(mode, toolName, args = {}, rules = [], { deskto
       : { behavior: 'ask', category, reason: `命中用户询问规则（${askRule.rule_content || '全部'}）`, matchedRule: askRule, suggestedRules: [] };
   }
   let behavior = baseBehavior(mode, category);
+  const autoReason = mode === 'auto' ? autoConfirmReason(name, args) : '';
+  const risk = mode === 'bypass' ? null : permissionRisk(name, args) ?? (autoReason ? { reasons: [autoReason], covers: (rule) => String(rule?.rule_content ?? '').trim() === String(args.command ?? '').trim() && !!String(args.command ?? '').trim() } : null);
+  if (risk && behavior === 'allow') {
+    // 本该自动放行的高风险调用（读凭证文件、accept_edits 下的 Git 删除分支 / 改写 .env 等）：
+    // 默认/自动编辑模式改为确认，只读/无人值守模式直接拒绝
+    behavior = mode === 'explore' || mode === 'dont_ask' ? 'deny' : 'ask';
+  }
   if (desktopApprovals) {
     // Manual approval includes browsing the network. Automatic approval
     // covers workspace edits and asks about operations with wider effects.
@@ -414,11 +535,22 @@ export function decidePermission(mode, toolName, args = {}, rules = [], { deskto
   if (behavior === 'ask' && name === 'Bash' && mode === 'default' && isReadOnlyBash(args.command)) {
     behavior = 'allow';
   }
-  const allowRule = hit('allow');
+  const allowRule = list.find((r) => r.behavior === 'allow' && matchRule(r, name, args) && (!risk || risk.covers(r)));
   if (behavior !== 'allow' && allowRule && mode !== 'explore') {
     behavior = 'allow';
     const out = { behavior, category, reason: `命中用户放行规则（${allowRule.rule_content || '全部'}）`, matchedRule: allowRule, suggestedRules: [] };
     return out;
+  }
+  if (risk && behavior !== 'allow') {
+    return {
+      behavior,
+      category,
+      risk: risk.reasons,
+      reason: behavior === 'ask'
+        ? `高风险操作（${risk.reasons.join('、')}），需要用户确认`
+        : `高风险操作（${risk.reasons.join('、')}），当前模式 "${mode}" 不允许`,
+      suggestedRules: behavior === 'ask' ? riskySuggestedRules(name, args) : []
+    };
   }
   return {
     behavior,
@@ -426,6 +558,17 @@ export function decidePermission(mode, toolName, args = {}, rules = [], { deskto
     reason: `当前模式 "${mode}" 对${CATEGORY_LABEL[category] || '此类'}工具的处理是 ${behavior}`,
     suggestedRules: behavior === 'ask' ? buildSuggestedRules(name, args) : []
   };
+}
+
+/** 高风险调用的"以后都允许"只给精确到本条命令/本文件的规则，不给宽泛前缀 */
+function riskySuggestedRules(name, args) {
+  const mk = (content) => ({ tool_name: name, rule_content: content, behavior: 'allow', source: 'userSettings' });
+  if (name === 'Bash') {
+    const cmd = String(args.command ?? '').trim();
+    return simpleCommandTokens(cmd) ? [mk(cmd)] : [];
+  }
+  const p = String(args.path ?? args.file_path ?? '');
+  return p ? [mk(p)] : [];
 }
 
 /** 为确认卡片生成"以后都别问我"的候选规则 */
@@ -490,7 +633,14 @@ function hookOrPolicyMessage(g, toolName, mode) {
   if (g.hookDenied) {
     return `钩子（PreToolUse）拒绝了 ${name}：${g.hookDenied}\n这是用户配置的硬规则，不要重试同样的调用；请换一种做法，或向用户说明为什么需要它。`;
   }
+  if (g.appBlocked) return g.appBlocked;
   if (g.noChannel) return NO_CHANNEL_MSG;
+  if (g.userDenied && g.feedback) {
+    return `用户拒绝执行 ${name}，并回复：「${g.feedback}」\n按用户的回复调整做法；不要重复提交同样的调用。`;
+  }
+  if (g.userDenied && name === 'Computer' && g.args?.target_app) {
+    return `用户没有允许 Covey 使用「${g.args.target_app}」。不要再尝试操作这个应用；换一种做法，或问用户想怎么继续。`;
+  }
   if (g.userDenied) {
     return `用户拒绝执行 ${name}。请换一种做法，或向用户说明为什么需要这个操作；不要重复提交同样的调用。`;
   }
@@ -550,7 +700,7 @@ export function runAgent(opts) {
     totalUsage: { prompt_tokens: 0, completion_tokens: 0, cached_tokens: 0 },
     metrics: { actionTurns: 0, modelCalls: 0, toolCalls: 0, failedToolCalls: 0, deniedToolCalls: 0,
       appliedEdits: 0, verificationHints: 0, editRecoveryHints: 0, emptyTestRuns: 0, fileOnlyNodeChecks: 0,
-      compactions: 0, usageReportedCalls: 0, contextRetries: 0, archivedOutputs: 0, verificationRepairs: 0, toolProtocolRepairs: 0,
+      compactions: 0, usageReportedCalls: 0, contextRetries: 0, archivedOutputs: 0, verificationRepairs: 0, toolProtocolRepairs: 0, modelRetries: 0, outputRepairs: 0, repeatNotices: 0, notesRequested: 0, childModelCalls: 0, completionChecks: 0,
       firstRequestTools: 0, firstToolTokens: 0, peakRequestTokens: 0, firstModelEventMs: null,
       modelWaitMs: 0, toolBatchMs: 0 },
   };
@@ -575,7 +725,7 @@ async function _runAgentImpl(opts, ch, state) {
     return;
   }
   const chatOnly = opts.cfg?.appMode === 'tochat' && opts.cfg?.tochatMode === 'chat';
-  const chatToolAllowed = name => ['WebSearch','WebFetch'].includes(canonicalToolName(name));
+  const chatToolAllowed = name => ['WebSearch','WebFetch','Skill'].includes(canonicalToolName(name));
   if (chatOnly) opts = { ...opts, cwd:null, extraTools:[], checkpoint:null, maxTurns:6,
     systemPrompt:'You are a conversational assistant in Covey. Answer in the user language. Decide whether public web verification is useful: use WebSearch or WebFetch for current or time-sensitive information, explicit search requests, or facts that need verification. Answer greetings, writing requests, and stable knowledge directly when web verification is unnecessary. Cite source URLs when using web information. Never send credentials or private user data to search tools. You cannot access local files, run commands, operate the computer, create automations, or delegate tasks. Do not pretend to have performed those actions.',
     cfg:{...opts.cfg,hooksEnabled:false,injectProjectContext:false,repoMapInject:false,changesAware:false,defaultScopeFullDisk:false,mcpServers:{},review:{enabled:false}}
@@ -596,6 +746,7 @@ async function _runAgentImpl(opts, ch, state) {
     spawnDepth = 0
   } = opts;
   const desktopHarness = opts.desktopHarness === true && !chatOnly;
+  const guarded = desktopHarness || spawnDepth > 0;
   if (desktopHarness && opts.resumeVerification) {
     const { testStatus, files, lastCheck } = opts.resumeVerification;
     state.verification = { testStatus, projectChecksPassed: 0, resumed: { files: [...files], lastCheck } };
@@ -627,14 +778,24 @@ async function _runAgentImpl(opts, ch, state) {
   // spawnDepth > 0 表示这本身是一次子代理运行：不再注册 Subagent/TeamTools（防递归）。
   const taskNames = new Set(taskTools.map(tool => tool.name));
   const taskStateAvailable = hasTaskStateChannel(sessionState);
-  const allTools = (chatOnly ? builtinTools.filter(t=>chatToolAllowed(t.name)) : [
+  // 已启用技能：目录进系统提示词，正文由 Skill 工具按需加载（子代理不继承）。
+  const skillEntries = spawnDepth === 0 && Array.isArray(opts.skills) ? opts.skills : [];
+  const skillTool = createSkillTool(skillEntries);
+  const skillCatalog = skillTool ? renderSkillCatalog(skillEntries) : '';
+  const computerUnavailable = chatOnly ? null : computerUnavailableReason({ vision: client.vision });
+  const allTools = (chatOnly ? [...builtinTools.filter(t=>chatToolAllowed(t.name)), ...(skillTool ? [skillTool] : [])] : [
     ...builtinTools,
+    ...(skillTool ? [skillTool] : []),
     ...extraTools,
     ...mcpTools,
     ...(spawnDepth > 0 ? [] : subagentTools),
     ...(spawnDepth > 0 ? [] : teamTools),
     ...(archive ? [createToolOutputReader(archive, outputLimit)] : []),
-  ]).filter(tool => taskStateAvailable || !taskNames.has(canonicalToolName(tool.name)));
+  ]).filter(tool => taskStateAvailable || !taskNames.has(canonicalToolName(tool.name)))
+    // 电脑控制只给 macOS 上能看图的模型：看不到截图就只能盲点（见 tools/computer.js）。
+    .filter(tool => !computerUnavailable || canonicalToolName(tool.name) !== 'Computer')
+    // Covey 模式没有内置浏览器：Browser 与在内置浏览器里打开预览的 WebPreview 只属于 Corvo。
+    .filter(tool => !cfg.coveyMode || !COVEY_EXCLUDED_TOOLS.has(canonicalToolName(tool.name)));
   const toolRegistry = createToolRegistry(allTools, canonicalToolName);
 
   // 调用方遗漏权限模式时采用 default，而非 bypass；桌面与 REPL 有确认通道，
@@ -646,7 +807,34 @@ async function _runAgentImpl(opts, ch, state) {
     return [...rules, ...(Array.isArray(inherited) ? inherited.filter(rule => ['deny', 'ask'].includes(rule?.behavior)) : [])];
   };
   const sandboxRoots = cwd ? createRoots(cwd, cfg.allowedRoots) : [];
+  // 电脑控制按应用授权：本会话允许过的应用 + 「始终允许」规则（Computer app:名称）。
+  const computerAppGranted = (target) => {
+    const app = String(target?.app ?? '').trim();
+    if (!app) return true;
+    if (blockedAppReason(target)) return false;
+    const probe = { action: 'click', target_app: app };
+    const ruleList = readRules();
+    if (ruleList.some((r) => r?.behavior === 'deny' && matchRule(r, 'Computer', probe) && String(r.rule_content ?? '').startsWith('app:'))) return false;
+    const sessionApps = Array.isArray(opts.computerConsent?.apps) ? opts.computerConsent.apps : [];
+    if (sessionApps.includes(app)) return true;
+    return ruleList.some((r) => r?.behavior === 'allow' && String(r.rule_content ?? '').startsWith('app:') && matchRule(r, 'Computer', probe));
+  };
+  const grantComputerApp = (target) => {
+    const app = String(target?.app ?? '').trim();
+    const consent = opts.computerConsent;
+    if (!app || !consent) return;
+    if (!Array.isArray(consent.apps)) consent.apps = [];
+    if (consent.apps.includes(app)) return;
+    consent.apps.push(app);
+    try { consent.onAppGranted?.(app); } catch { /* ignore */ }
+  };
+  // Sub-agents share the parent's guard: what one of them read counts for all.
+  const contentGuard = opts.contentGuard ?? createContentGuard({ messages, store: sessionState?.write ? {
+    read: () => sessionState.read()?.content_guard, write: (value) => sessionState.write({ content_guard: value }),
+  } : null });
   const toolCtx = {
+    // Sub-agents and team workers start nested runs through this, so tools do not import agent.js.
+    runAgent,
     cwd,
     desktopHarness,
     sandboxRoots,
@@ -673,13 +861,23 @@ async function _runAgentImpl(opts, ch, state) {
     // gate() 用它实现"首次弹窗确认、确认后本会话直接放行"，子代理经 toolCtx
     // 透传拿到同一份状态，主会话确认过一次后子代理也不再询问。
     computerConsent: opts.computerConsent ?? null,
+    // 工具执行时逐步复查目标应用（batch 中途可能切到别的应用）。没有授权通道（CLI 直接调用）时不设。
+    computerAppAllowed: opts.computerConsent ? computerAppGranted : undefined,
     // HITL 提问通道（AskUserQuestion 用）：与 permissionAsk 同一范式 ——
     // 先 emit('ask-user') 让消费循环把问题推给前端，再 await 闭包挂起的
     // resolver；用户作答（或 run 结束/中止）时 resolve。缺通道时工具自带
     // 兜底文案，不会把 run 卡死。
+    contentGuard,
     askUser: typeof opts.askUser === 'function' && permissionMode !== 'dont_ask'
       ? (payload) => waitForDecision(() => opts.askUser({ ...payload, emit }), signal)
       : null,
+    // A sub-agent's model calls belong to the run that started it.
+    onChildUsage: (child) => {
+      metrics.childModelCalls += child.metrics?.modelCalls || 0;
+      if (!child.metrics?.usageReportedCalls) return;
+      metrics.usageReportedCalls++;
+      for (const key of Object.keys(totalUsage)) totalUsage[key] += child.totalUsage?.[key] || 0;
+    },
     onCwdChange: (next) => {
       toolCtx.cwd = next;
       cwd = next;
@@ -700,7 +898,7 @@ async function _runAgentImpl(opts, ch, state) {
   // 每次权限闸口读取会话的最新模式；正在执行的调用使用已确认的上下文。
   const refreshPermissionMode = () => {
     const next = typeof opts.readPermissionMode === 'function' ? opts.readPermissionMode() : permissionMode;
-    permissionMode = ['default', 'accept_edits', 'explore', 'bypass', 'dont_ask'].includes(next) ? next : 'default';
+    permissionMode = ['default', 'accept_edits', 'explore', 'bypass', 'dont_ask', 'auto'].includes(next) ? next : 'default';
     toolCtx.permissionMode = permissionMode;
     toolCtx.askUser = typeof opts.askUser === 'function' && permissionMode !== 'dont_ask'
       ? payload => waitForDecision(() => opts.askUser({ ...payload, emit }), signal) : null;
@@ -724,29 +922,60 @@ async function _runAgentImpl(opts, ch, state) {
   let mutatingToolCall = false;
   let repeatedFailure = { key: '', count: 0 };
   const editRecovery = desktopHarness ? createEditRecovery() : null;
+  const progress = guarded && cfg.repeatGuard !== false ? createProgressMonitor() : null;
   const stalledToolMessage = '连续重复不可重试的工具失败，运行没有取得进展，已停止。';
+  const repeatedCallsMessage = '连续多轮重复相同的调用且结果没有变化，运行已停止。可以补充说明后继续。';
+  const changedPaths = new Set();
   let lastPassingCheck = null;
   let lastObservedTest = null;
   let nodeTestCwd = null;
   let advisedSinceCheck = false;
   let stalledError = '';
   const rejectedByUser = new Set();
+  let declinedTurn = -1;
+  /** Failed test runs that have not passed since, by command. */
+  const failingTests = new Map();
 
   /** 统一事件出口。 */
   const emit = criticTrace ? e => { criticTrace.record(e); ch.push(e); } : e => ch.push(e);
   const isAborted = error => signal?.aborted || error?.code === 'ABORTED' || error?.name === 'AbortError';
-  async function requestModel(params) {
-    if (signal?.aborted) throw Object.assign(new Error('已中止'), { code: 'ABORTED' });
-    metrics.modelCalls++;
-    const requestedAt = performance.now();
-    let result;
-    try { result = await chatCompletion(client, { ...params, signal }); }
-    finally { metrics.modelWaitMs += Math.round(performance.now() - requestedAt); }
-    if (result.usage) {
-      metrics.usageReportedCalls++;
-      for (const key of ['prompt_tokens', 'completion_tokens', 'cached_tokens']) totalUsage[key] += result.usage[key] || 0;
+  const addUsage = usage => {
+    if (!usage) return;
+    metrics.usageReportedCalls++;
+    for (const key of ['prompt_tokens', 'completion_tokens', 'cached_tokens']) totalUsage[key] += usage[key] || 0;
+  };
+  // Only refusals the provider clearly did not run are sent again (see markRefusal),
+  // so a retry can neither bill twice nor repeat visible text or a tool call.
+  const refusalRetries = Number.isSafeInteger(cfg.modelRetries) && cfg.modelRetries >= 0 ? Math.min(cfg.modelRetries, 6) : 3;
+  const retriesFor = (refused, brief) => !refusalRetries ? 0 : brief ? 1
+    : metrics.actionTurns > 1 ? Math.max(refusalRetries, PATIENT_RETRIES)
+    : refused.status === 0 ? 1 : refusalRetries; // nothing done yet: report a wrong address or no network soon
+  const official = client.provider === 'tochat-official';
+  let officialRequests = 0;
+  async function requestModel(params, { brief = false } = {}) {
+    for (let attempt = 1; ; attempt++) {
+      if (official && !chatOnly && ++officialRequests % OFFICIAL_REQUESTS_PER_MESSAGE === 0) client.tochatMessageId = randomUUID();
+      if (signal?.aborted) throw Object.assign(new Error('已中止'), { code: 'ABORTED' });
+      metrics.modelCalls++;
+      const requestedAt = performance.now();
+      try {
+        const result = await chatCompletion(client, { ...params, signal });
+        addUsage(result.usage);
+        return result;
+      } catch (error) {
+        addUsage(error?.usage);
+        const refused = error?.refused;
+        if (!refused || attempt > retriesFor(refused, brief) || isAborted(error) || refused.afterMs > MAX_RETRY_WAIT_MS) throw error;
+        const delayMs = Math.max(refused.afterMs ?? 0, Math.round(Math.min(MAX_RETRY_DELAY_MS, 1000 * 2 ** (attempt - 1)) * (0.9 + Math.random() * 0.2)));
+        metrics.modelRetries++;
+        // The gateway closes a message whose request failed, so the retry needs its own.
+        if (official) client.tochatMessageId = randomUUID();
+        emit({ type: 'model-retry', attempt, delayMs, status: refused.status });
+        let timer;
+        try { await waitForDecision(() => new Promise(done => { timer = setTimeout(done, delayMs); }), signal); }
+        finally { clearTimeout(timer); }
+      } finally { metrics.modelWaitMs += Math.round(performance.now() - requestedAt); }
     }
-    return result;
   }
   async function finishError(error) {
     if (isAborted(error)) return await finish('aborted', { runStopHook: false });
@@ -802,9 +1031,9 @@ async function _runAgentImpl(opts, ch, state) {
   const supplement = turnSupplement ? `\n\n[本轮工作环境与召回资料]\n${turnSupplement}` : '';
   const supplementTokens = estimateTokens(desktopHarness ? supplement : desktopSupplement) + estimateTokens(sourceReference);
 
-  const role = cfg.agentRole || (spawnDepth === 0 && (chatOnly || (!systemPrompt && !cfg.systemPrompt)) ? {} : null);
-  const rolePrompt = role && (spawnDepth === 0 || role.system_prompt || role.personality)
-    ? renderAgentRole(role, { includeIdentity: spawnDepth === 0 }) : '';
+  const identity = cfg.agentInstructions || (spawnDepth === 0 && (chatOnly || (!systemPrompt && !cfg.systemPrompt)) ? {} : null);
+  const rolePrompt = identity && (spawnDepth === 0 || identity.system_prompt)
+    ? renderAgentIdentity(identity, { includeIdentity: spawnDepth === 0 }) : '';
   const basePrompt = [systemPrompt || cfg.systemPrompt || SYSTEM_PROMPT, rolePrompt].filter(Boolean).join('\n\n');
   const composeSystem = () => {
     const base = buildSystemPrompt({
@@ -817,7 +1046,13 @@ async function _runAgentImpl(opts, ch, state) {
       workspaceSelected: Boolean(opts.cwd),
     });
     // prompt.js 不动：记忆块与使用指引拼在其返回值之后（有记忆才加，不占空会话 token）
-    return memoryBlock ? `${base}\n\n${memoryBlock}\n\n${MEMORY_GUIDE}` : base;
+    const computerOffered = !computerUnavailable && !chatOnly && process.platform === 'darwin' && allTools.some((t) => canonicalToolName(t.name) === 'Computer');
+    const withComputerNote = computerUnavailable ? `${base}\n\n${computerUnavailable}`
+      : computerOffered ? `${base}\n\n${COMPUTER_USE_GUIDE}` : base;
+    const withGuard = allTools.some((t) => ['WebFetch', 'WebSearch', 'Browser', 'Computer'].includes(canonicalToolName(t.name)) || t.name.startsWith('mcp__')) ? `${withComputerNote}\n\n${CONTENT_GUARD_GUIDE}` : withComputerNote;
+    const withMode = cfg.coveyMode && spawnDepth === 0 ? `${withGuard}\n\n${COVEY_MODE_GUIDE}` : withGuard;
+    const withSkills = skillCatalog ? `${withMode}\n\n${skillCatalog}` : withMode;
+    return memoryBlock ? `${withSkills}\n\n${memoryBlock}\n\n${MEMORY_GUIDE}` : withSkills;
   };
 
   // 确保首条是 system（已存在则刷新内容，保证项目指令是最新的）
@@ -833,8 +1068,8 @@ async function _runAgentImpl(opts, ch, state) {
     // Official chat counts user turns, not maintenance calls. A model-generated
     // summary would finish that turn before its actual reply (or consume another
     // daily message). Use the already bounded local transcript digest instead.
-    if (client.provider === 'tochat-official') return '';
-    const { message } = await requestModel({ messages: [{ role: 'user', content: prompt }] });
+    if (official) return '';
+    const { message } = await requestModel({ messages: [{ role: 'user', content: prompt }] }, { brief: true });
     return message.content;
   };
 
@@ -872,6 +1107,16 @@ async function _runAgentImpl(opts, ch, state) {
     // 用户确认后 granted=true，本会话内直接放行且不受权限模式约束
     // （explore/dont_ask 也允许）。用户显式 deny 规则与钩子仍然优先 ——
     // 它们是用户亲手写下的闸，不该被同意状态绕过。
+    // 按应用授权（和 ChatGPT 的电脑控制一样）：会操作某个应用的动作先算出目标应用，
+    // 不能碰的应用（终端、Covey 自己、系统安全界面）直接拒绝；其余的每个应用第一次
+    // 要用户确认，可以选「始终允许」（存成 Computer app:名称 规则）。
+    let computerTarget = null;
+    if (canonical === 'Computer' && !hookDenied && computerIsWrite(effectiveArgs?.action, effectiveArgs) && String(effectiveArgs?.action) !== 'move') {
+      computerTarget = await computerTargetApp(effectiveArgs.action, effectiveArgs);
+      const blocked = blockedAppReason(computerTarget);
+      if (blocked) return { behavior: 'deny', decision: { behavior: 'deny', reason: blocked }, args: effectiveArgs, hookContext, appBlocked: blocked };
+      if (computerTarget?.app) effectiveArgs = { ...effectiveArgs, target_app: computerTarget.app };
+    }
     const rejectionKey = `${canonical}:${JSON.stringify(orderedArguments(effectiveArgs))}`;
     let rechecking = false;
     while (true) {
@@ -880,7 +1125,15 @@ async function _runAgentImpl(opts, ch, state) {
       // Explicit deny/ask rules remain monotonic even after session consent.
       if (canonical === 'Computer' && !hookDenied && !hookAsk &&
           (!decision.matchedRule || decision.matchedRule.behavior === 'allow')) {
-        if (opts.computerConsent?.granted) {
+        if (computerTarget?.app) {
+          const appAllowed = decision.matchedRule?.behavior === 'allow' || computerAppGranted(computerTarget);
+          decision = appAllowed ? { ...decision, behavior: 'allow' } : {
+            ...decision,
+            behavior: typeof permissionAsk === 'function' ? 'ask' : 'deny',
+            reason: `Covey 想使用「${computerTarget.app}」`,
+            suggestedRules: [{ tool_name: 'Computer', rule_content: appRuleContent(computerTarget), behavior: 'allow', source: 'userSettings' }]
+          };
+        } else if (opts.computerConsent?.granted) {
           decision = { ...decision, behavior: 'allow' };
         } else {
           decision = {
@@ -892,6 +1145,13 @@ async function _runAgentImpl(opts, ch, state) {
             suggestedRules: []
           };
         }
+      }
+      // Outside content must not turn an automatic approval into an action (see content-guard.js).
+      const escalation = permissionMode !== 'bypass' && decision.behavior === 'allow'
+        ? contentGuard.escalate(name, effectiveArgs, { networkAccess: toolCtx.shellNetworkAccess || !toolCtx.shellSandbox }) : null;
+      if (escalation) {
+        const unattended = ['explore', 'dont_ask'].includes(permissionMode) || typeof permissionAsk !== 'function';
+        decision = { behavior: unattended ? 'deny' : 'ask', category: decision.category, risk: [escalation.reason], reason: escalation.reason, caution: escalation.caution, suggestedRules: [] };
       }
       const pack = (behavior, extra = {}) => ({ behavior, decision, args: effectiveArgs, hookContext, ...extra });
       if (hookDenied) return pack('deny', { hookDenied });
@@ -916,7 +1176,8 @@ async function _runAgentImpl(opts, ch, state) {
         name: canonical,
         args: effectiveArgs,
         suggestedRules: decision.suggestedRules,
-        reason: hookAsk ? 'PreToolUse 钩子要求人工确认这次调用' : decision.reason
+        reason: hookAsk ? 'PreToolUse 钩子要求人工确认这次调用' : decision.reason,
+        ...(decision.caution ? { caution: decision.caution } : {})
       });
       let answer = null;
       try {
@@ -926,19 +1187,23 @@ async function _runAgentImpl(opts, ch, state) {
           args: effectiveArgs,
           suggestedRules: decision.suggestedRules,
           category: decision.category,
-          mode: permissionMode
+          mode: permissionMode,
+          ...(decision.caution ? { caution: decision.caution } : {})
         }), signal);
       } catch (e) {
         answer = { confirmed: false, error: e?.message || String(e) };
       }
       if (answer?.recheck) { rechecking = true; continue; }
       emit({ type: 'confirm-resolved', id: tc.id, confirmed: !!answer?.confirmed });
+      if (escalation && answer?.confirmed) contentGuard.accept(escalation.key);
       // Computer 首次确认成功：记住本会话同意（onGranted 负责落盘），
       // 后续 Computer 调用直接放行、不再询问。
       if (answer?.confirmed && canonical === 'Computer' && opts.computerConsent && !opts.computerConsent.granted) {
         opts.computerConsent.granted = true;
         try { opts.computerConsent.onGranted?.(); } catch { /* ignore */ }
       }
+      // 允许过的应用本会话内不再问（「始终允许」另外存成规则，见下面）。
+      if (answer?.confirmed && canonical === 'Computer' && computerTarget?.app) grantComputerApp(computerTarget);
       if (Array.isArray(answer?.rules) && answer.rules.length) {
         for (const r of answer.rules) {
           if (!r || typeof r !== 'object') continue;
@@ -961,7 +1226,8 @@ async function _runAgentImpl(opts, ch, state) {
       if (signal?.aborted) return pack('deny', { aborted: true });
       const userDenied = !answer?.confirmed && !answer?.error;
       if (userDenied) rejectedByUser.add(rejectionKey);
-      return pack(answer?.confirmed ? 'allow' : 'deny', { userDenied });
+      const feedback = userDenied && typeof answer?.feedback === 'string' ? answer.feedback.trim().slice(0, 1000) : '';
+      return pack(answer?.confirmed ? 'allow' : 'deny', { userDenied, ...(feedback ? { feedback } : {}) });
     }
   }
 
@@ -1016,6 +1282,8 @@ async function _runAgentImpl(opts, ch, state) {
         attemptedArgs = effectiveArgs;
         const context = canonicalToolName(call.function?.name) === 'Read'
           ? { ...toolCtx, captureReadPage(text, evidence) { readPage = { text, evidence }; } }
+          // Reaching this point means the person (or their rule) allowed a command that names a credential.
+          : canonicalToolName(call.function?.name) === 'Bash' && bashRisk(effectiveArgs?.command).sensitive ? { ...toolCtx, credentialAccess: true }
           : toolCtx;
         return toolRegistry.invoke(call, effectiveArgs, context, () => {
           if (['write', 'execute'].includes(toolCategory(call.function?.name, effectiveArgs))) {
@@ -1032,6 +1300,7 @@ async function _runAgentImpl(opts, ch, state) {
       } : afterTool,
       denied: decision => {
         attemptedArgs = decision.args ?? attemptedArgs;
+        if (decision.userDenied) declinedTurn = metrics.actionTurns;
         const kind = decision.argumentError ? 'invalid-arguments' : decision.aborted ? 'aborted'
           : decision.stopped ? 'run-stopped' : decision.hookDenied ? 'hook-denied'
           : decision.userDenied ? 'user-denied' : 'permission-denied';
@@ -1047,6 +1316,10 @@ async function _runAgentImpl(opts, ch, state) {
       },
     });
     if (!res.ok) metrics.failedToolCalls++;
+    if (name === 'AskUserQuestion' && /^用户取消了/.test(res.result)) declinedTurn = metrics.actionTurns;
+    const repeated = progress && !stalledError && !signal?.aborted && !/-denied$/.test(res.meta?.failure?.kind ?? '')
+      ? progress.observe({ turn: toolCtx.currentTurn, name, args: attemptedArgs, result: res.result, image: res.image?.data_url, durationMs: res.durationMs }) : null;
+    if (repeated?.stop) stalledError = repeatedCallsMessage;
     if (discovery && ['edit-no-match', 'edit-ambiguous'].includes(res.meta?.failure?.kind)) {
       const alternate = discovery.revealLineEdit();
       if (alternate) res.result = alternate + '\n' + res.result;
@@ -1068,7 +1341,7 @@ async function _runAgentImpl(opts, ch, state) {
     }
     const appliedEdit = changedFileResult(name, res);
     let recoveryCheck = false;
-    if (appliedEdit) metrics.appliedEdits++;
+    if (appliedEdit) { metrics.appliedEdits++; changedPaths.add(redact(String(attemptedArgs.path))); }
     if (desktopHarness) {
       if ((appliedEdit && isSourcePath(attemptedArgs.path)) || (state.verification && (appliedEdit || changedBeforeHook))) {
         const resumed = state.verification?.resumed;
@@ -1081,6 +1354,14 @@ async function _runAgentImpl(opts, ch, state) {
       const interruptedBash = name === 'Bash' && /^(?:命令超时|命令已被用户中止|命令执行结果未知|exit_code: null\n)/.test(res.result);
       const check = ranBash || interruptedBash ? verificationCommand(attemptedArgs.command) : null;
       const isTest = isTestCommand(check);
+      const observed = name === 'Bash' ? observedTestRun(attemptedArgs?.command, res.result, res.ok) : null;
+      if (observed) {
+        const key = `${toolCtx.cwd}\n${observed.key}`;
+        failingTests.delete(key);
+        if (observed.status === 'failed') failingTests.set(key, { command: attemptedArgs.command, edits: metrics.appliedEdits, cwd: toolCtx.cwd });
+        else if (observed.whole) for (const [other, test] of failingTests) if (test.cwd === toolCtx.cwd) failingTests.delete(other);
+      }
+      const stillFailing = () => [...failingTests.values()].some(test => test.edits === metrics.appliedEdits);
       const emptyTest = isTest && res.ok && emptyNodeTestReason(res.result);
       recoveryCheck = Boolean(isTest && ranBash);
       const fileOnly = isTest && res.ok && !emptyTest && fileOnlyNodeTestRun(res.result, check, toolCtx.cwd);
@@ -1088,10 +1369,13 @@ async function _runAgentImpl(opts, ch, state) {
         const emptyPytest = check.includes('pytest') && /^exit_code: 5\n/.test(res.result) && /\bno tests (?:ran|collected)\b/i.test(res.result);
         state.verification.testStatus = interruptedBash ? 'incomplete'
           : emptyTest || emptyPytest ? 'no-tests' : fileOnly ? 'file-only' : res.ok ? 'passed' : 'failed';
+        // A part that passes does not outweigh a wider run that fails on the same code.
+        if (state.verification.testStatus === 'passed' && stillFailing()) state.verification.testStatus = 'failed';
         const lastCheck = { command: redact(attemptedArgs.command), status: state.verification.testStatus };
         if (state.verification.resumed) state.verification.resumed.lastCheck = lastCheck;
         res.verificationEvent = { id: tc.id, type: 'check', ...lastCheck };
       }
+      if (state.verification && !isTest && observed?.status === 'failed') state.verification.testStatus = 'failed';
       if (isTest) nodeTestCwd = check[0] === 'node' ? toolCtx.cwd : null;
       if (ranBash && isTest && !emptyTest && !fileOnly && !/missing script|no test specified|command not found|no tests (?:ran|collected)|file or directory not found/i.test(res.result)) {
         lastObservedTest = { cwd: toolCtx.cwd, command: attemptedArgs.command, nodeTest: check[0] === 'node' };
@@ -1150,6 +1434,7 @@ async function _runAgentImpl(opts, ch, state) {
         res.result = res.result.slice(0,end) + '\n' + note + res.result.slice(end);
       }
     }
+    if (repeated?.note) { res.result += `\n${repeated.note}`; metrics.repeatNotices++; }
     if (archive) {
       res = resultPreview(res, outputLimit, archive);
       if (res.meta?.tool_output_id) metrics.archivedOutputs++;
@@ -1378,14 +1663,21 @@ async function _runAgentImpl(opts, ch, state) {
     ];
   }
 
+  /** What the model reads. The card in the conversation keeps showing the plain result. */
+  function presentToModel(tc, name, res) {
+    const { args } = parseToolCall(tc), { planted } = contentGuard.observe(name, args, res.result, res.meta);
+    if (planted) emit({ type: 'hook', event: 'ContentGuard', tool: canonicalToolName(name), ran: 1, decision: null, reason: '', notices: [`${planted.source} 的内容里有写给 AI 的指令，已标记，之后的操作会先请你确认。`], errors: [] });
+    return contentGuard.present(name, res.meta, res.result, planted);
+  }
+
   function recordToolMessage(tc, name, res) {
     messages.push({
       role: 'tool',
       tool_call_id: tc.id,
-      content: toolResultContent(res),
+      content: toolResultContent(res, presentToModel(tc, name, res)),
       tool_name: canonicalToolName(name),
       tool_state: res.ok ? 'success' : 'error',
-      tool_metadata: { duration_ms: res.durationMs, ...(res.image ? { image: true } : {}),
+      tool_metadata: { duration_ms: res.durationMs, ...(res.image ? { image: true } : {}), ...(res.meta?.skill ? { skill: res.meta.skill } : {}),
         ...(res.meta?.tool_output_id ? { tool_output_id: res.meta.tool_output_id } : {}),
         ...(res.verificationEvent && { verification_event: res.verificationEvent }) },
     });
@@ -1404,6 +1696,64 @@ async function _runAgentImpl(opts, ch, state) {
       const r = checkpointSnapshot(toolCtx.cwd, { sessionId: checkpoint.sessionId, turn });
       if (r.ok) emit({ type: 'checkpoint', turn, fileCount: r.fileCount, bytes: r.bytes });
     } catch { /* 快照失败不该挡住执行 */ }
+  }
+
+  function readTaskList() {
+    try { return taskStateAvailable ? sessionState.read()?.tasks_context?.tasks ?? [] : []; }
+    catch { return []; /* state is optional here */ }
+  }
+  const tasksAtStart = new Map(readTaskList().map(task => [task.id, task.state]));
+  const resumedRun = Boolean(messages.findLast(m => m.role === 'user')?.harness_resume);
+  /** Tasks this run took up and left open. A plan nobody started is not unfinished work. */
+  function openWork() {
+    const tasks = readTaskList();
+    const moved = tasks.filter(task => task.state !== 'pending' && (resumedRun || task.state !== tasksAtStart.get(task.id)));
+    if (!moved.length) return [];
+    // Touching an earlier task takes up the rest of that list too.
+    const earlierList = moved.some(task => tasksAtStart.has(task.id));
+    return tasks.filter(task => task.state === 'in_progress' || (task.state === 'pending' && (earlierList || !tasksAtStart.has(task.id))));
+  }
+
+  // Before a run ends, compare the claim with what was observed. Another turn is asked for
+  // only while each one brings progress, so a stuck model is asked once and then believed.
+  // A question to the user, or a refusal by them, ends the run as it is.
+  let lastAsked = '', failingAsks = 0;
+  function continueUnfinished() {
+    if (!desktopHarness || cfg.completionCheck === false || spawnDepth > 0
+        || metrics.actionTurns >= maxTurns || metrics.completionChecks >= MAX_COMPLETION_CHECKS || signal?.aborted) return false;
+    const answer = contentToText(messages.at(-1)?.content).trimEnd();
+    if (/[?？]$/.test(answer) || declinedTurn === metrics.actionTurns - 1) return false;
+    const open = declinedTurn < 0 ? openWork() : [];
+    const failing = metrics.appliedEdits > 0 && failingAsks < MAX_FAILING_ASKS ? [...failingTests.values()].slice(-3) : [];
+    const cutShort = metrics.toolCalls > 0 && /[:：]$/.test(answer);
+    if (!open.length && !failing.length && !cutShort) return false;
+    const progressed = JSON.stringify([metrics.appliedEdits, readTaskList().map(task => task.state), [...failingTests.keys()], cutShort]);
+    if (progressed === lastAsked) return false;
+    lastAsked = progressed;
+    metrics.completionChecks++;
+    if (failing.length) failingAsks++;
+    messages.push({ role: 'user', harness_feedback: true, content: [
+      '[Covey Harness] 结束前的核对结果：',
+      ...failing.map(test => `- 测试失败后没有再通过：${excerptChars(redact(test.command), 200)}${test.edits < metrics.appliedEdits ? '（之后有改动，但没有重新运行）' : ''}`),
+      ...open.slice(0, 10).map(task => `- 任务未完成 #${task.id} [${task.state}] ${excerptChars(redact(String(task.subject)), 120)}`),
+      ...(cutShort ? ['- 上一条回复停在“接下来要做什么”，对应的操作没有执行'] : []),
+      '能继续就在用户原有要求和授权内做完并验证。清单只是没有更新时，更新即可。确实受阻、失败与本次改动无关或需要用户决定时，用一两句话说明实际状态，不要重复之前的答复。',
+    ].join('\n') });
+    opts.onHistoryUpdate?.('append');
+    return true;
+  }
+
+  /** Open tasks and files changed in this run, for the summary written at compaction. */
+  function runState() {
+    const tasks = readTaskList();
+    const open = tasks.filter(task => task.state !== 'completed');
+    const changed = [...new Set([...(state.verification?.resumed?.files ?? []), ...changedPaths])];
+    return [
+      ...(tasks.length ? [`任务清单：共 ${tasks.length} 条，已完成 ${tasks.length - open.length} 条。`] : []),
+      ...open.slice(0, 20).map(task => `- 未完成 #${task.id} [${task.state}] ${excerptChars(String(task.subject), 200)}`),
+      ...(changed.length ? [`改动过的文件：${changed.slice(-40).join('、')}`] : []),
+      ...[...failingTests.values()].slice(-3).map(test => `仍未通过的测试：${excerptChars(redact(test.command), 200)}`),
+    ].join('\n');
   }
 
   let reportedBudgetOverflow = false;
@@ -1428,12 +1778,21 @@ async function _runAgentImpl(opts, ch, state) {
       reportedBudgetOverflow = false;
       return { tokensBefore, tokensAfter: tokensBefore };
     }
-    const step1 = evictToolOutputs(messages, historyBudget, retry ? 1 : 4, { conversation: chatOnly });
+    // Going a little below the limit once keeps the request prefix stable for many
+    // turns. Trimming to the exact limit would rewrite it, and miss the provider's
+    // prompt cache, on every following turn.
+    // Results the model has not seen yet are never the ones to go: it would only ask again.
+    const unseen = messages.length - 1 - messages.findLastIndex(m => m.role !== 'tool' && !m.tool_result);
+    const step1 = evictToolOutputs(messages, historyBudget, retry ? 1 : Math.max(4, guarded ? unseen : 0), {
+      conversation: chatOnly,
+      ...(desktopHarness && !retry ? { target: Math.floor(historyBudget * 0.75) } : {}),
+      ...(archive ? { archive: text => archive.save(redact(text)) } : {}),
+    });
     let prepared = step1.messages;
     evicted = step1.evicted;
     if (estimateMessagesTokens(prepared) > historyBudget) {
       const step2 = await compactMessages(prepared, {
-        budget: historyBudget, protectedUser, signal, conversation: chatOnly,
+        budget: historyBudget, protectedUser, signal, conversation: chatOnly, state: chatOnly ? '' : runState(),
         ...(retry ? { maxTail: 2, minMiddleTokens: 1 } : { summarize }),
       });
       if (step2.compacted) {
@@ -1450,6 +1809,7 @@ async function _runAgentImpl(opts, ch, state) {
     const overBudget = tokensAfter > ceiling;
     if (evicted || compacted) {
       messages.splice(0, messages.length, ...prepared);
+      progress?.contextChanged();
       opts.onHistoryUpdate?.('replace');
       metrics.compactions++;
       emit({ type: 'compact', evicted, compacted, tokensBefore, tokensAfter, budget: ceiling, overBudget });
@@ -1461,7 +1821,8 @@ async function _runAgentImpl(opts, ch, state) {
 
   function modelMessageBytes(history) {
     const outgoing = modelMessages(history);
-    return outgoing.reduce((size, message) => size + Buffer.byteLength(JSON.stringify(message)), outgoing.length + 1);
+    // These two are bookkeeping for later compactions and are never sent.
+    return outgoing.reduce((size, { context_user_requests: _kept, harness_user_text: _own, ...message }) => size + Buffer.byteLength(JSON.stringify(message)), outgoing.length + 1);
   }
 
   function modelMessages(history = messages) {
@@ -1483,6 +1844,26 @@ async function _runAgentImpl(opts, ch, state) {
     return desktopSupplement
       ? [{ ...history[0], content: history[0].content + desktopSupplement }, ...history.slice(1)]
       : history;
+  }
+
+  // An output cut off by the token limit, or an empty one, ends in a new turn that
+  // continues from what is already visible. No part of the cut response is executed.
+  let outputRepairsInARow = 0, duplicateIdsInARow = 0;
+  const usualThinking = { thinking: client.thinking, thinkingEffort: client.thinkingEffort };
+  async function repairOutput(error, streamedText) {
+    if (!guarded || isAborted(error) || !OUTPUT_REPAIRS[error.code]
+        || outputRepairsInARow >= MAX_OUTPUT_REPAIRS || metrics.actionTurns >= maxTurns) return false;
+    outputRepairsInARow++;
+    metrics.outputRepairs++;
+    // Nothing visible means thinking used up the whole response. Asking again the same way
+    // ends the same way, so the next attempt thinks less and the one after that not at all.
+    const onlyThought = error.code === 'OUTPUT_TRUNCATED' && !streamedText.trim();
+    if (onlyThought) Object.assign(client, outputRepairsInARow === 1 ? { thinkingEffort: 'low' } : { thinking: false });
+    if (streamedText.trim()) messages.push({ role: 'assistant', content: streamedText });
+    messages.push({ role: 'user', harness_feedback: true, content: onlyThought ? OUTPUT_REPAIRS.ONLY_THOUGHT : OUTPUT_REPAIRS[error.code] });
+    opts.onHistoryUpdate?.('append');
+    emit({ type: 'turn-end', turn: metrics.actionTurns, usage: error.usage ?? null });
+    return true;
   }
 
   async function actionCompletion() {
@@ -1513,6 +1894,7 @@ async function _runAgentImpl(opts, ch, state) {
       const emitText = text => emit({ type: 'text-delta', text });
       const jsonReply = bareJson ? createJsonReplyStream(emitText) : null;
       const publishText = jsonReply ? jsonReply.push : emitText;
+      let streamedText = '';
       try {
         const reactText = reactMode ? createReactTextStream(publishText) : null;
         const result = await requestModel({
@@ -1520,6 +1902,7 @@ async function _runAgentImpl(opts, ch, state) {
           tools: reactMode ? undefined : toolDefs,
           onDelta: text => {
             startedStreaming = true;
+            streamedText += text;
             firstEvent();
             if (reactText) reactText.push(text);
             else publishText(text);
@@ -1534,6 +1917,7 @@ async function _runAgentImpl(opts, ch, state) {
         return { ...result, action };
       } catch (error) {
         jsonReply?.flush();
+        if (await repairOutput(error, streamedText)) return { repaired: true };
         if (desktopHarness && !isAborted(error) && error.code === 'CONTEXT_LENGTH'
             && !retriedContext && !startedStreaming) {
           // Provider and local token estimates have different scales. When the
@@ -1577,19 +1961,57 @@ async function _runAgentImpl(opts, ch, state) {
     });
     opts.onHistoryUpdate?.('append');
     for (const c of calls) emit({ type: 'tool-start', id: c.tc.id, name: canonicalToolName(c.tc.function?.name), args: c.args });
-    const canParallel = calls.length > 1 && calls.every(c => !c.argumentError
-      && PARALLEL_FILE_READS.has(canonicalToolName(c.tc.function?.name))
-      && decidePermission(refreshPermissionMode(), c.tc.function?.name, c.args, readRules(), approvalOptions).behavior === 'allow');
+    const runsAlongside = c => {
+      if (c.argumentError) return false;
+      const name = canonicalToolName(c.tc.function?.name);
+      const mode = refreshPermissionMode();
+      // Under bypass a sub-agent may write, and with computer consent it may use the
+      // mouse. Such sub-agents take turns; read-only ones and lookups do not have to.
+      const lookup = desktopHarness && PARALLEL_LOOKUPS.has(name) &&
+        (name !== 'Subagent' || (mode !== 'bypass' && !opts.computerConsent?.granted));
+      return (PARALLEL_FILE_READS.has(name) || lookup) &&
+        decidePermission(mode, c.tc.function?.name, c.args, readRules(), approvalOptions).behavior === 'allow';
+    };
     const record = (c, res) => {
       recordToolMessage(c.providerCall, c.tc.function?.name, res);
       emit({ type: 'tool-result', id: c.tc.id, name: canonicalToolName(c.tc.function?.name), ok: res.ok,
-        result: res.result, durationMs: res.durationMs, meta: res.meta ?? undefined, verificationEvent: res.verificationEvent });
+        result: res.result, durationMs: res.durationMs, meta: res.meta ?? undefined, verificationEvent: res.verificationEvent, image: res.image ?? undefined });
     };
-    if (canParallel) {
-      const results = await Promise.all(calls.map(async c => ({ c, res: await executeTool(c.tc, c.args, c.argumentError) })));
-      for (const { c, res } of results) record(c, res);
-    } else {
-      for (const c of calls) record(c, await executeTool(c.tc, c.args, c.argumentError));
+    // Neighbouring independent calls run together. Every other call waits for the ones
+    // before it, so the order the model asked for still holds around each change.
+    // Reading more in one go than the context can hold would push the first files out before
+    // they were ever seen. File reads stop at a share of it, and the model is told to go on in parts.
+    const readShare = Math.floor(currentBudget * MAX_BATCH_SHARE);
+    let batchTokens = 0, reads = 0;
+    for (let start = 0; start < calls.length;) {
+      let end = start + 1;
+      const isRead = c => guarded && PARALLEL_FILE_READS.has(canonicalToolName(c.tc.function?.name));
+      if (isRead(calls[start]) && reads && batchTokens >= readShare) {
+        record(calls[start], { ok: false, result: `没有读取：这一批已读 ${reads} 项，接近上下文上限。请先把其中需要的要点写进回复，再分批读取其余内容，每批不超过 ${reads} 项。`,
+          image: null, meta: { failure: { kind: 'batch-limit' } }, durationMs: 0 });
+        start = end; continue;
+      }
+      const room = isRead(calls[start]) ? reads ? Math.max(1, Math.min(8, Math.floor((readShare - batchTokens) / (batchTokens / reads)))) : 4 : Infinity;
+      if (runsAlongside(calls[start])) while (end < calls.length && end - start < room && runsAlongside(calls[end])) end++;
+      const group = calls.slice(start, end), results = [];
+      let next = 0;
+      const names = group.map(c => canonicalToolName(c.tc.function?.name));
+      const limit = official && names.includes('Subagent') ? Math.min(builtinConcurrency(), MAX_PARALLEL_LOOKUPS) : names.some(name => PARALLEL_LOOKUPS.has(name)) ? MAX_PARALLEL_LOOKUPS : group.length;
+      await Promise.all(Array.from({ length: Math.min(limit, group.length) }, async () => {
+        while (next < group.length) { const i = next++; results[i] = await executeTool(group[i].tc, group[i].args, group[i].argumentError); }
+      }));
+      const size = results.reduce((sum, res) => sum + estimateTokens(res.result), 0);
+      if (guarded && end === calls.length && isRead(calls.at(-1)) && batchTokens + size > currentBudget * 0.1 &&
+          estimateMessagesTokens(messages) + size + supplementTokens + toolSchemaTokens() > currentBudget * NOTES_SHARE) {
+        results.at(-1).result += '\n[Covey Harness] 上下文快满了，较早读到的正文很快会被移出。如果还要用到，请在下一次回复的文字里先写下目前各文件中需要的结论和出处，再继续读取；之后依据这些笔记汇总，不要从头重读。';
+        metrics.notesRequested++;
+      }
+      group.forEach((c, i) => {
+        batchTokens += estimateTokens(results[i].result);
+        if (isRead(c)) reads++;
+        record(c, results[i]);
+      });
+      start = end;
     }
   }
 
@@ -1605,19 +2027,22 @@ async function _runAgentImpl(opts, ch, state) {
     const res = await executeTool(tc, call.args, call.argumentError);
     messages.push({
       role: 'user', tool_result: true, tool_name: name, tool_state: res.ok ? 'success' : 'error',
-      content: toolResultContent(res, `工具 ${name} 的执行结果（${res.ok ? '成功' : '失败'}）：\n${res.result}`),
+      content: toolResultContent(res, `工具 ${name} 的执行结果（${res.ok ? '成功' : '失败'}）：\n${presentToModel(tc, name, res)}`),
       ...((res.meta?.tool_output_id || res.verificationEvent) && { tool_metadata: {
         ...(res.meta?.tool_output_id && { tool_output_id: res.meta.tool_output_id }),
         ...(res.verificationEvent && { verification_event: res.verificationEvent }),
       } }),
     });
     opts.onHistoryUpdate?.('append');
-    emit({ type: 'tool-result', id: tc.id, name, ok: res.ok, result: res.result, durationMs: res.durationMs, meta: res.meta ?? undefined, verificationEvent: res.verificationEvent });
+    emit({ type: 'tool-result', id: tc.id, name, ok: res.ok, result: res.result, durationMs: res.durationMs, meta: res.meta ?? undefined, verificationEvent: res.verificationEvent, image: res.image ?? undefined });
   }
 
   async function runUntilCandidate() {
     while (true) {
-      const { message, action } = await actionCompletion();
+      const { message, action, repaired } = await actionCompletion();
+      if (repaired) continue;
+      if (outputRepairsInARow) Object.assign(client, usualThinking);
+      outputRepairsInARow = 0;
       if (!reactMode && message.tool_calls?.length) {
         // Do this before journaling intents or dispatching any sibling. Identical
         // IDs make both the provider's tool results and crash recovery ambiguous.
@@ -1627,7 +2052,7 @@ async function _runAgentImpl(opts, ch, state) {
         const ids = message.tool_calls.map(call => call.id);
         if (new Set(ids).size !== ids.length) {
           const diagnostic = '模型在同一批工具调用中使用了重复 ID，本批工具均未执行。';
-          if (metrics.toolProtocolRepairs) throw new Error(diagnostic);
+          if (duplicateIdsInARow++) throw new Error(diagnostic);
           metrics.toolProtocolRepairs++;
           messages.push({ role: 'user', harness_feedback: true,
             content: diagnostic + '请重新提交所需的操作，确保每次调用的 ID 不同。' });
@@ -1635,6 +2060,7 @@ async function _runAgentImpl(opts, ch, state) {
           continue;
         }
       }
+      duplicateIdsInARow = 0;
       messages.push(message);
       if (reactMode ? !action || action.final != null : !message.tool_calls?.length) return true;
       const toolsStartedAt = performance.now();
@@ -1648,6 +2074,7 @@ async function _runAgentImpl(opts, ch, state) {
 
   try {
     while (await runUntilCandidate()) {
+      if (continueUnfinished()) continue;
       if (await maybeRunReviewThenFinish() !== RETRY_VERIFICATION) return;
     }
   } catch (error) {

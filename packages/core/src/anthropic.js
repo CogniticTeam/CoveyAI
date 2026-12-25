@@ -1,6 +1,6 @@
 // Claude 原生 Messages API 适配器。Agent 内部仍使用 OpenAI 风格消息，
 // 仅在边界转换输入、流式事件和工具调用；其他模型不经过此文件。
-import { contextLengthError, unsupportedToolsError, modelFetch, modelConnectionError, readModelResponse } from './model-transport.js';
+import { contextLengthError, emptyResponseError, invalidToolCallError, markRefusal, outputLimitError, unsupportedToolsError, modelFetch, modelConnectionError, readModelResponse } from './model-transport.js';
 
 function clean(value) {
   const text = String(value ?? '');
@@ -106,12 +106,13 @@ function nativeResult(blocks, usage, { onDelta, onThinking } = {}) {
     // 包括签名思考块、文本和 tool_use；下次请求原样回传给 Claude。
     message.anthropic_content = blocks;
   }
-  if (!message.content && !toolCalls.length) throw new Error('Claude 返回空响应');
+  if (!message.content && !toolCalls.length) throw emptyResponseError('Claude 返回空响应');
   return { message, usage: nativeUsage(usage) };
 }
 
 function checkStopReason(reason) {
-  if (['max_tokens', 'model_context_window_exceeded', 'pause_turn'].includes(reason)) {
+  if (reason === 'max_tokens') throw outputLimitError(`Claude 回复未完成（${reason}）`);
+  if (['model_context_window_exceeded', 'pause_turn'].includes(reason)) {
     throw new Error(`Claude 回复未完成（${reason}）`);
   }
 }
@@ -161,7 +162,7 @@ async function readNativeMessage(response, { signal, onDelta, onThinking }) {
       const block = blocks.get(event.index);
       if (pendingTools.delete(event.index) && block._partialJson !== undefined) {
         try { block.input = JSON.parse(block._partialJson); }
-        catch { throw new Error(`Claude 工具 ${block.name || ''} 返回了不完整的 JSON 参数`); }
+        catch { throw invalidToolCallError(`Claude 工具 ${block.name || ''} 返回了不完整的 JSON 参数`); }
         delete block._partialJson;
       }
     }
@@ -184,7 +185,7 @@ export async function anthropicCompletion(client, { messages, tools, signal, onD
   const converted = toNativeMessages(messages, client.vision !== false);
   const body = {
     model: client.model,
-    max_tokens: 8192,
+    max_tokens: client.maxTokens || 8192,
     stream: true,
     messages: converted.messages
   };
@@ -234,7 +235,7 @@ export async function anthropicCompletion(client, { messages, tools, signal, onD
     if (lengthError) throw lengthError;
     const toolError = body.tools?.length && unsupportedToolsError(res.status, raw);
     if (toolError) throw toolError;
-    throw new Error(`Claude API 错误 ${res.status}${detail ? `：${detail.slice(0, 400)}` : ''}`);
+    throw markRefusal(new Error(`Claude API 错误 ${res.status}${detail ? `：${detail.slice(0, 400)}` : ''}`), res, raw);
   }
   return readNativeMessage(res, { signal, onDelta, onThinking });
 }

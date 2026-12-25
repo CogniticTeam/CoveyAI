@@ -7,29 +7,72 @@ struct ChatTextFocus {
     let focused: Bool
 }
 
+/// The composer's caret and selection outlive its native editor, so a window resize, fold or rotation
+/// that rebuilds the view keeps the place the person was editing. Matched to the exact draft text.
+@MainActor
+enum ComposerSelectionMemory {
+    private(set) static var text: String?
+    private(set) static var range: NSRange?
+
+    static func remember(text: String, range: NSRange) {
+        self.text = text
+        self.range = range
+    }
+
+    static func restorableRange(for text: String) -> NSRange? {
+        guard let range, self.text == text, NSMaxRange(range) <= (text as NSString).length else { return nil }
+        return range
+    }
+
+    static func reset() { text = nil; range = nil }
+}
+
+/// Return sends; Shift-Return on a hardware keyboard inserts a line break instead.
+final class ComposerTextView: UITextView {
+    override var keyCommands: [UIKeyCommand]? {
+        let lineBreak = UIKeyCommand(input: "\r", modifierFlags: .shift, action: #selector(insertComposerLineBreak))
+        lineBreak.wantsPriorityOverSystemBehavior = true
+        lineBreak.discoverabilityTitle = L10n.text("换行")
+        return (super.keyCommands ?? []) + [lineBreak]
+    }
+
+    private(set) var insertingLineBreak = false
+
+    @objc private func insertComposerLineBreak() {
+        guard isEditable, markedTextRange == nil else { return }
+        insertingLineBreak = true
+        defer { insertingLineBreak = false }
+        insertText("\n")
+    }
+}
+
 struct ChatTextInput: UIViewRepresentable {
     @Binding var text: String
     var placeholder: String
+    /// Off for a moment while one hint gives way to the next.
+    var showsPlaceholder = true
     var focus: ChatTextFocus
     @Environment(\.isEnabled) private var inheritedEnabled
     var isEnabled: Bool
-    var writingTools: Bool
     var maximumLines: Int
     var send: () -> Void
     var isRecording = false
     var allowsVoiceHold = true
     var voiceRegions: ComposerVoiceRegions? = nil
     var focusChanged: (Bool) -> Void = { _ in }
+    /// A sent message flies out of this field.
+    var flight: SendFlightController? = nil
     private var canEdit: Bool { isEnabled && inheritedEnabled }
 
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
     func makeUIView(context: Context) -> UITextView {
-        let view = UITextView()
+        let view = ComposerTextView()
         voiceRegions?.editor = view
         view.backgroundColor = .clear
         view.font = .preferredFont(forTextStyle: .body)
         view.adjustsFontForContentSizeCategory = true
         view.textColor = .label
+        view.tintColor = UIColor(CoveyColor.engaged)
         view.textContainerInset = .zero
         view.textContainer.lineFragmentPadding = 0
         view.returnKeyType = .send
@@ -46,6 +89,8 @@ struct ChatTextInput: UIViewRepresentable {
         view.accessibilityHint = allowsVoiceHold ? L10n.text("按回车键发送，长按语音输入，松手发送，上滑取消") : L10n.text("按回车键发送")
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         context.coordinator.installPlaceholder(in: view)
+        flight?.editor = view
+        flight?.holdHint = { [weak coordinator = context.coordinator] in coordinator?.holdHint() }
         return view
     }
     func updateUIView(_ view: UITextView, context: Context) {
@@ -58,14 +103,22 @@ struct ChatTextInput: UIViewRepresentable {
         let focusChanged = context.coordinator.lastFocusID != focus.id
         context.coordinator.lastFocusID = focus.id
         context.coordinator.parent = self
-        if view.markedTextRange == nil, view.text != text {
+        // Pinyin still being composed is left alone, unless the field was emptied by sending: it would come back on commit.
+        if view.markedTextRange == nil || text.isEmpty, view.text != text, !context.coordinator.superseded.contains(text) {
             view.text = text
             view.invalidateIntrinsicContentSize()
+        }
+        if !context.coordinator.restoredSelection {
+            context.coordinator.restoredSelection = true
+            if let range = ComposerSelectionMemory.restorableRange(for: view.text ?? "") {
+                view.selectedRange = range
+            }
         }
         if view.isEditable != canEdit { view.isEditable = canEdit }
         if view.isSelectable != canEdit { view.isSelectable = canEdit }
         if view.isAccessibilityElement != canEdit { view.isAccessibilityElement = canEdit }
-        let behavior: UIWritingToolsBehavior = writingTools ? .complete : .none
+        // The system's own Writing Tools stay available in the composer wherever iOS offers them.
+        let behavior: UIWritingToolsBehavior = UIWritingToolsCoordinator.isWritingToolsAvailable ? .complete : .none
         if view.writingToolsBehavior != behavior { view.writingToolsBehavior = behavior }
         let font = UIFont.preferredFont(forTextStyle: .body, compatibleWith: view.traitCollection)
         if view.font != font { view.font = font; view.invalidateIntrinsicContentSize() }
@@ -92,7 +145,10 @@ struct ChatTextInput: UIViewRepresentable {
     final class Coordinator: NSObject, UITextViewDelegate, UIGestureRecognizerDelegate {
         var parent: ChatTextInput
         var lastFocusID: UUID?
+        var restoredSelection = false
+        fileprivate(set) var superseded: Set<String> = []
         private let placeholderLabel = UILabel()
+        private var showsHint = true
 
         init(parent: ChatTextInput) { self.parent = parent }
 
@@ -119,6 +175,21 @@ struct ChatTextInput: UIViewRepresentable {
             if placeholderLabel.font != view.font { placeholderLabel.font = view.font }
             placeholderLabel.textAlignment = view.effectiveUserInterfaceLayoutDirection == .rightToLeft ? .right : .left
             placeholderLabel.isHidden = !(view.text ?? "").isEmpty
+            if showsHint != parent.showsPlaceholder {
+                showsHint = parent.showsPlaceholder
+                UIView.animate(withDuration: showsHint ? 0.35 : 0.25, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState, .allowUserInteraction]) { [placeholderLabel, showsHint] in
+                    placeholderLabel.alpha = showsHint ? 1 : 0
+                }
+            }
+        }
+
+        /// The text has just left for the conversation; the hint takes its place a moment later.
+        func holdHint() {
+            guard showsHint else { return }
+            placeholderLabel.alpha = 0
+            UIView.animate(withDuration: SendFlightTuning.hintFade, delay: SendFlightTuning.hintDelay, options: [.curveEaseOut, .allowUserInteraction]) { [placeholderLabel] in
+                placeholderLabel.alpha = 1
+            }
         }
 
         @objc func activateEditor(_ gesture: UITapGestureRecognizer) {
@@ -130,8 +201,30 @@ struct ChatTextInput: UIViewRepresentable {
         }
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool { true }
         func textViewShouldBeginEditing(_ textView: UITextView) -> Bool { !parent.isRecording && parent.canEdit }
-        func textViewDidBeginEditing(_ textView: UITextView) { reportFocus(true, view: textView) }
-        func textViewDidEndEditing(_ textView: UITextView) { reportFocus(false, view: textView) }
+        func textViewDidBeginEditing(_ textView: UITextView) {
+            editingScreen = textView.window?.windowScene?.screen
+            reportFocus(true, view: textView)
+        }
+        func textViewDidEndEditing(_ textView: UITextView) {
+            reportFocus(false, view: textView)
+            restoreEditingAfterDisplayMove(textView)
+        }
+
+        private weak var editingScreen: UIScreen?
+
+        /// Folding or unfolding an iPhone Duo moves the window to the other display, and the system ends
+        /// the text session on the way. Only that case resumes editing; any dismissal on the same display stands.
+        private func restoreEditingAfterDisplayMove(_ textView: UITextView) {
+            guard let previous = editingScreen else { return }
+            editingScreen = nil
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self, weak textView] in
+                guard let self, let textView, let window = textView.window, let screen = window.windowScene?.screen,
+                      screen !== previous, !textView.isFirstResponder, self.parent.canEdit, !self.parent.isRecording,
+                      UIApplication.shared.applicationState == .active,
+                      window.rootViewController?.presentedViewController == nil else { return }
+                textView.becomeFirstResponder()
+            }
+        }
         private func reportFocus(_ focused: Bool, view: UITextView) {
             // Programmatic dismissal can call the delegate during a SwiftUI update.
             DispatchQueue.main.async { [weak self, weak view] in
@@ -139,15 +232,57 @@ struct ChatTextInput: UIViewRepresentable {
                 self?.parent.focusChanged(focused)
             }
         }
+        func textViewDidChangeSelection(_ view: UITextView) {
+            guard restoredSelection, view.markedTextRange == nil else { return }
+            ComposerSelectionMemory.remember(text: view.text ?? "", range: view.selectedRange)
+        }
         func textViewDidChange(_ view: UITextView) {
             updatePlaceholder(in: view)
+            // Publishing the edit can lay the composer out once more with the value from before it.
+            // Writing that back would drop the character just typed.
+            superseded.insert(parent.text)
+            superseded.remove(view.text)
             parent.text = view.text
+            DispatchQueue.main.async { [weak self] in self?.superseded.removeAll() }
             view.invalidateIntrinsicContentSize()
         }
         func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
             guard !parent.isRecording else { return false }
-            if text == "\n", view.markedTextRange == nil { parent.send(); return false }
+            if text == "\n", view.markedTextRange == nil, (view as? ComposerTextView)?.insertingLineBreak != true {
+                parent.send(); return false
+            }
             return true
+        }
+    }
+}
+
+extension View {
+    /// Moves a field's hint on every few seconds while `active`: out, the next line, in. With less motion it is simply replaced.
+    func changesHints(_ hints: Binding<ComposerHints>, shown: Binding<Bool>, while active: Bool, fits: @escaping (String) -> Bool) -> some View {
+        modifier(ChangingHints(hints: hints, shown: shown, active: active, fits: fits))
+    }
+}
+
+private struct ChangingHints: ViewModifier {
+    @Binding var hints: ComposerHints
+    @Binding var shown: Bool
+    let active: Bool
+    let fits: (String) -> Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content.task(id: active) {
+            guard active else { return }
+            defer { shown = true }
+            while !Task.isCancelled {
+                guard (try? await Task.sleep(for: ComposerHints.pause)) != nil else { return }
+                if !reduceMotion {
+                    shown = false
+                    guard (try? await Task.sleep(for: .milliseconds(270))) != nil else { return }
+                }
+                hints.advance(fits: fits)
+                shown = true
+            }
         }
     }
 }

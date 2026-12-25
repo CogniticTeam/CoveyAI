@@ -7,6 +7,7 @@ final class CoveyPromptTests: XCTestCase {
         XCTAssertTrue(CoveyPrompt.base.contains("Your name is \"Covey\""))
         XCTAssertTrue(CoveyPrompt.base.contains("Covey is both the name of this application and your name"))
         XCTAssertTrue(CoveyPrompt.base.contains("honest about what you did and did not verify"))
+        XCTAssertTrue(CoveyPrompt.base.contains("Structure every reply as a lead paragraph followed by the body"))
         for term in ["Bash", "Read", "Write", "Edit", "Glob", "Grep", "RepoMap", "Checkpoint", "Skills", "terminal", "desktop", "worktree", "filesystem"] {
             XCTAssertNil(CoveyPrompt.base.range(of: "\\b" + term + "\\b", options: [.regularExpression, .caseInsensitive]), term)
         }
@@ -36,13 +37,14 @@ final class CoveyPromptTests: XCTestCase {
                 let rows = try XCTUnwrap(fixtureRequestBody(request)["messages"] as? [[String: Any]])
                 XCTAssertEqual(rows.filter { $0["role"] as? String == "system" }.count, 1)
                 XCTAssertEqual(rows.first?["role"] as? String, "system")
-                XCTAssertEqual(rows.first?["content"] as? String, CoveyPrompt.render())
+                // The service tells an official model what it is; the app does that for a model the user set up.
+                XCTAssertEqual(rows.first?["content"] as? String, CoveyPrompt.render(identity: ModelIdentity.forRequest(to: model)))
                 XCTAssertEqual(rows.last?["role"] as? String, "user")
                 XCTAssertEqual(rows.last?["content"] as? String, userText)
                 return .stream([try fixtureDelta(text: "Covey", finish: "stop"), "[DONE]"])
             }
             var reply = ""
-            for try await event in ChatService(client: TestURLProtocol.client()).stream(model: model, credential: "provider-fixture-key", messages: [WireMessage(role: .user, content: userText)], effort: nil) {
+            for try await event in ChatService(client: TestURLProtocol.client()).stream(model: model, credential: "provider-fixture-key", messages: [WireMessage(role: .user, content: userText)], effort: nil, officialBaseURL: fixtureServiceURL) {
                 if case .text(let value) = event { reply += value }
             }
             XCTAssertEqual(reply, "Covey")
@@ -81,13 +83,13 @@ final class CoveyPromptTests: XCTestCase {
             let rows = try XCTUnwrap(fixtureRequestBody(request)["messages"] as? [[String: Any]])
             XCTAssertEqual(rows.filter { $0["role"] as? String == "system" }.count, 1)
             let system = try XCTUnwrap(rows.first?["content"] as? String)
-            XCTAssertEqual(system, CoveyPrompt.render(personalContext: block))
+            XCTAssertEqual(system, CoveyPrompt.render(personalContext: block, identity: ModelIdentity.forRequest(to: model)))
             XCTAssertTrue(system.contains("<user_memory>\n" + block + "\n</user_memory>"))
             XCTAssertEqual(rows.last?["content"] as? String, "hi")
             return .stream([try fixtureDelta(text: "ok", finish: "stop"), "[DONE]"])
         }
         var message = WireMessage(role: .user, content: "hi")
         message.personalPrompt = block
-        for try await _ in ChatService(client: TestURLProtocol.client()).stream(model: model, credential: "provider-fixture-key", messages: [message], effort: nil) {}
+        for try await _ in ChatService(client: TestURLProtocol.client()).stream(model: model, credential: "provider-fixture-key", messages: [message], effort: nil, officialBaseURL: fixtureServiceURL) {}
     }
 }

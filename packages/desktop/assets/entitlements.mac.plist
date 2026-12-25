@@ -4,6 +4,11 @@
 <dict>
   <key>com.apple.security.cs.allow-jit</key>
   <true/>
+  <!-- Voice input. Under the hardened runtime macOS silently denies the microphone without this. -->
+  <key>com.apple.security.device.audio-input</key>
+  <true/>
+  <key>com.apple.security.automation.apple-events</key>
+  <true/>
   <!-- In-app passkeys for cogniticteam.com. Needs the embedded Developer ID provisioning profile. -->
   <key>com.apple.application-identifier</key>
   <string>WR54859WSF.com.cocode.desktop</string>

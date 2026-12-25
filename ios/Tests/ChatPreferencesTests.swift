@@ -18,22 +18,6 @@ final class ChatPreferencesTests: XCTestCase {
         XCTAssertEqual(preferences.readoutVoice, .stella)
     }
 
-    @MainActor
-    func testAutomaticReadoutDefaultsOffAndPersistsWithoutChangingLanguage() {
-        let defaults = MemoryDefaults(suiteName: nil)!
-        let preferences = ChatPreferences(defaults: defaults)
-        XCTAssertFalse(preferences.autoReadReplies)
-        XCTAssertEqual(preferences.language, .system)
-        XCTAssertTrue(defaults.storedValues.isEmpty)
-        let model = AppModel(preferences: preferences, credentials: MemoryCredentials(), client: TestURLProtocol.client())
-        model.autoReadReplies = true
-        let reloaded = AppModel(preferences: ChatPreferences(defaults: defaults), credentials: MemoryCredentials(), client: TestURLProtocol.client())
-        XCTAssertTrue(reloaded.autoReadReplies)
-        XCTAssertEqual(reloaded.language, .system)
-        reloaded.autoReadReplies = false
-        XCTAssertFalse(preferences.autoReadReplies)
-    }
-
     func testFreshInstallFollowsSystemAppearanceWithoutWritingAnOverride() {
         let defaults = MemoryDefaults(suiteName: nil)!
         let preferences = ChatPreferences(defaults: defaults)

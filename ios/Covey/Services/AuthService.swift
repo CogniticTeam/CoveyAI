@@ -142,23 +142,6 @@ struct AuthService: Sendable {
         try await client.json(at: baseURL.appending(path: "auth/apple"), token: token)
     }
 
-    static func appleMessage(for error: Error) -> String {
-        if case let ChatError.http(_, code, _) = error {
-            switch code {
-            case "apple_revocation_unavailable": return L10n.text("Apple 账号注销服务尚未完成配置，请联系管理员。")
-            case "apple_deletion_proof_required", "apple_revocation_failed": return L10n.text("请使用已绑定的 Apple 账号重新确认注销。")
-            case "apple_link_required": return L10n.text("请先登录现有账号，再到账号管理中绑定 Apple。")
-            case "apple_already_linked": return L10n.text("此 Apple 账号或当前账号已有其他绑定。")
-            case "apple_email_required": return L10n.text("请允许 Apple 提供邮箱后重试。")
-            case "apple_unavailable": return L10n.text("服务暂时不可用，请稍后重试。")
-            case "account_unavailable": return L10n.text("此账号目前不可用。")
-            case "unauthorized", "session_expired": return L10n.text("登录已过期，请重新登录。")
-            default: break
-            }
-        }
-        return L10n.text("Apple 授权未完成，请重试。")
-    }
-
     func signIn(account: String, password: String) async throws -> AuthSession {
         let result: TokenResponse = try await post("auth/login", ["account": account, "password": password])
         return try await session(token: result.token)
@@ -170,13 +153,8 @@ struct AuthService: Sendable {
         return result.registered
     }
 
-    func sendCode(email: String, purpose: EmailPurpose, verification: String? = nil) async throws {
-        var values = ["email": email, "purpose": purpose.rawValue]
-        if purpose == .reset {
-            guard let verification, !verification.isEmpty else { throw ChatError.invalidResponse(L10n.text("重置密码需要完成安全验证。")) }
-            values["cf-turnstile-response"] = verification
-        }
-        let result: OKResponse = try await post("auth/email-code", values)
+    func sendCode(email: String, purpose: EmailPurpose) async throws {
+        let result: OKResponse = try await post("auth/email-code", ["email": email, "purpose": purpose.rawValue])
         guard result.ok else { throw ChatError.invalidResponse(L10n.text("验证码发送失败，请重试。")) }
     }
 
@@ -222,74 +200,6 @@ struct AuthService: Sendable {
         try await client.json(at: baseURL.appending(path: "mobile/official-models"), token: token, timeout: 5)
     }
 
-    func verifyTrial(token: String, verification: String) async throws {
-        let result: VerificationResponse = try await post("auth/human-verification", ["cf-turnstile-response": verification], token: token)
-        guard result.ok, result.verified else { throw ChatError.invalidResponse(L10n.text("验证尚未完成，请重试。")) }
-    }
-
-    func verificationURL(purpose: VerificationPurpose, dark: Bool) -> URL {
-        let url = baseURL.appending(path: "auth/mobile/verification")
-        var components = URLComponents(url: url, resolvingAgainstBaseURL: false)!
-        components.queryItems = [URLQueryItem(name: "action", value: purpose.rawValue), URLQueryItem(name: "theme", value: dark ? "dark" : "light")]
-        return components.url!
-    }
-
-    static func errorMessage(for failure: Error, passwordReset: Bool = false) -> String {
-        guard let failure = failure as? ChatError else { return L10n.text("无法连接登录服务，请检查网络后重试。") }
-        switch failure {
-        case .http(let status, let code, let detail):
-            switch code {
-            case "invalid_username": return L10n.text("用户名需为 2–32 位字母、数字、下划线或连字符。")
-            case "username_taken": return L10n.text("该用户名已被使用，请换一个。")
-            case "registration_expired": return L10n.text("授权已过期，请重新授权后注册。")
-            case "identity_registered": return L10n.text("此账号已注册，请重新登录。")
-            case "google_authorization_invalid": return L10n.text("Google 授权未完成，请重试。")
-            case "google_unavailable": return L10n.text("Google 登录暂不可用，请稍后重试。")
-            case "google_email_required": return L10n.text("请使用已验证邮箱的 Google 账号。")
-            case "github_authorization_invalid": return L10n.text("GitHub 授权未完成，请重试。")
-            case "github_email_required": return L10n.text("请先验证 GitHub 账号的邮箱。")
-            case "github_not_configured": return L10n.text("GitHub 登录暂未配置。")
-            case "qq_authorization_invalid": return L10n.text("QQ 授权未完成，请重试。")
-            case "qq_unavailable": return L10n.text("QQ 登录暂不可用，请稍后重试。")
-            case "email_unavailable": return L10n.text("验证码发送失败，请重试。")
-            case "invalid_code": return L10n.text("验证码错误或已过期。")
-            case "account_unavailable": return L10n.text("此账号目前不可用。")
-            default: break
-            }
-            switch status {
-            case 400, 422: return L10n.text("填写的信息未通过验证，请检查账号、密码或验证码后重试。")
-            case 401: return L10n.text("账号、密码或验证码无效，或登录已失效。请检查后重试。")
-            case 403:
-                let code = code?.lowercased() ?? ""
-                if ["account_banned", "account_disabled", "account_suspended"].contains(code) {
-                    return L10n.text("账号已被停用，请查看账号状态或联系支持。")
-                }
-                let verification = ["human_verification_failed", "human_verification_required", "captcha_required", "turnstile_required"].contains(code)
-                    || detail.contains("人机") || detail.localizedCaseInsensitiveContains("turnstile")
-                    || detail.localizedCaseInsensitiveContains("captcha")
-                if verification {
-                    return passwordReset
-                        ? L10n.text("安全验证未通过或已过期，请重新完成验证后提交重置请求。")
-                        : L10n.text("登录服务仍要求旧版人机验证，但当前客户端已移除登录和注册验证。请更新服务端后重试，这不代表账号被停用。")
-                }
-                if code == "gateway_challenge" {
-                    return L10n.text("登录请求被服务网关拦截（HTTP 403），请检查网络或稍后重试。这不代表账号被停用。")
-                }
-                return L10n.text("登录服务拒绝了本次请求（HTTP 403），请检查网络或服务配置后重试。")
-            case 409: return L10n.text("此账号已注册或当前信息无法使用，请尝试登录或重置密码。")
-            case 429: return L10n.text("请求过于频繁，请稍后重试。")
-            case 500...599: return L10n.text("登录服务暂时不可用，请稍后重试。")
-            default: return L10n.text("请求未完成，请检查输入或稍后重试。")
-            }
-        case .invalidURL: return L10n.text("登录服务地址无效，请通过帮助联系支持。")
-        case .invalidResponse: return L10n.text("登录服务未能确认请求结果，请稍后重试。")
-        case .credentials: return L10n.text("无法安全读取或保存登录凭据，请解锁设备后重试。")
-        case .storage: return L10n.text("无法保存本机账号数据，请检查设备存储空间后重试。")
-        case .interrupted: return L10n.text("连接已中断，请检查网络后重试。")
-        case .noModel: return L10n.text("暂时无法完成登录，请稍后重试。")
-        }
-    }
-
     private func post<T: Decodable>(_ path: String, _ values: [String: String], token: String? = nil) async throws -> T {
         try await client.json(at: baseURL.appending(path: path), method: "POST", token: token, body: JSONEncoder().encode(values))
     }
@@ -304,4 +214,3 @@ private struct FederatedTokenResponse: Decodable {
 }
 private struct OKResponse: Decodable { let ok: Bool }
 private struct ResetResponse: Decodable { let resetToken: String }
-private struct VerificationResponse: Decodable { let ok: Bool; let verified: Bool }

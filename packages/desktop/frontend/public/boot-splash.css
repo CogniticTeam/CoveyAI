@@ -4,7 +4,6 @@
 	--startup-wash: rgba(255, 255, 255, .6);
 	--startup-mark-filter: none;
 }
-html[data-app-background='custom'] { --startup-image: var(--app-custom-wallpaper, none); }
 html.dark {
 	--startup-base: #151515;
 	--startup-wash: rgba(25, 25, 26, .6);

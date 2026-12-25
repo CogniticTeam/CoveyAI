@@ -48,7 +48,7 @@ final class SidebarInteractionTests: XCTestCase {
     }
 
     func testWideProgressKeepsTheMainColumnInsideTheCanvas() {
-        let layout = AppWindowLayout(width: 951, compactHeight: true, expandedHandset: true)
+        let layout = AppWindowLayout(width: 951)
         for progress in [0.0, 0.1, 0.5, 0.8, 1] {
             let width = layout.chatWidth(historyProgress: progress)
             let offset = layout.chatOffset(historyProgress: progress)
@@ -59,10 +59,10 @@ final class SidebarInteractionTests: XCTestCase {
         XCTAssertEqual(layout.chatWidth(historyProgress: 1), 630)
     }
 
-    func testCompactProgressPushesRatherThanShrinksTheConversation() {
+    func testCompactDrawerLiesOverTheConversation() {
         let layout = AppWindowLayout(width: 393)
         XCTAssertEqual(layout.chatWidth(historyProgress: 0.5), 393)
-        XCTAssertEqual(layout.chatOffset(historyProgress: 0.5), layout.drawerWidth / 2)
+        XCTAssertEqual(layout.chatOffset(historyProgress: 0.5), 0)
     }
 
     func testExpandedPhoneUsesTheOriginalWindowNotKeyboardViewport() {
@@ -73,10 +73,10 @@ final class SidebarInteractionTests: XCTestCase {
         XCTAssertEqual(geometry.headerTrailingInset, 88)
         let layout = AppWindowLayout(width: geometry.width, compactHeight: true, expandedHandset: geometry.isExpandedPhone,
                                      headerTrailingInset: geometry.headerTrailingInset)
-        XCTAssertTrue(layout.usesDockedSidebar)
+        // Flat, history opens over the chat.
+        XCTAssertFalse(layout.usesDockedSidebar)
         XCTAssertEqual(layout.headerTrailingInset, 88)
         XCTAssertEqual(layout.authenticationHeight(available: 250), 250)
-        XCTAssertTrue(layout.usesDockedSidebar)
     }
 
     func testOrdinaryPhoneLandscapeDoesNotBecomeDuo() {
@@ -132,31 +132,42 @@ final class SidebarInteractionTests: XCTestCase {
     func testExpandedOpeningWorksAwayFromTheVeryEdgeAndAcrossHeader() {
         let layout = AppWindowLayout(width: 853, compactHeight: true, expandedHandset: true)
         for x in [25.0, 44, 72, 95] {
-            XCTAssertTrue(SidebarDragPolicy.canBegin(startX: x, startY: 240, velocityX: 180, velocityY: 20, isOpen: false, layout: layout))
+            XCTAssertTrue(SidebarDragPolicy.canBegin(startX: x, startY: 240, velocityX: 180, velocityY: 20, isOpen: false, opensOnThisPage: true, layout: layout))
         }
-        XCTAssertTrue(SidebarDragPolicy.canBegin(startX: 400, startY: 32, velocityX: 180, velocityY: 20, isOpen: false, layout: layout))
-        XCTAssertTrue(SidebarDragPolicy.canBegin(startX: 400, startY: 240, velocityX: 180, velocityY: 20, isOpen: false, layout: layout))
+        XCTAssertTrue(SidebarDragPolicy.canBegin(startX: 400, startY: 32, velocityX: 180, velocityY: 20, isOpen: false, opensOnThisPage: true, layout: layout))
+        XCTAssertTrue(SidebarDragPolicy.canBegin(startX: 400, startY: 240, velocityX: 180, velocityY: 20, isOpen: false, opensOnThisPage: true, layout: layout))
     }
 
-    func testEntireExpandedHistoryCanCloseWithoutFindingTheDivider() {
-        let layout = AppWindowLayout(width: 853, compactHeight: true, expandedHandset: true)
-        for x in [10.0, 44, 100, 180, 250, 280] {
-            XCTAssertTrue(SidebarDragPolicy.canBegin(startX: x, startY: 200, velocityX: -180, velocityY: 20, isOpen: true, layout: layout))
+    func testOnlyMainPagesPullTheDrawerOut() {
+        for layout in [AppWindowLayout(width: 393), AppWindowLayout(width: 1024), AppWindowLayout(width: 853, compactHeight: true, expandedHandset: true)] {
+            for x in [0.0, 5, 24, layout.width / 2, layout.width - 5] {
+                XCTAssertTrue(SidebarDragPolicy.canBegin(startX: x, startY: 240, velocityX: 180, velocityY: 20, isOpen: false, opensOnThisPage: true, layout: layout))
+                XCTAssertFalse(SidebarDragPolicy.canBegin(startX: x, startY: 240, velocityX: 180, velocityY: 20, isOpen: false, opensOnThisPage: false, layout: layout))
+            }
+            // Closing an open drawer works wherever it was opened from.
+            XCTAssertTrue(SidebarDragPolicy.canBegin(startX: 100, startY: 240, velocityX: -180, velocityY: 20, isOpen: true, opensOnThisPage: false, layout: layout))
         }
-        XCTAssertFalse(SidebarDragPolicy.canBegin(startX: 400, startY: 200, velocityX: -180, velocityY: 20, isOpen: true, layout: layout))
+    }
+
+    func testEntireDockedHistoryCanCloseWithoutFindingTheDivider() {
+        let layout = AppWindowLayout(width: 853)
+        for x in [10.0, 44, 100, 180, 250, 280] {
+            XCTAssertTrue(SidebarDragPolicy.canBegin(startX: x, startY: 200, velocityX: -180, velocityY: 20, isOpen: true, opensOnThisPage: true, layout: layout))
+        }
+        XCTAssertFalse(SidebarDragPolicy.canBegin(startX: 400, startY: 200, velocityX: -180, velocityY: 20, isOpen: true, opensOnThisPage: true, layout: layout))
     }
 
     func testSidebarRejectsVerticalScrollAndWrongDirectionBeforeRecognition() {
         let layout = AppWindowLayout(width: 853, expandedHandset: true)
-        XCTAssertFalse(SidebarDragPolicy.canBegin(startX: 40, startY: 200, velocityX: 20, velocityY: 180, isOpen: false, layout: layout))
-        XCTAssertFalse(SidebarDragPolicy.canBegin(startX: 40, startY: 200, velocityX: -180, velocityY: 20, isOpen: false, layout: layout))
-        XCTAssertFalse(SidebarDragPolicy.canBegin(startX: 100, startY: 200, velocityX: 180, velocityY: 20, isOpen: true, layout: layout))
-        XCTAssertFalse(SidebarDragPolicy.canBegin(startX: -10, startY: 20, velocityX: 180, velocityY: 20, isOpen: false, layout: layout))
+        XCTAssertFalse(SidebarDragPolicy.canBegin(startX: 40, startY: 200, velocityX: 20, velocityY: 180, isOpen: false, opensOnThisPage: true, layout: layout))
+        XCTAssertFalse(SidebarDragPolicy.canBegin(startX: 40, startY: 200, velocityX: -180, velocityY: 20, isOpen: false, opensOnThisPage: true, layout: layout))
+        XCTAssertFalse(SidebarDragPolicy.canBegin(startX: 100, startY: 200, velocityX: 180, velocityY: 20, isOpen: true, opensOnThisPage: true, layout: layout))
+        XCTAssertFalse(SidebarDragPolicy.canBegin(startX: -10, startY: 20, velocityX: 180, velocityY: 20, isOpen: false, opensOnThisPage: true, layout: layout))
     }
 
-    func testExpandedChatGetsMoreThanHalfTheCanvasWithHistoryOpen() {
-        for width in [680.0, 744, 800, 853, 960] {
-            let layout = AppWindowLayout(width: width, compactHeight: true, expandedHandset: true)
+    func testChatGetsMoreThanHalfTheCanvasBesideDockedHistory() {
+        for width in [720.0, 744, 800, 853, 960] {
+            let layout = AppWindowLayout(width: width)
             XCTAssertTrue(layout.usesDockedSidebar)
             XCTAssertGreaterThan(layout.chatWidth(historyProgress: 1), width * 0.60)
             XCTAssertEqual(layout.chatWidth(historyProgress: 1) + layout.chatOffset(historyProgress: 1), width)

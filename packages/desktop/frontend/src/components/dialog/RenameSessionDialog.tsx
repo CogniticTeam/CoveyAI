@@ -1,5 +1,5 @@
 import { CheckCircle, CircleAlert, Loader2 } from 'lucide-react';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/dialog';
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import { useSecretDraft } from '@/hooks/useSecretDraft';
 import { useTranslation } from '@/i18n/useI18n';
 
 interface Props {
@@ -25,6 +26,9 @@ export function RenameSessionDialog({ open, onOpenChange, currentName, onConfirm
 	const { t } = useTranslation();
 	const [name, setName] = useState(currentName);
 	const [loading, setLoading] = useState(false);
+	const inputRef = useRef<HTMLInputElement>(null);
+	// 标题里的密钥只遮盖显示，没改动的部分按原文保存。
+	const draft = useSecretDraft({ value: name, setValue: setName, ref: inputRef, clipped: true });
 
 	useEffect(() => {
 		if (open) setName(currentName);
@@ -36,6 +40,9 @@ export function RenameSessionDialog({ open, onOpenChange, currentName, onConfirm
 		try {
 			await onConfirm(name.trim());
 			onOpenChange(false);
+		} catch (error) {
+			// The caller has said what went wrong; keep the dialog open so the name can be fixed.
+			console.warn('[rename] not saved', error);
 		} finally {
 			setLoading(false);
 		}
@@ -52,11 +59,12 @@ export function RenameSessionDialog({ open, onOpenChange, currentName, onConfirm
 					<Field>
 						<FieldLabel>{t('dialog-session-rename.label')}</FieldLabel>
 						<Input
-							value={name}
-							onChange={(e) => setName(e.target.value)}
+							ref={inputRef}
+							value={draft.display}
+							{...draft.fieldProps}
 							placeholder={t('dialog-session-rename.placeholder')}
 							onKeyDown={(e) => {
-								if (e.key === 'Enter') handleConfirm();
+								if (!draft.handleUndo(e) && e.key === 'Enter') handleConfirm();
 							}}
 							autoFocus
 						/>

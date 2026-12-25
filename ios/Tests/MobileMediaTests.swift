@@ -65,12 +65,14 @@ final class MobileMediaTests: XCTestCase {
         XCTAssertTrue(String(decoding: data, as: UTF8.self).contains("真实文件正文"))
     }
 
-    func testPureTextHidesUploadAndBlocksAttachmentOnlySend() async throws {
+    func testPureTextReadsFilesLocallyAndRefusesImagesWithoutText() async throws {
         let (model, _, directory) = try await fixture(types: ["text"])
         let file = try image(in: directory)
         await model.importAttachment(from: file, context: model.draftInputContext())
+        // Text-only models take files read on this device; an image with no recognizable text is refused.
         XCTAssertTrue(model.draftAttachments.isEmpty)
-        XCTAssertFalse(model.selectedModel?.media.canUpload ?? true)
+        XCTAssertTrue(model.selectedModel?.media.canUpload ?? false)
+        XCTAssertFalse(model.selectedModel?.media.images ?? true)
         XCTAssertFalse(model.canSend)
         XCTAssertTrue(TestURLProtocol.inferenceRequests.isEmpty)
     }
@@ -133,8 +135,8 @@ final class MobileMediaTests: XCTestCase {
         let directory = try folder()
         let file = try wav(in: directory)
         TestURLProtocol.install { request in
-            XCTAssertEqual(request.url?.path, "/v1/tools/asr")
-            XCTAssertEqual(request.url?.host, "api.deepseek.com")
+            XCTAssertEqual(request.url?.path, "/tochat/deepseek/proxy/v1/tools/asr")
+            XCTAssertEqual(request.url?.host, "api.fixture.invalid")
             XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer voice-fixture-token")
             XCTAssertTrue(request.value(forHTTPHeaderField: "Content-Type")?.hasPrefix("multipart/form-data; boundary=Covey-") == true)
             let data = try Self.requestData(request)
@@ -145,14 +147,14 @@ final class MobileMediaTests: XCTestCase {
             return try .json(["text": "转写结果"])
         }
         let service = VoiceTranscriptionService(client: TestURLProtocol.client())
-        let result = try await service.transcribe(wav: file, apiKey: "voice-fixture-token")
+        let result = try await service.transcribe(wav: file, apiKey: "voice-fixture-token", origin: URL(string: "https://api.fixture.invalid")!)
         XCTAssertEqual(result, "转写结果")
     }
 
     func testVoiceFillsDraftWithoutSendingAndDiscardsLateContext() async throws {
         let (model, _, directory) = try await fixture(types: ["text"])
         TestURLProtocol.install { request in
-            XCTAssertEqual(request.url?.path, "/v1/tools/asr")
+            XCTAssertEqual(request.url?.path, "/tochat/deepseek/proxy/v1/tools/asr")
             return try .json(["text": "识别文字"])
         }
         model.draft = "已有内容"
@@ -173,7 +175,7 @@ final class MobileMediaTests: XCTestCase {
     func testVoiceServiceFailureDoesNotEraseDraftOrLogOut() async throws {
         let (model, _, directory) = try await fixture(types: ["text"])
         TestURLProtocol.install { request in
-            XCTAssertEqual(request.url?.path, "/v1/tools/asr")
+            XCTAssertEqual(request.url?.path, "/tochat/deepseek/proxy/v1/tools/asr")
             return try .json(["detail": ["message": "unavailable"]], status: 503)
         }
         model.draft = "原有草稿"
@@ -184,14 +186,16 @@ final class MobileMediaTests: XCTestCase {
         XCTAssertEqual(model.draft, "原有草稿")
         XCTAssertNotNil(model.errorNotice)
         XCTAssertNil(model.conversation)
-        XCTAssertEqual(TestURLProtocol.requests.count, 2, "Credential provisioning and direct ASR are separate requests")
+        XCTAssertEqual(TestURLProtocol.requests.count, 1, "Only the ASR request goes out; the app holds no DeepSeek key")
     }
 
     func testOldMessagesAndModelConfigurationsDecodeWithoutMediaFields() throws {
         let data = Data(#"{"id":"legacy","name":"旧模型","model":"plain","baseURL":"https://legacy.fixture.invalid"}"#.utf8)
         let model = try JSONDecoder().decode(CustomModel.self, from: data)
         XCTAssertNil(model.inputTypes)
-        XCTAssertFalse(model.option.media.canUpload)
+        XCTAssertFalse(model.option.media.images)
+        XCTAssertFalse(model.option.media.files)
+        XCTAssertTrue(model.option.media.localDocuments, "documents are read on this device for any cloud model")
     }
 
     func testHoldGestureCancelsUpwardDragAndCanReturnToSendBeforeRelease() {
@@ -208,25 +212,25 @@ final class MobileMediaTests: XCTestCase {
         XCTAssertEqual(state.release(), .ignore)
     }
 
-    func testCredentialsArePreparedDuringHoldButAudioWaitsForRelease() async throws {
+    func testAudioWaitsForReleaseAndNoKeyIsFetched() async throws {
         let (model, _, directory) = try await fixture(types: ["text"])
         TestURLProtocol.install { request in
-            XCTAssertEqual(request.url?.path, "/v1/tools/asr")
+            XCTAssertEqual(request.url?.path, "/tochat/deepseek/proxy/v1/tools/asr")
             return try .json(["text": "提前准备的识别"])
         }
         let context = try XCTUnwrap(model.beginVoiceInput())
-        try await fixtureWaitUntil { TestURLProtocol.requests.contains { $0.url?.path == "/tochat/deepseek/direct" } }
-        XCTAssertFalse(TestURLProtocol.requests.contains { $0.url?.path == "/v1/tools/asr" })
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertTrue(TestURLProtocol.requests.isEmpty, "Nothing leaves the device while the user holds")
         model.submitVoiceInput(wav: try wav(in: directory), context: context)
         try await fixtureWaitUntil { !model.isVoiceBusy }
         XCTAssertEqual(model.draft, "提前准备的识别")
-        XCTAssertEqual(TestURLProtocol.requests.filter { $0.url?.path == "/tochat/deepseek/direct" }.count, 1)
+        XCTAssertFalse(TestURLProtocol.requests.contains { $0.url?.path == "/tochat/deepseek/direct" })
     }
 
     func testReleasedVoiceTranscribesAndSendsOnce() async throws {
         let (model, _, directory) = try await fixture(types: ["text"])
         TestURLProtocol.install { request in
-            if request.url?.path == "/v1/tools/asr" { return try .json(["text": "语音自动发送内容"]) }
+            if request.url?.path == "/tochat/deepseek/proxy/v1/tools/asr" { return try .json(["text": "语音自动发送内容"]) }
             XCTAssertEqual(request.url?.path, "/v1/chat/completions")
             let body = try fixtureRequestBody(request)
             let messages = try XCTUnwrap(body["messages"] as? [[String: Any]])
@@ -239,7 +243,7 @@ final class MobileMediaTests: XCTestCase {
         XCTAssertFalse(model.isVoiceBusy)
         XCTAssertEqual(model.draft, "")
         XCTAssertEqual(model.conversation?.messages.filter { $0.role == .user }.count, 1)
-        XCTAssertEqual(TestURLProtocol.requests.filter { $0.url?.path != "/mobile/moderation" }.count, 3, "One provisioning request, one direct ASR and one custom-model request")
+        XCTAssertEqual(TestURLProtocol.requests.filter { $0.url?.path != "/mobile/moderation" }.count, 2, "One ASR request through Covey and one custom-model request")
     }
 
     func testImageModelReceivesDocumentTextWithoutUnsupportedFilePart() async throws {
@@ -285,7 +289,7 @@ final class MobileMediaTests: XCTestCase {
         let preferences = ChatPreferences(defaults: MemoryDefaults(suiteName: nil)!)
         preferences.serviceURL = fixtureServiceURL.absoluteString
         let model = AppModel(preferences: preferences, credentials: MemoryCredentials(), client: TestURLProtocol.client(), store: store,
-                             apple: FixtureAppleIntelligence(), uploads: AttachmentStore(root: directory.appending(path: "uploads")), aiConsent: ApprovedAIConsentFixture())
+                             uploads: AttachmentStore(root: directory.appending(path: "uploads")), aiConsent: ApprovedAIConsentFixture())
         await model.bootstrap()
         try await model.acceptSession(AuthSession(token: fixtureSessionToken, profile: fixtureProfile()), from: fixtureServiceURL)
         let custom = CustomModel(name: "附件测试", model: "media-fixture", baseURL: "https://media.fixture.invalid/v1", inputTypes: types)

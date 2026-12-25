@@ -10,7 +10,7 @@ import { Input } from '@/components/ui/input';
 import { useTranslation } from '@/i18n/useI18n';
 
 const INDEX_KEY = ['integration-plugin-indexes'] as const;
-const selectClass = 'h-9 min-w-0 rounded-lg border bg-background px-2 text-sm';
+const selectClass = 'h-8 min-w-0 rounded-lg border bg-background px-2 text-sm';
 export type DiscoveryTab = 'plugins' | 'apps' | 'mcp' | 'skills';
 
 export function DesktopDiscovery({ initial, installed, githubConnected, busy, onPreview, onMcp, onGithub, onSkills }: {
@@ -148,7 +148,7 @@ export function DesktopDiscovery({ initial, installed, githubConnected, busy, on
 								<p className="break-words font-medium">{template.url ? template.description : template.name}</p>
 								<span className="rounded bg-muted px-1.5 text-xs text-muted-foreground">{t(template.url ? 'discovery.remoteMcp' : 'discovery.localMcp')}</span>
 							</div>
-							<p className="break-all font-mono text-xs text-muted-foreground">{template.url ?? [template.command, ...template.args].join(' ')}</p>
+							<p className="break-all font-code text-xs text-muted-foreground">{template.url ?? [template.command, ...template.args].join(' ')}</p>
 						</div>
 						<Button type="button" variant="outline" size="sm" aria-label={`${t('common.add')} ${template.name}`} onClick={() => onMcp(template)}><Plus />{t('common.add')}</Button>
 					</li>

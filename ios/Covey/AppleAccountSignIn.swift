@@ -20,7 +20,7 @@ final class AppleAccountAuthorization: NSObject, ObservableObject, ASAuthorizati
                onRegistration: ((FederatedRegistration) -> Void)? = nil) {
         guard !working, !model.isSigningOut else { return }
         guard let window else {
-            model.showError()
+            model.show(Self.invalidAuthorization)
             return
         }
         CoveyHaptics.tap()
@@ -57,7 +57,7 @@ final class AppleAccountAuthorization: NSObject, ObservableObject, ASAuthorizati
               let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
               credential.state == nil || credential.state == challenge.id,
               let data = credential.identityToken, let token = String(data: data, encoding: .utf8), !token.isEmpty else {
-            fail(AuthorizationFailure.invalid, operation: id)
+            fail(Self.invalidAuthorization, operation: id)
             return
         }
         let linking = self.linking, identity = self.identity, deletionCode = self.deletionCode
@@ -68,7 +68,7 @@ final class AppleAccountAuthorization: NSObject, ObservableObject, ASAuthorizati
             do {
                 let registration: FederatedRegistration?
                 if let deletionCode {
-                    guard let authorizationCode, !authorizationCode.isEmpty else { throw AuthorizationFailure.invalid }
+                    guard let authorizationCode, !authorizationCode.isEmpty else { throw Self.invalidAuthorization }
                     try await model.deleteOwnAccount(code: deletionCode, appleProof: AppleDeletionProof(challengeID: challenge.id, identityToken: token, authorizationCode: authorizationCode))
                     registration = nil
                 } else {
@@ -101,7 +101,7 @@ final class AppleAccountAuthorization: NSObject, ObservableObject, ASAuthorizati
         guard operation == id else { return }
         if !linking, deletionCode == nil, await model.recoverChinaLoginRoute(after: error) {
             guard operation == id, !Task.isCancelled else { return }
-            model.show(error)
+            model.showSentences(L10n.text("已切换到备用登录线路，请重新提交。"))
             finish()
         } else {
             fail(error, operation: id)
@@ -111,13 +111,13 @@ final class AppleAccountAuthorization: NSObject, ObservableObject, ASAuthorizati
         guard operation == id else { return }
         let cancelled = error is CancellationError || (error as? ASAuthorizationError)?.code == .canceled
         if !cancelled {
-            model?.show(error)
+            model?.show(error, context: linking || deletionCode != nil ? .general : .signIn)
             CoveyHaptics.warning()
         }
         finish()
     }
 
-    private enum AuthorizationFailure: Error { case invalid }
+    private static var invalidAuthorization: ChatError { .http(401, "apple_authorization_invalid", "") }
 }
 
 struct AppleAccountButton: UIViewRepresentable {
@@ -137,6 +137,9 @@ struct AppleAccountButton: UIViewRepresentable {
         let button: UIControl
         if isAccountLinkAction {
             button = UIButton(type: .system)
+            // The button has a fixed height, so its label stops growing before it widens the page.
+            button.maximumContentSizeCategory = .extraExtraExtraLarge
+            button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         } else {
             let style: ASAuthorizationAppleIDButton.Style
             if colorScheme == .dark {

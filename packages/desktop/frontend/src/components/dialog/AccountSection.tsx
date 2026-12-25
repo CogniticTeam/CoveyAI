@@ -1,23 +1,25 @@
 /** Account settings and the shared, step-by-step authentication entry.
  * AuthFlow owns sign-in/sign-up; cached profile data is never authentication.
- * AccountManager retains avatar, password, email, sponsors and appeal controls.
+ * AccountManager keeps the avatar, plan, password, email, passkeys, devices and appeal controls.
  */
-import { authBaseURL as authApi } from '@/lib/coveyService';
-
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { AtSign, Camera, ChevronRight, Eye, EyeOff, KeyRound, Loader2, LogOut } from 'lucide-react';
+import { Camera, ChevronRight, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 
 import '../auth/login-surface.css';
 
-import {AccountBenefits} from './AccountBenefits';
+import {AccountDevicesSection,DeleteAccountDialog} from './AccountDevices';
+import {Group,Row} from './settings/shared';
 import {AuthFlow} from '@/components/auth/AuthFlow';
 import {EnforcementPanel} from '@/components/auth/EnforcementPanel';
 import {PasskeySection} from '@/components/auth/PasskeySection';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { useAccountQuota } from '@/hooks/useAccountQuota';
 import { useTranslation } from '@/i18n/useI18n';
 import { fileToAvatar } from '@/lib/avatarImage';
+import { authBaseURL as authApi } from '@/lib/coveyService';
+import { subscriptionName } from '@/lib/coveySubscriptions';
 import { signOutAccount } from '@/utils/authLogout';
 import {
 	getToken, getEmail, getUsername,
@@ -60,7 +62,6 @@ function localizeAuthError(detail: string, t: (key: string) => string): string {
 		[/当前密码错误/, 'settings.account.errors.wrongPassword'],
 		[/发送过于频繁/, 'settings.account.errors.codeTooFrequent'],
 		[/验证码发送失败/, 'settings.account.errors.codeSendFailed'],
-		[/人机验证/, 'settings.account.errors.turnstileFailed'],
 		[/验证码/, 'settings.account.errors.codeInvalid'],
 		[/头像过大/, 'settings.account.errors.avatarTooLarge'],
 		[/头像格式/, 'settings.account.errors.avatarInvalid'],
@@ -97,13 +98,12 @@ export function AccountSection({ onAuthenticated, mode = 'settings', onNavigate 
 // ==================== 账号管理（设置窗口 · 已登录） ====================
 
 const INPUT_CLS =
-	'h-10 w-full rounded-lg border border-input bg-muted px-3 text-sm outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring';
+	'h-8 w-full rounded-lg border border-input bg-muted px-3 text-sm outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring';
 
 /** 可展开的设置行（修改密码 / 修改邮箱共用骨架） */
 function CollapseRow({
-	icon: Icon,
 	label,
-	description,
+	value,
 	open,
 	busy,
 	disabled,
@@ -111,9 +111,8 @@ function CollapseRow({
 	children,
 	onToggle,
 }: {
-	icon: typeof KeyRound;
 	label: string;
-	description: string;
+	value?: string;
 	open: boolean;
 	busy?: boolean;
 	disabled?: boolean;
@@ -124,7 +123,7 @@ function CollapseRow({
 	const id = useId();
 	const reducedMotion = useReducedMotion();
 	return (
-		<div>
+		<div className="border-b border-border last:border-b-0">
 			<button
 				ref={buttonRef}
 				type="button"
@@ -132,16 +131,13 @@ function CollapseRow({
 				aria-expanded={open}
 				aria-controls={`${id}-panel`}
 				disabled={disabled}
-				className="flex w-full cursor-pointer items-center gap-3 px-4 py-3.5 text-start transition-colors hover:bg-row-hover active:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:cursor-wait sm:px-5"
+				className="group flex min-h-11 w-full cursor-pointer items-center gap-3 py-2.5 text-start text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:cursor-wait"
 				onClick={onToggle}
 			>
-				<span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"><Icon className="size-4" /></span>
-				<span className="min-w-0 flex-1">
-					<span className="block text-sm font-medium">{label}</span>
-					<span className="mt-0.5 block break-words text-xs text-muted-foreground">{description}</span>
-				</span>
+				<span className="flex-1 whitespace-nowrap">{label}</span>
+				{value && <span className="min-w-0 truncate text-[13px] text-muted-foreground">{value}</span>}
 				{busy && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
-				<ChevronRight className={`size-4 shrink-0 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none rtl:rotate-180 ${open ? 'rotate-90 rtl:rotate-90' : ''}`} />
+				<ChevronRight className={`size-4 shrink-0 text-muted-foreground transition-[transform,color] duration-150 group-hover:text-foreground motion-reduce:transition-none ${open ? 'rotate-90' : 'rtl:rotate-180'}`} />
 			</button>
 			<div id={`${id}-panel`} role="region" aria-labelledby={`${id}-toggle`} hidden={!open}>
 			<AnimatePresence initial={false}>
@@ -151,7 +147,7 @@ function CollapseRow({
 						animate={{ opacity: 1, y: 0 }}
 						transition={{ duration: reducedMotion ? 0 : 0.15 }}
 					>
-						<div className="border-t border-border bg-muted/40 p-4 sm:ps-[60px] sm:pe-5 sm:py-5">{children}</div>
+						<div className="pb-5 pt-1">{children}</div>
 					</motion.div>
 				)}
 			</AnimatePresence>
@@ -197,6 +193,7 @@ function AccountManager({
 	onNavigate?: (section: 'quota' | 'subscription') => void;
 }) {
 	const { t } = useTranslation();
+	const { data: quota } = useAccountQuota();
 	const [avatar, setAvatar] = useState(user.avatar ?? null);
 	const [avatarBusy, setAvatarBusy] = useState(false);
 
@@ -211,6 +208,7 @@ function AccountManager({
 	const [note, setNote] = useState<string | null>(null);
 	const [logoutOpen, setLogoutOpen] = useState(false);
 	const [logoutBusy, setLogoutBusy] = useState(false);
+	const [deleteOpen, setDeleteOpen] = useState(false);
 
 	const [curPwd, setCurPwd] = useState('');
 	const [newPwd, setNewPwd] = useState('');
@@ -321,45 +319,45 @@ function AccountManager({
 
 	return (
 		<div className="w-full" data-testid="account-manager">
-			<section aria-labelledby="account-profile-heading" className="mb-8">
+			<section aria-labelledby="account-profile-heading" className="mb-5">
 				<h4 id="account-profile-heading" className="sr-only">{t('settings.account.manager.profileTitle')}</h4>
-				<div className="flex flex-wrap items-center gap-4 pb-6 border-b border-border">
-						<button type="button" aria-label={t('settings.account.manager.changeAvatar')} title={t('settings.account.manager.avatarHint')}
-							disabled={avatarBusy || busy || logoutBusy}
-							className="group relative size-14 shrink-0 cursor-pointer overflow-hidden rounded-full bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-							onClick={() => fileRef.current?.click()}>
-							{avatar ? <img src={avatar} alt="" className="size-full object-cover" draggable={false} />
-								: <span className="flex size-full items-center justify-center text-xl font-semibold text-primary">{initial}</span>}
-							{avatarBusy ? <span className="absolute inset-0 flex items-center justify-center bg-scrim"><Loader2 className="size-4 animate-spin text-white" /></span>
-								: <span className="absolute inset-0 hidden items-center justify-center bg-scrim text-white group-hover:flex group-focus-visible:flex"><Camera className="size-4" /></span>}
-						</button>
-						<div className="min-w-0 flex-1">
-							<div className="break-words text-lg font-semibold leading-tight">{user.username || user.email}</div>
-							{user.username && user.email && <div className="mt-1 break-words text-[13px] text-muted-foreground">{user.email}</div>}
-							{user.createdAt && <dl className="mt-1 flex gap-1.5 text-xs text-muted-foreground">
-								<dt>{t('settings.account.manager.registeredAt')}</dt>
-								<dd><time dateTime={user.createdAt}>{user.createdAt.slice(0, 10)}</time></dd>
-							</dl>}
-						</div>
-						<Button type="button" variant="secondary" size="sm" className="w-fit gap-2 rounded-lg text-xs"
-							title={t('settings.account.manager.avatarHint')} disabled={avatarBusy || busy || logoutBusy} onClick={() => fileRef.current?.click()}>
-							{avatarBusy ? <Loader2 className="size-3.5 animate-spin" /> : <Camera className="size-3.5" />}
-							{t('settings.account.manager.changeAvatar')}
-						</Button>
-						<input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden"
-							onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; void pickAvatar(file); }} />
+				<div className="flex items-center gap-4">
+					<button type="button" aria-label={t('settings.account.manager.changeAvatar')} title={t('settings.account.manager.changeAvatar')}
+						disabled={avatarBusy || busy || logoutBusy}
+						className="group relative size-14 shrink-0 cursor-pointer overflow-hidden rounded-full bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+						onClick={() => fileRef.current?.click()}>
+						{avatar ? <img src={avatar} alt="" className="size-full object-cover" draggable={false} />
+							: <span className="flex size-full items-center justify-center text-xl font-semibold text-primary">{initial}</span>}
+						{avatarBusy ? <span className="absolute inset-0 flex items-center justify-center bg-scrim"><Loader2 className="size-4 animate-spin text-white" /></span>
+							: <span className="absolute inset-0 hidden items-center justify-center bg-scrim text-white group-hover:flex group-focus-visible:flex"><Camera className="size-4" /></span>}
+					</button>
+					<div className="min-w-0 flex-1">
+						<div className="break-words text-base font-semibold leading-tight">{user.username || user.email}</div>
+						<dl className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[13px] text-muted-foreground">
+							{user.username && user.email && <><dt className="sr-only">{t('settings.account.manager.emailLabel')}</dt><dd className="break-all">{user.email}</dd></>}
+							{user.createdAt && <>{user.username && user.email && <span aria-hidden>·</span>}<dt>{t('settings.account.manager.registeredAt')}</dt>
+								<dd><time dateTime={user.createdAt}>{user.createdAt.slice(0, 10)}</time></dd></>}
+						</dl>
+					</div>
+					<input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden"
+						onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; void pickAvatar(file); }} />
 				</div>
 				<div role="status" aria-live="polite">
 					{note && <div className="mt-3 rounded-lg bg-primary-soft px-3 py-2 text-xs text-foreground">{note}</div>}
 				</div>
-				{error && panel === 'none' && <div role="alert" className="mt-3 rounded-[8px] bg-destructive-soft px-3 py-2 text-xs text-destructive">{error}</div>}
+				{error && panel === 'none' && <div role="alert" className="mt-3 rounded-[12px] bg-destructive-soft px-3 py-2 text-xs text-destructive">{error}</div>}
 			</section>
 
-			<div className="mb-8"><AccountBenefits onNavigate={onNavigate} /></div>
-			<section aria-labelledby="account-security-heading" className="mb-8">
-				<h4 id="account-security-heading" className="mb-2 px-1 text-xs font-medium text-muted-foreground">{t('settings.account.manager.securityTitle')}</h4>
-				<div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
-					<CollapseRow icon={KeyRound} label={t('settings.account.manager.changePassword')} description={t('settings.account.manager.passwordHint')}
+			<Group data-testid="subscription-quota">
+				<Row title={t('quotaSettings.currentPlan')}>
+					<span className="me-1 text-sm font-medium">{quota ? subscriptionName(quota.subscription) : <span className="text-muted-foreground">—</span>}</span>
+					<Button variant="outline" size="sm" onClick={() => onNavigate?.('quota')}>{t('quotaSettings.viewQuota')}</Button>
+					<Button variant="outline" size="sm" onClick={() => onNavigate?.('subscription')}>{t('subscription.manage')}</Button>
+				</Row>
+			</Group>
+
+			<Group title={t('settings.account.manager.securityTitle')}>
+					<CollapseRow label={t('settings.account.manager.changePassword')}
 						buttonRef={passwordToggleRef} open={panel === 'password'} busy={busy && panel === 'password'} disabled={busy || avatarBusy || logoutBusy} onToggle={() => toggle('password')}>
 						<form className="max-w-[430px] space-y-4" onSubmit={e => { e.preventDefault(); if (!busy && curPwd && newPwd && newPwd2) void submitPassword(); }}>
 							<AccountPasswordField label={t('settings.account.manager.currentPassword')} value={curPwd} onChange={setCurPwd} autoComplete="current-password" disabled={busy} />
@@ -374,7 +372,7 @@ function AccountManager({
 							</div>
 						</form>
 					</CollapseRow>
-					<CollapseRow icon={AtSign} label={t('settings.account.manager.changeEmail')} description={t('settings.account.manager.currentEmail', { email: user.email })}
+					<CollapseRow label={t('settings.account.manager.changeEmail')} value={user.email}
 						buttonRef={emailToggleRef} open={panel === 'email'} busy={busy && panel === 'email'} disabled={busy || avatarBusy || logoutBusy} onToggle={() => toggle('email')}>
 						<form className="max-w-[430px] space-y-4" onSubmit={e => { e.preventDefault(); if (!busy && newEmail.trim() && emailPwd) void submitEmail(); }}>
 							<label className="block space-y-2">
@@ -392,22 +390,24 @@ function AccountManager({
 							</div>
 						</form>
 					</CollapseRow>
-				</div>
-			</section>
+					<PasskeySection />
+			</Group>
 
-			<PasskeySection />
+			<AccountDevicesSection disabled={busy || avatarBusy || logoutBusy} />
 
-			<div className="mb-8 px-1 text-xs text-muted-foreground"><EnforcementPanel always/></div>
-			<section aria-labelledby="account-signout-heading" className="mt-2 border-t border-border pt-6">
-				<div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-card px-4 py-3.5 sm:px-5">
-					<div>
-						<div id="account-signout-heading" className="text-sm font-medium">{t('settings.account.manager.logoutTitle')}</div>
-						<p className="mt-0.5 text-xs text-muted-foreground">{t('settings.account.manager.logoutHint')}</p>
-					</div>
-					<Button type="button" variant="ghost" size="sm" className="gap-2 rounded-lg bg-destructive-soft text-xs text-destructive hover:bg-destructive-soft-hover hover:text-destructive"
-						disabled={busy || avatarBusy || logoutBusy} onClick={() => setLogoutOpen(true)}><LogOut className="size-3.5" />{t('settings.account.logout')}</Button>
-				</div>
-			</section>
+			<Group title={t('settings.account.manager.actionsTitle')}>
+				<Row title={t('settings.account.manager.statusTitle')}>
+					<div className="text-[13px] text-muted-foreground [&_.text-sm]:text-[13px] [&_a]:hover:text-foreground [&_button]:hover:text-foreground"><EnforcementPanel always/></div>
+				</Row>
+				<Row title={t('settings.account.logout')}>
+					<Button type="button" variant="outline" size="sm" disabled={busy || avatarBusy || logoutBusy} onClick={() => setLogoutOpen(true)}>{t('settings.account.devices.signOut')}</Button>
+				</Row>
+				<Row title={t('settings.account.delete.title')} description={t('settings.account.delete.hint')}>
+					<Button type="button" variant="outline" size="sm" className="text-destructive hover:bg-destructive-soft hover:text-destructive"
+						disabled={busy || avatarBusy || logoutBusy} onClick={() => setDeleteOpen(true)}>{t('settings.account.delete.open')}</Button>
+				</Row>
+			</Group>
+			<DeleteAccountDialog open={deleteOpen} email={user.email} onClose={() => setDeleteOpen(false)} />
 			<Dialog open={logoutOpen} onOpenChange={open => { if (!logoutBusy) setLogoutOpen(open); }}>
 				<DialogContent showCloseButton={false} onEscapeKeyDown={e => { e.stopPropagation(); if (logoutBusy) e.preventDefault(); }}>
 					<DialogHeader><DialogTitle>{t('settings.account.manager.logoutConfirmTitle')}</DialogTitle>

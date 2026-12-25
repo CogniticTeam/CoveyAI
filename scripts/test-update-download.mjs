@@ -1,3 +1,4 @@
+import { createUpdateController } from '../packages/desktop/update-controller.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -43,24 +44,48 @@ test('速度和时长适配秒、分、小时及本地化数字，不显示无�
   }
 });
 
-test('主进程进度事件传递下载指标，新版本、重试和完成均清除旧指标', () => {
-  const source = readFileSync(new URL('../packages/desktop/main.js', import.meta.url), 'utf8');
-  const publish = source.slice(source.indexOf('function publishRequiredUpdate('), source.indexOf('\nfunction clearRequiredUpdate('));
-  const setup = source.slice(source.indexOf('function setupUpdater('), source.indexOf('\nasync function checkDesktopForUpdate('));
+test('主进程进度事件传递下载指标，新版本、重试和完成均清除旧指标', async () => {
   const updater = new EventEmitter();
-  const context = vm.createContext({ app: { isPackaged: true }, process: { platform: 'darwin' }, updaterReady: false,
-    autoUpdater: updater, requiredUpdate: null, win: null, setDesktopAccessBlocked() {}, loadRequiredReleaseNotes() {}, console });
-  vm.runInContext(publish + '\n' + setup + '\nsetupUpdater();', context);
+  updater.checkForUpdates = async () => ({ isUpdateAvailable: true, updateInfo: { version: '1.1.2' } });
+  const updates = createUpdateController({ platform: 'darwin', currentVersion: () => '1.1.1', downloadUrl: '', updater, warn() {},
+    setTimer: () => 1, clearTimer() {} });
+  await updates.check();
+  const progress = () => updater.emit('download-progress', { percent: 25, bytesPerSecond: 2_000_000, total: 200_000_000, transferred: 50_000_000 });
+  const cleared = status => {
+    assert.equal(updates.getState().status, status);
+    assert.equal(updates.getState().bytesPerSecond, null);
+    assert.equal(updates.getState().progressAt, null);
+  };
   updater.emit('update-available', { version: '1.1.2' });
-  updater.emit('download-progress', { percent: 25, bytesPerSecond: 2_000_000, total: 200_000_000, transferred: 50_000_000 });
-  assert.equal(context.requiredUpdate.bytesPerSecond, 2_000_000);
-  assert.equal(context.requiredUpdate.totalBytes, 200_000_000);
-  assert.equal(context.requiredUpdate.transferredBytes, 50_000_000);
-  assert.ok(context.requiredUpdate.progressAt > 0);
-  assert.equal(downloadMetrics(context.requiredUpdate, context.requiredUpdate.progressAt).seconds, 75);
-  for (const patch of [{ status: 'error' }, { status: 'ready', percent: 100 }, { status: 'downloading', percent: 0 }]) {
-    context.publishRequiredUpdate(patch);
-    assert.equal(context.requiredUpdate.bytesPerSecond, null);
-    assert.equal(context.requiredUpdate.progressAt, null);
-  }
+  progress();
+  const state = updates.getState();
+  assert.equal(state.bytesPerSecond, 2_000_000);
+  assert.equal(state.totalBytes, 200_000_000);
+  assert.equal(state.transferredBytes, 50_000_000);
+  assert.ok(state.progressAt > 0);
+  assert.equal(downloadMetrics(state, state.progressAt).seconds, 75);
+  updater.emit('error', Error('network')); cleared('error');
+  await updates.retry(); cleared('downloading');
+  progress(); updater.emit('update-available', { version: '1.1.3' }); cleared('downloading');
+  progress(); updater.emit('update-downloaded', { version: '1.1.3' }); cleared('ready');
+});
+
+test('更新页显示已下载和总大小', async () => {
+  const { formatBytes } = await import('data:text/javascript;base64,' + Buffer.from(compiled).toString('base64'));
+  assert.equal(formatBytes(null, 'en'), null);
+  assert.equal(formatBytes(81_300_000, 'en'), '81.3 MB');
+  assert.equal(formatBytes(512, 'zh'), '512 B');
+  assert.equal(formatBytes(214_000_000, 'de'), '214 MB');
+});
+
+test('更新说明只显示界面语言对应的部分', () => {
+  const source = readFileSync(new URL('../packages/desktop/frontend/src/lib/releaseNotes.ts', import.meta.url), 'utf8');
+  const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext } }).outputText;
+  const context = vm.createContext({});
+  vm.runInContext(js.replace(/^export /gm, ''), context);
+  const notes = '[简体中文](#v) · [English](#english)\n\n# Covey Desktop v1.1.4\n\n- 新功能\n\n## English\n\n- New feature';
+  assert.equal(context.localizeReleaseNotes(notes, 'zh-CN'), '- 新功能');
+  assert.equal(context.localizeReleaseNotes(notes, 'zh-HK'), '- 新功能');
+  assert.equal(context.localizeReleaseNotes(notes, 'en'), '- New feature');
+  assert.equal(context.localizeReleaseNotes('- only one', 'en'), '- only one');
 });

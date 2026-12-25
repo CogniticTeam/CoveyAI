@@ -65,14 +65,15 @@ final class NetworkTests: XCTestCase {
         }
     }
 
-    func testOfficialStreamDirectlyUsesDeepSeekAndSeparatesReasoning() async throws {
+    func testOfficialStreamUsesTheCoveyGatewayAndSeparatesReasoning() async throws {
         TestURLProtocol.install { request in
-            XCTAssertEqual(request.url?.path, "/chat/completions")
+            XCTAssertEqual(request.url?.path, "/tochat/v1/chat/completions")
             XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fixture-session")
-            XCTAssertEqual(request.url?.host, "api.deepseek.com")
-            XCTAssertNil(request.value(forHTTPHeaderField: "x-tochat-mode"))
-            XCTAssertNil(request.value(forHTTPHeaderField: "x-tochat-message-id"))
-            XCTAssertNil(request.value(forHTTPHeaderField: "x-tochat-request-id"))
+            XCTAssertEqual(request.url?.host, "api.fixture.invalid")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "x-tochat-mode"), "chat")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "x-tochat-message-id"), "message-fixture-123")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Accept-Language"), L10n.language.localeIdentifier)
+            XCTAssertEqual(request.value(forHTTPHeaderField: "x-tochat-request-id"), "request-fixture-123")
             let body = try fixtureRequestBody(request)
             XCTAssertEqual(body["model"] as? String, "deepseek-flash")
             XCTAssertEqual(body["stream"] as? Bool, true)
@@ -86,7 +87,7 @@ final class NetworkTests: XCTestCase {
         let model = ChatModel(id: "official-deepseek-flash", name: "DeepSeek Flash", model: "deepseek-flash", source: .official, baseURL: nil, efforts: ["low", "high"], allowed: true)
         let service = ChatService(client: TestURLProtocol.client())
         var events: [ChatEvent] = []
-        for try await event in service.stream(model: model, credential: "fixture-session", messages: [WireMessage(role: .user, content: "你好")], effort: "high", messageID: "message-fixture-123", requestID: "request-fixture-123") { events.append(event) }
+        for try await event in service.stream(model: model, credential: "fixture-session", messages: [WireMessage(role: .user, content: "你好")], effort: "high", messageID: "message-fixture-123", requestID: "request-fixture-123", officialBaseURL: fixtureServiceURL) { events.append(event) }
         XCTAssertEqual(events, [.reasoning("先思考"), .text("你好"), .text("，世界。"), .finished("stop")])
         XCTAssertEqual(TestURLProtocol.requests.count, 1)
     }
@@ -98,6 +99,7 @@ final class NetworkTests: XCTestCase {
             XCTAssertNil(request.value(forHTTPHeaderField: "x-tochat-mode"))
             let body = try fixtureRequestBody(request)
             XCTAssertNil(body["reasoning_effort"])
+            XCTAssertNil(body["max_tokens"], "an own model keeps its provider's limit")
             return .stream([try fixtureDelta(text: "真实协议路径", finish: "stop"), "[DONE]"])
         }
         let service = ChatService(client: TestURLProtocol.client())
@@ -130,14 +132,14 @@ final class NetworkTests: XCTestCase {
     }
 
     func testHTTPErrorCodesAndSecretRedaction() async throws {
-        TestURLProtocol.install { _ in try .json(["code": "human_verification_required", "detail": "Do not show private-fixture-key"], status: 403) }
+        TestURLProtocol.install { _ in try .json(["code": "account_banned", "detail": "Do not show private-fixture-key"], status: 403) }
         let service = ChatService(client: TestURLProtocol.client())
         do {
             for try await _ in service.stream(model: custom(), credential: "private-fixture-key", messages: [], effort: nil) {}
             XCTFail("A rejected upstream must fail")
         } catch {
             let failure = try XCTUnwrap(error as? ChatError)
-            XCTAssertTrue(failure.requiresVerification)
+            guard case .http(403, "account_banned", _) = failure else { return XCTFail("unexpected \(failure)") }
             XCTAssertFalse(failure.localizedDescription.contains("private-fixture-key"))
         }
         XCTAssertEqual(TestURLProtocol.requests.count, 1)
@@ -183,7 +185,6 @@ final class NetworkTests: XCTestCase {
                 let values = try fixtureRequestBody(request)
                 XCTAssertEqual(values["account"] as? String, "person@fixture.invalid")
                 XCTAssertEqual(values["password"] as? String, "fixture-password")
-                XCTAssertNil(values["cf-turnstile-response"])
                 XCTAssertEqual(Set(values.keys), ["account", "password"])
                 XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
                 return try .json(["token": "fixture-session", "email": "person@fixture.invalid"])
@@ -212,9 +213,9 @@ final class NetworkTests: XCTestCase {
         XCTAssertTrue(TestURLProtocol.requests.isEmpty)
     }
 
-    func testLoginAndSignupEmailCodesDoNotRequireOrForwardCaptchaProof() async throws {
-        for purpose in [EmailPurpose.login, .signup] {
-            for verification in [nil, "unnecessary-proof-fixture"] as [String?] {
+    func testEmailCodesSendOnlyEmailAndPurpose() async throws {
+        for purpose in [EmailPurpose.login, .signup, .reset] {
+            do {
                 TestURLProtocol.install { request in
                     XCTAssertEqual(request.url?.path, "/auth/email-code")
                     XCTAssertEqual(request.httpMethod, "POST")
@@ -223,38 +224,13 @@ final class NetworkTests: XCTestCase {
                     XCTAssertEqual(values["email"] as? String, "person@fixture.invalid")
                     XCTAssertEqual(values["purpose"] as? String, purpose.rawValue)
                     XCTAssertEqual(Set(values.keys), ["email", "purpose"])
-                    XCTAssertNil(values["cf-turnstile-response"])
                     return try .json(["ok": true])
                 }
                 let service = AuthService(baseURL: origin, client: TestURLProtocol.client())
-                try await service.sendCode(email: "person@fixture.invalid", purpose: purpose, verification: verification)
+                try await service.sendCode(email: "person@fixture.invalid", purpose: purpose)
                 XCTAssertEqual(TestURLProtocol.requests.count, 1)
             }
         }
-    }
-
-    func testResetEmailCodeRequiresProofBeforeTransportAndSendsItOnlyInBody() async throws {
-        TestURLProtocol.install { _ in XCTFail("Reset without proof must not send"); return try .json(["ok": true]) }
-        let service = AuthService(baseURL: origin, client: TestURLProtocol.client())
-        for verification in [nil, ""] as [String?] {
-            do {
-                try await service.sendCode(email: "person@fixture.invalid", purpose: .reset, verification: verification)
-                XCTFail("Password reset requires security verification")
-            } catch { XCTAssertNotNil(error as? ChatError) }
-        }
-        XCTAssertTrue(TestURLProtocol.requests.isEmpty)
-        TestURLProtocol.install { request in
-            XCTAssertEqual(request.url?.path, "/auth/email-code")
-            XCTAssertNil(request.url?.query)
-            XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
-            let values = try fixtureRequestBody(request)
-            XCTAssertEqual(values["purpose"] as? String, "reset")
-            XCTAssertEqual(values["cf-turnstile-response"] as? String, "reset-proof-fixture")
-            XCTAssertEqual(Set(values.keys), ["email", "purpose", "cf-turnstile-response"])
-            return try .json(["ok": true])
-        }
-        try await service.sendCode(email: "person@fixture.invalid", purpose: .reset, verification: "reset-proof-fixture")
-        XCTAssertEqual(TestURLProtocol.requests.count, 1)
     }
 
     func testUnsafeAuthorizationCannotReachTransport() async throws {
@@ -266,16 +242,6 @@ final class NetworkTests: XCTestCase {
             } catch { XCTAssertEqual(error as? ChatError, .credentials) }
         }
         XCTAssertTrue(TestURLProtocol.requests.isEmpty)
-    }
-
-    func testVerificationURLCarriesOnlyPurposeAndTheme() throws {
-        let service = AuthService(baseURL: origin, client: TestURLProtocol.client())
-        let url = service.verificationURL(purpose: .trial, dark: true)
-        XCTAssertEqual(url.path, "/auth/mobile/verification")
-        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
-        XCTAssertEqual(query, [URLQueryItem(name: "action", value: "free_trial"), URLQueryItem(name: "theme", value: "dark")])
-        XCTAssertNil(url.user)
-        XCTAssertNil(url.fragment)
     }
 
     func testOfficialPolicyRejectsEveryOtherModelBeforeTransportEvenWithAValidToken() async throws {
@@ -314,14 +280,14 @@ final class NetworkTests: XCTestCase {
                 let service = ChatService(client: TestURLProtocol.client())
                 var received: [ChatEvent] = []
                 do {
-                    for try await event in service.stream(model: model, credential: "secret-error-fixture", messages: [], effort: nil) { received.append(event) }
+                    for try await event in service.stream(model: model, credential: "secret-error-fixture", messages: [], effort: nil, officialBaseURL: fixtureServiceURL) { received.append(event) }
                     XCTFail("HTTP \(status) must fail without automatic replay")
                 } catch {
                     guard case .http(let actual, let code, let message) = try XCTUnwrap(error as? ChatError) else {
                         return XCTFail("Expected typed HTTP error")
                     }
                     XCTAssertEqual(actual, status)
-                    XCTAssertEqual(code, model.source == .official && status == 401 ? "deepseek_credentials" : "fixture_rejection")
+                    XCTAssertEqual(code, "fixture_rejection")
                     XCTAssertFalse(message.contains("secret-error-fixture"))
                 }
                 XCTAssertTrue(received.isEmpty)
@@ -382,7 +348,6 @@ final class NetworkTests: XCTestCase {
                 let values = try fixtureRequestBody(request)
                 XCTAssertEqual(values["email"] as? String, "person@fixture.invalid")
                 XCTAssertEqual(values["code"] as? String, "123456")
-                XCTAssertNil(values["cf-turnstile-response"])
                 XCTAssertEqual(values["password"] as? String, isRegistration ? "signup-password-fixture" : nil)
                 XCTAssertEqual(values["username"] as? String, isRegistration ? "chosen-name" : nil)
                 return try .json(["token": "email-session-fixture", "id": 999])
@@ -622,29 +587,6 @@ final class NetworkTests: XCTestCase {
         let service = AuthService(baseURL: origin, client: TestURLProtocol.client())
         try await service.resetPassword(email: "person@fixture.invalid", code: "123456", password: "new-password-fixture")
         XCTAssertEqual(TestURLProtocol.requests.map { $0.url?.path }, ["/auth/reset-verify", "/auth/reset-password"])
-    }
-
-    func testFreeTrialVerificationIsStillAuthenticatedAndRequiresVerifiedSuccess() async throws {
-        let service = AuthService(baseURL: origin, client: TestURLProtocol.client())
-        for verified in [false, true] {
-            TestURLProtocol.install { request in
-                XCTAssertEqual(request.url?.path, "/auth/human-verification")
-                XCTAssertEqual(request.httpMethod, "POST")
-                XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer trial-session-fixture")
-                XCTAssertNil(request.url?.query)
-                XCTAssertEqual(try fixtureRequestBody(request)["cf-turnstile-response"] as? String, "trial-proof-fixture")
-                return try .json(["ok": true, "verified": verified])
-            }
-            if verified {
-                try await service.verifyTrial(token: "trial-session-fixture", verification: "trial-proof-fixture")
-            } else {
-                do {
-                    try await service.verifyTrial(token: "trial-session-fixture", verification: "trial-proof-fixture")
-                    XCTFail("An unverified trial must not pretend success")
-                } catch { XCTAssertNotNil(error as? ChatError) }
-            }
-            XCTAssertEqual(TestURLProtocol.requests.count, 1)
-        }
     }
 
     private func custom() -> ChatModel {

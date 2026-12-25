@@ -10,11 +10,11 @@ after(async()=>{globalThis.fetch=original;server.closeAllConnections?.();await n
 test('quota uses the server account token and Node transport; failed/foreign requests do not expose keys',async()=>{
  setBuiltinAuth({baseURL:'https://quota-fixture.invalid',authToken:'synthetic-account-only'});
  let status=200,calls=0;
- try{globalThis.fetch=async(url,init)=>{calls++;assert.equal(url,'https://quota-fixture.invalid/tochat/quota');assert.equal(init.headers.authorization,'Bearer synthetic-account-only');assert.equal(init.redirect,'error');return status===200?Response.json({enabled:true,models:[{id:'gpt-6-sol',enabled:true}],remainingPercent:70}):new Response('synthetic-account-only',{status});};
- const response=await original(base+'/admin/tochat-quota');assert.equal(response.status,200);const body=await response.json();assert.equal(body.models[0].id,'gpt-6-sol');assert.ok(!JSON.stringify(body).includes('synthetic-account-only'));
+ try{globalThis.fetch=async(url,init)=>{calls++;assert.equal(url,'https://quota-fixture.invalid/tochat/quota');assert.equal(init.headers.authorization,'Bearer synthetic-account-only');assert.equal(init.redirect,'error');return status===200?Response.json({enabled:true,models:[{id:'deepseek-flash',name:'DeepSeek Flash',provider:'deepseek',enabled:true,context:1000000,maxOutput:8192,efforts:['low','high','max'],input_modalities:['text'],modes:['chat','work','tocode']}],remainingPercent:70}):new Response('synthetic-account-only',{status});};
+ const response=await original(base+'/admin/tochat-quota');assert.equal(response.status,200);const body=await response.json();assert.equal(body.models[0].id,'deepseek-flash');assert.ok(!JSON.stringify(body).includes('synthetic-account-only'));
  const foreign=await original(base+'/admin/tochat-quota',{headers:{origin:'https://untrusted.invalid'}});assert.equal(foreign.status,403);assert.equal(calls,1);
- status=401;const expired=await original(base+'/admin/tochat-quota');assert.equal(expired.status,401);assert.ok(!(await expired.text()).includes('synthetic-account-only'));
- setBuiltinAuth({authToken:''});assert.equal((await original(base+'/admin/tochat-quota')).status,503);
+ status=401;const expired=await original(base+'/admin/tochat-quota');/* A non-JSON upstream error is reported as unavailable, without echoing its body. */assert.equal(expired.status,502);assert.ok(!(await expired.text()).includes('synthetic-account-only'));
+ setBuiltinAuth({authToken:''});assert.equal((await original(base+'/admin/tochat-quota')).status,401);
  }finally{globalThis.fetch=original;}
 });
 test('a quota response from the old account is discarded after auth changes',async()=>{

@@ -5,8 +5,9 @@ import { test } from 'node:test';
 import { applicationMenuTemplate } from '../packages/desktop/application-menu.js';
 import { createAccountMessageNotification } from '../packages/desktop/message-notifications.js';
 import { normalizeNativeLanguage } from '../packages/desktop/native-i18n.js';
+import { readLocale } from './lib/locales.mjs';
 
-const locale = (name) => JSON.parse(readFileSync(new URL(`../packages/desktop/frontend/src/i18n/locales/${name}.json`, import.meta.url), 'utf8'));
+const locale = (name) => readLocale(name);
 const all = ['en-US', 'en-GB', 'zh', 'zh-HK', 'zh-TW'];
 const catalogs = ['en', ...all, 'zh-Hant'];
 const english = locale('en');
@@ -86,7 +87,7 @@ test('前端使用的静态翻译键在全部语言中存在，不会直接显�
 
 test('设置页复用完整语言选择器，不绕过异步加载或把地区语言折叠为中英文', () => {
   const source = readFileSync(new URL('../packages/desktop/frontend/src/components/dialog/SettingsDialog.tsx', import.meta.url), 'utf8');
-  assert.match(source, /<LanguageDialog\b/);
+  assert.match(source, /<LanguagePopover\b/);
   assert.ok(!source.includes('i18n.changeLanguage('));
   assert.ok(!source.includes("lang.startsWith('zh')"));
   assert.ok(!source.includes('cocodeWindow'));

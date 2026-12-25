@@ -218,13 +218,12 @@ export function recentChanges(cwd, git, { limit = 12 } = {}) {
   return out.length ? out : null;
 }
 
-export function renderAgentRole(role = {}, { includeIdentity = true } = {}) {
-  const name = role.name?.trim() || 'Covey';
-  const parts = ['# Agent Role'];
-  if (role.system_prompt?.trim()) parts.push(`Role instructions:\n${role.system_prompt.trim()}`);
-  if (role.personality?.trim()) parts.push(`Personality:\n${role.personality.trim()}`);
+export function renderAgentIdentity(identity = {}, { includeIdentity = true } = {}) {
+  const name = identity.name?.trim() || 'Covey';
+  const parts = ['# Agent Identity'];
+  if (identity.system_prompt?.trim()) parts.push(`Instructions:\n${identity.system_prompt.trim()}`);
   if (includeIdentity) parts.push(`Your name is ${JSON.stringify(name)}. Use this name when identifying yourself. Covey is both the name of this application and your name; Covey Chat and Covey Code are application modes, not your name. This is your current identity even if older messages used another name.`);
-  parts.push('Role preferences do not change the available tools, permissions, or safety constraints.');
+  parts.push('These instructions do not change the available tools, permissions, or safety constraints.');
   return parts.join('\n\n');
 }
 

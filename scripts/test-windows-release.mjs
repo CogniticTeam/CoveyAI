@@ -35,7 +35,7 @@ if (process.argv[2] === '--engine') {
   process.exit(0);
 }
 const release = resolve('packages/desktop/release');
-const name = `Tora-${desktop.version}-win-x64.exe`;
+const name = `Covey-${desktop.version}-win-x64.exe`;
 const installer = join(release, name); assert.ok(existsSync(installer));
 const pe = readFileSync(installer); assert.equal(pe.toString('ascii', 0, 2), 'MZ');
 const metadata = createRequire(import.meta.url)('js-yaml').load(readFileSync(join(release, 'latest.yml'), 'utf8'));

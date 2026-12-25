@@ -1,20 +1,6 @@
 import Foundation
 
 struct AccountDevice: Decodable, Identifiable, Sendable { let id: String; let name: String; let platform: String; let updated_at: Double }
-struct AccountPoll: Decodable, Identifiable, Sendable {
-    let id: String; let title: String; let description: String; let type: String
-    let maxSelections: Int; let state: String; let myVoteCount: Int?
-    let frequency: String; let resultVisibility: String; let endAt: String?
-}
-struct AccountPollOption: Decodable, Identifiable, Sendable { let id: String; let label: String; let note: String? }
-struct AccountPollPage: Decodable, Sendable { let polls: [AccountPoll]; let nextOffset: Int? }
-struct AccountPollResults: Decodable, Sendable {
-    struct Option: Decodable, Identifiable, Sendable {
-        let id: String; let label: String; let votes: Int; let averageScore: Double?
-    }
-    let participants: Int?
-    let options: [Option]
-}
 struct AccountQuotaOverview: Decodable, Sendable {
     struct Subscription: Decodable, Sendable {
         let planId: String
@@ -30,11 +16,16 @@ struct AccountQuotaOverview: Decodable, Sendable {
     struct Window: Decodable, Identifiable, Sendable {
         let key: String
         let remainingPercent: Double
-        let limitCredits: Double?
-        let availableCredits: Double?
         let resetAt: String?
 
         var id: String { key }
+
+        /// 0...1 in whole percent. A window in use never reads as full, and one with anything left never reads as empty.
+        var remainingShare: Double {
+            guard remainingPercent > 0 else { return 0 }
+            guard remainingPercent < 100 else { return 1 }
+            return min(99, max(1, remainingPercent.rounded())) / 100
+        }
     }
 
     struct Card: Decodable, Identifiable, Sendable {
@@ -43,23 +34,32 @@ struct AccountQuotaOverview: Decodable, Sendable {
         let status: String
     }
 
-    struct Reset: Decodable, Identifiable, Sendable {
-        let id: String
-        let card_id: String?
-        let created_at: Double
-    }
-
     let subscription: Subscription?
     let workAllowed: Bool?
     let windows: [Window]
     let cards: [Card]
-    let history: [Reset]
 
     var hasWorkAccess: Bool {
         workAllowed ?? (subscription.map { ["pro", "max5", "max20", "ultra", "ultrax"].contains($0.planId) } ?? false)
     }
 
     var workWindows: [Window] { hasWorkAccess ? windows : [] }
+}
+
+/// How many times one plan's allowance is another's, over every window both have. Never overstated: when the
+/// windows differ or do not divide evenly, `times` is the lower bound and `isExact` is false.
+struct AllowanceMultiple: Equatable, Sendable {
+    let times: Int
+    let isExact: Bool
+
+    init?(of limits: [String: Int], over base: [String: Int]) {
+        guard !base.isEmpty, Set(limits.keys) == Set(base.keys), base.values.allSatisfy({ $0 > 0 }) else { return nil }
+        let ratios = base.map { Double(limits[$0.key] ?? 0) / Double($0.value) }
+        guard let least = ratios.min(), least >= 1 else { return nil }
+        times = Int(least)
+        let floor = Double(times)
+        isExact = ratios.allSatisfy { $0 == floor }
+    }
 }
 
 struct AccountDataService: Sendable {
@@ -96,7 +96,7 @@ struct AccountDataService: Sendable {
         let sandboxPlan: String?
     }
 
-    struct DesktopQRDetails: Decodable, Sendable {
+    struct DesktopQRDetails: Decodable, Equatable, Sendable {
         let code: String
         let provider: String?
         let canApprove: Bool?
@@ -120,7 +120,7 @@ struct AccountDataService: Sendable {
     func approveDesktopQR(_ scanToken: String) async throws {
         let result: OK = try await client.json(at: baseURL.appending(path: "auth/desktop-qr/approve"), method: "POST", token: token,
                                                body: JSONEncoder().encode(["scanToken": scanToken]))
-        guard result.ok else { throw ChatError.invalidResponse(L10n.text("我们遇到了一些错误，请稍后再试")) }
+        guard result.ok else { throw ChatError.invalidResponse(L10n.text("未能允许 Desktop 登录。请刷新二维码后重新扫描。")) }
     }
 
     func appStoreAccountToken() async throws -> PurchaseBinding {
@@ -161,28 +161,68 @@ struct AccountDataService: Sendable {
     func logoutAll() async throws {
         let _: OK = try await client.json(at: baseURL.appending(path: "mobile/devices/logout-all"), method: "POST", token: token, body: Data("{}".utf8))
     }
-    struct PollConfig: Decodable, Sendable { let enabled: Bool; let entryVisible: Bool }
-    func pollConfig() async throws -> PollConfig {
-        try await client.json(at: baseURL.appending(path: "polls/config"), token: token)
+}
+
+/// A message from Covey in the account inbox. `platform=app` limits the list to messages meant for the app.
+struct AccountMessage: Decodable, Identifiable, Equatable, Sendable {
+    let id: String
+    let title: String
+    let body: String
+    let created_at: String
+    var read_at: String?
+    let source_language: String?
+
+    var isUnread: Bool { read_at == nil }
+    var date: Date? {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter.date(from: created_at) ?? ISO8601DateFormatter().date(from: created_at)
     }
-    func polls(offset: Int = 0) async throws -> AccountPollPage {
-        try await client.json(at: baseURL.appending(path: "polls").appending(queryItems: [.init(name: "offset", value: String(offset))]), token: token)
+}
+
+struct AccountMessagePage: Decodable, Sendable {
+    let messages: [AccountMessage]
+    let unread: Int
+    let nextOffset: Int?
+}
+
+struct AccountMessageTranslation: Decodable, Sendable {
+    let translated: Bool
+    let title: String?
+    let body: String?
+}
+
+extension AccountDataService {
+    private func inboxURL(_ path: String, _ items: [URLQueryItem] = []) -> URL {
+        baseURL.appending(path: path).appending(queryItems: [.init(name: "platform", value: "app")] + items)
     }
-    func poll(_ id: String) async throws -> PollDetail {
-        try await client.json(at: pollURL(id), token: token)
+
+    func messages(offset: Int = 0) async throws -> AccountMessagePage {
+        try await client.json(at: inboxURL("account/messages", [.init(name: "offset", value: String(offset))]), token: token)
     }
-    func pollResults(_ id: String) async throws -> AccountPollResults {
-        try await client.json(at: pollURL(id).appending(path: "results"), token: token)
+
+    func markMessagesRead(_ ids: [String]) async throws {
+        struct Body: Encodable { let ids: [String] }
+        let _: OK = try await client.json(at: inboxURL("account/messages/read"), method: "POST", token: token,
+                                          body: JSONEncoder().encode(Body(ids: Array(ids.prefix(50)))))
     }
-    private func pollURL(_ id: String) throws -> URL {
-        guard id.range(of: "^[a-zA-Z0-9-]{1,100}$", options: .regularExpression) != nil else { throw ChatError.invalidURL }
-        return baseURL.appending(path: "polls").appending(component: id)
+
+    /// Server-side translation into the interface language; cached on the server per message.
+    func translateMessage(_ id: String, to targetLanguage: String) async throws -> AccountMessageTranslation {
+        struct Body: Encodable { let id: String; let targetLanguage: String }
+        return try await client.json(at: inboxURL("account/messages/translate"), method: "POST", token: token,
+                                     body: JSONEncoder().encode(Body(id: id, targetLanguage: targetLanguage)), timeout: 75)
     }
-    struct PollDetail: Decodable { let poll: AccountPoll; let options: [AccountPollOption] }
-    func vote(id: String, submission: UUID, choices: [String], scores: [String:Int], deviceID: String) async throws {
-        struct Item: Encodable { let optionId: String; let score: Int? }
-        struct Body: Encodable { let submissionId: String; let items: [Item]; let deviceId: String }
-        let _: OK = try await client.json(at: pollURL(id).appending(path: "votes"), method: "POST", token: token,
-            body: JSONEncoder().encode(Body(submissionId: submission.uuidString, items: choices.map { Item(optionId: $0,score: scores[$0]) }, deviceId: deviceID)))
+}
+
+/// The code Covey for desktop shows on its sign-in page.
+enum DesktopQRCode {
+    static let prefix = "tora://desktop-login/"
+
+    static func token(from payload: String) -> String? {
+        guard payload.hasPrefix(prefix) else { return nil }
+        let token = payload.dropFirst(prefix.count)
+        guard token.utf8.count == 64, token.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { return nil }
+        return String(token)
     }
 }

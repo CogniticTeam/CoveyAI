@@ -204,8 +204,8 @@ final class SSEParserTests: XCTestCase {
     }
 
     private func assertInvalidResponse(_ error: Error, file: StaticString = #filePath, line: UInt = #line) {
-        guard let chatError = error as? ChatError, case .invalidResponse = chatError else {
-            XCTFail("Expected ChatError.invalidResponse, got \(error)", file: file, line: line)
+        guard let chatError = error as? ChatError, case .malformedResponse = chatError else {
+            XCTFail("Expected ChatError.malformedResponse, got \(error)", file: file, line: line)
             return
         }
     }

@@ -1,8 +1,10 @@
 /**
  * 语音输入（Electron 桌面端专属）：
  *   · 麦克风按钮 — 点击开始录音，再次点击结束并转写，结果注入输入框；
+ *   · 按住快捷键说话（默认 macOS ⌥Space，其他系统 Ctrl+Alt+Space，可在设置里改）——
+ *     松开即转写；按住期间不会因静音自动停止。只在 Covey 窗口有焦点时生效；
  *   · 录音中输入框显示实时波纹 — AnalyserNode 取 RMS 电平驱动柱条起伏；
- *   · 转写走 GLM-ASR-2512 云端 API（主进程编码 WAV 后 POST，无本地模型）。
+ *   · 转写走 DeepSeek 语音转文字（主进程编码 WAV 后经 Covey 服务端转发；失败回退智谱 GLM-ASR）。
  *
  * 纯浏览器环境（无 window.toraVoice 桥）整个组件不渲染——语音依赖
  * 主进程转发，浏览器里没有这条链路。
@@ -13,6 +15,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useTranslation } from '@/i18n/useI18n.ts';
+import { matchesPushToTalk, releasesPushToTalk, usePushToTalk } from '@/lib/pushToTalk';
+import { acceleratorLabel } from '@/lib/quickAccess';
 import { cn } from '@/lib/utils';
 
 /** preload.cjs 经 contextBridge 暴露的语音桥（仅桌面端存在）。 */
@@ -20,6 +24,8 @@ interface VoiceBridge {
 	status: () => Promise<{ installed: boolean }>;
 	transcribe: (samples: Float32Array) => Promise<string>;
 }
+
+const platformOf = () => (window as unknown as { toraWindow?: { platform?: string } }).toraWindow?.platform ?? 'darwin';
 
 function getVoiceBridge(): VoiceBridge | null {
 	return (window as unknown as { toraVoice?: VoiceBridge }).toraVoice ?? null;
@@ -46,6 +52,8 @@ interface VoiceRecorderProps {
 	onRecordingChange?: (recording: boolean) => void;
 	/** 每帧回传归一化音量；由父组件直接驱动整条输入框的波纹。 */
 	onAudioLevelChange?: (level: number) => void;
+	/** 是否响应按住说话快捷键；同屏有多个麦克风时只让主输入框的那个响应。 */
+	pushToTalk?: boolean;
 	className?: string;
 }
 
@@ -60,6 +68,7 @@ export function VoiceRecorder({
 	onBusyChange,
 	onRecordingChange,
 	onAudioLevelChange,
+	pushToTalk: pushToTalkEnabled = true,
 	className,
 }: VoiceRecorderProps) {
 	const { t } = useTranslation();
@@ -70,6 +79,13 @@ export function VoiceRecorder({
 	const [error, setError] = useState<string | null>(null);
 
 	const [phase, setPhase] = useState<Phase>('idle');
+	const phaseRef = useRef<Phase>('idle');
+	phaseRef.current = phase;
+	const [platform] = useState(platformOf);
+	const pushToTalk = usePushToTalk(platform);
+	// 按住说话：按下时 true，松开（或窗口失焦）时 false
+	const holdRef = useRef(false);
+	const [holding, setHolding] = useState(false);
 
 	const sessionRef = useRef<RecordingSession | null>(null);
 	const rafRef = useRef(0);
@@ -110,8 +126,8 @@ export function VoiceRecorder({
 		// RMS → 0..1，放大并限幅；安静时保留最小起伏
 		const rms = Math.sqrt(sum / data.length);
 		const level = Math.min(1, Math.max(0.08, rms * 6));
-		// ---- 静音自动停止：连续 2s 没声 → 结束录音（说过话才转写）----
-		{
+		// ---- 静音自动停止：连续 2s 没声 → 结束录音（说过话才转写）；按住说话时由松开决定 ----
+		if (!holdRef.current) {
 			const now = performance.now();
 			if (rms > VOICE_RMS_THRESHOLD) {
 				lastVoiceAtRef.current = now;
@@ -133,7 +149,7 @@ export function VoiceRecorder({
 		rafRef.current = requestAnimationFrame(animateBarsLoop);
 	}, [onAudioLevelChange]);
 
-	/** 结束录音 → 合并采样 → IPC 转写（主进程走 GLM-ASR）→ 注入输入框。 */
+	/** 结束录音 → 合并采样 → IPC 转写（主进程走 DeepSeek，失败回退智谱）→ 注入输入框。 */
 	const finishRecording = useCallback(async () => {
 		const session = sessionRef.current;
 		sessionRef.current = null;
@@ -208,10 +224,12 @@ export function VoiceRecorder({
 			spokeRef.current = false;
 			setPhase('recording');
 			rafRef.current = requestAnimationFrame(animateBars);
+			return true;
 		} catch {
 			// NotAllowedError 等都归为「麦克风不可用」
 			console.error('[voice] getUserMedia failed');
 			alert(t('voice.micDenied'));
+			return false;
 		}
 	}, [animateBars, t]);
 
@@ -235,9 +253,69 @@ export function VoiceRecorder({
 		}
 	}, [disabled, phase, finishRecording, startRecording, t]);
 
+	/** 按住快捷键：开始录音；在麦克风就绪前就松开的话，就绪后立即结束（过短会被丢弃）。 */
+	const beginHold = useCallback(async () => {
+		if (!bridge.current || phaseRef.current !== 'idle') return;
+		holdRef.current = true;
+		setHolding(true);
+		try {
+			const st = await bridge.current.status();
+			if (!st.installed) {
+				setError(t('voice.keyMissing'));
+				holdRef.current = false;
+				setHolding(false);
+				return;
+			}
+		} catch (e) {
+			console.error('[voice] status failed', e);
+			holdRef.current = false;
+			setHolding(false);
+			return;
+		}
+		if (!holdRef.current) { setHolding(false); return; }
+		const started = await startRecording();
+		if (started && !holdRef.current) void finishRecording();
+		if (!started) { holdRef.current = false; setHolding(false); }
+	}, [finishRecording, startRecording, t]);
+
+	const endHold = useCallback(() => {
+		if (!holdRef.current) return;
+		holdRef.current = false;
+		setHolding(false);
+		if (sessionRef.current) void finishRecording();
+	}, [finishRecording]);
+
+	useEffect(() => {
+		if (!supported || !pushToTalkEnabled || !pushToTalk.enabled || disabled) return;
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.isComposing || !matchesPushToTalk(event, pushToTalk.shortcut, platform)) return;
+			// 吞掉按键本身（例如 ⌥Space 会在输入框里打出不换行空格）
+			event.preventDefault();
+			if (event.repeat || holdRef.current) return;
+			void beginHold();
+		};
+		const onKeyUp = (event: KeyboardEvent) => {
+			if (holdRef.current && releasesPushToTalk(event, pushToTalk.shortcut, platform)) {
+				event.preventDefault();
+				endHold();
+			}
+		};
+		window.addEventListener('keydown', onKeyDown);
+		window.addEventListener('keyup', onKeyUp);
+		window.addEventListener('blur', endHold);
+		return () => {
+			window.removeEventListener('keydown', onKeyDown);
+			window.removeEventListener('keyup', onKeyUp);
+			window.removeEventListener('blur', endHold);
+		};
+	}, [supported, pushToTalkEnabled, pushToTalk.enabled, pushToTalk.shortcut, platform, disabled, beginHold, endHold]);
+
 	if (!supported) return null;
 
 	const isRecording = phase === 'recording';
+	const holdKeys = pushToTalkEnabled && pushToTalk.enabled ? acceleratorLabel(pushToTalk.shortcut, platform).join(platform === 'darwin' ? '' : '+') : '';
+	const idleLabel = holdKeys ? t('voice.micTooltipHold', { keys: holdKeys }) : t('voice.micTooltip');
+	const recordingLabel = holding ? t('voice.listeningHold') : t('voice.listening');
 
 	return (
 		<>
@@ -247,7 +325,9 @@ export function VoiceRecorder({
 						type="button"
 						variant="ghost"
 						size="icon-lg"
-						aria-label={isRecording ? t('voice.listening') : phase === 'transcribing' ? t('voice.transcribing') : t('voice.micTooltip')}
+						aria-label={isRecording ? recordingLabel : phase === 'transcribing' ? t('voice.transcribing') : idleLabel}
+						data-voice-phase={phase}
+						data-voice-hold={holding ? '' : undefined}
 						onClick={handleMicClick}
 						disabled={disabled || phase === 'transcribing'}
 						className={cn(
@@ -259,14 +339,14 @@ export function VoiceRecorder({
 						{phase === 'transcribing' ? (
 							<Loader2 className="size-4 animate-spin" />
 						) : isRecording ? (
-							<Square className="size-3 fill-current" aria-label={t('voice.listening')} />
+							<Square className="size-3 fill-current" aria-label={recordingLabel} />
 						) : (
 							<Mic className="size-4" />
 						)}
 					</Button>
 				</TooltipTrigger>
 				<TooltipContent>
-					{isRecording ? t('voice.listening') : phase === 'transcribing' ? t('voice.transcribing') : t('voice.micTooltip')}
+					{isRecording ? recordingLabel : phase === 'transcribing' ? t('voice.transcribing') : idleLabel}
 				</TooltipContent>
 			</Tooltip>
 

@@ -47,6 +47,13 @@ export async function authLimit(db,key,total=20,span=3600000){
  const row=await db.prepare('INSERT INTO auth_flow_limits(id,window,total) VALUES(?,?,1) ON CONFLICT(id) DO UPDATE SET window=excluded.window,total=CASE WHEN auth_flow_limits.window=excluded.window THEN auth_flow_limits.total+1 ELSE 1 END RETURNING total').bind(id,window).first();
  return Number(row?.total)<=total;
 }
+/** Read a budget without spending it: true once `total` uses were recorded in the current window. */
+export async function authBudgetSpent(db,key,total,span=3600000){
+ if(!Number.isFinite(span)||span<=0||span>3600000)throw new Error('INVALID_AUTH_LIMIT_WINDOW');
+ const window=Math.floor(Date.now()/span)*span;
+ const row=await db.prepare('SELECT total FROM auth_flow_limits WHERE id=? AND window=?').bind(await digest(key),window).first();
+ return Number(row?.total||0)>=total;
+}
 // Both legacy and current auth routes share independent IP and canonical-account budgets.
 export const authIPLimit=(db,request)=>authLimit(db,`auth-ip:${request.headers.get('cf-connecting-ip')||'local'}`,40);
 export const authAccountLimit=(db,account)=>authLimit(db,`auth-account:${account}`,40);

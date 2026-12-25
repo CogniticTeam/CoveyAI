@@ -7,7 +7,7 @@ export const DEFAULT_ROUTES = Object.freeze({
   'claude-sonnet-5-5': {name:'Claude Sonnet 5.5',secret:'SHULIUYUN_CLAUDE_API_KEY',url:'https://shuliuyun.com/v1/chat/completions',efforts:['low','medium','high','xhigh','max'],thinking:{type:'adaptive'},effortParameter:'output_config'},
   'claude-haiku-5-5': {name:'Claude Haiku 5.5',secret:'SHULIUYUN_CLAUDE_API_KEY',url:'https://shuliuyun.com/v1/chat/completions',efforts:['low','medium','high','xhigh','max'],thinking:{type:'adaptive'},effortParameter:'output_config'},
   'glm-5.3': {name:'GLM 5.3',secret:'SHULIUYUN_GLM_API_KEY',url:'https://shuliuyun.com/v1/chat/completions',efforts:['low','high','max'],thinking:{type:'enabled'},inputModalities:['text']},
-  'deepseek-flash': {name:'DeepSeek Flash',secret:'DEEPSEEK_API_KEY',url:'https://api.deepseek.com/v1/chat/completions'},
+  'deepseek-flash': {name:'DeepSeek-V4.1-Flash-1214',secret:'DEEPSEEK_API_KEY',url:'https://api.deepseek.com/v1/chat/completions'},
   'gemini-3.8-flash': {name:'Gemini 3.8 Flash',secret:'SHULIUYUN_API_KEY',url:'https://shuliuyun.com/v1/chat/completions'},
   'gpt-6.1-sol': {name:'GPT-6.1 Sol',secret:'SHULIUYUN_GPT_API_KEY',url:'https://shuliuyun.com/v1/responses',protocol:'responses'},
 });

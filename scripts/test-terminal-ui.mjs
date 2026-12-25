@@ -30,6 +30,8 @@ try {
 			openFolderDialog: async () => null, onMenuCommand: () => () => {}, getAppVersion: () => '1.0.0',
 		};
 	});
+	// 没有单独模拟的线上接口一律 404，测试不访问正式服务器。
+	await page.context().route(url => /(^|\.)cogniticteam\.com$/.test(url.hostname), route => route.fulfill({ status: 404, contentType: 'application/json', body: '{"detail":"not mocked in tests"}' }));
 	await page.goto(base + '/', { waitUntil: 'commit' });
 	await page.route('https://api.cogniticteam.com/auth/me', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 'terminal-test', username: 'terminal-test' }) }));
 	await page.route('https://api.cogniticteam.com/billing/subscription', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ subscription: null, windows: [], remainingPercent: 0, canUseAgent: false, plans: [], extraPurchasesEnabled: false }) }));
@@ -50,13 +52,17 @@ await page.route('https://api.cogniticteam.com/models', route => route.fulfill({
 	await page.reload({ waitUntil: 'domcontentloaded' });
 	await page.locator('#tour-llm-select').first().waitFor({ state: 'visible' });
 	await page.locator('button:has(svg.lucide-panel-right)').first().click();
-	await page.getByRole('menuitemcheckbox', { name: /终端|Terminal/ }).click();
-	await page.keyboard.press('Escape');
+	// 终端从右栏标签条的 + 菜单打开；先等右栏展开动画结束。
+	await page.waitForTimeout(800);
+	await page.locator('.browser-icon-button:has(svg.lucide-plus)').first().click();
+	await page.getByRole('menuitem', { name: /终端|Terminal/ }).click();
 	const terminal = page.locator('.xterm').first();
 	await terminal.waitFor({ state: 'visible' });
 	await page.getByText(homedir(), { exact: true }).waitFor({ state: 'visible' });
 	const input = terminal.locator('.xterm-helper-textarea');
 	await input.focus();
+	await page.waitForFunction(() => document.fonts.check('12px "Covey Mono"'));
+	if (process.env.TORA_SCREENSHOT_DIR) await page.screenshot({ path: join(process.env.TORA_SCREENSHOT_DIR, 'terminal-open.png') });
 	await page.keyboard.type('echo $((40+2))');
 	await page.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent?.includes('echo $((40+2))'));
 	await page.keyboard.press('Enter');
@@ -107,9 +113,7 @@ await page.route('https://api.cogniticteam.com/models', route => route.fulfill({
 	await page.screenshot({ path: '/tmp/tora-terminal-dark.png' });
 	await page.evaluate(() => document.documentElement.classList.remove('dark'));
 	const killed = page.waitForRequest(request => /\/terminal\/[\w-]+\/kill$/.test(new URL(request.url()).pathname) && request.method() === 'POST');
-	await page.locator('button:has(svg.lucide-panel-right)').first().click();
-	await page.getByRole('menuitemcheckbox', { name: /终端|Terminal/ }).click();
-	await page.keyboard.press('Escape');
+	await page.getByRole('button', { name: /关闭.*终端|Close.*Terminal/ }).first().click();
 	await killed;
 	const agentId = (await (await fetch(`${base}/agent/`)).json()).agents[0].id;
 	const created = await (await fetch(`${base}/sessions/`, {
@@ -119,8 +123,10 @@ await page.route('https://api.cogniticteam.com/models', route => route.fulfill({
 	await page.goto(`${base}/chat/${agentId}/${created.session_id}`, { waitUntil: 'domcontentloaded' });
 	await page.locator('#tour-llm-select').first().waitFor({ state: 'visible' });
 	await page.locator('button:has(svg.lucide-panel-right)').first().click();
-	await page.getByRole('menuitemcheckbox', { name: /终端|Terminal/ }).click();
-	await page.keyboard.press('Escape');
+	// 终端从右栏标签条的 + 菜单打开；先等右栏展开动画结束。
+	await page.waitForTimeout(800);
+	await page.locator('.browser-icon-button:has(svg.lucide-plus)').first().click();
+	await page.getByRole('menuitem', { name: /终端|Terminal/ }).click();
 	await page.getByText(projectPath, { exact: true }).waitFor({ state: 'visible' });
 	const projectInput = page.locator('.xterm-helper-textarea').first();
 	await projectInput.focus();
@@ -128,9 +134,7 @@ await page.route('https://api.cogniticteam.com/models', route => route.fulfill({
 	await page.keyboard.press('Enter');
 	await page.waitForFunction(folderName => [...document.querySelectorAll('.xterm-rows > div')].some(row => row.textContent?.trim() === folderName), testHome.split('/').at(-1));
 	const projectKilled = page.waitForRequest(request => /\/terminal\/[\w-]+\/kill$/.test(new URL(request.url()).pathname) && request.method() === 'POST');
-	await page.locator('button:has(svg.lucide-panel-right)').first().click();
-	await page.getByRole('menuitemcheckbox', { name: /终端|Terminal/ }).click();
-	await page.keyboard.press('Escape');
+	await page.getByRole('button', { name: /关闭.*终端|Close.*Terminal/ }).first().click();
 	await projectKilled;
 	console.log('终端空会话打开、主目录、输入回显、回车执行、退格与历史、Ctrl+C、主题切换、项目目录、关闭清理：通过');
 } finally {

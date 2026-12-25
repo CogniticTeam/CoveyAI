@@ -1,5 +1,4 @@
 import {FROM as MAIL_FROM,codeEmail} from '../regional-layers/ban-notices/tora-mail-en.mjs';
-import {verifyTurnstile} from './human-verification.js';
 import {invalidUsername,isValidEmail,registrationUsername,usernameTaken} from './auth-registration.js';
 import {authJSON,authError,authEmailDispatchAllowed,authIPLimit,authAccountLimit,consumeEmailCode,digest,readAuthBody,randomToken,reserveEmailSend,releaseEmailSend,verifyEmailCode} from './auth-security.js';
 
@@ -75,8 +74,6 @@ export async function handleAuthEmail(request,env,path,helpers,ctx){
  if(path==='/auth/email-code'){
   const purpose=body.purpose;
   if(!['signup','login','reset'].includes(purpose))return authError('invalid_purpose','验证用途无效');
-  // Only password recovery still requires a challenge; email ownership alone is not free_trial proof.
-  if(purpose==='reset'&&!await verifyTurnstile(env,request,body['cf-turnstile-response'],'login'))return authError('human_verification_failed','人机验证失败，请重试',403);
   const user=await env.DB.prepare('SELECT id FROM users WHERE email=?').bind(email).first();
   if(purpose==='signup'&&user)return emailRegistered();
   if(purpose!=='signup'&&!user)return authJSON({ok:true});

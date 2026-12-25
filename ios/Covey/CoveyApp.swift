@@ -10,7 +10,7 @@ struct CoveyApp: App {
         model.generationLifecycle = IOSGenerationLifecycle()
         model.conversationSync = CloudKitConversationSync.shared
         _model = StateObject(wrappedValue: model)
-        AppleIntentRouter.shared.bind(model)
+        CoveyShortcutSession.bind(model)
     }
 
     var body: some Scene {

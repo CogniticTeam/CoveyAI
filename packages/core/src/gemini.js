@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { contextLengthError, unsupportedToolsError, modelConnectionError, modelFetch, readModelResponse } from './model-transport.js';
-import { sanitizeLoneSurrogates } from './model.js';
+import { contextLengthError, emptyResponseError, markRefusal, outputLimitError, unsupportedToolsError, modelConnectionError, modelFetch, readModelResponse } from './model-transport.js';
+import { sanitizeLoneSurrogates } from './model-utils.js';
+import { hoistToolImages } from './tool-images.js';
 
 const clean = value => sanitizeLoneSurrogates(String(value ?? ''));
 
@@ -31,7 +32,8 @@ function toolText(content) {
 
 export function geminiRequestBody(client, messages, tools) {
   const contents = [], system = [], calls = new Map();
-  for (const message of messages) {
+  // functionResponse 只带文本：截图挪进随后的用户消息（见 tool-images.js）。
+  for (const message of hoistToolImages(messages)) {
     if (message.role === 'system' || message.role === 'developer') {
       system.push(toolText(message.content));
       continue;
@@ -65,7 +67,13 @@ export function geminiRequestBody(client, messages, tools) {
       if (parts.length) contents.push({ role: 'model', parts });
       continue;
     }
-    if (message.role === 'user') contents.push({ role: 'user', parts: contentParts(message.content, client.vision !== false) });
+    if (message.role === 'user') {
+      const parts = contentParts(message.content, client.vision !== false);
+      // 紧跟在 functionResponse 后的截图并入同一个 user 回合，避免两个连续的 user 回合。
+      const previous = contents.at(-1);
+      if (previous?.role === 'user' && previous.parts[0]?.functionResponse) previous.parts.push(...parts);
+      else contents.push({ role: 'user', parts });
+    }
   }
   const body = { contents };
   if (system.length) body.systemInstruction = { parts: [{ text: system.filter(Boolean).join('\n\n') }] };
@@ -122,17 +130,18 @@ export async function geminiCompletion(client, { messages, tools, signal, onDelt
     } catch { /* 非 JSON 错误正文 */ }
     const toolError = tools?.length && client.supportsTools !== false && unsupportedToolsError(response.status, detail);
     if (toolError) throw toolError;
-    throw new Error(`Gemini API 错误 ${response.status}${shown ? `：${shown}` : ''}`);
+    throw markRefusal(new Error(`Gemini API 错误 ${response.status}${shown ? `：${shown}` : ''}`), response, detail);
   }
 
   const message = { role: 'assistant', content: '' }, toolCalls = [], nativeParts = [];
-  let usage = null, complete = false;
+  let usage = null, complete = false, truncated = false;
   const absorb = event => {
     if (event.error) throw new Error(event.error.message || 'Gemini 返回错误');
     if (event.promptFeedback?.blockReason) throw new Error(`Gemini 请求被拦截：${event.promptFeedback.blockReason}`);
     const candidate = event.candidates?.[0];
     const reason = candidate?.finishReason;
     if (reason === 'STOP') complete = true;
+    else if (reason === 'MAX_TOKENS') truncated = true;
     else if (reason && reason !== 'FINISH_REASON_UNSPECIFIED') throw new Error(`Gemini 回复未完成：${reason}`);
     for (const part of candidate?.content?.parts || []) {
       nativeParts.push(part);
@@ -160,12 +169,13 @@ export async function geminiCompletion(client, { messages, tools, signal, onDelt
     // connection closing after a text or tool delta does not establish success.
     if (format === 'json') complete = true;
   }
+  if (truncated) throw Object.assign(outputLimitError('Gemini 回复达到输出上限，未完整生成'), { usage });
   if (!complete) throw new Error('Gemini 流式响应中断，回复未完成');
   message.content = clean(message.content);
   if (toolCalls.length) {
     message.tool_calls = toolCalls;
     message.gemini_content = nativeParts;
   }
-  if (!message.content && !toolCalls.length) throw new Error('Gemini 返回空响应');
+  if (!message.content && !toolCalls.length) throw emptyResponseError('Gemini 返回空响应');
   return { message, usage };
 }

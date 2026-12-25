@@ -31,7 +31,6 @@ const completion = message => Response.json({ choices: [{ message: { role: 'assi
 const action = (name, args, index) => ({ content: '', tool_calls: [{ id: `harness-${index}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }] });
 setModelFetcher(async (_url, init) => {
   const body = JSON.parse(init.body), system = body.messages?.find(message => message.role === 'system')?.content || '';
-  if (system.startsWith('You are the Covey Agent Role content safety reviewer.')) return completion({ content: '{"blocked_categories":[],"companion":false}' });
   if (!body.tools?.length) return completion({ content: 'Harness 执行验证' });
   requests.push({ model: body.model, tools: body.tools.map(tool => tool.function.name) });
   const { mode } = JSON.parse(readFileSync(modePath, 'utf8'));

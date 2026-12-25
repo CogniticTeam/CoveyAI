@@ -82,7 +82,7 @@ async function start() {
     ? /^[a-f0-9]{64}$/.test(bindings.ADMIN_TOKEN_SHA256)
     : typeof bindings.ADMIN_TOKEN === 'string' && bindings.ADMIN_TOKEN.length >= 32;
   if (!validAdminCredential) throw new Error('Regional admin credential is invalid.');
-  if (bindings.TURNSTILE_DEV_BYPASS || 'DB' in bindings || 'ACCOUNT_EVENTS' in bindings ||
+  if (bindings.PASSKEY_DEV_HTTP || 'DB' in bindings || 'ACCOUNT_EVENTS' in bindings ||
       'APPLE_AUTH_HTTP' in bindings || 'IP_COUNTRY' in bindings || 'MOBILE_APP_ATTEST' in bindings || 'APNS' in bindings) {
     throw new Error('Reserved binding or test verification configuration.');
   }

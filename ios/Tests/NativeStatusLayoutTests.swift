@@ -33,7 +33,6 @@ final class NativeStatusLayoutTests: XCTestCase {
             XCTAssertFalse(sheet.showsRootClose(confirmationOwnsTrailing: true))
         }
         XCTAssertFalse(AppSheet.login.showsRootClose(confirmationOwnsTrailing: false))
-        XCTAssertFalse(AppSheet.verification.showsRootClose(confirmationOwnsTrailing: false))
     }
 
     func testUnifiedModelRowsHaveOnlyTheThreeRequestedSourceTags() {
@@ -45,7 +44,8 @@ final class NativeStatusLayoutTests: XCTestCase {
     func testInactiveFoldIdentifiesAnExpandedInnerDisplayWithoutPhoneTraits() {
         let geometry = AppWindowGeometry(width: 951, height: 669, hasDisplayFold: true)
         XCTAssertTrue(geometry.isExpandedPhone)
-        XCTAssertFalse(AppWindowGeometry(width: 393, height: 853, hasDisplayFold: true).isExpandedPhone)
+        // One half of a Split View there is narrow, yet still on the inner display.
+        XCTAssertTrue(AppWindowGeometry(width: 393, height: 853, hasDisplayFold: true).isExpandedPhone)
     }
 
     func testNativeCapsuleIsAvoidedByChatToolbarOnly() {
@@ -62,10 +62,11 @@ final class NativeStatusLayoutTests: XCTestCase {
         XCTAssertEqual(geometry.headerClearance(columnStart: 286, columnWidth: 665), AppHeaderClearance())
     }
 
-    func testLowerOcclusionDoesNotReserveAFullHeightRailOrShiftTheHeader() {
+    func testLowerOcclusionAddsNothingToTheSideInset() {
+        // The clock's strip is a safe area over the full height, so the header keeps clear of it either way.
         let geometry = AppWindowGeometry(width: 951, height: 669, trailingInset: 88,
-            occlusionFrames: [CGRect(x: 863, y: 400, width: 88, height: 100)], hasDisplayFold: true)
-        XCTAssertEqual(geometry.headerClearance(columnStart: 0, columnWidth: 951), AppHeaderClearance())
+            occlusionFrames: [CGRect(x: 763, y: 400, width: 188, height: 100)], hasDisplayFold: true)
+        XCTAssertEqual(geometry.headerClearance(columnStart: 0, columnWidth: 951), AppHeaderClearance(trailing: 88))
     }
 
     func testOcclusionOutsideTheWindowIsClampedAtColumnBounds() {

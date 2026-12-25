@@ -1,6 +1,6 @@
 import { test, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -41,7 +41,7 @@ const stream = events => new Response(new ReadableStream({ start(controller) {
   controller.close();
 } }), { headers: { 'content-type': 'text/event-stream' } });
 const cfg = () => resolveRunCfg({ config: { model_source: 'custom', chat_model_config: { type: auth.CODEX_PROVIDER, credential_id: auth.CODEX_CREDENTIAL_ID, model: 'fixture-codex' } } });
-afterEach(() => { auth.disconnectCodex(); auth.setCodexStorage(null); setModelFetcher(null); });
+afterEach(() => { auth.setCodexOwner(undefined); auth.forgetAllCodexConnections(); auth.setCodexStorage(null); setModelFetcher(null); });
 after(() => rmSync(home, { recursive: true, force: true }));
 
 test('device login keeps credentials private and registers a separate model identity', async () => {
@@ -207,6 +207,80 @@ test('encrypted storage restores a connection without plaintext secrets', async 
   assert.equal(auth.codexStatus().models.length, 1);
 });
 
+const sealedStorage = () => ({ encrypt: text => Buffer.from(text).toString('base64'), decrypt: text => Buffer.from(text, 'base64').toString() });
+
+test('signing out of Covey keeps the ChatGPT connection and its models for that account only', async () => {
+  const storage = sealedStorage();
+  auth.setCodexStorage(storage); auth.setCodexOwner('https://covey.test|account:1');
+  mockAuth(); await connect();
+  // A Covey session that ends (sign-out, expired token) must not delete the subscription.
+  auth.setCodexOwner(null);
+  assert.equal(auth.codexStatus().connected, false);
+  assert.deepEqual(auth.codexModelCards(), []);
+  assert.throws(() => auth.resolveCodexModel('fixture-codex'), { code: 'CODEX_REAUTH_REQUIRED' });
+  await assert.rejects(auth.startCodexLogin(), { code: 'CODEX_ACCOUNT_REQUIRED' });
+  // Another Covey account on the same device sees nothing and cannot reuse it.
+  auth.setCodexOwner('https://covey.test|account:2');
+  assert.equal(auth.codexStatus().connected, false);
+  assert.deepEqual(auth.codexStatus().models, []);
+  // The same account signing in again, after a restart, gets it back with its selection.
+  auth.setCodexStorage(storage); auth.setCodexOwner('https://covey.test|account:1');
+  assert.equal(auth.codexStatus().connected, true);
+  assert.deepEqual(auth.codexStatus().models.map(model => [model.model, model.enabled]), [['fixture-codex', true]]);
+  assert.equal(auth.codexModelCards()[0].name, 'fixture-codex');
+  assert.equal(auth.resolveCodexModel('fixture-codex').model, 'fixture-codex');
+});
+
+test('disconnecting removes only the current account; clearing local data removes every account', async () => {
+  const storage = sealedStorage();
+  auth.setCodexStorage(storage);
+  for (const id of [1, 2]) { auth.setCodexOwner(`https://covey.test|account:${id}`); mockAuth(); await connect(); }
+  auth.disconnectCodex();
+  auth.setCodexOwner('https://covey.test|account:1');
+  assert.equal(auth.codexStatus().connected, true);
+  auth.setCodexOwner('https://covey.test|account:2');
+  assert.equal(auth.codexStatus().connected, false);
+  auth.forgetAllCodexConnections();
+  auth.setCodexOwner('https://covey.test|account:1');
+  assert.equal(auth.codexStatus().connected, false);
+  assert.deepEqual(readdirSync(home).filter(name => name.startsWith('codex-auth')), []);
+});
+
+test('a connection saved before accounts were scoped moves to the signed-in account', async () => {
+  const storage = sealedStorage();
+  auth.setCodexStorage(storage); mockAuth(); await connect();
+  assert.ok(readdirSync(home).includes('codex-auth.json'));
+  auth.setCodexOwner('https://covey.test|account:7');
+  assert.equal(auth.codexStatus().connected, true);
+  assert.equal(auth.codexStatus().models[0].model, 'fixture-codex');
+  assert.ok(!readdirSync(home).includes('codex-auth.json'));
+  auth.setCodexOwner('https://covey.test|account:8');
+  assert.equal(auth.codexStatus().connected, false);
+});
+
+test('model requests wait for a pending Covey account instead of reporting no connection', async () => {
+  const storage = sealedStorage();
+  auth.setCodexStorage(storage); auth.setCodexOwner('https://covey.test|account:1');
+  mockAuth(); await connect();
+  let confirm;
+  auth.setCodexOwner(new Promise(resolve => { confirm = resolve; }));
+  assert.equal(auth.codexStatus().connected, false);
+  let ready = false;
+  const waiting = auth.codexOwnerReady().then(() => { ready = true; });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(ready, false);
+  confirm('https://covey.test|account:1');
+  await waiting;
+  assert.equal(auth.codexStatus().connected, true);
+  // A later sign-out wins over an older confirmation.
+  let late;
+  auth.setCodexOwner(new Promise(resolve => { late = resolve; }));
+  auth.setCodexOwner(null);
+  late('https://covey.test|account:1');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(auth.codexStatus().connected, false);
+});
+
 test('persisted Codex catalogs refresh once, merge concurrent requests and preserve model selections', async () => {
   const storage = { encrypt: text => Buffer.from(text).toString('base64'), decrypt: text => Buffer.from(text, 'base64').toString() };
   auth.setCodexStorage(storage); mockAuth(); await connect();
@@ -312,7 +386,10 @@ test('Responses adapter streams Unicode, tools, reasoning and usage with a fixed
   const result = await chatCompletion(createClient({ ...cfg(), temperature: 1, thinkingEffort: 'max' }), { messages: [{ role: 'system', content: 'Be useful' }, { role: 'user', content: [{ type: 'text', text: 'Read' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,AA==' } }] }], tools: [{ type: 'function', function: { name: 'Read', parameters: { type: 'object', properties: { path: { type: 'string' } } } } }], onDelta: value => deltas.push(value), onThinking: value => thoughts.push(value) });
   assert.equal(sent.stream, true);
   assert.equal(sent.store, false);
-  assert.equal(sent.instructions, 'Be useful');
+  // A ChatGPT account is OpenAI's own service, so the maker is known; the model ID is the one in this request.
+  const { configuredIdentity } = await import('../src/model-identity.js');
+  assert.equal(sent.instructions, 'Be useful\n\n' + configuredIdentity({ model: sent.model, baseURL: 'https://chatgpt.com/backend-api/codex' }));
+  assert.match(sent.instructions, /sent to OpenAI's own API with the model ID "fixture-codex"/);
   assert.equal(sent.reasoning.effort, 'high');
   assert.equal(sent.tools[0].strict, false);
   for (const key of ['temperature', 'stream_options', 'max_output_tokens', 'top_p']) assert.ok(!(key in sent));
@@ -516,7 +593,7 @@ test('invalid completed tool arguments and incomplete responses never execute', 
     { type: 'response.incomplete', response: { error: { message: 'private-oauth-value' } } },
   ]) {
     setModelFetcher(async () => stream([event]));
-    await assert.rejects(chatCompletion(createClient(cfg()), { messages: [] }), error => error.code === 'CODEX_STREAM_ERROR' && !error.message.includes('private-oauth-value'));
+    await assert.rejects(chatCompletion(createClient(cfg()), { messages: [] }), error => ['CODEX_STREAM_ERROR', 'INVALID_TOOL_CALL'].includes(error.code) && !error.message.includes('private-oauth-value'));
   }
 });
 

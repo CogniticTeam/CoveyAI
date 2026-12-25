@@ -18,9 +18,9 @@ final class StreamedSpeechTests: XCTestCase {
                 return HTTPFixture(headers: ["Content-Type": "audio/wav"], chunks: [audio])
             }
             let service = SpeechSynthesisService(client: TestURLProtocol.client())
-            let synthesized = try await service.synthesize("test", apiKey: "fixture-key", voice: voice)
+            let synthesized = try await service.synthesize("test", apiKey: "fixture-key", origin: URL(string: "https://api.fixture.invalid")!, voice: voice)
             XCTAssertEqual(synthesized, audio)
-            try await service.streamPCM("test", apiKey: "fixture-key", voice: voice) { data in
+            try await service.streamPCM("test", apiKey: "fixture-key", origin: URL(string: "https://api.fixture.invalid")!, voice: voice) { data in
                 XCTAssertEqual(data.count, 8192)
             }
         }
@@ -33,13 +33,13 @@ final class StreamedSpeechTests: XCTestCase {
     func testFirstAudioIsDeliveredBeforeTheEntireResponseFinishes() async throws {
         let first = Data(repeating: 0, count: 8192), second = Data(repeating: 1, count: 8192)
         TestURLProtocol.install { request in
-            XCTAssertEqual(request.url?.host, "api.deepseek.com")
+            XCTAssertEqual(request.url?.host, "api.fixture.invalid")
             XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer pcm-key")
             XCTAssertEqual(try fixtureRequestBody(request)["format"] as? String, "pcm")
             return HTTPFixture(headers: ["Content-Type": "audio/pcm; rate=24000; bits=16; channels=1"], chunks: [first, second], delayNanoseconds: 150_000_000)
         }
         let collected = Collected()
-        try await SpeechSynthesisService(client: TestURLProtocol.client()).streamPCM("流式语音测试", apiKey: "pcm-key") { data in
+        try await SpeechSynthesisService(client: TestURLProtocol.client()).streamPCM("流式语音测试", apiKey: "pcm-key", origin: URL(string: "https://api.fixture.invalid")!) { data in
             if collected.first == nil { collected.first = Date() }
             collected.parts.append(data)
         }
@@ -50,13 +50,11 @@ final class StreamedSpeechTests: XCTestCase {
         for status in [200, 401] {
             TestURLProtocol.install { _ in HTTPFixture(status: status, headers: ["Content-Type": "audio/pcm"], chunks: [Data([0, 1, 2])]) }
             do {
-                try await SpeechSynthesisService(client: TestURLProtocol.client()).streamPCM("test", apiKey: "key") { _ in }
+                try await SpeechSynthesisService(client: TestURLProtocol.client()).streamPCM("test", apiKey: "key", origin: URL(string: "https://api.fixture.invalid")!) { _ in }
                 XCTFail("Invalid audio must fail")
             } catch {
-                if status == 401 {
-                    XCTAssertTrue((error as? ChatError)?.invalidatesDeepSeekCredential == true)
-                    XCTAssertFalse((error as? ChatError)?.requiresLogin == true)
-                }
+                // A 401 from the Covey proxy means the session expired.
+                if status == 401 { XCTAssertTrue((error as? ChatError)?.requiresLogin == true) }
             }
         }
     }

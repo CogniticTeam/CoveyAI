@@ -71,12 +71,12 @@ function TruncatedCode({ value }: { value: string }) {
 	return (
 		<Tooltip>
 			<TooltipTrigger asChild>
-				<span ref={ref} className="min-w-0 flex-1 truncate text-left font-mono text-xs">
+				<span ref={ref} className="min-w-0 flex-1 truncate text-left font-code text-xs">
 					{value}
 				</span>
 			</TooltipTrigger>
 			{truncated ? (
-				<TooltipContent side="left" className="max-w-sm font-mono break-all">
+				<TooltipContent side="left" className="max-w-sm font-code break-all">
 					{value}
 				</TooltipContent>
 			) : null}
@@ -281,7 +281,7 @@ export function PermissionPanel({ permissionContext }: PermissionPanelProps) {
 									if (e.key === 'Enter' && !busy) void handleAdd();
 								}}
 								placeholder={t('panel.permission.contentPlaceholder')}
-								className="h-7 flex-1 font-mono text-xs"
+								className="h-7 flex-1 font-code text-xs"
 								spellCheck={false}
 							/>
 							<Button

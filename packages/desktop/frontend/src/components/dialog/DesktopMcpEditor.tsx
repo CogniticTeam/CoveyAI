@@ -115,7 +115,7 @@ export function DesktopMcpEditor({ mode, server, template, servers, onSaved, onC
 			{mode === 'app' && (
 				<>
 					<label className={fieldClass}>{t('integrations.backingServer')}
-						<select className="h-9 min-w-0 rounded-md border border-input bg-background px-2" value={target} onChange={event => setTarget(event.target.value)} disabled={Boolean(server) || saving}>
+						<select className="h-8 min-w-0 rounded-md border border-input bg-background px-2" value={target} onChange={event => setTarget(event.target.value)} disabled={Boolean(server) || saving}>
 							{(server ? [server] : attachable).map(row => <option key={row.name} value={row.name}>{row.name}</option>)}
 							{!server && <option value={NEW_SERVER}>{t('integrations.newServer')}</option>}
 						</select>
@@ -137,7 +137,7 @@ export function DesktopMcpEditor({ mode, server, template, servers, onSaved, onC
 						<Input required readOnly={Boolean(server)} pattern={String.raw`[A-Za-z0-9_\-]+`} dir="ltr" value={name} onChange={event => setName(event.target.value)} />
 					</label>
 					<label className={fieldClass}>{t('discovery.transport')}
-						<select value={transport} onChange={event => setTransport(event.target.value === 'http' ? 'http' : 'stdio')} className="h-9 rounded-md border border-input bg-background px-2">
+						<select value={transport} onChange={event => setTransport(event.target.value === 'http' ? 'http' : 'stdio')} className="h-8 rounded-md border border-input bg-background px-2">
 							<option value="stdio">{t('discovery.localMcp')} · stdio</option>
 							<option value="http">{t('discovery.remoteMcp')} · Streamable HTTP</option>
 						</select>
@@ -147,18 +147,18 @@ export function DesktopMcpEditor({ mode, server, template, servers, onSaved, onC
 							<Input required type="url" dir="ltr" maxLength={2048} placeholder="https://example.com/mcp" value={url} onChange={event => setUrl(event.target.value)} />
 						</label>
 						<label className={fieldClass}>{t('discovery.mcpHeaders')}
-							<Textarea rows={3} dir="ltr" value={headers} onChange={event => setHeaders(event.target.value)} placeholder="Authorization: Bearer …" className="font-mono" />
+							<Textarea rows={3} dir="ltr" value={headers} onChange={event => setHeaders(event.target.value)} placeholder="Authorization: Bearer …" className="font-code" />
 						</label>
 						{Boolean(server?.headerKeys?.length) && <p className="break-all text-xs text-muted-foreground">{server?.headerKeys?.join(', ')}</p>}
 					</> : <>
 					<label className={fieldClass}>{t('integrations.command')}
-						<Input required dir="ltr" className="font-mono" value={command} onChange={event => setCommand(event.target.value)} />
+						<Input required dir="ltr" className="font-code" value={command} onChange={event => setCommand(event.target.value)} />
 					</label>
 					<label className={fieldClass}>{t('integrations.arguments')}
-						<Textarea rows={3} dir="ltr" className="font-mono" value={args} onChange={event => setArgs(event.target.value)} />
+						<Textarea rows={3} dir="ltr" className="font-code" value={args} onChange={event => setArgs(event.target.value)} />
 					</label>
 					<label className={fieldClass}>{t('integrations.environment')}
-						<Textarea rows={2} dir="ltr" aria-describedby={existingKeys.length ? formId : undefined} className="font-mono" value={env} onChange={event => setEnv(event.target.value)} />
+						<Textarea rows={2} dir="ltr" aria-describedby={existingKeys.length ? formId : undefined} className="font-code" value={env} onChange={event => setEnv(event.target.value)} />
 					</label>
 					{existingKeys.length > 0 && <p id={formId} className="break-all text-xs text-muted-foreground">{existingKeys.join(', ')}</p>}
 					</>}

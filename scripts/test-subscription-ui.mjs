@@ -25,12 +25,12 @@ let overviewUnavailable = false;
 const billingWrites = [];
 const resetAttempts = [];
 const cardID = 'f'.repeat(32);
-const windowLimits = { pro: { fiveHour: 200, week: 900 }, max5: { week: 5500 } };
+const windowLimits = { free: { fiveHour: 100, week: 400 }, plus: { fiveHour: 500, week: 2000 }, pro: { fiveHour: 1200, week: 4000 }, max5: { fiveHour: 6000, week: 20000 } };
 
 const quota = () => {
-  const limits = windowLimits[planId];
+  const limits = windowLimits[planId || 'free'];
   return {
-    enabled: true, catalogRevision: 1, chatUnlimited: true,
+    enabled: true, catalogRevision: 1, chatUnlimited: false, sharedPool: true,
     models: [{
       id: 'deepseek-flash', name: 'DeepSeek Flash', provider: 'deepseek', context: 1048576, maxOutput: 16384,
       modes: ['chat', 'work', 'tocode'], input_modalities: ['text', 'image'], efforts: ['low', 'high', 'max'],
@@ -63,6 +63,8 @@ const cloud = createServer(async (req, res) => {
     res.end(JSON.stringify(value));
   };
   if (req.method === 'OPTIONS') return json({});
+  // The account page lists passkeys; the service always answers with an array.
+  if (path === '/account/passkeys') return json({ passkeys: [] });
   if (path === '/auth/me') return json({
     id: 11, username: 'subscription-fixture', email: 'subscription@fixture.invalid',
     subscription: desktopSubscription,
@@ -135,41 +137,62 @@ try {
   await page.getByTestId('open-quota').click();
 
   const panel = page.getByTestId('quota-page');
+  // Clients show what is left in percent. The Credits amounts stay on the server.
+  const left = async (percent, count = 2) => {
+    await page.waitForFunction(([text, count]) => [...document.querySelectorAll('[data-testid=quota-page] span')].filter(node => node.textContent === text).length === count, [`剩余 ${percent}%`, count]);
+    assert.doesNotMatch(await panel.innerText(), /Credits|\d+ \/ \d+/);
+  };
   await panel.getByText('Free', { exact: true }).waitFor();
-  assert.equal(await panel.getByRole('progressbar').count(), 0);
-  assert.equal(await panel.getByText('Pro 或更高档位可使用官方工作模型。').count(), 1);
-  assert.equal(await panel.getByRole('button', { name: '使用重置卡' }).isEnabled(), false);
+  await left(77, 2);
+  await panel.getByText('DeepSeek 和 Claude 共用，各设备同步').waitFor();
+  assert.doesNotMatch(await panel.innerText(), /免费|不占用|不扣/);
+  assert.equal(await panel.getByRole('button', { name: '使用重置卡' }).isEnabled(), true);
 
   await panel.getByRole('button', { name: '查看套餐' }).click();
   const plans = page.getByTestId('subscription-page');
-  await plans.getByRole('heading', { name: '请从 App Store 订阅' }).waitFor();
-  const chatPlus = plans.getByRole('row', { name: /Chat\+/ });
-  assert.match(await chatPlus.innerText(), /\$8.00/);
+  await plans.getByRole('heading', { name: '在 iPhone 或 iPad 上订阅' }).waitFor();
+  const plan = name => plans.getByRole('article', { name, exact: true });
+  const freePlan = plan('Free');
+  assert.equal(await freePlan.getAttribute('aria-current'), 'true');
+  await freePlan.getByText('当前套餐').waitFor();
+  const chatPlus = plan('Chat+');
+  const proPlan = plan('Pro');
+  assert.match(await chatPlus.innerText(), /\$8\b/);
   assert.match(await chatPlus.innerText(), /\$79.99/);
-  const proPlan = plans.getByRole('row', { name: /^Pro/ });
-  assert.match(await proPlan.innerText(), /5 小时/);
-  const maxPlan = plans.getByRole('row', { name: /^Max\s/ });
-  assert.match(await maxPlan.innerText(), /5,500 Credits/);
-  assert.doesNotMatch(await maxPlan.innerText(), /5 小时/);
+  assert.match(await chatPlus.innerText(), /额度为 Free 的 5 倍/);
+  assert.match(await plans.innerText(), /Chat\+ 及以上都包含/);
+  assert.match(await plans.innerText(), /1M 上下文/);
+  assert.match(await chatPlus.innerText(), /DeepSeek、Claude Haiku/);
+  assert.match(await proPlan.innerText(), /额度为 Free 的 10 倍以上[\s\S]*Claude Sonnet、Opus/);
+  assert.match(await freePlan.innerText(), /基础额度/);
+  assert.doesNotMatch(await plans.innerText(), /深度思考|仅聊天|Credits/);
+  if (process.env.TORA_UI_SCREENSHOT) await plans.screenshot({ path: process.env.TORA_UI_SCREENSHOT });
+  assert.match(await proPlan.innerText(), /推荐/);
+  const maxPlan = plan('Max');
+  assert.match(await maxPlan.innerText(), /额度为 Pro 的 5 倍/);
+  assert.equal(await plans.locator('[aria-current=true]').count(), 1);
   assert.equal(await plans.getByText('30 天滚动额度').count(), 0);
   assert.equal(await plans.getByRole('button', { name: '通过爱发电订阅' }).count(), 0);
-  await plans.getByRole('button', { name: '查看额度' }).click();
+  assert.match(await plan('Max+').innerText(), /额度为 Pro 的 10 倍/);
+  assert.match(await plan('Ultra').innerText(), /额度为 Pro 的 25 倍/);
+  await page.locator('[data-settings-nav=quota]').click();
   await panel.getByText('Free', { exact: true }).waitFor();
 
   const refresh = () => panel.getByRole('button', { name: '刷新额度' }).click();
   planId = 'plus';
   await refresh();
   await panel.getByText('Chat+', { exact: true }).waitFor();
-  assert.equal(await panel.getByRole('progressbar').count(), 0);
+  await left(77);
 
   planId = 'pro';
   await refresh();
   await panel.getByText('Pro', { exact: true }).waitFor();
-  await panel.getByText('可用 693 / 900 Credits').waitFor();
-  assert.equal(await panel.getByRole('progressbar', { name: '5 小时滚动额度' }).count(), 1);
-  assert.equal(await panel.getByRole('progressbar', { name: '7 天滚动额度' }).count(), 1);
+  await left(77);
+  assert.equal(await panel.getByRole('progressbar', { name: '5 小时额度' }).count(), 1);
+  assert.equal(await panel.getByRole('progressbar', { name: '7 天额度' }).count(), 1);
   assert.equal(await panel.getByText('30 天滚动额度').count(), 0);
-  assert.equal(await panel.getByText(/下次额度释放/).count(), 2);
+  assert.equal(await panel.getByText(/起恢复/).count(), 2);
+  if (process.env.TORA_SCREENSHOT_DIR) await page.getByRole('dialog').first().screenshot({ path: `${process.env.TORA_SCREENSHOT_DIR}/quota-page-pro.png` });
 
   const selectCard = () => panel.getByRole('button', { name: '使用重置卡' }).click();
   const confirmation = page.getByRole('dialog', { name: '使用重置卡' });
@@ -185,7 +208,7 @@ try {
   await selectCard();
   await confirmation.getByRole('button', { name: '确认使用' }).click();
   await panel.getByText('额度已重置', { exact: true }).waitFor();
-  await panel.getByText('可用 900 / 900 Credits').waitFor();
+  await left(100);
   assert.deepEqual(resetAttempts, [cardID, cardID]);
   await panel.getByText('历史记录').click();
   await panel.getByText('使用了重置卡').waitFor();
@@ -193,9 +216,9 @@ try {
   planId = 'max5';
   remaining = 34;
   await refresh();
-  await panel.getByText('可用 1,870 / 5,500 Credits').waitFor();
-  assert.equal(await panel.getByRole('progressbar').count(), 1);
-  assert.equal(await panel.getByRole('progressbar', { name: '7 天滚动额度' }).count(), 1);
+  await left(34);
+  assert.equal(await panel.getByRole('progressbar').count(), 2);
+  assert.equal(await panel.getByRole('progressbar', { name: '7 天额度' }).count(), 1);
 
   overviewUnavailable = true;
   await refresh();
@@ -203,12 +226,14 @@ try {
   overviewUnavailable = false;
   remaining = 42;
   await refresh();
-  await panel.getByText('可用 2,310 / 5,500 Credits').waitFor();
+  await left(42);
 
   await page.getByRole('button', { name: '账号', exact: true }).click();
   await page.getByTestId('subscription-quota').getByRole('button', { name: '查看额度' }).click();
-  await panel.getByText('可用 2,310 / 5,500 Credits').waitFor();
-  await page.getByRole('button', { name: '返回 Covey', exact: true }).click();
+  await left(42);
+  // Settings now closes from its Close button; there is no Back to Covey link.
+  await page.getByRole('dialog').getByRole('button', { name: '关闭', exact: true }).click();
+  await panel.waitFor({ state: 'detached' });
 
   const receiveSubscription = async (tier, expiry) => {
     planId = tier;

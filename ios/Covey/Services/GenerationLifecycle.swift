@@ -1,10 +1,9 @@
 import Foundation
 
-/// What the system surfaces (Live Activity, background task) show about a reply in progress.
+/// What the finished-reply notification needs to know about a reply in progress.
 struct GenerationContext: Equatable, Sendable {
     let conversationID: UUID
     let title: String
-    let modelName: String
 }
 
 enum GenerationOutcome: Equatable, Sendable {
@@ -21,15 +20,15 @@ enum GenerationOutcome: Equatable, Sendable {
 
 @MainActor
 protocol GenerationLifecycle: AnyObject {
-    func begin(id: UUID, context: GenerationContext, cancel: @escaping @MainActor () -> Void)
-    func received(id: UUID, characters: Int)
-    func finish(id: UUID, outcome: GenerationOutcome, conversationID: UUID?, text: String)
+    /// `suspending` is called when the system is about to stop the app in the background.
+    func begin(id: UUID, context: GenerationContext, suspending: @escaping @MainActor () -> Void)
+    /// `title` is the conversation title now: it is often written while the first reply is still coming in.
+    func finish(id: UUID, outcome: GenerationOutcome, title: String, text: String)
     func updateHistory(_ rows: [ConversationSummary], owner: String?)
 }
 @MainActor
 final class EmptyGenerationLifecycle: GenerationLifecycle {
-    func begin(id: UUID, context: GenerationContext, cancel: @escaping @MainActor () -> Void) {}
-    func received(id: UUID, characters: Int) {}
-    func finish(id: UUID, outcome: GenerationOutcome, conversationID: UUID?, text: String) {}
+    func begin(id: UUID, context: GenerationContext, suspending: @escaping @MainActor () -> Void) {}
+    func finish(id: UUID, outcome: GenerationOutcome, title: String, text: String) {}
     func updateHistory(_ rows: [ConversationSummary], owner: String?) {}
 }

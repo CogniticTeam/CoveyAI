@@ -70,6 +70,16 @@ struct WindowGeometryReader: UIViewRepresentable {
             let geometry = readGeometry(from: window)
             guard geometry != lastDeliveredGeometry else { return }
             lastDeliveredGeometry = geometry
+            #if DEBUG
+            if CommandLine.arguments.contains("--window-geometry-metrics") {
+                var folds = "unavailable"
+                if #available(iOS 27.1, *) {
+                    folds = reservedRegions(kind: .division, options: .includeInactive)
+                        .map { "\(convert($0.frame, to: window)) active=\($0.isActive)" }.joined(separator: "; ")
+                }
+                print("WINDOW_GEOMETRY size=\(geometry.width)x\(geometry.height) insets=\(geometry.topInset),\(geometry.leadingInset),\(geometry.bottomInset),\(geometry.trailingInset) expanded=\(geometry.isExpandedPhone) scale=\(window.traitCollection.displayScale) hclass=\(window.traitCollection.horizontalSizeClass.rawValue) folds=[\(folds)] occlusions=\(geometry.occlusionFrames) status=\(geometry.statusBarFrame)")
+            }
+            #endif
             onChange(geometry)
         }
 
@@ -108,5 +118,17 @@ struct WindowGeometryReader: UIViewRepresentable {
                 hasDisplayFold: hasFold
             )
         }
+    }
+}
+
+/// Reads the active fold of a half-open iPhone Duo through the public reserved-region API.
+/// Flat or closed displays, and systems before iOS 27.1, report none.
+enum DisplayFoldReader {
+    static func activeDivisions(in proxy: GeometryProxy) -> [CGRect] {
+        if #available(iOS 27.1, *) {
+            // Default options exclude the inactive fold of a flat inner display.
+            return proxy.reservedRegions(kind: .division).map(\.frame)
+        }
+        return []
     }
 }

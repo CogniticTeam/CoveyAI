@@ -20,21 +20,13 @@
 
 完成的回答提供“朗读回答／停止朗读”。DeepSeek TTS 合成 WAV 后由 AVAudioPlayer 播放，默认 stella，开启 Markdown 过滤；切换对话、身份、录音或进入后台时取消旧朗读。每次最多 10000 个 Unicode 标量、64 KiB JSON，音频接收最多 32 MiB；错误或不完整响应不作为成功播放。
 
-| App 直连服务 | DeepSeek 地址 |
-| --- | --- |
-| 聊天、搜索、网页阅读、安全审核、元信息及标题 | `https://api.deepseek.com/chat/completions` |
-| 语音识别 | `https://api.deepseek.com/v1/tools/asr` |
-| 语音合成 | `https://api.deepseek.com/v1/tools/tts` |
+聊天、语音识别和语音合成都经过 Covey 账号服务。官方模型的 API Key 只留在服务端，不下发到设备。
 
-App 首次使用时通过 Covey 的 `GET /tochat/deepseek/direct` 获取官方模型渠道的实际 API Key（包括管理后台配置的加密渠道密钥），此接口不处理录音或聊天内容。按本次明确确认的产品策略，完整共享 Key 下发到已登录、未停用的账号设备；这允许持有 Key 的用户提取并在 App 外使用官方额度。接口不设置请求预算，不扣除 Covey Credits 或试用次数；上游仍可能返回其自身限额或服务错误。
-
-响应禁止缓存；Key 仅留在当前身份的内存中，不写入源码、UserDefaults、聊天数据库或 Keychain。退出或切换身份取消待完成的凭证请求并清空内存；同一会话复用凭证，避免每个音频请求重复获取。服务凭证失效清除缓存，用户重试时重新获取；DeepSeek 的 401 不会使 Covey 登录失效。凭证接口的 Covey 401 仍触发正常退出。ASR/TTS 固定 DeepSeek 地址且拒绝重定向，Covey 登录令牌不发送给 DeepSeek。
-
-旧 `/tochat/audio/*` 和桌面 ASR 保留兼容，新 App 不使用它们。语音协议：[ASR](https://api-docs.deepseek.com/zh-cn/guides/asr/)、[TTS](https://api-docs.deepseek.com/zh-cn/guides/tts/)。
+语音协议：[ASR](https://api-docs.deepseek.com/zh-cn/guides/asr/)、[TTS](https://api-docs.deepseek.com/zh-cn/guides/tts/)。
 
 ## 验证边界
 
-核心测试覆盖真实协议编码、开关持久化、联网签名回传、元信息、流式拒答撤回、手动标题竞争、凭证错误隔离和 TTS 二进制响应。Worker 测试覆盖凭证接口的登录/停用门槛、真实官方渠道取密钥、禁止缓存及无使用限流；兼容网关原有协议和鉴权回归继续保留。原生 UI 使用隔离 HTTP、录音和静音合成音频。
+核心测试覆盖真实协议编码、开关持久化、联网签名回传、元信息、流式拒答撤回、手动标题竞争、错误隔离和 TTS 二进制响应。原生 UI 使用隔离 HTTP、录音和静音合成音频。
 
 2026-11-14 验证：250 项核心测试、47 项服务端测试、手机 5 项及展开布局 3 项原生交互检查通过，生产工程模拟器构建成功。另使用现有官方 DeepSeek Key 直接请求真实接口，TTS 返回有效 WAV，ASR 成功识别该合成音频；联网聊天返回正文、服务端工具、引用和会话标题，均为 HTTP 200。凭证接口已部署至 `tora-auth`，版本 `18c92385-72f5-464c-ac54-0f29bb4d4457`，回滚点 `a6732828-d362-4208-bed6-58133b3d4566`；线上健康检查 200，未登录领取凭证返回 401。
 

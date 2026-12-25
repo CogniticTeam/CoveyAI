@@ -11,7 +11,6 @@ export { scheduleApi } from './schedule';
 export { terminalApi } from './terminal';
 export { embeddingModelApi, modelApi, ttsModelApi } from './model';
 export { knowledgeBaseApi } from './knowledgeBase';
-export { channelApi } from './channel';
 export { permissionApi } from './permission';
 export type { PermissionRuleRecord } from './permission';
 export { memoryApi } from './memory';

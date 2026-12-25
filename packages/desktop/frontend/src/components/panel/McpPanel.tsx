@@ -147,7 +147,7 @@ function McpRow({ mcp, installed, onDelete }: McpRowProps) {
 									{/* Names run long and are unbroken, so they must
 								    be allowed to shrink before truncating. */}
 									<span
-										className="min-w-0 truncate font-mono text-xs"
+										className="min-w-0 truncate font-code text-xs"
 										title={tool.name}
 									>
 										{tool.name}

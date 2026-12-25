@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Run the real SwiftUI views with isolated HTTP/credential fixtures, never a production login bypass.
 
-The iPad simulator exercises expanded-phone policy; it cannot certify Duo's physical status capsule.
+An iPad shows two columns; use the iPhone Duo simulator for the side strip and the folded postures.
 """
 import argparse
 import json
+import os
 import pathlib
 import plistlib
 import shutil
@@ -15,6 +16,8 @@ import xml.etree.ElementTree as ET
 parser = argparse.ArgumentParser()
 parser.add_argument("--destination", default="platform=iOS Simulator,name=iPad mini (A17 Pro)")
 parser.add_argument("--only-testing", action="append", default=[], help="Run only a test identifier such as InteractionTests/SidebarUITests/testComposerOuterWhitespaceDismissesKeyboard")
+parser.add_argument("--build-only", action="store_true", help="Only build the fixture host and tests (build-for-testing), for launching the host by hand")
+parser.add_argument("--configuration", default="Debug", choices=["Debug", "Release"], help="Release with --build-only makes a host for `--bench`, see InteractionTests/PerformanceBench.swift")
 parser.add_argument("--keep-recordings", action="store_true", help="Keep native UI screen recordings, including successful tests")
 args = parser.parse_args()
 source = pathlib.Path(__file__).resolve().parent
@@ -24,18 +27,14 @@ shutil.copytree(source / ".qq-sdk", workspace / ".qq-sdk")
 shutil.copytree(source / "Covey", workspace / "Covey")
 shutil.copytree(source / "Covey.xcodeproj", workspace / "Covey.xcodeproj")
 shutil.copytree(source / "Configuration", workspace / "Configuration")
-for folder in ["Shared", "CoveyWidgets", "CoveyShare", "scripts"]:
+for folder in ["Shared", "CoveyShare", "scripts"]:
     shutil.copytree(source / folder, workspace / folder)
 shutil.copyfile(source / "InteractionTests/FixtureApp.swift", workspace / "Covey/CoveyApp.swift")
+shutil.copyfile(source / "InteractionTests/PerformanceBench.swift", workspace / "Covey/PerformanceBench.swift")
 test_dir = workspace / "InteractionTests"
 test_dir.mkdir()
-shutil.copyfile(source / "InteractionTests/SidebarUITests.swift", test_dir / "SidebarUITests.swift")
-
-# Only the temporary test host treats a tablet's full window as an expanded phone.
-probe = workspace / "Covey/WindowGeometryReader.swift"
-probe.write_text(probe.read_text().replace(
-    "isPhone: UIDevice.current.userInterfaceIdiom == .phone || window.traitCollection.userInterfaceIdiom == .phone,",
-    "isPhone: true, // Isolated expanded-phone interaction fixture"))
+for tests in sorted((source / "InteractionTests").glob("*UITests.swift")):
+    shutil.copyfile(tests, test_dir / tests.name)
 
 project = workspace / "Covey.xcodeproj/project.pbxproj"
 data = json.loads(subprocess.check_output(["plutil", "-convert", "json", "-o", "-", str(project)]))
@@ -64,12 +63,18 @@ for obj in objects.values():
         settings["CODE_SIGN_STYLE"] = "Manual"
         settings["DEVELOPMENT_TEAM"] = ""
         if suffix:
-            # The share extension keeps only its App Group entitlement; the widget extension needs none.
+            # The share extension keeps only its App Group entitlement.
             if "CODE_SIGN_ENTITLEMENTS" in settings:
                 settings["CODE_SIGN_ENTITLEMENTS"] = str(workspace / "Configuration/CoveyShare.entitlements")
         else:
             settings["CODE_SIGN_ENTITLEMENTS"] = str(host_entitlements)
-            settings["INFOPLIST_KEY_CFBundleDisplayName"] = "Covey UI Test"
+            settings["INFOPLIST_KEY_CFBundleDisplayName"] = os.environ.get("COVEY_TEST_NAME", "Covey UI Test")  # the name shows on an iPad's status bar
+
+# The image page's sample pictures are Desktop's folder, which lies outside this copy.
+for obj in objects.values():
+    if obj.get("isa") == "PBXFileReference" and obj.get("name") == "image-ideas":
+        obj["path"] = str((source / obj["path"]).resolve())
+        obj["sourceTree"] = "<absolute>"
 
 def add(number, value):
     key = f"B{number:023X}"
@@ -99,6 +104,31 @@ if args.keep_recordings:
 testables = ET.SubElement(xml.find("TestAction"), "Testables")
 test = ET.SubElement(testables, "TestableReference", {"skipped": "NO"})
 ET.SubElement(test, "BuildableReference", {"BuildableIdentifier": "primary", "BlueprintIdentifier": target, "BuildableName": "InteractionTests.xctest", "BlueprintName": "InteractionTests", "ReferencedContainer": "container:Covey.xcodeproj"})
+# Local StoreKit prices for the test host only, so the plans page renders priced cards without App Store sandbox.
+plans = json.loads((source / "Covey/Resources/CoveySubscriptionPlans.json").read_text())
+storekit_subscriptions = []
+for plan in plans:
+    for key, period, price in (("monthlyProductID", "P1M", plan.get("monthlyUSD")), ("yearlyProductID", "P1Y", plan.get("yearlyUSD"))):
+        if plan.get(key):
+            storekit_subscriptions.append({
+                "adHocOffers": [], "codeOffers": [], "displayPrice": f"{price:.2f}", "familyShareable": False,
+                "groupNumber": len(storekit_subscriptions) + 1, "internalID": f"{9000000 + len(storekit_subscriptions)}",
+                "introductoryOffer": None, "localizations": [{"description": plan["name"], "displayName": plan["name"], "locale": "en_US"}],
+                "productID": plan[key], "recurringSubscriptionPeriod": period, "referenceName": plan[key],
+                "subscriptionGroupID": "90000000", "type": "RecurringSubscription"})
+storekit_text = json.dumps({
+    "identifier": "INTERACTION-STOREKIT", "nonRenewingSubscriptions": [], "products": [],
+    "settings": {"_storefront": "USA", "_locale": "en_US"},
+    "subscriptionGroups": [{"id": "90000000", "localizations": [], "name": "Covey", "subscriptions": storekit_subscriptions}],
+    "version": {"major": 4, "minor": 0}}, indent=2)
+(workspace / "InteractionSubscriptions.storekit").write_text(storekit_text)
+(test_dir / "InteractionSubscriptions.storekit").write_text(storekit_text)
+for action in ("LaunchAction", "TestAction"):
+    node = xml.find(action)
+    if node is not None:
+        ET.SubElement(node, "StoreKitConfigurationFileReference", {"identifier": str(workspace / "InteractionSubscriptions.storekit")})
 xml.write(scheme, encoding="UTF-8", xml_declaration=True)
 print(f"Isolated native UI test workspace: {workspace}", flush=True)
-subprocess.run(["xcodebuild", "test", "-project", str(workspace / "Covey.xcodeproj"), "-scheme", "Covey", "-destination", args.destination, "-derivedDataPath", str(workspace / "build"), "-resultBundlePath", str(workspace / "results.xcresult"), "-parallel-testing-enabled", "NO", "CODE_SIGNING_ALLOWED=YES", "CODE_SIGN_IDENTITY=-"] + ["-only-testing:" + name for name in args.only_testing], check=True)
+subprocess.run(["xcodebuild", "build-for-testing" if args.build_only else "test", "-project", str(workspace / "Covey.xcodeproj"), "-scheme", "Covey", "-configuration", args.configuration, "-destination", args.destination, "-derivedDataPath", str(workspace / "build"), ] + ([] if args.build_only else ["-resultBundlePath", str(workspace / "results.xcresult")]) + ["-parallel-testing-enabled", "NO", "CODE_SIGNING_ALLOWED=YES", "CODE_SIGN_IDENTITY=-"] + ["-only-testing:" + name for name in args.only_testing], check=True)
+if args.build_only:
+    print(f"Fixture host: {workspace / 'build/Build/Products' / (args.configuration + '-iphonesimulator') / 'Covey.app'}", flush=True)

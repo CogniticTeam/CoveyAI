@@ -4,8 +4,9 @@ import { test } from 'node:test';
 
 import { applicationMenuTemplate, isTraditionalChineseLocale } from '../packages/desktop/application-menu.js';
 import { normalizeNativeLanguage, nativeText } from '../packages/desktop/native-i18n.js';
+import { readLocale } from './lib/locales.mjs';
 
-const locale = name => JSON.parse(readFileSync(new URL(`../packages/desktop/frontend/src/i18n/locales/${name}.json`, import.meta.url), 'utf8'));
+const locale = name => readLocale(name);
 const leafKeys = (value, prefix = '') => Object.entries(value).flatMap(([key, item]) =>
   item && typeof item === 'object' ? leafKeys(item, `${prefix}${key}.`) : [`${prefix}${key}`]).sort();
 

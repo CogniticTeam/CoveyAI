@@ -931,7 +931,8 @@ test('desktop Edit breaks an identical no-change loop across Read and failed tes
     assert.equal(first.metadata.failure.kind, 'edit-no-change');
     assert.match(requests[1].messages.at(-1).content, /source\.txt:2/);
     assert.match(requests[4].messages.at(-1).content, /重复|失败/);
-    assert.equal(requests.length, recover ? 8 : 7);
+    // The last edit was never tested, so the run is asked about the failed test once.
+    assert.equal(requests.length, recover ? 9 : 7);
     assert.equal(readFileSync(join(cwd, path), 'utf8'), recover ? 'head\nafter\n' : 'head\nbefore\n');
   }
 });
@@ -1846,4 +1847,200 @@ test('desktop repeated verification alone is not a stall; another identical appl
   assert.match(outputs[5],/AssertionError: expected correct return/);
   assert.equal(result.metadata.harness.metrics.editRecoveryHints,1);
   assert.equal(readFileSync(join(cwd,path),'utf8').match(/duplicate/g).length,3);
+});
+
+test('images keep their place in the user message, for the model and in history', async () => {
+  const record = session();
+  saveConfig({ vision: true });
+  try {
+    const requests = model(() => reply('看到了。'));
+    const at = new Date().toISOString();
+    const png = name => ({ id: name, type: 'data', name: `${name}.png`, created_at: at, source: { type: 'base64', media_type: 'image/png', data: Buffer.from(name).toString('base64') } });
+    const doc = { id: 'd', type: 'data', name: '说明.txt', created_at: at, source: { type: 'url', url: 'covey-attachment:x', media_type: 'text/plain' }, extracted: { kind: 'text', text: '文档内容', meta: {} } };
+    const text = value => ({ type: 'text', text: value });
+    const send = async content => {
+      const response = await jsonRequest(`${base}/chat/`, 'POST', { session_id: record.id, agent_id: record.agent_id, input: { content }, auto_context: [text('隐式上下文')] });
+      assert.equal(response.status, 200, await response.text());
+      await settledReply(record);
+      const wire = requests.at(-1).messages.findLast(message => message.role === 'user' && Array.isArray(message.content)).content;
+      const shown = loadSessionRecord(record.id).display.findLast(message => message.role === 'user');
+      return { wire, shown };
+    };
+    const image = part => Buffer.from(part.image_url.url.split(',')[1], 'base64').toString();
+
+    const first = await send([png('one'), doc, png('two'), text('对比这两张')]);
+    const start = first.wire.findIndex(part => part.type === 'image_url');
+    assert.match(first.wire.slice(0, start).map(part => part.text).join('\n'), /隐式上下文/, 'hidden context comes before the message');
+    assert.deepEqual(first.wire.slice(start, start + 2).map(image), ['one', 'two']);
+    assert.match(first.wire.at(-1).text, /^对比这两张\n\n[\s\S]*文档内容/);
+    assert.deepEqual(first.shown.content.map(block => block.name ?? block.text), ['one.png', '说明.txt', 'two.png', '对比这两张']);
+    assert.equal(first.shown.metadata.content_order, 'input');
+
+    const mixed = await send([text('改之前'), png('one'), text('改之后'), png('two')]);
+    assert.deepEqual(mixed.wire.slice(-4).map(part => part.text ?? image(part)), ['改之前', 'one', '改之后', 'two']);
+    assert.deepEqual(mixed.shown.content.map(block => block.name ?? block.text), ['改之前', 'one.png', '改之后', 'two.png']);
+
+    const only = await send([png('one')]);
+    assert.deepEqual(only.shown.content.map(block => block.type), ['data'], 'an image alone leaves no empty text block');
+    assert.ok(only.wire.every(part => part.type !== 'text' || part.text), 'no empty text part is sent');
+  } finally {
+    saveConfig({ vision: null });
+  }
+});
+
+test('extracted attachments reach a text-only model as labeled text, and history keeps only cards', async () => {
+  const record = session();
+  const requests = model(() => reply('两份文件的金额不同。'));
+  const doc = (name, text, kind, meta = {}) => ({
+    id: `d-${name}`, type: 'data', name, created_at: new Date().toISOString(),
+    source: { type: 'url', url: `covey-attachment:${name}`, media_type: kind === 'pdf' ? 'application/pdf' : 'text/csv' },
+    extracted: { kind, text, meta },
+  });
+  const response = await jsonRequest(`${base}/chat/`, 'POST', {
+    session_id: record.id, agent_id: record.agent_id,
+    input: { content: [{ type: 'text', text: '对比一下金额' }, doc('合同.pdf', '金额 100 元', 'pdf', { pages: 2 }), doc('账单.csv', '金额,90', 'text')] },
+  });
+  assert.equal(response.status, 200, await response.text());
+  await settledReply(record);
+  const user = requests[0].messages.findLast(message => message.role === 'user');
+  const sent = typeof user.content === 'string' ? user.content : user.content.map(part => part.text || '').join('');
+  assert.match(sent, /对比一下金额/);
+  assert.match(sent, /用户附加了 2 个文件/);
+  assert.match(sent, /<file index="1" name="合同.pdf" type="PDF" pages="2">\n金额 100 元\n<\/file>/);
+  assert.match(sent, /<file index="2" name="账单.csv" type="文本">\n金额,90\n<\/file>/);
+  assert.ok(!JSON.stringify(user).includes('image_url'), 'documents are never sent as images');
+  const shown = loadSessionRecord(record.id).display.find(message => message.role === 'user');
+  const cards = shown.content.filter(block => block.type === 'data');
+  assert.deepEqual(cards.map(card => [card.name, card.extracted.kind, card.extracted.chars]), [['合同.pdf', 'pdf', 8], ['账单.csv', 'text', 5]]);
+  assert.ok(!JSON.stringify(shown).includes('金额 100 元'), 'the display keeps no document text');
+
+  const extracted = await jsonRequest(`${base}/attachments/extract`, 'POST', { name: 'a.txt', data: Buffer.from('你好').toString('base64') });
+  assert.equal((await extracted.json()).text, '你好');
+  const refused = await jsonRequest(`${base}/attachments/extract`, 'POST', { name: 'a.ppt', data: 'AA==' });
+  assert.equal(refused.status, 422);
+});
+
+test('a scheduled brief runs read-only with web tools, a dated name and the previous issue, and catches up once', async () => {
+  const { evaluateSchedules, listRuns } = await import('../src/asapi/schedules.js');
+  const { briefPrompt, missedSlot, sanitizeBrief } = await import('../src/asapi/briefs.js');
+  assert.equal(sanitizeBrief({ topics: ' ' }), null);
+  assert.deepEqual(sanitizeBrief({ topics: 'AI 行业，苹果新闻\nAI 行业', range: 'week' }), { topics: ['AI 行业', '苹果新闻'], range: 'week', length: 'short' });
+  assert.match(briefPrompt({ topics: ['AI'], range: 'day', length: 'short' }, { previous: '旧要点' }), /WebSearch 搜索每个主题最近 24 小时[\s\S]*<previous_brief>\n旧要点/);
+
+  const agent = listAgents()[0];
+  session(); // writes the fixture model config
+  const created = await jsonRequest(`${base}/schedule/`, 'POST', {
+    name: '晨间简报', agent_id: agent.id, cron_expression: '30 8 * * *', timezone: 'Asia/Shanghai',
+    chat_model_config: { type: 'openai_compatible', credential_id: '', model: cfg.model, parameters: { thinking: false } },
+    brief: { topics: 'AI 行业、苹果新闻', range: 'day', length: 'short' },
+  });
+  assert.equal(created.status, 200, await created.clone().text());
+  const { schedule_id: id } = await created.json();
+  assert.equal((await jsonRequest(`${base}/schedule/`, 'POST', { name: 'x', agent_id: agent.id, cron_expression: '0 8 * * *', chat_model_config: { model: 'm' }, brief: { topics: '' } })).status, 422);
+
+  let seen = [];
+  const requests = model((request) => {
+    seen = request;
+    const last = request.messages.at(-1);
+    if (last.role === 'tool') return reply('今日要点：……');
+    return tools(call('c1', 'Read', { path: '/etc/hosts' }));
+  });
+  // 08:30 Shanghai = 00:30 UTC. Running exactly on time fires normally.
+  const onTime = new Date('2099-01-05T00:30:10Z');
+  const fired = await evaluateSchedules(onTime);
+  const run = fired.find(item => item.scheduleId === id);
+  assert.ok(run?.sessionId, 'the brief fired at its time');
+  const record = await settledReply({ id: run.sessionId });
+  const saved = loadSessionRecord(run.sessionId);
+  assert.equal(saved.config.name, 'AI 行业、苹果新闻 · 1月5日');
+  assert.deepEqual(saved.config.brief, { schedule_id: id });
+  assert.equal(saved.state.permission_mode, 'explore');
+  const sent = JSON.stringify(requests[0].messages);
+  assert.match(sent, /AI 行业/);
+  assert.match(sent, /附来源链接/);
+  const toolResult = seen.messages.find(message => message.role === 'tool');
+  assert.match(String(toolResult?.content), /拒绝|denied|不允许/i, 'local file tools are denied in a brief');
+  assert.ok(record);
+
+  // The next day the computer was asleep at 08:30; at 11:00 it catches up once, noting the previous issue.
+  assert.equal(missedSlot('30 8 * * *', 'Asia/Shanghai', '2099-01-05T00:31:00Z', new Date('2099-01-06T03:00:00Z'))?.toISOString(), '2099-01-06T00:30:00.000Z');
+  const late = new Date('2099-01-06T03:00:10Z');
+  await evaluateSchedules(new Date('2099-01-05T00:31:00Z')); // a normal tick keeps the gap detector warm
+  const caught = (await evaluateSchedules(late)).find(item => item.scheduleId === id);
+  assert.ok(caught?.sessionId, 'a missed brief within 12 hours is run once');
+  await settledReply({ id: caught.sessionId });
+  const catchUp = loadSessionRecord(caught.sessionId);
+  assert.equal(catchUp.config.brief.catch_up, true);
+  const caughtPrompt = catchUp.display.find(message => message.role === 'user').content[0].text;
+  assert.match(caughtPrompt, /补发/);
+  assert.match(caughtPrompt, /<previous_brief>\n今日要点/);
+  assert.equal((await evaluateSchedules(new Date('2099-01-06T03:05:00Z'))).filter(item => item.scheduleId === id).length, 0, 'no second catch-up');
+  assert.equal(listRuns(id).length, 2);
+  await jsonRequest(`${base}/schedule/${id}`, 'DELETE');
+});
+
+test('a local knowledge base indexes uploads, searches them and cites matches in a chat', async () => {
+  const { setKnowledgeIndexer, chunkText } = await import('../src/asapi/knowledge.js');
+  assert.deepEqual(chunkText('a\n\nb', 900, 120), ['a\n\nb']);
+  assert.ok(chunkText('x'.repeat(2000), 900, 120).length === 3);
+
+  const created = await jsonRequest(`${base}/knowledge_bases/`, 'POST', { name: '公司制度', description: '报销与休假' });
+  const { knowledge_base_id: kb } = await created.json();
+  const upload = async (name, type, text) => {
+    const form = new FormData();
+    form.append('file', new Blob([text], { type }), name);
+    const response = await fetch(`${base}/knowledge_bases/${kb}/documents`, { method: 'POST', body: form });
+    assert.equal(response.status, 200, await response.clone().text());
+    return (await response.json()).document_id;
+  };
+  const policy = await upload('报销制度.md', 'text/markdown', '# 差旅报销\n\n出差住宿每晚上限 600 元，一线城市上限 800 元。\n\n## 餐补\n\n每天餐补 120 元。');
+  await upload('休假.txt', 'text/plain', '年假：入职满一年享受 5 天年假。病假需提供医院证明。');
+  const bad = await fetch(`${base}/knowledge_bases/${kb}/documents`, { method: 'POST', body: (() => { const f = new FormData(); f.append('file', new Blob(['x']), '旧.doc'); return f; })() });
+  assert.equal(bad.status, 400);
+
+  for (let i = 0; i < 100; i++) {
+    const { items } = await (await fetch(`${base}/knowledge_bases/${kb}/documents/status?ids=${policy}`)).json();
+    if (items[0]?.status === 'ready') break;
+    await delay(20);
+  }
+  const list = await (await fetch(`${base}/knowledge_bases/`)).json();
+  const view = list.knowledge_bases.find(item => item.id === kb);
+  assert.equal(view.document_count, 2);
+  assert.equal(view.status_counts.ready, 2);
+  assert.equal(view.embedding_model_config.model, 'local-keyword');
+
+  const search = await (await jsonRequest(`${base}/knowledge_bases/${kb}/search`, 'POST', { query: '出差住宿报销上限多少', top_k: 2 })).json();
+  assert.equal(search.results[0].chunk.source, '报销制度.md');
+  assert.match(search.results[0].chunk.content.text, /600 元/);
+  const chunks = await (await fetch(`${base}/knowledge_bases/${kb}/documents/${policy}/chunks`)).json();
+  assert.ok(chunks.total >= 1);
+  const { token } = await (await jsonRequest(`${base}/knowledge_bases/${kb}/documents/${policy}/download_token`, 'POST')).json();
+  assert.match(await (await fetch(`${base}/knowledge_bases/${kb}/documents/${policy}?token=${token}`)).text(), /差旅报销/);
+  assert.equal((await fetch(`${base}/knowledge_bases/${kb}/documents/${policy}?token=wrong`)).status, 403);
+
+  // A conversation that uses the knowledge base gets the matching passage with its source.
+  const record = session();
+  assert.equal((await jsonRequest(`${base}/sessions/${record.id}`, 'PATCH', { knowledge_config: { knowledge_base_ids: [kb, '../evil'], parameters: { top_k: 99 } } })).status, 200);
+  assert.deepEqual(loadSessionRecord(record.id).config.knowledge_config, { knowledge_base_ids: [kb], parameters: { top_k: 12 } });
+  const requests = model(() => reply('上限是 600 元［1·报销制度.md］。'));
+  await run(record, '出差住宿能报多少钱？');
+  const sent = JSON.stringify(requests[0].messages);
+  assert.match(sent, /知识库检索结果/);
+  assert.match(sent, /file=\\"报销制度.md\\"/);
+  assert.match(sent, /600 元/);
+  const shown = loadSessionRecord(record.id).display.find(message => message.role === 'user');
+  assert.doesNotMatch(JSON.stringify(shown), /知识库检索结果/, 'the bubble shows only what the person typed');
+
+  // Knowledge bases belong to Corvo: a Covey conversation keeps its stored config but is never searched.
+  const covey = session({ config: { workspace_mode: 'covey' } });
+  assert.equal((await jsonRequest(`${base}/sessions/${covey.id}`, 'PATCH', { knowledge_config: { knowledge_base_ids: [kb] } })).status, 200);
+  const coveyRequests = model(() => reply('好的。'));
+  await run(covey, '出差住宿能报多少钱？');
+  assert.doesNotMatch(JSON.stringify(coveyRequests[0].messages), /知识库检索结果/);
+  assert.deepEqual(loadSessionRecord(covey.id).config.knowledge_config?.knowledge_base_ids, [kb], 'the stored config is left alone');
+
+  assert.equal((await fetch(`${base}/knowledge_bases/${kb}/documents/${policy}`, { method: 'DELETE' })).status, 200);
+  assert.equal((await fetch(`${base}/knowledge_bases/${kb}`, { method: 'DELETE' })).status, 200);
+  assert.equal((await fetch(`${base}/knowledge_bases/${kb}/documents`)).status, 404);
+  void setKnowledgeIndexer;
 });

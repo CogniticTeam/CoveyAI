@@ -28,7 +28,6 @@ private struct SubscriptionQuotaContent: View {
     @State private var loadFailed = false
     @State private var selectedCard: AccountQuotaOverview.Card?
     @State private var resetting = false
-    @State private var resetFeedback: String?
 
     var body: some View {
         SettingsPage {
@@ -40,11 +39,11 @@ private struct SubscriptionQuotaContent: View {
                         SettingsDivider()
                         SettingsRow(icon: "calendar",
                                     title: quota.subscription?.isPromotion == true ? L10n.text("免费使用至") : L10n.text("订阅到期"),
-                                    value: dateLabel(expiresAt), showsChevron: false)
+                                    value: quota.subscription?.isPromotion == true ? momentLabel(expiresAt) : dayLabel(expiresAt), showsChevron: false)
                     }
                     if quota.subscription?.isPromotion == true {
                         SettingsDivider()
-                        notice(L10n.text("节日期间所有用户可免费使用 Pro 权益，结束后自动恢复原有套餐。"))
+                        notice(L10n.text("节日期间免费使用 Pro 权益，结束后恢复原套餐。"))
                             .accessibilityIdentifier("account-subscription-promotion")
                     }
                     SettingsDivider()
@@ -61,10 +60,7 @@ private struct SubscriptionQuotaContent: View {
 
             if model.canUseAccount {
                 usageGroup
-                if let quota {
-                    resetCardsGroup(quota)
-                    if !quota.history.isEmpty { resetHistory(quota.history) }
-                }
+                if let quota { resetCardsGroup(quota) }
             } else {
                 SettingsGroup {
                     Button { CoveyHaptics.tap(); model.sheet = .login } label: {
@@ -85,19 +81,11 @@ private struct SubscriptionQuotaContent: View {
             guard event.object as? String == owner else { return }
             Task { await reload() }
         }
-        .refreshable { if !resetting { await reload() } }
-        .toolbar {
-            if model.canUseAccount {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { Task { await reload() } } label: {
-                        Image(systemName: "arrow.clockwise")
-                    }
-                    .accessibilityLabel(L10n.text("刷新"))
-                    .accessibilityIdentifier("account-quota-refresh")
-                    .disabled(loading || resetting)
-                }
-            }
+        .onReceive(NotificationCenter.default.publisher(for: AppModel.accountQuotaChanged)) { event in
+            guard event.object as? String == owner else { return }
+            Task { await reload(reportError: false) }
         }
+        .refreshable { if !resetting { await reload() } }
         .confirmationDialog(
             L10n.text("使用重置卡"),
             isPresented: Binding(get: { selectedCard != nil }, set: { if !$0 { selectedCard = nil } }),
@@ -107,45 +95,60 @@ private struct SubscriptionQuotaContent: View {
                 Task { await reset(with: card) }
             }
         } message: { _ in
-            Text(L10n.text("使用后将消耗一张重置卡，工作额度立即恢复。"))
+            Text(L10n.text("使用后将消耗一张重置卡，额度立即恢复。"))
         }
     }
 
     private var usageGroup: some View {
-        SettingsGroup(L10n.text("工作额度"), footer: L10n.text("网页版和 Desktop 的官方工作共用账号额度。普通聊天不扣额度。")) {
+        SettingsGroup(L10n.text("官方模型额度"), footer: L10n.text("DeepSeek 和 Claude 共用，各设备同步。")) {
             if let quota {
                 if quota.workWindows.isEmpty {
-                    notice(quota.hasWorkAccess ? L10n.text("当前套餐暂无工作额度。") :
-                           L10n.text("Pro 或更高档位可使用官方工作模型。"))
+                    notice(L10n.text("暂时没有可用额度。"))
                 }
                 ForEach(quota.workWindows) { window in
                     quotaWindow(window)
                     if window.id != quota.workWindows.last?.id { SettingsDivider() }
                 }
-            } else if !loadFailed {
-                ProgressView().frame(maxWidth: .infinity).padding(18)
+            } else if loadFailed {
+                Button { CoveyHaptics.tap(); Task { await reload() } } label: {
+                    SettingsRow(icon: "arrow.clockwise", title: L10n.text("重试"), showsChevron: false)
+                }
+                .accessibilityIdentifier("account-quota-retry")
+            } else {
+                // Two windows, each a name, what is left and a bar.
+                SkeletonGroup {
+                    VStack(spacing: 0) {
+                        ForEach(0..<2, id: \.self) { row in
+                            VStack(alignment: .leading, spacing: 12) {
+                                HStack { SkeletonLine(width: 92, height: 16); Spacer(); SkeletonLine(width: 64, height: 14) }
+                                SkeletonLine(height: 4)
+                                SkeletonLine(width: 132, height: 12)
+                            }
+                            .padding(16)
+                            if row == 0 { SettingsDivider() }
+                        }
+                    }
+                }
             }
         }
+        // The allowance takes the placeholders' place gently instead of jumping in.
+        .animation(.easeOut(duration: 0.2), value: quota != nil)
     }
 
     private func quotaWindow(_ window: AccountQuotaOverview.Window) -> some View {
-        let progress = min(100, max(0, window.remainingPercent)) / 100
-        let percent = progress.formatted(.percent.precision(.fractionLength(0)).locale(L10n.locale))
+        let remaining = L10n.text("剩余 \(window.remainingShare.formatted(.percent.precision(.fractionLength(0)).locale(L10n.locale)))")
         return VStack(alignment: .leading, spacing: 8) {
             LabeledContent {
-                Text(percent).foregroundStyle(CoveyColor.settingsSecondary).monospacedDigit()
+                Text(remaining).foregroundStyle(CoveyColor.settingsSecondary).monospacedDigit()
             } label: {
                 Text(windowTitle(window.key)).font(.body.weight(.medium))
             }
-            ProgressView(value: progress)
+            ProgressView(value: window.remainingShare)
                 .accessibilityLabel(windowTitle(window.key))
-                .accessibilityValue(percent)
-            if let available = window.availableCredits, let limit = window.limitCredits {
-                Text(L10n.text("可用 \(credits(available)) / \(credits(limit)) Credits"))
-                    .font(.footnote).foregroundStyle(CoveyColor.settingsSecondary)
-            }
+                .accessibilityValue(remaining)
+            // Usage leaves a rolling window bit by bit, so this is when the allowance starts to come back.
             if let resetAt = date(from: window.resetAt) {
-                Text(L10n.text("下次额度释放 \(dateLabel(resetAt))"))
+                Text(L10n.text("\(momentLabel(resetAt)) 起恢复"))
                     .font(.footnote).foregroundStyle(CoveyColor.settingsSecondary)
             }
         }
@@ -154,39 +157,26 @@ private struct SubscriptionQuotaContent: View {
         .accessibilityIdentifier("account-quota-window-" + window.key)
     }
 
+    /// Only accounts that hold a usable card see this group.
+    @ViewBuilder
     private func resetCardsGroup(_ quota: AccountQuotaOverview) -> some View {
         let available = quota.cards.filter { $0.status == "available" }
-        return SettingsGroup(L10n.text("额度重置卡")) {
-            if let resetFeedback { notice(resetFeedback) }
-            if available.isEmpty { notice(L10n.text("暂无可用重置卡")) }
-            ForEach(available) { card in
-                let expiresAt = Date(timeIntervalSince1970: card.expires_at / 1000)
-                let day = expiresAt.formatted(.dateTime.month().day().locale(L10n.locale))
-                Button {
-                    CoveyHaptics.tap()
-                    selectedCard = card
-                } label: {
-                    SettingsRow(icon: "arrow.counterclockwise", title: L10n.text("使用重置卡"),
-                                value: L10n.text("\(day) 到期"))
+        if !available.isEmpty {
+            SettingsGroup {
+                ForEach(available) { card in
+                    let day = dayLabel(Date(timeIntervalSince1970: card.expires_at / 1000))
+                    Button {
+                        CoveyHaptics.tap()
+                        selectedCard = card
+                    } label: {
+                        SettingsRow(icon: "arrow.counterclockwise", title: L10n.text("使用重置卡"), value: L10n.text("\(day) 到期"))
+                    }
+                    .accessibilityIdentifier("account-quota-reset-card")
+                    .disabled(quota.workWindows.isEmpty || resetting || loading || loadFailed)
+                    if card.id != available.last?.id { SettingsDivider() }
                 }
-                .accessibilityValue(L10n.text("\(dateLabel(expiresAt)) 到期"))
-                .accessibilityIdentifier("account-quota-reset-card")
-                .disabled(quota.workWindows.isEmpty || resetting || loading || loadFailed)
-                if card.id != available.last?.id { SettingsDivider() }
             }
         }
-    }
-
-    private func resetHistory(_ resets: [AccountQuotaOverview.Reset]) -> some View {
-        SettingsGroup(L10n.text("重置记录")) {
-            ForEach(resets) { reset in
-                SettingsRow(icon: "clock.arrow.circlepath",
-                            title: reset.card_id == nil ? L10n.text("管理员重置") : L10n.text("已使用重置卡"),
-                            value: dateLabel(Date(timeIntervalSince1970: reset.created_at / 1000)), showsChevron: false)
-                if reset.id != resets.last?.id { SettingsDivider() }
-            }
-        }
-        .accessibilityIdentifier("account-quota-reset-history")
     }
 
     private func notice(_ text: String) -> some View {
@@ -215,12 +205,11 @@ private struct SubscriptionQuotaContent: View {
     private func reset(with card: AccountQuotaOverview.Card) async {
         guard !resetting, !loading, model.canUseAccount, owner == model.owner else { return }
         resetting = true
-        resetFeedback = nil
         defer { resetting = false }
         do {
             try await model.accountDataService().useQuotaResetCard(card.id)
             guard owner == model.owner, model.canUseAccount else { return }
-            resetFeedback = L10n.text("额度已重置")
+            model.banner = L10n.text("额度已重置")
         } catch {
             guard owner == model.owner, model.canUseAccount else { return }
             model.show(error)
@@ -257,7 +246,6 @@ struct SubscriptionOffersView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var store = AppStoreSubscriptions.shared
-    @Namespace private var planSelection
     @State private var selectedPlanID: String
     @State private var cycle: BillingCycle = .monthly
     @State private var managesSubscriptions = false
@@ -268,6 +256,7 @@ struct SubscriptionOffersView: View {
     private static let paidOffers = SubscriptionOffer.catalog.filter {
         $0.monthlyProductID != nil || $0.yearlyProductID != nil
     }
+    private static let recommendedPlanID = "pro"
 
     private let contentWidth: CGFloat = 820
 
@@ -275,11 +264,16 @@ struct SubscriptionOffersView: View {
         self.currentPlanID = currentPlanID
         self.playsCelebrationEffects = playsCelebrationEffects
         let currentOffer = Self.paidOffers.first { $0.id == currentPlanID }
-        _selectedPlanID = State(initialValue: currentOffer?.id ?? "pro")
+        _selectedPlanID = State(initialValue: currentOffer?.id ?? Self.recommendedPlanID)
     }
 
     private var selectedOffer: SubscriptionOffer? {
         Self.paidOffers.first { $0.id == selectedPlanID } ?? Self.paidOffers.first
+    }
+
+    /// Free (and an unknown or promotional plan) ranks below every paid plan.
+    private var currentRank: Int {
+        Self.paidOffers.firstIndex { $0.id == currentPlanID } ?? -1
     }
 
     private var violet: Color {
@@ -290,38 +284,43 @@ struct SubscriptionOffersView: View {
 
     var body: some View {
         GeometryReader { viewport in
-            let width = min(contentWidth, max(0, viewport.size.width - 40))
-            let usesColumns = width >= 640 && !dynamicTypeSize.isAccessibilitySize
+            let width = min(contentWidth, max(0, viewport.size.width - 32))
+            let columns = width >= 600 && !dynamicTypeSize.isAccessibilitySize ? 2 : 1
             let inlineCheckout = viewport.size.height < 390 || dynamicTypeSize.isAccessibilitySize
             VStack(spacing: 0) {
                 if let offer = selectedOffer {
                     let selectedCycle: BillingCycle = offer.monthlyProductID == nil ? .yearly : cycle
                     let product = product(for: offer, cycle: selectedCycle)
-                    planPicker.frame(maxWidth: width)
                     ScrollView {
-                        VStack(alignment: .leading, spacing: 16) {
-                            planDetails(offer, cycle: selectedCycle, width: width, usesColumns: usesColumns)
-                            accountActions
+                        VStack(alignment: .leading, spacing: 18) {
+                            planCards(columns: columns)
+                            includedBenefits
                             if inlineCheckout { checkout(offer, cycle: selectedCycle, product: product) }
+                            accountActions
                         }
-                        .padding(.top, 10)
-                        .padding(.bottom, 16)
+                        .padding(.top, 8)
+                        .padding(.bottom, 20)
                         .frame(width: width, alignment: .leading)
                         .frame(maxWidth: .infinity)
                     }
-                    .id(offer.id)
                     .defaultScrollAnchor(.top, for: .initialOffset)
                     .scrollBounceBehavior(.basedOnSize)
                     .refreshable { await loadProducts() }
                     .accessibilityIdentifier("subscription-offers-scroll")
                     if !inlineCheckout {
                         checkout(offer, cycle: selectedCycle, product: product)
-                            .padding(.top, 10)
+                            .frame(maxWidth: min(width, 560))
+                            .padding(.top, 12)
                             .padding(.bottom, 8)
-                            .frame(maxWidth: width)
+                            .frame(maxWidth: .infinity)
+                            .background(alignment: .top) {
+                                CoveyColor.settingsBackground
+                                    .overlay(alignment: .top) { Rectangle().fill(CoveyColor.settingsSeparator).frame(height: 0.5) }
+                                    .ignoresSafeArea(edges: .bottom)
+                            }
                     }
                 } else {
-                    Color.clear.task { model.showError() }
+                    Color.clear.task { model.showError(L10n.text("无法加载套餐信息"), L10n.text("请关闭此页后重试。如果仍然失败，请更新 Covey。")) }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -331,7 +330,6 @@ struct SubscriptionOffersView: View {
         .background(CoveyColor.settingsBackground.ignoresSafeArea())
         .navigationTitle(L10n.text("查看套餐"))
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -348,7 +346,7 @@ struct SubscriptionOffersView: View {
             feedback = nil
             activation = nil
             returnToQuota = false
-            selectedPlanID = "pro"
+            selectedPlanID = Self.paidOffers.first { $0.id == currentPlanID }?.id ?? Self.recommendedPlanID
             cycle = .monthly
         }
         .onReceive(NotificationCenter.default.publisher(for: AppStoreSubscriptions.activated)) { event in
@@ -372,202 +370,300 @@ struct SubscriptionOffersView: View {
         }
     }
 
-    private var planPicker: some View {
-        ScrollViewReader { reader in
-            ScrollView(.horizontal) {
-                HStack(spacing: 4) {
-                    ForEach(Self.paidOffers) { offer in
-                        let selected = offer.id == selectedOffer?.id
-                        Button {
-                            guard !selected else { return }
-                            CoveyHaptics.selection()
-                            cycle = .monthly
-                            selectedPlanID = offer.id
-                        } label: {
-                            Text(offer.name)
-                                .font(.subheadline.weight(selected ? .semibold : .medium))
-                                .fixedSize()
-                                .padding(.horizontal, 12)
-                                .frame(minWidth: 44, minHeight: 44)
-                                .foregroundStyle(selected ? CoveyColor.accentForeground : CoveyColor.ink)
-                                .background {
-                                    if selected {
-                                        Capsule()
-                                            .fill(CoveyColor.ink)
-                                            .matchedGeometryEffect(id: "selected-plan", in: planSelection)
-                                    }
-                                }
-                                .contentShape(Capsule())
+    // MARK: Plan cards
+
+    private func planCards(columns: Int) -> some View {
+        let grid = Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: columns)
+        return LazyVGrid(columns: grid, alignment: .leading, spacing: 12) {
+            ForEach(Array(Self.paidOffers.enumerated()), id: \.element.id) { rank, offer in
+                planCard(offer, rank: rank)
+            }
+        }
+        .animation(reduceMotion ? nil : .spring(duration: 0.28, bounce: 0.08), value: selectedPlanID)
+        .disabled(store.transactionInProgress)
+        .accessibilityIdentifier("subscription-plan-picker")
+    }
+
+    private func planCard(_ offer: SubscriptionOffer, rank: Int) -> some View {
+        let selected = offer.id == selectedOffer?.id
+        let current = offer.id == currentPlanID
+        let recommended = !current && offer.id == Self.recommendedPlanID
+            && currentRank < (Self.paidOffers.firstIndex { $0.id == Self.recommendedPlanID } ?? 0)
+        let lower = !current && rank < currentRank
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        return Button {
+            guard !selected else { return }
+            CoveyHaptics.selection()
+            cycle = .monthly
+            selectedPlanID = offer.id
+        } label: {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(selected ? CoveyColor.ink : CoveyColor.line)
+                    .padding(.top, 2)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 10) {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            title(offer, current: current, recommended: recommended)
+                            Spacer(minLength: 8)
+                            price(for: offer, selected: selected, alignment: .trailing)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(selected ? .isSelected : [])
-                        .accessibilityIdentifier("subscription-plan-" + offer.id)
-                        .id(offer.id)
+                        VStack(alignment: .leading, spacing: 6) {
+                            title(offer, current: current, recommended: recommended)
+                            price(for: offer, selected: selected, alignment: .leading)
+                        }
                     }
-                }
-                .padding(4)
-                .animation(reduceMotion ? nil : .spring(duration: 0.32, bounce: 0.1), value: selectedPlanID)
-                .glassEffect(.regular.interactive(), in: Capsule())
-                .padding(.horizontal, 20)
-                .padding(.vertical, 8)
-            }
-            .scrollIndicators(.hidden)
-            .defaultScrollAnchor(.center, for: .alignment)
-            .accessibilityIdentifier("subscription-plan-picker")
-            .onChange(of: selectedPlanID, initial: true) { _, id in
-                reader.scrollTo(id, anchor: .center)
-            }
-        }
-        .disabled(store.transactionInProgress)
-    }
-
-    private func planDetails(_ offer: SubscriptionOffer, cycle: BillingCycle, width: CGFloat, usesColumns: Bool) -> some View {
-        let layout = usesColumns
-            ? AnyLayout(HStackLayout(alignment: .top, spacing: 18))
-            : AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
-        return layout {
-            VStack(alignment: .leading, spacing: 10) {
-                billingOptions(offer, selectedCycle: cycle, stacksCards: usesColumns)
-                Text(L10n.text("按所选周期自动续订，可在 App Store 管理或取消。"))
-                    .font(.caption)
-                    .foregroundStyle(CoveyColor.stone)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(width: usesColumns ? (width - 18) * 0.40 : nil, alignment: .leading)
-            benefits(offer)
-        }
-    }
-
-    private func benefits(_ offer: SubscriptionOffer) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .center, spacing: 13) {
-                CoveyMark(size: 23)
-                    .foregroundStyle(violet)
-                    .frame(width: 44, height: 44)
-                    .background(violet.opacity(0.10), in: RoundedRectangle(cornerRadius: 14))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("Covey \(offer.name)")
-                        .font(.title2.weight(.semibold))
-                        .accessibilityAddTraits(.isHeader)
-                        .accessibilityIdentifier("subscription-plan-heading")
-                    if currentPlanID == offer.id {
-                        Text(L10n.text("当前套餐"))
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(violet)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(tagline(for: offer))
+                            .font(.subheadline)
+                            .foregroundStyle(CoveyColor.settingsSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if offer.monthlyProductID != nil, let yearly = product(for: offer, cycle: .yearly)?.displayPrice {
+                            Text(L10n.text("或 \(yearly)/年"))
+                                .font(.footnote)
+                                .monospacedDigit()
+                                .foregroundStyle(CoveyColor.settingsSecondary)
+                        }
                     }
+                    .padding(.top, -4)
+                    allowance(for: offer)
                 }
             }
-            Divider()
-            Text(L10n.text("套餐权益"))
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(CoveyColor.settingsCard, in: shape)
+            .overlay {
+                shape
+                    .strokeBorder(selected ? CoveyColor.ink : (current ? violet.opacity(0.7) : CoveyColor.settingsSeparator),
+                                  lineWidth: selected ? 2 : 1)
+                    .allowsHitTesting(false)
+            }
+            .opacity(lower && !selected ? 0.62 : 1)
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("subscription-plan-" + offer.id)
+    }
+
+    private func title(_ offer: SubscriptionOffer, current: Bool, recommended: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(offer.name)
+                .font(.title3.weight(.semibold))
+                .lineLimit(1)
+                .fixedSize()
+            if current {
+                badge(L10n.text("当前套餐"), icon: "checkmark", filled: true)
+            } else if recommended {
+                badge(L10n.text("推荐"), icon: nil, filled: false)
+            }
+        }
+    }
+
+    /// What every paid plan adds over Free, shown once instead of on each card.
+    private var includedBenefits: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(L10n.text("Chat+ 及以上都包含"))
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(CoveyColor.stone)
                 .accessibilityAddTraits(.isHeader)
-            if let limits = offer.workLimits {
-                benefit("cpu", L10n.text("使用官方工作模型"))
-                ForEach(["fiveHour", "week"], id: \.self) { key in
-                    if limits[key] != nil {
-                        benefit(key == "fiveHour" ? "clock" : "calendar", windowTitle(key))
-                    }
-                }
-                benefit("arrow.left.arrow.right", L10n.text("网页版和 Desktop 共用工作额度"))
-            } else {
-                benefit("person.crop.circle", L10n.text("订阅状态随 Covey 账号同步"))
+            VStack(alignment: .leading, spacing: 8) {
+                allowanceRow("text.alignleft", L10n.text("1M 上下文"))
+                allowanceRow("paperclip", L10n.text("每条消息 20 个附件，单个 30 MB"))
+                allowanceRow("brain.head.profile", L10n.text("记忆不限条数"))
             }
-            benefit("bubble.left", L10n.text("普通聊天不扣工作额度"))
-        }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(CoveyColor.settingsCard, in: RoundedRectangle(cornerRadius: 24))
-        .overlay { RoundedRectangle(cornerRadius: 24).strokeBorder(CoveyColor.line.opacity(0.6)).allowsHitTesting(false) }
-    }
-
-    private func benefit(_ icon: String, _ title: String) -> some View {
-        HStack(alignment: .top, spacing: 11) {
-            Image(systemName: icon)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(violet)
-                .frame(width: 23, height: 22)
-                .accessibilityHidden(true)
-            Text(title).font(.subheadline)
-        }
-    }
-
-    private func billingOptions(_ offer: SubscriptionOffer, selectedCycle: BillingCycle, stacksCards: Bool) -> some View {
-        let cycles = BillingCycle.allCases.filter { $0.productID(for: offer) != nil }
-        let layout = stacksCards || dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(spacing: 12))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
-        return layout {
-            ForEach(cycles, id: \.self) { option in
-                let isSelected = selectedCycle == option
-                let price = product(for: offer, cycle: option)?.displayPrice
-                if cycles.count == 1 {
-                    billingCard(option, price: price, isSelected: true, selectable: false)
-                } else {
-                    Button {
-                        guard !isSelected else { return }
-                        cycle = option
-                        CoveyHaptics.selection()
-                    } label: {
-                        billingCard(option, price: price, isSelected: isSelected, selectable: true)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(isSelected ? .isSelected : [])
-                    .accessibilityIdentifier(option == .monthly ? "subscription-cycle-monthly" : "subscription-cycle-yearly")
-                }
-            }
-        }
-        .disabled(store.transactionInProgress)
-    }
-
-    private func billingCard(_ option: BillingCycle, price: String?, isSelected: Bool, selectable: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(spacing: 8) {
-                Text(option.name)
-                    .font(.subheadline.weight(.semibold))
-                Spacer(minLength: 0)
-                if selectable {
-                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(isSelected ? violet : CoveyColor.stone)
-                        .accessibilityHidden(true)
-                }
-            }
-            if let price {
-                Text(price)
-                    .font(.title.weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(isSelected ? violet : CoveyColor.ink)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.72)
-                    .accessibilityIdentifier(isSelected ? "subscription-selected-price" : "subscription-option-price")
-            } else if store.loading {
-                ProgressView()
-                    .controlSize(.small)
-                    .accessibilityLabel(L10n.text("正在获取 App Store 价格…"))
-            } else {
-                Text(verbatim: "—")
-                    .font(.title.weight(.medium))
-                    .foregroundStyle(CoveyColor.stone)
-                    .accessibilityHidden(true)
-            }
+            Text(L10n.text("Free：基础额度、128K 上下文、每条 5 个附件（单个 10 MB）、20 条记忆。"))
+                .font(.caption)
+                .foregroundStyle(CoveyColor.settingsSecondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(16)
-        .frame(maxWidth: .infinity, minHeight: 92, alignment: .leading)
-        .background(CoveyColor.settingsCard, in: RoundedRectangle(cornerRadius: 20))
-        .overlay {
-            RoundedRectangle(cornerRadius: 20)
-                .strokeBorder(isSelected ? violet : CoveyColor.line, lineWidth: isSelected ? 1.5 : 1)
-                .background(isSelected ? violet.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 20))
-                .allowsHitTesting(false)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(CoveyColor.settingsCard.opacity(0.55), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("subscription-included-benefits")
+    }
+
+    private func badge(_ title: String, icon: String?, filled: Bool) -> some View {
+        HStack(spacing: 3) {
+            if let icon { Image(systemName: icon).font(.caption2.weight(.bold)) }
+            Text(title).font(.caption.weight(.semibold))
         }
-        .contentShape(RoundedRectangle(cornerRadius: 20))
+        .lineLimit(1)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .foregroundStyle(filled ? violet : CoveyColor.settingsSecondary)
+        .background {
+            if filled {
+                Capsule().fill(violet.opacity(0.12))
+            } else {
+                Capsule().strokeBorder(CoveyColor.line)
+            }
+        }
+        .fixedSize()
+    }
+
+    @ViewBuilder
+    private func price(for offer: SubscriptionOffer, selected: Bool, alignment: HorizontalAlignment) -> some View {
+        let primaryCycle: BillingCycle = offer.monthlyProductID == nil ? .yearly : .monthly
+        let primary = product(for: offer, cycle: primaryCycle)?.displayPrice
+        VStack(alignment: alignment, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                if let primary {
+                    Text(primary)
+                        .font(.title3.weight(.semibold))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .accessibilityIdentifier(selected ? "subscription-selected-price" : "subscription-option-price")
+                    Text(primaryCycle == .yearly ? L10n.text("/ 年") : L10n.text("/ 月"))
+                        .font(.subheadline)
+                        .foregroundStyle(CoveyColor.settingsSecondary)
+                } else if store.loading {
+                    SkeletonGroup(label: L10n.text("正在获取 App Store 价格…")) { SkeletonLine(width: 72, height: 20) }
+                }
+            }
+        }
+    }
+
+    private func allowance(for offer: SubscriptionOffer) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let text = allowanceComparison(for: offer) { allowanceRow("gauge.with.dots.needle.67percent", text) }
+            allowanceRow("sparkles", claudeModels(for: offer))
+        }
+    }
+
+    /// Haiku is open to everyone, Sonnet and Opus start at Pro, Fable at Max. In mainland China the app itself only has DeepSeek.
+    private func claudeModels(for offer: SubscriptionOffer) -> String {
+        if model.isSpecialEdition { return offer.id == "plus" ? L10n.text("桌面端可用 Claude Haiku") : L10n.text("桌面端可用更多 Claude 模型") }
+        return switch offer.id {
+        case "plus": L10n.text("可用 Claude Haiku")
+        case "pro": L10n.text("可用 Claude Haiku、Sonnet 和 Opus")
+        default: L10n.text("可用全部 Claude 模型")
+        }
+    }
+
+    /// Plans are compared by how much more they include, worked out from the real limits. Exact Credits stay out of the interface.
+    private func allowanceComparison(for offer: SubscriptionOffer) -> String? {
+        let comparesWithPro = ["max5", "max20", "ultra"].contains(offer.id)
+        guard let limits = offer.credits,
+              let base = SubscriptionOffer.catalog.first(where: { $0.id == (comparesWithPro ? "pro" : "free") })?.credits,
+              let multiple = AllowanceMultiple(of: limits, over: base) else { return nil }
+        let times = String(multiple.times)
+        return switch (comparesWithPro, multiple.isExact) {
+        case (true, true): L10n.text("额度为 Pro 的 \(times) 倍")
+        case (true, false): L10n.text("额度为 Pro 的 \(times) 倍以上")
+        case (false, true): L10n.text("额度为 Free 的 \(times) 倍")
+        case (false, false): L10n.text("额度为 Free 的 \(times) 倍以上")
+        }
+    }
+
+    private func allowanceRow(_ icon: String, _ text: String) -> some View {
+        Label {
+            Text(text).font(.footnote).monospacedDigit()
+        } icon: {
+            Image(systemName: icon).font(.footnote.weight(.medium)).foregroundStyle(CoveyColor.settingsSecondary)
+        }
+        .labelStyle(.titleAndIcon)
+    }
+
+    private func tagline(for offer: SubscriptionOffer) -> String {
+        switch offer.id {
+        case "plus": L10n.text("更长上下文，更多附件")
+        case "pro": L10n.text("解锁 Claude Sonnet 和 Opus")
+        case "max5": L10n.text("解锁 Claude Fable")
+        case "max20": L10n.text("面向重度工作")
+        case "ultra": L10n.text("构建大型项目")
+        default: offer.name
+        }
+    }
+
+    // MARK: Checkout
+
+    private func cyclePicker(_ offer: SubscriptionOffer, selectedCycle: BillingCycle) -> some View {
+        HStack(spacing: 4) {
+            ForEach(BillingCycle.allCases.filter { $0.productID(for: offer) != nil }, id: \.self) { option in
+                let isSelected = selectedCycle == option
+                Button {
+                    guard !isSelected else { return }
+                    cycle = option
+                    CoveyHaptics.selection()
+                } label: {
+                    Text(option.name)
+                        .font(.subheadline.weight(isSelected ? .semibold : .medium))
+                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .foregroundStyle(isSelected ? CoveyColor.ink : CoveyColor.settingsSecondary)
+                        .background {
+                            if isSelected { Capsule().fill(CoveyColor.settingsCard).shadow(color: .black.opacity(0.08), radius: 2, y: 1) }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+                .accessibilityIdentifier(option == .monthly ? "subscription-cycle-monthly" : "subscription-cycle-yearly")
+            }
+        }
+        .padding(3)
+        .background(CoveyColor.mist.opacity(0.7), in: Capsule())
+        .disabled(store.transactionInProgress)
+    }
+
+    private func checkout(_ offer: SubscriptionOffer, cycle: BillingCycle, product: Product?) -> some View {
+        let title = L10n.text("订阅 \(offer.name)")
+        let displayedPrice = product.map { cycle.label(for: $0.displayPrice) }
+        let hasCycles = offer.monthlyProductID != nil && offer.yearlyProductID != nil
+        return VStack(spacing: 10) {
+            if let message = feedback {
+                Text(message)
+                    .font(.footnote)
+                    .foregroundStyle(CoveyColor.stone)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("app-store-subscription-feedback")
+            }
+            if hasCycles { cyclePicker(offer, selectedCycle: cycle) }
+            Button {
+                if !model.canUseAccount {
+                    model.sheet = .login
+                } else if !AppStore.canMakePayments {
+                    model.showError(AppErrorText.purchasesOff.title, AppErrorText.purchasesOff.message)
+                } else if let product {
+                    let owner = model.owner
+                    Task { await purchase(product, owner: owner) }
+                } else {
+                    feedback = nil
+                    // A retry only loads prices. The next tap confirms the priced offer.
+                    Task { await loadProducts() }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(title)
+                    if let displayedPrice {
+                        Text(verbatim: "·").opacity(0.6)
+                        Text(displayedPrice).monospacedDigit()
+                    }
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+            }
+            .buttonStyle(InkButtonStyle())
+            .disabled(model.isSigningOut || store.transactionInProgress || (model.canUseAccount && store.loading))
+            .accessibilityLabel(displayedPrice.map { L10n.text("订阅 \(offer.name) \($0)") } ?? title)
+            .accessibilityIdentifier(cycle.productID(for: offer).map { "purchase-" + $0 } ?? "subscription-purchase")
+            Text(L10n.text("按所选周期自动续订，可在 App Store 管理或取消。"))
+                .font(.caption)
+                .foregroundStyle(CoveyColor.stone)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 4)
     }
 
     private var accountActions: some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(spacing: 2))
-            : AnyLayout(HStackLayout(spacing: 20))
+        let stacked = dynamicTypeSize.isAccessibilitySize
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 18))
         return VStack(spacing: 0) {
             layout {
                 Button {
@@ -583,10 +679,10 @@ struct SubscriptionOffersView: View {
                 }
                 .accessibilityIdentifier("account-app-store-subscriptions")
             }
-            .foregroundStyle(violet)
+            .foregroundStyle(CoveyColor.ink)
             layout {
-                Link(destination: SettingsLinks.terms) { Text(L10n.text("服务协议")).frame(minHeight: 44) }
-                Link(destination: SettingsLinks.privacy) { Text(L10n.text("隐私政策")).frame(minHeight: 44) }
+                Link(destination: SettingsLinks.terms) { Text(L10n.text("服务协议")).frame(minHeight: 36) }
+                Link(destination: SettingsLinks.privacy) { Text(L10n.text("隐私政策")).frame(minHeight: 36) }
             }
             .foregroundStyle(CoveyColor.stone)
         }
@@ -594,50 +690,6 @@ struct SubscriptionOffersView: View {
         .font(.footnote.weight(.medium))
         .multilineTextAlignment(.center)
         .buttonStyle(.plain)
-    }
-
-    private func checkout(_ offer: SubscriptionOffer, cycle: BillingCycle, product: Product?) -> some View {
-        let title = L10n.text("订阅 \(offer.name)")
-        let displayedPrice = product.map { cycle.label(for: $0.displayPrice) }
-        return VStack(spacing: 8) {
-            if let message = feedback {
-                Text(message)
-                    .font(.footnote)
-                    .foregroundStyle(CoveyColor.stone)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("app-store-subscription-feedback")
-            }
-            Button {
-                if !model.canUseAccount {
-                    model.sheet = .login
-                } else if !AppStore.canMakePayments {
-                    model.showError()
-                } else if let product {
-                    let owner = model.owner
-                    Task { await purchase(product, owner: owner) }
-                } else {
-                    feedback = nil
-                    // A retry only loads prices. The next tap confirms the priced offer.
-                    Task { await loadProducts() }
-                }
-            } label: {
-                VStack(spacing: 2) {
-                    Text(title)
-                    if let displayedPrice {
-                        Text(displayedPrice)
-                            .font(.footnote.weight(.medium))
-                            .monospacedDigit()
-                            .opacity(0.80)
-                    }
-                }
-                .multilineTextAlignment(.center)
-            }
-            .buttonStyle(InkButtonStyle())
-            .disabled(model.isSigningOut || store.transactionInProgress || (model.canUseAccount && store.loading))
-            .accessibilityLabel(displayedPrice.map { L10n.text("订阅 \(offer.name) \($0)") } ?? title)
-            .accessibilityIdentifier(cycle.productID(for: offer).map { "purchase-" + $0 } ?? "subscription-purchase")
-        }
     }
 
     private func product(for offer: SubscriptionOffer, cycle: BillingCycle) -> Product? {
@@ -666,8 +718,10 @@ struct SubscriptionOffersView: View {
         do {
             try await store.loadProducts()
             if !store.loading, model.canUseAccount, let offer = selectedOffer,
-               product(for: offer, cycle: offer.monthlyProductID == nil ? .yearly : cycle) == nil { model.showError() }
-        } catch { model.show(error) }
+               product(for: offer, cycle: offer.monthlyProductID == nil ? .yearly : cycle) == nil {
+                model.showError(L10n.text("暂时无法获取此套餐的价格"), L10n.text("请检查网络，或稍后重试。")) { Task { await loadProducts() } }
+            }
+        } catch { model.show(error) { Task { await loadProducts() } } }
     }
 
     private func restore(owner: String) async {
@@ -691,15 +745,11 @@ struct SubscriptionOffersView: View {
 
 private func windowTitle(_ key: String) -> String {
     switch key {
-    case "fiveHour": L10n.text("5 小时滚动额度")
-    case "week": L10n.text("7 天滚动额度")
-    case "month": L10n.text("30 天滚动额度")
-    default: L10n.text("工作额度")
+    case "fiveHour": L10n.text("5 小时额度")
+    case "week": L10n.text("7 天额度")
+    case "month": L10n.text("30 天额度")
+    default: L10n.text("官方模型额度")
     }
-}
-
-private func credits(_ value: Double) -> String {
-    value.formatted(.number.precision(.fractionLength(0...2)).locale(L10n.locale))
 }
 
 private func date(from value: String?) -> Date? {
@@ -708,6 +758,13 @@ private func date(from value: String?) -> Date? {
         ?? (try? Date.ISO8601FormatStyle().parse(value))
 }
 
-private func dateLabel(_ date: Date) -> String {
-    date.formatted(.dateTime.year().month().day().hour().minute().locale(L10n.locale))
+private func dayLabel(_ date: Date) -> String {
+    let sameYear = Calendar.current.isDate(date, equalTo: .now, toGranularity: .year)
+    return date.formatted((sameYear ? Date.FormatStyle.dateTime : .dateTime.year()).month().day().locale(L10n.locale))
+}
+
+/// Today's times need no date.
+private func momentLabel(_ date: Date) -> String {
+    let style = Calendar.current.isDateInToday(date) ? Date.FormatStyle.dateTime : .dateTime.month().day()
+    return date.formatted(style.hour().minute().locale(L10n.locale))
 }

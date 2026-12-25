@@ -167,20 +167,20 @@ await page.route('https://api.cogniticteam.com/models', route => route.fulfill({
 		window.__sponsorOpens = [];
 		window.open = url => { window.__sponsorOpens.push(url); return null; };
 	});
-	await page.getByRole('button', { name: /first-run-test/i }).first().click();
-	await page.getByRole('menuitem', { name: '本月赞助者名单' }).click();
+	// The supporters list and the sponsor link live in Settings → About.
+	await page.evaluate(() => window.dispatchEvent(new CustomEvent('tora:open-settings', { detail: 'about' })));
+	await page.locator('[data-settings-page=about]').getByRole('button', { name: '本月赞助者名单' }).click();
 	await page.getByRole('dialog', { name: '本月赞助者名单' }).waitFor({ state: 'visible' });
 	await page.getByText('当前页暂无本月赞助者，可继续加载更多。').waitFor({ state: 'visible' });
 	await page.getByRole('button', { name: '加载更多' }).click();
 	await page.getByText('赞助者甲').waitFor({ state: 'visible' });
 	await page.getByText('赞助者乙').waitFor({ state: 'visible' });
 	await page.getByText('共 2 位赞助者').waitFor({ state: 'visible' });
-	await page.getByRole('button', { name: '赞助', exact: true }).click();
+	await page.getByRole('dialog', { name: '本月赞助者名单' }).getByRole('button', { name: '赞助', exact: true }).click();
 	assert.deepEqual(await page.evaluate(() => window.__sponsorOpens), [], '确认之前不能打开赞助外链');
 	await page.getByRole('button', { name: '确认并打开' }).click();
 	assert.deepEqual(await page.evaluate(() => window.__sponsorOpens), ['https://ifdian.net/a/zhenxun111']);
-	await page.getByRole('button', { name: /first-run-test/i }).first().click();
-	await page.getByRole('menuitem', { name: '赞助', exact: true }).click();
+	await page.locator('[data-settings-page=about]').getByRole('button', { name: '赞助', exact: true }).click();
 	await page.getByRole('dialog', { name: /前往爱发电赞助/ }).waitFor({ state: 'visible' });
 	await page.getByRole('button', { name: '取消' }).click();
 	assert.equal((await page.evaluate(() => window.__sponsorOpens)).length, 1, '取消时不得打开外链');

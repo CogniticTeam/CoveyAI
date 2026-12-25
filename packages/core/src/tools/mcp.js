@@ -13,6 +13,7 @@
 // buildChildEnv（剥密钥），不透传 API key 一类的东西。
 
 import { spawn } from 'node:child_process';
+import { isolateServer } from './mcp-isolation.js';
 import { loadConfig } from '../config.js';
 import { buildChildEnv } from '../security.js';
 import { McpHttpConnection, normalizeMcpEndpoint, normalizeMcpHeaders } from './mcp-http.js';
@@ -111,7 +112,8 @@ function serverDef(cfg, name) {
 // ---------------------------------------------------------------- 传输
 
 class McpConnection {
-  constructor(name, def, key) {
+  constructor(name, def, key, isolation = null) {
+    this.isolation = isolation;
     this.name = name;
     this.def = def;
     this.key = key;
@@ -136,9 +138,10 @@ class McpConnection {
   }
 
   async #startImpl() {
-    const proc = spawn(this.def.command, this.def.args ?? [], {
-      cwd: undefined,
-      env: buildChildEnv(process.env, this.def.env ?? {}),
+    const launch = this.isolation ? isolateServer(this.def, this.isolation) : { command: this.def.command, args: this.def.args ?? [] };
+    const proc = spawn(launch.command, launch.args, {
+      cwd: launch.cwd,
+      env: buildChildEnv(process.env, { ...(this.def.env ?? {}), ...launch.env }),
       stdio: ['pipe', 'pipe', 'pipe']
     });
     this.proc = proc;
@@ -292,7 +295,7 @@ class McpConnection {
 }
 
 /** 按配置取（并按需启动）一台服务器的连接。 */
-async function connect(cfg, name, { timeoutMs = START_TIMEOUT_MS, scope } = {}) {
+async function connect(cfg, name, { timeoutMs = START_TIMEOUT_MS, scope, isolation } = {}) {
   const def = serverDef(cfg, name);
   if (!def) throw new Error(`没有名为 "${name}" 的 MCP 服务器配置`);
   if (def.enabled === false) throw new Error(`MCP 服务器 "${name}" 已停用`);
@@ -301,7 +304,7 @@ async function connect(cfg, name, { timeoutMs = START_TIMEOUT_MS, scope } = {}) 
   if (!conn || (def.url ? !conn.alive : !conn.proc)) {
     conn = def.url ? new McpHttpConnection(name, def, stopped => {
       if (clients.get(key) === stopped) clients.delete(key);
-    }) : new McpConnection(name, def, key);
+    }) : new McpConnection(name, def, key, isolation);
     clients.set(key, conn);
   }
   if (!conn.tools) {
@@ -357,18 +360,25 @@ function summarizeCallResult(result, limit) {
   const parts = [];
   let hadImage = false;
   let hadResource = false;
+  let image = null;
   for (const c of content) {
     if (c?.type === 'text' && typeof c.text === 'string') parts.push(c.text);
-    else if (c?.type === 'image') hadImage = true;
-    else hadResource = true;
+    else if (c?.type === 'image') {
+      hadImage = true;
+      // The first image goes to the model and the chat as a data URL, like Browser screenshots.
+      if (!image && /^image\/(?:png|jpeg|gif|webp)$/.test(c.mimeType || '') && typeof c.data === 'string' && c.data.length <= 4 * 1024 * 1024) {
+        image = { media_type: c.mimeType, data_url: `data:${c.mimeType};base64,${c.data}` };
+      }
+    } else hadResource = true;
   }
   let text = parts.join('\n').trim();
+  if (!text && image) text = '（服务器返回了一张图片，已作为输入附上）';
   if (!text && hadImage) text = '（返回了一张图片 —— 当前会话不支持把 MCP 图片转为输入，可让服务器改返回文本）';
   if (!text && hadResource) text = '（返回了非文本内容，无法在此展示）';
   if (!text) text = '（服务器返回了空内容）';
   if (text.length > limit) text = `${text.slice(0, limit)}\n…（截断，共 ${text.length} 字符）`;
   if (result?.isError) return failedCall(`工具执行失败（服务器标记 isError）：\n${text}`);
-  return text;
+  return image ? { text, image } : text;
 }
 
 /**
@@ -377,7 +387,8 @@ function summarizeCallResult(result, limit) {
  *
  * @returns {Promise<Array<{name,description,parameters,execute}>>}
  */
-export async function buildMcpTools(cfg, { timeoutMs = 8000, signal, scope } = {}) {
+/** `isolation` ({directory}) runs the servers in a sandbox: for servers that came with a plugin. */
+export async function buildMcpTools(cfg, { timeoutMs = 8000, signal, scope, isolation } = {}) {
   if (signal?.aborted) return [];
   const servers = normalizeMcpServers(cfg?.mcpServers);
   const out = [];
@@ -394,7 +405,7 @@ export async function buildMcpTools(cfg, { timeoutMs = 8000, signal, scope } = {
       };
       if (!current()) return;
       try {
-        const conn = await connect(cfg, name, { timeoutMs, scope });
+        const conn = await connect(cfg, name, { timeoutMs, scope, isolation });
         // 握手由共用连接完成；当前构建取消后不再把工具交给调用方。
         if (signal?.aborted || !current()) return;
         for (const t of conn.tools ?? []) {
@@ -414,7 +425,7 @@ export async function buildMcpTools(cfg, { timeoutMs = 8000, signal, scope } = {
               try {
                 if (ctx.signal?.aborted) throw abortedError();
                 if (!current()) return failedCall(`MCP 服务器 "${name}" 的配置已更改，请在下一轮重试`);
-                activeConn = await connect(cfg, name, { scope });
+                activeConn = await connect(cfg, name, { scope, isolation });
                 if (!current()) return failedCall(`MCP 服务器 "${name}" 的配置已更改，请在下一轮重试`);
                 const result = await activeConn.request('tools/call', {
                   name: t.name,

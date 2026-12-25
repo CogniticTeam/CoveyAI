@@ -6,6 +6,7 @@ import { PanelEmpty } from '@/components/panel/PanelEmpty';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/i18n/useI18n';
+import { maskTitle } from '@/lib/secretScope';
 import { cn } from '@/lib/utils';
 
 interface TaskPanelProps {
@@ -145,7 +146,7 @@ export function TaskPanel({ tasksContext, className }: TaskPanelProps) {
 										task.state === 'completed' && 'line-through',
 									)}
 								>
-									{task.subject}
+									{maskTitle(task.subject)}
 								</span>
 							</span>
 							{task.blocked_by.length > 0 && (

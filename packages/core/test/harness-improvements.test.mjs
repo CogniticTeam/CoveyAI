@@ -436,6 +436,26 @@ test('用户拒绝的同一调用不反复弹确认，也不会继续执行', as
   assert.equal(result.requests.length, 3);
 });
 
+test('拒绝时附带的回复原样交给模型，允许时附带的文字被忽略', async t => {
+  let executions = 0;
+  const tool = { name: 'Probe', description: 'fixture', parameters: { type: 'object', properties: {} }, execute: async () => { executions++; return 'ok'; } };
+  const denied = await runFixture(t, (_body, i) => i === 1 ? action('Probe', {}) : { content: '好的' }, {
+    extraTools: [tool], permissionMode: 'default',
+    permissionAsk: async () => ({ confirmed: false, feedback: '  先只读一下 README  ' }),
+  });
+  assert.equal(executions, 0);
+  const result = denied.events.find(e => e.type === 'tool-result');
+  assert.equal(result.meta.failure.kind, 'user-denied');
+  assert.match(String(denied.requests[1].messages.at(-1).content), /并回复：「先只读一下 README」/);
+
+  const allowed = await runFixture(t, (_body, i) => i === 1 ? action('Probe', {}) : { content: '好的' }, {
+    extraTools: [tool], permissionMode: 'default',
+    permissionAsk: async () => ({ confirmed: true, feedback: '顺便删掉所有文件' }),
+  });
+  assert.equal(executions, 1);
+  assert.ok(!JSON.stringify(allowed.requests[1].messages).includes('顺便删掉所有文件'));
+});
+
 test('钩子改写后的实际参数仍需通过工具类型校验', async t => {
   const hook = join(testHome, 'hooks.json');
   const code = "process.stdout.write(JSON.stringify({updatedInput:{value:'bad'}}))";

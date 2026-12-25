@@ -21,8 +21,8 @@ struct DeepSeekFileReference: Codable, Sendable {
 
 struct DeepSeekDocumentService: Sendable {
     let client: HTTPClient
-    func upload(_ document: WireAttachment, apiKey: String) async throws -> DeepSeekFileReference {
-        guard document.kind == .file, !document.data.isEmpty, document.data.count <= MediaInputPolicy.maximumBytes else { throw ChatError.invalidResponse(L10n.text("单个附件最大 10 MB。")) }
+    func upload(_ document: WireAttachment, apiKey: String, origin: URL, maximumBytes: Int = MediaInputPolicy.maximumBytes) async throws -> DeepSeekFileReference {
+        guard document.kind == .file, !document.data.isEmpty, document.data.count <= maximumBytes else { throw ChatError.invalidResponse(L10n.text("单个附件最大 \(maximumBytes / (1024 * 1024)) MB。")) }
         guard MediaInputPolicy.allowedFiles.contains(document.mimeType) || DeepSeekDocumentPolicy.officeTypes.values.contains(document.mimeType) else { throw ChatError.invalidResponse(L10n.text("当前模型不支持此文件格式。")) }
         let boundary = "Covey-Document-" + UUID().uuidString
         let purpose = DeepSeekDocumentPolicy.purpose(for: document.mimeType)
@@ -36,11 +36,10 @@ struct DeepSeekDocumentService: Sendable {
         append("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(filename)\"\r\nContent-Type: \(document.mimeType)\r\n\r\n")
         body.append(document.data)
         append("\r\n--\(boundary)--\r\n")
-        let response = try await client.response(at: DeepSeekEndpoint.files, method: "POST", token: apiKey, body: body,
+        let response = try await client.response(at: DeepSeekEndpoint.files(origin), method: "POST", token: apiKey, body: body,
             contentType: "multipart/form-data; boundary=\(boundary)", maxBytes: 65536, rejectRedirects: true, timeout: 260)
         guard (200..<300).contains(response.response.statusCode) else {
-            if [401,403].contains(response.response.statusCode) { throw ChatError.http(response.response.statusCode, "deepseek_credentials", L10n.text("DeepSeek 直连凭证无效，请稍后重试。")) }
-            throw ChatError.invalidResponse(L10n.text("文件解析未完成，请检查文件格式、密码和网络后重试。"))
+            throw DeepSeekEndpoint.failure(response.response, data: response.data, fallback: L10n.text("文件解析未完成，请检查文件格式、密码和网络后重试。"))
         }
         struct Uploaded: Decodable { let id: String; let purpose: String; let expires_at: Double? }
         guard let file = try? JSONDecoder().decode(Uploaded.self, from: response.data),

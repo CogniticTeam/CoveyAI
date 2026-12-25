@@ -42,9 +42,9 @@ struct CloudSyncSettingsView: View {
             }
         }
         .navigationTitle(L10n.text("同步与草稿"))
-        .task { if model.conversationSync == nil { model.showError() } }
+        .task { if model.conversationSync == nil { model.showError(L10n.text("此设备无法使用 iCloud 同步"), L10n.text("请先在系统设置中登录 iCloud。")) } }
         .onChange(of: model.cloudSyncError, initial: true) { _, error in
-            if error != nil { model.showError() }
+            if let error { model.showSentences(error) }
         }
         .confirmationDialog(L10n.text("替换当前未发送的草稿？"),isPresented:Binding(get:{replacing != nil},set:{if !$0 { replacing = nil }})) {
             Button(L10n.text("继续此草稿")) { if let replacing { Task { await model.useSyncedDraft(replacing) } }; replacing = nil }

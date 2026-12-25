@@ -30,6 +30,11 @@ jobs:
           npm run verify:public-source
           git fetch --unshallow --tags || git fetch --tags
           node scripts/test-public-source-boundary.mjs --history
+      - name: Refuse credentials in files and in history
+        run: |
+          npm run test:secrets
+          node scripts/scan-secrets.mjs
+          node scripts/scan-secrets.mjs --history
       - run: npm ci --prefix packages/desktop/frontend
       - name: Reject high-severity dependency vulnerabilities
         run: npm audit --workspaces --audit-level=high
@@ -61,6 +66,8 @@ jobs:
         run: node --test packages/core/test/session-diff.test.mjs packages/core/test/builtin-quota.test.mjs packages/core/test/shared-work-history.test.mjs packages/core/test/web-preview.test.mjs
       - name: Verify Covey Chat built-in models and reasoning transport
         run: npm run test:tochat
+      - name: Verify account service units and server layers
+        run: npm run test:worker
       - name: Verify localized first-message naming
         run: node --test packages/core/test/title-languages.test.mjs
       - name: Verify isolated work-execution evaluation fixtures
@@ -74,7 +81,7 @@ jobs:
       - name: Verify signed UI update, idle activation and rollback
         run: node --test scripts/test-ui-updates.mjs packages/core/test/ui-resources.test.mjs
       - name: Verify remote model catalog, permissions and pinned Credits
-        run: node --test packages/auth-worker/test/official-model-catalog.test.mjs packages/core/test/remote-builtin-catalog.test.mjs
+        run: node --test packages/auth-worker/test/official-model-catalog.test.mjs
       - name: Verify fair-use enforcement, expiry and account appeals
         run: node --test packages/auth-worker/test/enforcement.test.mjs
 
@@ -131,10 +138,6 @@ jobs:
         env:
           TORA_CHROME_PATH: /usr/bin/google-chrome
         run: node scripts/test-subscription-ui.mjs
-      - name: Verify theme fonts, preview and persistence
-        env:
-          TORA_CHROME_PATH: /usr/bin/google-chrome
-        run: node scripts/test-theme-background-ui.mjs
       - name: Verify critical chat and composer interactions
         env:
           TORA_CHROME_PATH: /usr/bin/google-chrome
@@ -151,12 +154,9 @@ jobs:
             /tmp/tora-model-picker.png
             /tmp/tora-thinking-menu-edges.png
             /tmp/tora-chat-composer-multiline.png
-            /tmp/tora-doubao-chat-picker.png
             /tmp/tora-official-picker-performance.json
             /tmp/tora-web-preview-sidebar.png
-            /tmp/tora-theme-font-settings.png
             /tmp/tora-settings-without-debug.png
-            /tmp/tora-custom-background-dark.png
           if-no-files-found: ignore
           retention-days: 7
 
@@ -173,4 +173,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: node --test scripts/test-system-fonts.mjs scripts/test-font-preference.mjs
+      - run: node --test scripts/test-system-fonts.mjs scripts/test-retired-preferences.mjs

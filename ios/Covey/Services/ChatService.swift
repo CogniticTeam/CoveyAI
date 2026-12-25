@@ -6,8 +6,10 @@ struct ChatService: Sendable {
     func stream(model: ChatModel, credential: String?, messages: [WireMessage], effort: String?,
                 messageID: String = UUID().uuidString, requestID: String = UUID().uuidString,
                 deepSeek: DeepSeekChatOptions? = nil, officialBaseURL: URL? = nil, thinking: Bool? = nil,
-                mobileModelGrant: String? = nil, nativeWebSearch: Bool = false) -> AsyncThrowingStream<ChatEvent, Error> {
-        AsyncThrowingStream(bufferingPolicy: .bufferingOldest(256)) { continuation in
+                mobileModelGrant: String? = nil, nativeWebSearch: Bool = false, imageTools: Bool = false,
+                task: ReplyTaskOptions? = nil) -> AsyncThrowingStream<ChatEvent, Error> {
+        // A reply read on after a long absence arrives all at once; nothing of it may be dropped.
+        AsyncThrowingStream(bufferingPolicy: task == nil ? .bufferingOldest(256) : .unbounded) { continuation in
             let task = Task {
                 do {
                     guard model.allowed, !model.isRetiredDoubao, !model.isGPTModel else { throw ChatError.noModel }
@@ -15,9 +17,17 @@ struct ChatService: Sendable {
                     var headers: [String: String] = [:]
                     if model.source == .official {
                         guard OfficialChatPolicy.modelIDs.contains(model.model) else { throw ChatError.noModel }
-                        guard let credential, !credential.isEmpty else { throw ChatError.invalidResponse(model.model == OfficialChatPolicy.modelID ? L10n.text("DeepSeek 直连凭证尚未就绪。") : L10n.text("登录凭据无效，请重新登录。")) }
-                        if model.model == OfficialChatPolicy.modelID { url = DeepSeekEndpoint.chat }
-                        else {
+                        guard let credential, !credential.isEmpty else { throw ChatError.invalidResponse(L10n.text("登录凭据无效，请重新登录。")) }
+                        if OfficialChatPolicy.usesGateway(model.model) {
+                            // Official chat goes through the Covey gateway with the session token.
+                            guard let officialBaseURL else { throw ChatError.noModel }
+                            url = DeepSeekEndpoint.chat(officialBaseURL)
+                            headers = ["x-tochat-mode": "chat", "x-tochat-message-id": messageID, "x-tochat-request-id": requestID,
+                                       // The gateway writes the "allowance used up" text in the app's language.
+                                       "Accept-Language": L10n.language.localeIdentifier.replacingOccurrences(of: "_", with: "-")]
+                            // The gateway adds the image tool itself; nothing is declared here.
+                            if imageTools { headers["x-covey-image-tools"] = "1" }
+                        } else {
                             guard let officialBaseURL, let edition = CoveyServiceEdition.officialEdition(for: officialBaseURL.absoluteString),
                                   OfficialChatPolicy.allowedIDs(for: edition).contains(model.model),
                                   let mobileModelGrant, !mobileModelGrant.isEmpty else { throw ChatError.noModel }
@@ -45,7 +55,11 @@ struct ChatService: Sendable {
                     let options = model.supportsDeepSeekFeatures ? (deepSeek ?? DeepSeekChatOptions()) : nil
                     let request = CompletionRequest(model: model.model, messages: messages,
                                                     reasoning_effort: options?.thinking == false ? nil : effort,
-                                                    options: options, nativeWebSearch: nativeWebSearch)
+                                                    // A model of the person's own keeps its provider's limit, as on Desktop.
+                                                    maxTokens: model.source == .official ? OfficialChatPolicy.maxOutput(for: model.model) : nil,
+                                                    options: options, nativeWebSearch: nativeWebSearch,
+                                                    // From the model this very request goes to, not from what a chat last used.
+                                                    identity: ModelIdentity.forRequest(to: model))
                     let body = try JSONEncoder().encode(request)
                     var latestUsage: ChatTokenUsage?
                     var searchTracker = DeepSeekSearchTracker()
@@ -53,7 +67,21 @@ struct ChatService: Sendable {
                     var ended = false
                     var hasContent = false
                     var filtered = false
-                    for try await payload in client.events(at: url, token: credential, body: body, headers: headers, maxEventBytes: options == nil ? 1_048_576 : 3 * 1_048_576) {
+                    var calls = ToolCallAssembler()
+                    let limit = options == nil && !model.isOfficialClaude ? 1_048_576 : 3 * 1_048_576
+                    let sent = headers
+                    let plain: @Sendable () -> AsyncThrowingStream<String, Error> = { [client] in
+                        client.events(at: url, token: credential, body: body, headers: sent, maxEventBytes: limit)
+                    }
+                    let payloads: AsyncThrowingStream<String, Error>
+                    if let task, let credential, let officialBaseURL, model.source == .official, OfficialChatPolicy.usesGateway(model.model) {
+                        // The service writes the reply to the end whether or not the app stays to read it.
+                        payloads = ReplyTaskService(client: client).payloads(origin: officialBaseURL, token: credential, task: task, body: body,
+                                                                            headers: sent, maxEventBytes: limit, plain: plain)
+                    } else {
+                        payloads = plain()
+                    }
+                    for try await payload in payloads {
                         try Task.checkCancellation()
                         if payload.trimmingCharacters(in: .whitespacesAndNewlines) == "[DONE]" {
                             ended = true
@@ -62,14 +90,20 @@ struct ChatService: Sendable {
                         if payload.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
                         let chunk: CompletionChunk
                         do { chunk = try JSONDecoder().decode(CompletionChunk.self, from: Data(payload.utf8)) }
-                        catch { throw ChatError.invalidResponse(L10n.text("模型返回了无法解析的流式数据，已保留此前内容。")) }
+                        catch { throw ChatError.malformedResponse(L10n.text("模型返回了无法解析的流式数据，已保留此前内容。")) }
                         if let usage = chunk.usage?.value { latestUsage = usage }
                         if let progress = chunk.search_progress { try emit(.searchProgress(progress)) }
                         if chunk.reasoning_done == true { try emit(.reasoningComplete) }
+                        // Signed thinking, which Claude wants back together with the result of its call.
+                        if imageTools, let items = chunk.tora_response_items, !items.isEmpty { try emit(.providerContext(items)) }
                         if let error = chunk.error {
                             var message = String((error.message ?? L10n.text("模型返回错误，请稍后重试。")).prefix(500))
                             if let credential, !credential.isEmpty { message = message.replacingOccurrences(of: credential, with: L10n.text("[已隐藏]")) }
-                            throw ChatError.invalidResponse(message)
+                            throw ChatError.upstream(message)
+                        }
+                        if let stop = chunk.covey_stop {
+                            // The allowance ran out during this reply. What has arrived is kept.
+                            throw ChatError.http(429, stop.code ?? "model_pool_exhausted", String((stop.detail ?? "").prefix(500)))
                         }
                         for choice in chunk.choices ?? [] where choice.index == nil || choice.index == 0 {
                             if let tool = choice.server_tool_event {
@@ -78,7 +112,9 @@ struct ChatService: Sendable {
                             }
                             if choice.finish_reason == "content_filter" { filtered = true; finishReason = "content_filter"; try emit(.refused); continue }
                             if filtered { continue }
-                            if let tools = choice.delta?.tool_calls, !tools.isEmpty {
+                            if let tools = choice.delta?.tool_calls, !tools.isEmpty, imageTools {
+                                for tool in tools { try calls.add(index: tool.index, id: tool.id, name: tool.function?.name, arguments: tool.function?.arguments) }
+                            } else if let tools = choice.delta?.tool_calls, !tools.isEmpty {
                                 throw ChatError.invalidResponse(L10n.text("此聊天接口返回了未启用的工具调用。请检查模型配置。"))
                             }
                             if let text = choice.delta?.reasoning_content, !text.isEmpty { try emit(.reasoning(text)) }
@@ -101,15 +137,13 @@ struct ChatService: Sendable {
                     }
                     try Task.checkCancellation()
                     guard ended || finishReason != nil else { throw ChatError.interrupted }
-                    guard hasContent || messages.contains(where: { $0.role == .tool }) || finishReason == "content_filter" else { throw ChatError.invalidResponse(L10n.text("模型未返回正文，请检查模型配置或重试。")) }
+                    let requested = filtered ? [] : try calls.finish()
+                    guard hasContent || !requested.isEmpty || messages.contains(where: { $0.role == .tool }) || finishReason == "content_filter" else { throw ChatError.invalidResponse(L10n.text("模型未返回正文，请检查模型配置或重试。")) }
                     if let usage = latestUsage { try emit(.usage(usage)) }
+                    for call in requested { try emit(.toolCall(call)) }
                     try emit(.finished(finishReason))
                     continuation.finish()
                 } catch {
-                    if model.source == .official, model.model == OfficialChatPolicy.modelID, (error as? ChatError)?.requiresLogin == true {
-                        continuation.finish(throwing: ChatError.http(401, "deepseek_credentials", L10n.text("DeepSeek 直连凭证已失效，请稍后重试。")))
-                        return
-                    }
                     continuation.finish(throwing: error)
                 }
             }
@@ -118,12 +152,26 @@ struct ChatService: Sendable {
     }
 }
 
+extension ChatService {
+    /// Names a chat from its first message. DeepSeek does this inside its reply; for Claude the service has its own free call.
+    func title(for text: String, origin: URL, token: String) async throws -> String {
+        struct Input: Encodable { let model: String; let userText: String; let language: String }
+        struct Answer: Decodable { let title: String }
+        let input = Input(model: OfficialChatPolicy.modelID, userText: String(text.prefix(400)),
+                          language: L10n.language.localeIdentifier.replacingOccurrences(of: "_", with: "-"))
+        let answer: Answer = try await client.json(at: origin.appending(path: "tochat/title"), method: "POST", token: token, body: JSONEncoder().encode(input))
+        return answer.title
+    }
+}
+
 private struct CompletionRequest: Encodable {
     let model: String
     let messages: [WireMessage]
     let reasoning_effort: String?
+    let maxTokens: Int?
     let options: DeepSeekChatOptions?
     let nativeWebSearch: Bool
+    let identity: String?
     enum Keys: String, CodingKey { case model, messages, stream, stream_options, max_tokens, reasoning_effort, thinking, tools, safety_check, title, web_search_options, tool_choice }
     struct Thinking: Encodable { let type: String }
     struct Safety: Encodable { let level = "high" }
@@ -137,10 +185,10 @@ private struct CompletionRequest: Encodable {
         try c.encode(model, forKey: .model)
         try c.encode(true, forKey: .stream)
         try c.encode(["include_usage": true], forKey: .stream_options)
-        try c.encode(8192, forKey: .max_tokens)
+        try c.encodeIfPresent(maxTokens, forKey: .max_tokens)
         try c.encodeIfPresent(reasoning_effort, forKey: .reasoning_effort)
         var rows = c.nestedUnkeyedContainer(forKey: .messages)
-        try rows.encode(SystemMessage(content: CoveyPrompt.render(webSearch: options?.search == true || nativeWebSearch, providedSearchResults: messages.contains(where: \.hasWebContext), rolePrompt: messages.compactMap(\.rolePrompt).first, personalContext: messages.compactMap(\.personalPrompt).first)))
+        try rows.encode(SystemMessage(content: CoveyPrompt.render(webSearch: options?.search == true || nativeWebSearch, providedSearchResults: messages.contains(where: \.hasWebContext), personalContext: messages.compactMap(\.personalPrompt).first, identity: identity)))
         for message in messages {
             if options != nil, message.role == .user, let reminder = message.latestReminder { try rows.encode(Reminder(content: reminder)) }
             try rows.encode(message)
@@ -177,9 +225,11 @@ private struct CompletionChunk: Decodable {
     let error: Failure?
     let search_progress: SearchProgress?
     let reasoning_done: Bool?
+    let covey_stop: Stop?
     let tora_response_items: [JSONValue]?
 
     struct Failure: Decodable { let message: String? }
+    struct Stop: Decodable { let code: String?; let detail: String? }
     struct Choice: Decodable {
         let index: Int?
         let delta: Delta?

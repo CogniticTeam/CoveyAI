@@ -107,6 +107,7 @@ TORA_HOME="$PWD/.tmp/tora" npm run covey
 npm test
 npm run build:ui -w @tora/desktop
 npm run lint
+npm run verify:secrets
 ```
 
 `npm test` 覆盖引擎、命令行和桌面端逻辑。它使用临时文件夹和模拟的模型服务，不需要 API Key。在 Linux 上请先安装 `bubblewrap`，命令沙箱的测试会用到。`build:ui` 同时会做 TypeScript 类型检查。`lint` 目前会报出界面代码里的一些已有问题，请与 `main` 对比，不要新增问题。
@@ -121,6 +122,7 @@ npm run lint
 | 界面打包体积 | `npm run test:bundle` |
 | 模型协议 | `npm run test:providers` |
 | 桌面端导航和窗口安全 | `npm run test:desktop-security` |
+| 账号服务 | `npm run test:worker` |
 | iOS 逻辑 | `bash ios/test-core.sh` |
 
 运行界面测试之前请先构建界面。测试会在后台使用 Chrome，如果 Chrome 不在常见位置，请设置 `TORA_CHROME_PATH`。
@@ -141,7 +143,11 @@ npm run lint
 
 ### 不要提交的内容
 
-API Key、密码、令牌、`.env` 或 `.dev.vars` 文件、用户数据、`node_modules`、构建产物和安装包。
+API Key、密码、令牌、`.env` 或 `.dev.vars` 文件、用户数据、`node_modules`、构建产物和安装包。安装一次本地钩子，就能在每次提交前自动扫描凭据：
+
+```bash
+npm run hooks:secret-scan
+```
 
 如果凭据已经进入提交，请立即撤销它。在之后的提交里删除，并不能让它重新变得安全。
 

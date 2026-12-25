@@ -18,7 +18,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { TORA_DIR } from '../config.js';
-import { matcherMatches } from '../hooks.js';
+import { matcherMatches } from '../hook-matcher.js';
 import { buildChildEnv } from '../security.js';
 
 const AUTOMATIONS_PATH = join(TORA_DIR, 'automations.json');

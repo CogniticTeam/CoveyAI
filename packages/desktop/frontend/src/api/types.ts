@@ -50,8 +50,6 @@ export interface ReviewConfig {
 export interface AgentData {
 	id: string;
 	name: string;
-	avatar?: string | null;
-	personality?: string;
 	chat_model_config?: ChatModelConfig | null;
 	system_prompt: string;
 	context_config: ContextConfig;
@@ -64,43 +62,8 @@ export interface AgentView extends RecordBase {
 	user_id: string;
 	builtin?: 'covey';
 	data: AgentData;
-	/**
-	 * Whether the current viewer may PATCH/DELETE this agent. `false`
-	 * for built-in roles and agents shared with read-only permission.
-	 */
+	/** Agents are read-only since user-created roles were removed. */
 	editable: boolean;
-}
-
-export interface CreateAgentRequest {
-	/** Self-declaration for this save only; never stored in AgentData. */
-	age_confirmation?: 'adult' | 'minor';
-	name: string;
-	avatar?: string | null;
-	personality?: string;
-	chat_model_config?: ChatModelConfig | null;
-	system_prompt?: string;
-	context_config?: ContextConfig;
-	react_config?: ReActConfig;
-	review_config?: ReviewConfig;
-	invite_config?: InviteConfig;
-}
-
-export interface CreateAgentResponse {
-	agent_id: string;
-}
-
-export interface UpdateAgentRequest {
-	/** Self-declaration for this save only; never stored in AgentData. */
-	age_confirmation?: 'adult' | 'minor';
-	name?: string;
-	avatar?: string | null;
-	personality?: string;
-	chat_model_config?: ChatModelConfig | null;
-	system_prompt?: string;
-	context_config?: ContextConfig;
-	react_config?: ReActConfig;
-	review_config?: ReviewConfig;
-	invite_config?: InviteConfig;
 }
 
 export interface AgentListResponse {
@@ -108,30 +71,6 @@ export interface AgentListResponse {
 	total: number;
 }
 
-/**
- * @deprecated Superseded by {@link AgentSchemaV2Response}. Kept only for
- * legacy consumers still calling `GET /agent/schema`. The new form flow
- * uses `GET /agent/schema/v2`, which returns the full `AgentData` JSON
- * Schema in a single `schema` field.
- */
-export interface AgentSchemaResponse {
-	identity: JSONSchema;
-	context_config: JSONSchema;
-	react_config: JSONSchema;
-}
-
-/**
- * Response of `GET /agent/schema/v2`. `schema` is the full `AgentData`
- * JSON Schema (with `$ref`s inlined, `id` filtered out, and
- * `context_config.summary_schema` filtered out). The frontend derives
- * its section grouping directly from `schema.properties`:
- *   - top-level scalar/textarea/boolean properties → "identity" section
- *   - top-level `object`-typed properties (currently `context_config`,
- *     `react_config`, `review_config`, and `invite_config`) → one section each
- */
-export interface AgentSchemaV2Response {
-	schema: JSONSchema;
-}
 
 // ─── Session ──────────────────────────────────────────────────────────────────
 
@@ -153,6 +92,8 @@ export type SessionSourceKind = SessionOrigin['type'];
 export interface SessionConfig {
 	application_mode?: 'tochat' | 'tocode';
 	task_mode?: 'chat' | 'work';
+	/** Covey（聊天与工作）会话为 'covey'；缺省即 Corvo。 */
+	workspace_mode?: 'covey';
 	model_source?: 'official' | 'custom';
 	web_search?: boolean;
 	name: string;
@@ -172,6 +113,8 @@ export interface SessionConfig {
 	 * Purely a viewing anchor; it does not move where tools execute.
 	 */
 	cwd: string | null;
+	/** When the user pinned this conversation to the top of the sidebar; absent when not pinned. */
+	pinned_at?: string | null;
 }
 
 // TODO: update when Python side is finalised
@@ -197,6 +140,7 @@ export interface CreateSessionRequest {
 	title_language?: string;
 	application_mode?: 'tochat' | 'tocode';
 	task_mode?: 'chat' | 'work';
+	workspace_mode?: 'covey';
 	model_source?: 'official' | 'custom';
 	web_search?: boolean;
 	agent_id: string;
@@ -225,6 +169,8 @@ export interface InterruptSessionResponse {
 }
 
 export interface UpdateSessionRequest {
+	/** Pin or unpin the conversation; does not count as activity. */
+	pinned?: boolean;
 	web_search?: boolean;
 	name?: string;
 	chat_model_config?: ChatModelConfig;
@@ -849,6 +795,7 @@ export interface SkillRecord extends SkillView {
 
 export type PermissionMode =
 	| 'default'
+	| 'auto'
 	| 'accept_edits'
 	| 'explore'
 	| 'bypass'
@@ -888,6 +835,14 @@ export interface CreateScheduleRequest {
 	enabled?: boolean;
 	stateful?: boolean;
 	permission_mode?: PermissionMode;
+	/** 定时简报：到点联网检索这些主题并整理成简报（只读运行，错过 12 小时内补跑）。 */
+	brief?: ScheduleBrief | null;
+}
+
+export interface ScheduleBrief {
+	topics: string[] | string;
+	range?: 'day' | 'week';
+	length?: 'short' | 'long';
 }
 
 export interface CreateScheduleResponse {
@@ -1259,104 +1214,6 @@ export interface ListSupportedContentTypesResponse {
 	media_types: string[];
 	/** Union of filename extensions (each starting with `.`). */
 	extensions: string[];
-}
-
-// ─── Channel ──────────────────────────────────────────────────────────────────
-
-// How inbound messages are grouped into agent sessions.
-export type SessionScope = 'per_chat' | 'per_chat_user';
-
-// One routing rule: match an inbound event, then pick the agent and how
-// its session is grouped. Rules are ordered; the first match wins and the
-// last must be a catch-all (match_value === '*').
-export interface ChannelBinding {
-	match_key: string;
-	match_value: string;
-	agent_id: string;
-	session_scope: SessionScope;
-}
-
-export interface RoutingConfig {
-	bindings: ChannelBinding[];
-}
-
-export interface SessionSettings {
-	chat_model_config: ChatModelConfig;
-	fallback_chat_model_config?: ChatModelConfig | null;
-	permission_mode: PermissionMode;
-}
-
-export interface ChannelRecord {
-	id: string;
-	channel_type: string;
-	name: string | null;
-	user_id: string;
-	platform_bot_id: string;
-	enabled: boolean;
-	platform_config: Record<string, unknown>;
-	routing: RoutingConfig;
-	session: SessionSettings;
-	created_at: string;
-	updated_at: string;
-}
-
-export interface CreateChannelRequest {
-	channel_type: string;
-	name?: string | null;
-	credentials?: Record<string, unknown>;
-	/** Completed binding to take the credentials from, instead of sending them. */
-	credential_binding_id?: string | null;
-	platform_config?: Record<string, unknown>;
-	routing: RoutingConfig;
-	session: SessionSettings;
-	enabled?: boolean;
-}
-
-export interface UpdateChannelRequest {
-	name?: string | null;
-	platform_config?: Record<string, unknown>;
-	routing?: RoutingConfig;
-	session?: SessionSettings;
-	enabled?: boolean;
-}
-
-export interface ChannelTypeSchema {
-	channel_type: string;
-	display_name: string;
-	description?: string;
-	icon_url?: string;
-	credentials_schema: Record<string, unknown>;
-	config_schema: Record<string, unknown>;
-	platform_bot_id_field?: string;
-	/** Whether the platform can hand its credentials over interactively. */
-	supports_credential_binding?: boolean;
-}
-
-export type BindingState = 'pending' | 'authorized' | 'failed' | 'cancelled';
-
-export interface BindingView {
-	binding_id: string;
-	state: BindingState;
-	/** Where the operator must approve; rendered as a QR code. */
-	verification_url: string;
-	error: string;
-	retry_after_secs: number;
-}
-
-export type ChannelState = 'stopped' | 'connecting' | 'retrying' | 'connected' | 'failed';
-
-export interface ChannelStatus {
-	state: ChannelState;
-	last_error: string;
-}
-
-export interface ChannelSessionsResponse {
-	sessions: SessionRecord[];
-	total: number;
-}
-
-export interface ChannelChatIdsResponse {
-	chats: { chat_id: string; name: string; source: string }[];
 }
 
 // ─── TTS ──────────────────────────────────────────────────────────────────────

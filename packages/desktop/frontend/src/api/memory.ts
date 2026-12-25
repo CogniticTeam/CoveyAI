@@ -22,6 +22,7 @@ export interface MemoryRecord {
 export interface MemoryConfig {
 	distill_enabled: boolean;
 	inject_enabled: boolean;
+	plan_memory_limit?: number | null;
 }
 
 export const memoryApi = {
@@ -33,6 +34,9 @@ export const memoryApi = {
 	update: (id: string, patch: Partial<Pick<MemoryRecord, 'content' | 'kind' | 'scope' | 'project_key' | 'pinned'>>) =>
 		client.patch<{ status: string; memory: MemoryRecord }>(`/memories/${id}`, patch),
 	remove: (id: string) => client.delete<{ status: string }>(`/memories/${id}`),
+	/** 一键清除：scope 缺省为全部；project 可带 project_key */
+	clear: (params?: { scope?: 'global' | 'project'; project_key?: string }) =>
+		client.delete<{ status: string; removed: number }>('/memories', params as Record<string, string> | undefined),
 	getOrigin: (id: string) => client.get<{ origin: { text: string } | null }>(`/memories/${id}/origin`, undefined, { silent: true }),
 	getConfig: () => client.get<MemoryConfig>('/memory-config'),
 	saveConfig: (cfg: Partial<MemoryConfig>) => client.post<MemoryConfig>('/memory-config', cfg),

@@ -20,6 +20,8 @@ import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/i18n/useI18n';
 import { cn } from '@/lib/utils';
 
+const SYSTEM_MONO = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+
 interface TerminalPanelProps {
 	/**
 	 * 工作目录：shell 从这里起。`null` 时由后端从用户主目录启动。
@@ -59,7 +61,7 @@ export function TerminalPanel({ cwd }: TerminalPanelProps) {
 			convertEol: true,
 			cursorBlink: true,
 			fontSize: 12,
-			fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+			fontFamily: SYSTEM_MONO,
 			// xterm 的透明 Canvas 在浅色主题实际会落成黑底；显式指定不透明
 			// 背景和对应文字色，避免命令输出几乎不可见。
 			theme: themeForHost(),
@@ -91,6 +93,16 @@ export function TerminalPanel({ cwd }: TerminalPanelProps) {
 
 		const ac = new AbortController();
 		let disposed = false;
+		// 终端画在 Canvas 上，要等字体加载完再切换，字宽才量得准。
+		void document.fonts.load('12px "Covey Mono"').then(faces => {
+			if (disposed || !faces.length) return;
+			term.options.fontFamily = `"Covey Mono", ${SYSTEM_MONO}`;
+			try {
+				fit.fit();
+			} catch {
+				// 折叠到 0 尺寸时 fit 会抛，静默等下一次有效尺寸
+			}
+		}).catch(() => {});
 		let inputListener: { dispose: () => void } | null = null;
 		setPhase('connecting');
 		setErrorMsg(null);

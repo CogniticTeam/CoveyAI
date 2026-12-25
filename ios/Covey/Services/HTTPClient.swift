@@ -13,7 +13,8 @@ final class HTTPClient: @unchecked Sendable {
             configuration.httpShouldSetCookies = false
             configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
             configuration.timeoutIntervalForRequest = 20
-            configuration.timeoutIntervalForResource = 330
+            // The whole reply: long Claude answers take many minutes. Silence is limited per request.
+            configuration.timeoutIntervalForResource = 3600
             self.session = URLSession(configuration: configuration, delegate: SameOriginRedirects(), delegateQueue: nil)
         }
     }
@@ -55,14 +56,14 @@ final class HTTPClient: @unchecked Sendable {
         guard timeout.isFinite, timeout > 0 else { throw ChatError.invalidURL }
         request.timeoutInterval = timeout
         let (data, response) = try await session.data(for: request)
-        guard let response = response as? HTTPURLResponse else { throw ChatError.invalidResponse(L10n.text("服务响应无效。")) }
+        guard let response = response as? HTTPURLResponse else { throw ChatError.malformedResponse(L10n.text("服务响应无效。")) }
         guard (200..<300).contains(response.statusCode) else { throw Self.responseError(response, data: data, secret: token) }
         guard data.count <= 2 * 1024 * 1024,
               response.value(forHTTPHeaderField: "Content-Type")?.lowercased().contains("application/json") == true else {
-            throw ChatError.invalidResponse(L10n.text("服务没有返回有效的 JSON，请检查服务地址。"))
+            throw ChatError.malformedResponse(L10n.text("服务没有返回有效的 JSON，请检查服务地址。"))
         }
         do { return try JSONDecoder().decode(T.self, from: data) }
-        catch { throw ChatError.invalidResponse(L10n.text("服务数据格式不受支持，请检查服务版本或模型配置。")) }
+        catch { throw ChatError.malformedResponse(L10n.text("服务数据格式不受支持，请检查服务版本或模型配置。")) }
     }
 
     func events(at url: URL, token: String?, body: Data, headers: [String: String] = [:], maxEventBytes: Int = 1_048_576) -> AsyncThrowingStream<String, Error> {
@@ -74,7 +75,7 @@ final class HTTPClient: @unchecked Sendable {
                     request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
                     for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
                     let (bytes, response) = try await self.session.bytes(for: request)
-                    guard let response = response as? HTTPURLResponse else { throw ChatError.invalidResponse(L10n.text("服务响应无效。")) }
+                    guard let response = response as? HTTPURLResponse else { throw ChatError.malformedResponse(L10n.text("服务响应无效。")) }
                     guard (200..<300).contains(response.statusCode) else {
                         var errorData = Data()
                         for try await byte in bytes {
@@ -84,7 +85,7 @@ final class HTTPClient: @unchecked Sendable {
                         throw Self.responseError(response, data: errorData, secret: token)
                     }
                     guard response.value(forHTTPHeaderField: "Content-Type")?.lowercased().contains("text/event-stream") == true else {
-                        throw ChatError.invalidResponse(L10n.text("模型没有返回流式响应，请检查接口地址及模型配置。"))
+                        throw ChatError.malformedResponse(L10n.text("模型没有返回流式响应，请检查接口地址及模型配置。"))
                     }
                     var parser = SSEParser(maxEventBytes: maxEventBytes)
                     var buffer = Data()
@@ -146,7 +147,7 @@ final class HTTPClient: @unchecked Sendable {
         bytes.task.prefersIncrementalDelivery = true
         guard let response = response as? HTTPURLResponse else {
             bytes.task.cancel()
-            throw ChatError.invalidResponse(L10n.text("服务响应无效。"))
+            throw ChatError.malformedResponse(L10n.text("服务响应无效。"))
         }
         return (bytes, response)
     }
@@ -155,7 +156,7 @@ final class HTTPClient: @unchecked Sendable {
                   contentType: String = "application/json", headers: [String: String] = [:],
                   maxBytes: Int = 2 * 1024 * 1024, rejectRedirects: Bool = false, timeout: TimeInterval = 30) async throws
         -> (data: Data, response: HTTPURLResponse) {
-        guard maxBytes > 0 else { throw ChatError.invalidResponse(L10n.text("服务响应大小限制无效。")) }
+        guard maxBytes > 0 else { throw ChatError.malformedResponse(L10n.text("服务响应大小限制无效。")) }
         let (bytes, response) = try await bytes(at: url, method: method, token: token, body: body,
                                                contentType: contentType, headers: headers, timeout: timeout, rejectRedirects: rejectRedirects)
         defer { bytes.task.cancel() }
@@ -163,7 +164,7 @@ final class HTTPClient: @unchecked Sendable {
             var data = Data()
             for try await byte in bytes {
                 try Task.checkCancellation()
-                guard data.count < maxBytes else { throw ChatError.invalidResponse(L10n.text("服务响应超出接收限制。")) }
+                guard data.count < maxBytes else { throw ChatError.malformedResponse(L10n.text("服务响应超出接收限制。")) }
                 data.append(byte)
             }
             return (data, response)
@@ -212,7 +213,7 @@ final class HTTPClient: @unchecked Sendable {
         return request
     }
 
-    private static func responseError(_ response: HTTPURLResponse, data: Data, secret: String?) -> ChatError {
+    static func responseError(_ response: HTTPURLResponse, data: Data, secret: String?) -> ChatError {
         let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         let detail = object?["detail"] as? String
             ?? (object?["detail"] as? [String: Any])?["message"] as? String
@@ -232,6 +233,12 @@ final class HTTPClient: @unchecked Sendable {
         if let secret, !secret.isEmpty { message = message.replacingOccurrences(of: secret, with: L10n.text("[已隐藏]")) }
         let gatewayChallenge = response.statusCode == 403 && response.value(forHTTPHeaderField: "cf-mitigated")?.lowercased() == "challenge"
         let code = object?["code"] as? String ?? (gatewayChallenge ? "gateway_challenge" : nil)
+        // Failures the server did not expect carry the number it logged them under.
+        if response.statusCode >= 500, code == nil || code == "internal_error",
+           let reference = object?["requestId"] as? String ?? response.value(forHTTPHeaderField: "X-Request-ID"),
+           reference.range(of: "^[A-Za-z0-9_-]{6,64}$", options: .regularExpression) != nil {
+            return .fault(response.statusCode, reference: reference)
+        }
         return .http(response.statusCode, code, message)
     }
 }

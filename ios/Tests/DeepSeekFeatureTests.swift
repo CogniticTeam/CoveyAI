@@ -24,18 +24,30 @@ final class DeepSeekFeatureTests: XCTestCase {
         XCTAssertEqual(model.composerModelSelectionID, model.officialModels.first { $0.model == OfficialChatPolicy.modelID }?.id)
     }
 
+    /// The server stopped offering DeepSeek V4 Pro on 2026-12-24.
+    func testRetiredProLeavesTheFlashLevelsAndMovesOldChoicesToFlash() async throws {
+        let (model, _) = try await fixture()
+        XCTAssertEqual(model.composerThinkingSteps.map(\.effort), [nil, "low", "high", "max"])
+        XCTAssertTrue(model.composerThinkingSteps.allSatisfy { $0.modelID == OfficialChatPolicy.modelID })
+        model.selectedModelID = "official-" + OfficialChatPolicy.deepSeekProID
+        model.draft = "你好"
+        XCTAssertEqual(model.selectedModel?.model, OfficialChatPolicy.modelID)
+        XCTAssertTrue(model.canSend)
+    }
+
     func testExplicitSearchRunsOnceAndPreservesThinkingOffReminderAndTitle() async throws {
         let (model, store) = try await fixture()
         await model.chooseComposerThinking(ComposerThinkingStep.deepSeek[0])
         TestURLProtocol.install { request in
-            if request.url?.path == "/v1/tools/search" {
+            if request.url?.path == "/tochat/deepseek/proxy/v1/tools/search" {
                 return try .json(["results": [["title": "来源", "url": "https://example.com/source", "snippet": "可核对资料"]]])
             }
-            XCTAssertEqual(request.url?.path, "/chat/completions")
-            XCTAssertEqual(request.url?.host, "api.deepseek.com")
-            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer " + fixtureDeepSeekKey)
+            XCTAssertEqual(request.url?.path, "/tochat/v1/chat/completions")
+            XCTAssertEqual(request.url?.host, "api.fixture.invalid")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer " + fixtureSessionToken)
             let body = try fixtureRequestBody(request)
             XCTAssertEqual((body["thinking"] as? [String: String])?["type"], "disabled")
+            XCTAssertEqual(body["max_tokens"] as? Int, 393_216, "the service takes 8,192 when no number is named")
             XCTAssertNil(body["reasoning_effort"])
             let tools = (body["tools"] as? [[String: Any]])?.compactMap { $0["type"] as? String }
             XCTAssertEqual((body["safety_check"] as? [String: String])?["level"], "high")
@@ -57,7 +69,7 @@ final class DeepSeekFeatureTests: XCTestCase {
         XCTAssertEqual(current.messages.last?.citations?.first?.url, "https://example.com/source")
         XCTAssertEqual(current.messages.last?.serverToolCalls?.count, 1)
         XCTAssertEqual(current.thinkingEnabled, false)
-        XCTAssertEqual(TestURLProtocol.requests.filter { $0.url?.path == "/v1/tools/search" }.count, 1)
+        XCTAssertEqual(TestURLProtocol.requests.filter { $0.url?.path == "/tochat/deepseek/proxy/v1/tools/search" }.count, 1)
         let restored = try await store.load(id: current.id, owner: current.owner)
         XCTAssertEqual(restored, current)
         XCTAssertEqual(TestURLProtocol.inferenceRequests.count, 1)
@@ -65,7 +77,7 @@ final class DeepSeekFeatureTests: XCTestCase {
         XCTAssertFalse(TestURLProtocol.requests.contains { $0.url?.path == "/tochat/title" })
 
         TestURLProtocol.install { request in
-            if request.url?.path == "/v1/tools/search" { return try .json(["results": []] as [String: Any]) }
+            if request.url?.path == "/tochat/deepseek/proxy/v1/tools/search" { return try .json(["results": []] as [String: Any]) }
             let rows = try XCTUnwrap(fixtureRequestBody(request)["messages"] as? [[String: Any]])
             let previous = try XCTUnwrap(rows.first { $0["role"] as? String == "assistant" })
             XCTAssertNotNil(previous["server_tool_calls"], "Read-link signatures must survive the native follow-up round")
@@ -109,6 +121,90 @@ final class DeepSeekFeatureTests: XCTestCase {
         XCTAssertFalse(String(decoding: try JSONEncoder().encode(saved), as: UTF8.self).contains("应撤回"))
     }
 
+    func testRefusedTurnIsLeftOutOfLaterRequests() async throws {
+        let (model, _) = try await fixture()
+        TestURLProtocol.install { request in
+            if request.url?.path == "/tochat/deepseek/proxy/v1/tools/search" { return try .json(["results": []] as [String: Any]) }
+            return .stream([try fixtureDelta(text: "", finish: "content_filter"), "[DONE]"])
+        }
+        model.draft = "会被拒绝的原文"; model.sendDraft()
+        try await fixtureWaitUntil { !model.isGenerating }
+        XCTAssertEqual(model.conversation?.messages.last?.finishReason, "content_filter")
+
+        var sent: [[String: Any]] = []
+        TestURLProtocol.install { request in
+            if request.url?.path == "/tochat/deepseek/proxy/v1/tools/search" { return try .json(["results": []] as [String: Any]) }
+            sent = try XCTUnwrap(fixtureRequestBody(request)["messages"] as? [[String: Any]])
+            return .stream([try fixtureDelta(text: "正常回答", finish: "stop"), "[DONE]"])
+        }
+        model.draft = "正常的问题"; model.sendDraft()
+        try await fixtureWaitUntil { !model.isGenerating }
+        let text = String(decoding: try JSONSerialization.data(withJSONObject: sent), as: UTF8.self)
+        XCTAssertTrue(text.contains("正常的问题"))
+        XCTAssertFalse(text.contains("会被拒绝的原文"), "A refused message must not make every later request refused too")
+        XCTAssertFalse(text.contains(DeepSeekMetadata.refusal))
+        XCTAssertEqual(model.conversation?.messages.last?.text, "正常回答")
+        XCTAssertEqual(model.conversation?.messages.count, 4, "The refused turn stays visible in the conversation")
+    }
+
+    func testRegeneratingARefusedReplyStillSendsItsMessage() async throws {
+        let (model, _) = try await fixture()
+        TestURLProtocol.install { request in
+            if request.url?.path == "/tochat/deepseek/proxy/v1/tools/search" { return try .json(["results": []] as [String: Any]) }
+            return .stream([try fixtureDelta(text: "", finish: "content_filter"), "[DONE]"])
+        }
+        model.draft = "再试一次的问题"; model.sendDraft()
+        try await fixtureWaitUntil { !model.isGenerating }
+        var sent = ""
+        TestURLProtocol.install { request in
+            if request.url?.path == "/tochat/deepseek/proxy/v1/tools/search" { return try .json(["results": []] as [String: Any]) }
+            sent = String(decoding: try JSONSerialization.data(withJSONObject: fixtureRequestBody(request)), as: UTF8.self)
+            return .stream([try fixtureDelta(text: "第二次", finish: "stop"), "[DONE]"])
+        }
+        let refused = try XCTUnwrap(model.conversation?.messages.last?.id)
+        model.regenerateReply(refused)
+        try await fixtureWaitUntil { !model.isGenerating }
+        XCTAssertEqual(model.conversation?.messages.last?.text, "第二次")
+        XCTAssertTrue(sent.contains("再试一次的问题"), "The turn being answered is always checked in full")
+    }
+
+    func testSafetyCheckBlockedTurnIsLeftOutOfLaterRequests() async throws {
+        let (model, _) = try await fixture()
+        var sent = ""
+        TestURLProtocol.install(handleMobileAccess: false) { request in
+            switch request.url?.path {
+            case "/mobile/moderation":
+                let text = try XCTUnwrap(fixtureRequestBody(request)["text"] as? String)
+                return try .json(["allowed": text != "被拦截的原文", "closed": false])
+            case "/mobile/entitlements": return try .json(["internal": false, "unlimited": false, "moderationExempt": false])
+            case "/tochat/deepseek/proxy/v1/tools/search": return try .json(["results": []] as [String: Any])
+            default:
+                sent = String(decoding: try JSONSerialization.data(withJSONObject: fixtureRequestBody(request)), as: UTF8.self)
+                return .stream([try fixtureDelta(text: "正常回答", finish: "stop"), "[DONE]"])
+            }
+        }
+        model.draft = "被拦截的原文"; model.sendDraft()
+        try await fixtureWaitUntil { !model.isGenerating }
+        XCTAssertEqual(model.conversation?.messages.last?.status, .failed)
+        XCTAssertEqual(model.conversation?.messages.last?.finishReason, RefusedTurnContext.policyBlocked)
+        XCTAssertTrue(TestURLProtocol.inferenceRequests.isEmpty)
+        model.draft = "正常的问题"; model.sendDraft()
+        try await fixtureWaitUntil { !model.isGenerating }
+        XCTAssertTrue(sent.contains("正常的问题"))
+        XCTAssertFalse(sent.contains("被拦截的原文"))
+        XCTAssertEqual(model.conversation?.messages.last?.text, "正常回答")
+    }
+
+    func testRefusedTurnContextKeepsOtherTurnsAndTheCurrentOne() {
+        func user(_ text: String) -> ChatMessage { ChatMessage(role: .user, text: text) }
+        func reply(_ text: String, _ reason: String? = "stop") -> ChatMessage { var m = ChatMessage(role: .assistant, text: text); m.finishReason = reason; return m }
+        let messages = [reply("开场白"), user("一"), reply("答一"), user("坏"), reply("拒", "content_filter"),
+                        user("二"), reply("答二"), user("拦"), reply("", "policy_blocked"), user("当前"), reply("拒", "content_filter")]
+        XCTAssertEqual(RefusedTurnContext.context(messages).map(\.text), ["开场白", "一", "答一", "二", "答二", "当前", "拒"])
+        XCTAssertEqual(RefusedTurnContext.context([user("只此一条")]).map(\.text), ["只此一条"])
+        XCTAssertEqual(RefusedTurnContext.context([]).count, 0)
+    }
+
     func testLateServerTitleDoesNotOverwriteManualRename() async throws {
         let (model, _) = try await fixture()
         TestURLProtocol.install { _ in .stream([try fixtureDelta(text: "回答"), Self.finalChunk, "[DONE]"], delayNanoseconds: 150_000_000) }
@@ -125,9 +221,9 @@ final class DeepSeekFeatureTests: XCTestCase {
         wav.replaceSubrange(0..<4, with: Data("RIFF".utf8)); wav.replaceSubrange(8..<12, with: Data("WAVE".utf8))
         let expected = wav
         TestURLProtocol.install { request in
-            XCTAssertEqual(request.url?.path, "/v1/tools/tts")
-            XCTAssertEqual(request.url?.host, "api.deepseek.com")
-            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer " + fixtureDeepSeekKey)
+            XCTAssertEqual(request.url?.path, "/tochat/deepseek/proxy/v1/tools/tts")
+            XCTAssertEqual(request.url?.host, "api.fixture.invalid")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer " + fixtureSessionToken)
             let body = try fixtureRequestBody(request)
             XCTAssertEqual(body["voice_id"] as? String, "stella")
             XCTAssertEqual(body["text"] as? String, "需要朗读的正文")
@@ -135,47 +231,42 @@ final class DeepSeekFeatureTests: XCTestCase {
             XCTAssertEqual(body["filter_markdown"] as? Bool, true)
             return HTTPFixture(headers: ["Content-Type": "audio/wav"], chunks: [expected])
         }
-        let actual = try await SpeechSynthesisService(client: TestURLProtocol.client()).synthesize("需要朗读的正文", apiKey: fixtureDeepSeekKey)
+        let actual = try await SpeechSynthesisService(client: TestURLProtocol.client()).synthesize("需要朗读的正文", apiKey: fixtureSessionToken, origin: URL(string: "https://api.fixture.invalid")!)
         XCTAssertEqual(actual, expected)
     }
 
-    func testDirectProvisioningOnlySendsLoginTokenToCoveyAndCannotExpireLoginOnProvider401() async throws {
+    func testOfficialChatSendsOnlyTheCoveySessionAndAGateway401AsksForSignIn() async throws {
         TestURLProtocol.install(handleDirectAccess: false) { request in
             XCTAssertEqual(request.url?.host, fixtureServiceURL.host)
-            XCTAssertEqual(request.url?.path, "/tochat/deepseek/direct")
+            XCTAssertEqual(request.url?.path, "/tochat/v1/chat/completions")
             XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer " + fixtureSessionToken)
-            XCTAssertNil(request.httpBody)
-            return try .json(["api_key": fixtureDeepSeekKey])
-        }
-        let key = try await DeepSeekDirectAccess.load(client: TestURLProtocol.client(), baseURL: fixtureServiceURL, sessionToken: fixtureSessionToken)
-        XCTAssertEqual(key, fixtureDeepSeekKey)
-        TestURLProtocol.install { request in
-            XCTAssertEqual(request.url?.host, "api.deepseek.com")
-            return try .json(["error": ["message": fixtureDeepSeekKey]], status: 401)
+            return try .json(["detail": "登录已过期"], status: 401)
         }
         let official = ChatModel(id: OfficialChatPolicy.selectionID, name: "Flash", model: OfficialChatPolicy.modelID, source: .official, baseURL: nil, efforts: [], allowed: true)
         do {
-            for try await _ in ChatService(client: TestURLProtocol.client()).stream(model: official, credential: key, messages: [WireMessage(role: .user, content: "测试")], effort: nil) {}
-            XCTFail("Rejected provider key must fail")
+            for try await _ in ChatService(client: TestURLProtocol.client()).stream(model: official, credential: fixtureSessionToken,
+                messages: [WireMessage(role: .user, content: "测试")], effort: nil, officialBaseURL: fixtureServiceURL) {}
+            XCTFail("A rejected session must fail")
         } catch {
-            XCTAssertFalse((error as? ChatError)?.requiresLogin == true)
-            XCTAssertFalse(error.localizedDescription.contains(key))
+            XCTAssertTrue((error as? ChatError)?.requiresLogin == true)
         }
+        XCTAssertFalse(TestURLProtocol.requests.contains { $0.url?.path == "/tochat/deepseek/direct" })
     }
 
-    func testDirectCredential401IsARealCoveySessionFailureAndInvalidCredentialNeverEscapes() async throws {
-        for status in [200, 401, 503] {
-            TestURLProtocol.install(handleDirectAccess: false) { _ in try .json(["api_key": "bad key\n"], status: status) }
-            do {
-                _ = try await DeepSeekDirectAccess.load(client: TestURLProtocol.client(), baseURL: fixtureServiceURL, sessionToken: fixtureSessionToken)
-                XCTFail("Invalid credential response must fail")
-            } catch {
-                XCTAssertEqual((error as? ChatError)?.requiresLogin == true, status == 401)
-                XCTAssertFalse(error.localizedDescription.contains("bad key"))
-            }
+    func testThinkingLimitFromTheGatewayIsShownAsItsOwnMessage() async throws {
+        TestURLProtocol.install { _ in
+            try .json(["code": "thinking_limit", "detail": "今天的深度思考次数已用完（20/20），关闭深度思考可继续聊天，或升级套餐获得更多次数"], status: 429)
+        }
+        let official = ChatModel(id: OfficialChatPolicy.selectionID, name: "Flash", model: OfficialChatPolicy.modelID, source: .official, baseURL: nil, efforts: [], allowed: true)
+        do {
+            for try await _ in ChatService(client: TestURLProtocol.client()).stream(model: official, credential: fixtureSessionToken,
+                messages: [WireMessage(role: .user, content: "测试")], effort: nil, officialBaseURL: fixtureServiceURL) {}
+            XCTFail("The daily limit must fail")
+        } catch {
+            guard case .http(429, "thinking_limit", let message) = try XCTUnwrap(error as? ChatError) else { return XCTFail("Expected the gateway's code") }
+            XCTAssertTrue(message.contains("20/20"))
         }
     }
-
     func testMicrophoneAmplitudeIsSilentAtNoiseFloorAndRespondsToSpeechLoudness() {
         XCTAssertEqual(VoiceAmplitude.normalized(decibels: -.infinity), 0)
         XCTAssertGreaterThan(VoiceAmplitude.normalized(decibels: -70), 0)
@@ -192,7 +283,7 @@ final class DeepSeekFeatureTests: XCTestCase {
         let store = try ConversationStore(url: dir.appending(path: "chat.sqlite3"))
         let prefs = ChatPreferences(defaults: MemoryDefaults(suiteName: nil)!)
         prefs.serviceURL = fixtureServiceURL.absoluteString
-        let model = AppModel(preferences: prefs, credentials: MemoryCredentials(), client: TestURLProtocol.client(), store: store, apple: FixtureAppleIntelligence(), aiConsent: ApprovedAIConsentFixture())
+        let model = AppModel(preferences: prefs, credentials: MemoryCredentials(), client: TestURLProtocol.client(), store: store, aiConsent: ApprovedAIConsentFixture())
         await model.bootstrap()
         try await model.acceptSession(AuthSession(token: fixtureSessionToken, profile: fixtureProfile()), from: fixtureServiceURL)
         try await model.chooseModel(XCTUnwrap(model.models.first { $0.source == .official }))

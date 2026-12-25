@@ -7,7 +7,8 @@ struct SubscriptionOffer: Decodable, Identifiable {
     let name: String
     let monthlyUSD: Double
     let yearlyUSD: Double?
-    let workLimits: [String: Int]?
+    /// Shared allowance for the official models. Never shown as a number, only compared between plans.
+    let credits: [String: Int]?
     let monthlyProductID: String?
     let yearlyProductID: String?
 
@@ -91,11 +92,20 @@ final class AppStoreSubscriptions: ObservableObject {
         var sandboxPlan: String?
     }
 
-    struct PurchaseFailure: Error {
+    struct PurchaseFailure: AppErrorTextProviding {
         enum Stage { case binding, purchase, synchronization }
 
         let stage: Stage
         let underlying: Error
+
+        var errorText: AppErrorText {
+            // Past this point Apple has confirmed the purchase, so a plain network error would mislead.
+            if stage == .synchronization {
+                if case ChatError.http(let status, _, _) = underlying, (400...499).contains(status), status != 429 { return AppErrorText(underlying) }
+                return .unsyncedPurchase
+            }
+            return AppErrorText(underlying)
+        }
     }
 
     func loadProducts() async throws {
@@ -136,12 +146,23 @@ final class AppStoreSubscriptions: ObservableObject {
                 do {
                     synced = try await submit(verification, account: account, model: model)
                 } catch where Self.isTemporarySyncError(error) {
+                    // Keep trying while the app stays open, so the plan reaches the account (and
+                    // Desktop) without waiting for the next return to the foreground.
                     Task { [weak self, weak model] in
-                        do { try await Task.sleep(for: .seconds(3)) } catch { return }
-                        guard let self, let model, account.matches(model) else { return }
-                        if let result = try? await self.submit(verification, account: account, model: model),
-                           case .verified(let transaction) = verification, account.matches(model) {
-                            self.announceActivation(transaction, owner: account.owner, before: binding.subscription, after: result.subscription)
+                        for delay in [3, 10, 30, 60] {
+                            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+                            guard let self, let model, account.matches(model) else { return }
+                            do {
+                                let result = try await self.submit(verification, account: account, model: model)
+                                if case .verified(let transaction) = verification, account.matches(model) {
+                                    self.announceActivation(transaction, owner: account.owner, before: binding.subscription, after: result.subscription)
+                                }
+                                return
+                            } catch where AppStoreSubscriptions.isTemporarySyncError(error) {
+                                continue
+                            } catch {
+                                return
+                            }
                         }
                     }
                     return .syncing
@@ -260,6 +281,7 @@ final class AppStoreSubscriptions: ObservableObject {
         if let error = error as? ChatError, case .http(let code, _, _) = error {
             return code == 429 || (500...599).contains(code)
         }
+        if case .fault = error as? ChatError { return true }
         return false
     }
 
