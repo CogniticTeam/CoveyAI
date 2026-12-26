@@ -1,0 +1,97 @@
+name: "Bug report (English)"
+description: "Something in Covey is broken, crashes, or won't start."
+title: "[Bug]: "
+labels: ["新提交", "bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Please leave out API keys, tokens, email addresses and private chats.
+
+        For a security, account or payment problem, email [support@cogniticteam.com](mailto:support@cogniticteam.com) instead. For help using Covey, ask in [Discussions](https://github.com/CogniticTeam/CoveyAI/discussions).
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: "Where does it happen?"
+      options:
+        - "Desktop on macOS"
+        - "Desktop on Windows"
+        - "iPhone or iPad"
+        - "Web"
+        - "Command line or running from source"
+        - "Other"
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: "Covey version"
+      description: "On Desktop, open Settings > About. From source, give the commit. On the web, give your browser and its version."
+      placeholder: "1.1.12"
+    validations:
+      required: true
+
+  - type: input
+    id: system
+    attributes:
+      label: "System and device"
+      placeholder: "macOS 15.6, Apple silicon"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: kind
+    attributes:
+      label: "What kind of problem is it?"
+      options:
+        - "It won't install, open or update"
+        - "It crashes or freezes"
+        - "Chat or model replies"
+        - "Files, commands or tools"
+        - "Images, voice or attachments"
+        - "Sign-in"
+        - "Display or text"
+        - "Something else"
+    validations:
+      required: true
+
+  - type: textarea
+    id: what
+    attributes:
+      label: "What happened?"
+      description: "Describe what you saw and what you expected instead. Include the exact error message if there is one."
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: "Steps to reproduce"
+      description: "If it only happens sometimes, say how often."
+      placeholder: "1. Open ...\n2. Click ...\n3. See ..."
+    validations:
+      required: true
+
+  - type: input
+    id: model
+    attributes:
+      label: "Model and mode (optional)"
+      description: "For problems with replies or tasks: the model name, whether it is an official model or your own connection, and on Desktop whether you were in Covey or Corvo mode."
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: "Screenshots or logs (optional)"
+      description: "Drag files here. Check them for private information first. Please don't upload settings files, chat databases or whole project folders."
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: "Before you submit"
+      options:
+        - label: "I searched the existing issues and did not find this one."
+          required: true
+        - label: "I removed keys, tokens, account details and private chats from the text and attachments."
+          required: true

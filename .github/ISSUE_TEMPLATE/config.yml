@@ -1,11 +1,8 @@
 blank_issues_enabled: false
 contact_links:
-  - name: "📌 Issues 提交注意事项"
-    url: https://github.com/CogniticTeam/CoveyAI/blob/main/.github/ISSUE_GUIDELINES.md
-    about: "了解需要提供的信息、隐私保护及标签含义。"
-  - name: "💬 使用求助与讨论 / Q&A"
+  - name: "Security, account or payment · 安全、账号或付款 · 安全、帳號或付款"
+    url: https://cogniticteam.com/contact/
+    about: "Please keep these private · 请私下联系 · 請私下聯絡: support@cogniticteam.com"
+  - name: "Questions and help · 使用求助"
     url: https://github.com/CogniticTeam/CoveyAI/discussions
-    about: "一般使用问题、经验交流和尚未形成具体提案的讨论请在这里进行。"
-  - name: "🌐 官网与下载"
-    url: https://ohfun.online
-    about: "获取安装包与产品信息；官网源码不包含在开源仓库中。"
+    about: "Ask in Discussions · 到 Discussions 提问 · 到 Discussions 提問"

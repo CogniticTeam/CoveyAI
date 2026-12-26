@@ -1,0 +1,66 @@
+name: "Feature request (English)"
+description: "Suggest something new, or a better way to do something."
+title: "[Feature]: "
+labels: ["新提交", "enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Please leave out API keys, tokens, email addresses and private chats.
+
+        For a security, account or payment problem, email [support@cogniticteam.com](mailto:support@cogniticteam.com) instead. For help using Covey, ask in [Discussions](https://github.com/CogniticTeam/CoveyAI/discussions).
+
+  - type: dropdown
+    id: kind
+    attributes:
+      label: "What kind of suggestion is it?"
+      options:
+        - "A new feature"
+        - "An improvement to something that exists"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: "Where would you use it?"
+      multiple: true
+      options:
+        - "Desktop"
+        - "iPhone or iPad"
+        - "Web"
+        - "Command line"
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: "What are you trying to do?"
+      description: "Describe the situation and what gets in the way today."
+    validations:
+      required: true
+
+  - type: textarea
+    id: idea
+    attributes:
+      label: "What would you like Covey to do?"
+      description: "Describe how you would use it and what the result should be."
+    validations:
+      required: true
+
+  - type: textarea
+    id: more
+    attributes:
+      label: "Anything else? (optional)"
+      description: "Workarounds you have tried, sketches, or links to examples."
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: "Before you submit"
+      options:
+        - label: "I searched the existing issues and did not find this one."
+          required: true
+        - label: "I removed keys, tokens, account details and private chats from the text and attachments."
+          required: true

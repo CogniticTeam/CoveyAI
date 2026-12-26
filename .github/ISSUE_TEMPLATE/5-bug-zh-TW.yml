@@ -1,0 +1,97 @@
+name: "回報故障（繁體中文）"
+description: "Covey 出現異常、當機或無法啟動。"
+title: "[Bug]: "
+labels: ["新提交", "bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issue 是公開的，請不要填寫 API Key、權杖、電子郵件地址或私人對話。
+
+        安全、帳號或付款問題請寄信到 [support@cogniticteam.com](mailto:support@cogniticteam.com)。使用方面的問題請到 [Discussions](https://github.com/CogniticTeam/CoveyAI/discussions) 提問。
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: "在哪裡出現？"
+      options:
+        - "macOS 桌面版"
+        - "Windows 桌面版"
+        - "iPhone 或 iPad"
+        - "網頁版"
+        - "命令列或從原始碼執行"
+        - "其他"
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: "Covey 版本"
+      description: "桌面版可在「設定 > 關於」中查看。從原始碼執行請填寫 commit；網頁版請填寫瀏覽器及其版本。"
+      placeholder: "1.1.12"
+    validations:
+      required: true
+
+  - type: input
+    id: system
+    attributes:
+      label: "系統和裝置"
+      placeholder: "macOS 15.6，Apple 晶片"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: kind
+    attributes:
+      label: "屬於哪類問題？"
+      options:
+        - "無法安裝、開啟或更新"
+        - "當機或沒有回應"
+        - "聊天或模型回覆"
+        - "檔案、指令或工具"
+        - "圖片、語音或附件"
+        - "登入"
+        - "介面顯示或文字"
+        - "其他"
+    validations:
+      required: true
+
+  - type: textarea
+    id: what
+    attributes:
+      label: "發生了什麼？"
+      description: "寫明你看到的情況，以及你原本期待的結果。如果有錯誤訊息，請附上原文。"
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: "重現步驟"
+      description: "如果只是偶爾出現，請寫明大概的頻率。"
+      placeholder: "1. 開啟……\n2. 點按……\n3. 看到……"
+    validations:
+      required: true
+
+  - type: input
+    id: model
+    attributes:
+      label: "模型和模式（選填）"
+      description: "回覆或任務出錯時請填寫：模型名稱、官方模型還是自己接入的模型；桌面版請註明 Covey 模式或 Corvo 模式。"
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: "截圖或記錄檔（選填）"
+      description: "可以把檔案拖到這裡，上傳前請先檢查有沒有私人資訊。請不要上傳設定檔、聊天資料庫或整個專案資料夾。"
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: "提交前確認"
+      options:
+        - label: "我搜尋過現有的 Issue，沒有找到相同的問題或建議。"
+          required: true
+        - label: "我已從文字和附件中移除金鑰、權杖、帳號資訊和私人對話。"
+          required: true
