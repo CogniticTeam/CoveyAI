@@ -1,6 +1,9 @@
 <div align="center">
 
-<img src="packages/desktop/assets/icon.png" width="88" alt="Covey 标志">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+  <img src="docs/images/logo-light.svg" width="72" alt="Covey 标志">
+</picture>
 
 # Covey
 
