@@ -124,7 +124,7 @@ struct SubscriptionCelebrationView: View {
     private func acknowledge(animated: Bool) {
         guard !confirmed else { return }
         withAnimation(animated ? .easeOut(duration: 0.36) : nil) { confirmed = true }
-        CoveyHaptics.success()
+        CoveyHaptics.play(.subscribed)
     }
 
     @ViewBuilder private var artwork: some View {
@@ -153,6 +153,8 @@ private struct SubscriptionInkDesign: Decodable {
         let endAt: Double
         let width: Double
         let strokes: [Stroke]
+        /// The mark only: what stays of the strokes, so that the gaps between its waves are empty.
+        var outline: [Stroke]?
     }
 
     struct Palette: Decodable {
@@ -182,6 +184,7 @@ private struct MobileSubscriptionArtwork {
     let design: SubscriptionInkDesign
     private let writing: [Track]
     private let mark: Track
+    private let markOutline: Path
     private let gradient: Gradient
 
     static let bundled: Self? = {
@@ -276,6 +279,15 @@ private struct MobileSubscriptionArtwork {
         self.design = design
         writing = design.writing.map(Track.init)
         mark = Track(design.mark)
+        markOutline = Path { path in
+            for shape in design.mark.outline ?? [] {
+                path.move(to: CGPoint(x: shape.start[0], y: shape.start[1]))
+                for curve in shape.curves {
+                    path.addCurve(to: CGPoint(x: curve[4], y: curve[5]), control1: CGPoint(x: curve[0], y: curve[1]), control2: CGPoint(x: curve[2], y: curve[3]))
+                }
+                path.closeSubpath()
+            }
+        }
         gradient = Gradient(stops: design.palette.stops.map { stop in
             let rgb = UInt32(stop.color.dropFirst(), radix: 16) ?? 0
             return .init(color: Color(red: Double((rgb >> 16) & 255) / 255,
@@ -322,6 +334,7 @@ private struct MobileSubscriptionArtwork {
         if !arriving {
             for track in writing { track.draw(scene, with: ink, time: time) }
         }
+        scene.clip(to: markOutline)
         mark.draw(scene, with: ink, time: time)
 
         let light = arriving

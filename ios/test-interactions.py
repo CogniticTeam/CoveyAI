@@ -27,7 +27,7 @@ shutil.copytree(source / ".qq-sdk", workspace / ".qq-sdk")
 shutil.copytree(source / "Covey", workspace / "Covey")
 shutil.copytree(source / "Covey.xcodeproj", workspace / "Covey.xcodeproj")
 shutil.copytree(source / "Configuration", workspace / "Configuration")
-for folder in ["Shared", "CoveyShare", "scripts"]:
+for folder in ["Shared", "CoveyShare", "CoveyWidgets", "scripts"]:
     shutil.copytree(source / folder, workspace / folder)
 shutil.copyfile(source / "InteractionTests/FixtureApp.swift", workspace / "Covey/CoveyApp.swift")
 shutil.copyfile(source / "InteractionTests/PerformanceBench.swift", workspace / "Covey/PerformanceBench.swift")

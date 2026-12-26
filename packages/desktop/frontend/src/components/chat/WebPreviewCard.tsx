@@ -7,11 +7,13 @@ import {Button} from '@/components/ui/button';
 import {useTranslation} from '@/i18n/useI18n';
 import {requestPanel} from '@/lib/openPanel';
 
-export function WebPreviewCard({replyId,entry}:{replyId:string;entry?:string}) {
+/** Opens a reply's page in the built-in browser. */
+export function useBuiltinBrowserPreview(replyId:string) {
  const {t}=useTranslation(),{agentId,sessionId}=useParams();
  const [pending,setPending]=useState(false),[error,setError]=useState('');
- if(!sessionId||!agentId||!/Electron/i.test(navigator.userAgent))return null;
+ const available=!!sessionId&&!!agentId&&/Electron/i.test(navigator.userAgent);
  const open=async()=>{
+  if(!sessionId||!agentId)return;
   setPending(true);setError('');
   try {
    const preview=await sessionApi.preview(sessionId,agentId,replyId);
@@ -21,6 +23,12 @@ export function WebPreviewCard({replyId,entry}:{replyId:string;entry?:string}) {
    await openBuiltinBrowserTab(url.href);requestPanel('browser',{exclusive:true});
   }catch {setError(t('webPreview.error'));}finally{setPending(false);}
  };
+ return {available,pending,error,open};
+}
+
+export function WebPreviewCard({replyId,entry}:{replyId:string;entry?:string}) {
+ const {t}=useTranslation(),{available,pending,error,open}=useBuiltinBrowserPreview(replyId);
+ if(!available)return null;
  return <div data-web-preview-card className="mt-2 flex flex-wrap items-center gap-3 rounded-rect border border-border bg-muted/40 p-3 text-sm">
   <Globe className="size-5 shrink-0 text-muted-foreground" />
   <div className="min-w-0 flex-1"><p className="font-medium">{t('webPreview.title')}</p>{entry&&<p className="truncate text-xs text-muted-foreground">{entry.split(/[\\/]/).pop()}</p>}{error&&<p role="alert" className="mt-1 text-xs text-destructive">{error}</p>}</div>

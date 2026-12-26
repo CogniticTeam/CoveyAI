@@ -23,6 +23,8 @@ export type PanelKey =
 	// Covey 独有：改动前快照 / 未提交改动 / 项目钩子
 	| 'checkpoint'
 	| 'diff'
+	// 对话里写出的网页和图表
+	| 'preview'
 	| 'hooks'
 	// 内置浏览器（Agent 的 Browser 工具也落在同一个视图里）
 	| 'browser'
@@ -74,7 +76,7 @@ function DockMotion({mode,duration,children}:{mode:string;duration:number;childr
 }
 
 const BuiltinBrowser = lazy(async () => ({default:(await import('./BrowserPanel')).BrowserPanel}));
-const TOOL_MENU: PanelKey[] = ['plan','skill','diff','checkpoint','hooks','terminal'];
+const TOOL_MENU: PanelKey[] = ['plan','skill','preview','diff','checkpoint','hooks','terminal'];
 
 /** The browser owns the only tab strip for both web pages and tools. */
 export const PanelDock = ({ layout, panels, onClosePanel, onOpenPanel, onCloseDock, activePanel, onActivePanelChange, web = true }: PanelDockProps) => {

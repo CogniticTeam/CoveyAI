@@ -87,7 +87,6 @@ struct InboxView: View {
     }
 
     private func markAllRead() {
-        CoveyHaptics.tap()
         let ids = messages.filter(\.isUnread).map(\.id)
         guard !ids.isEmpty else { return }
         let now = ISO8601DateFormatter().string(from: .now)
@@ -209,7 +208,6 @@ struct InboxMessageView: View {
     }
 
     private func toggleTranslation() {
-        CoveyHaptics.tap()
         if translation != nil { showsTranslation.toggle(); return }
         translating = true
         Task {

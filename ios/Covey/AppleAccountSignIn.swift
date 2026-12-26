@@ -23,7 +23,6 @@ final class AppleAccountAuthorization: NSObject, ObservableObject, ASAuthorizati
             model.show(Self.invalidAuthorization)
             return
         }
-        CoveyHaptics.tap()
         self.model = model; self.window = window; self.linking = linking; self.deletionCode = deletionCode
         self.onRegistration = onRegistration
         identity = model.identityGeneration
@@ -78,7 +77,6 @@ final class AppleAccountAuthorization: NSObject, ObservableObject, ASAuthorizati
                 let onRegistration = self.onRegistration
                 self.finish()
                 if let registration { onRegistration?(registration) }
-                CoveyHaptics.success()
             } catch { await self.failServiceRequest(error, model: model, operation: id) }
         }
     }
@@ -112,7 +110,7 @@ final class AppleAccountAuthorization: NSObject, ObservableObject, ASAuthorizati
         let cancelled = error is CancellationError || (error as? ASAuthorizationError)?.code == .canceled
         if !cancelled {
             model?.show(error, context: linking || deletionCode != nil ? .general : .signIn)
-            CoveyHaptics.warning()
+            CoveyHaptics.play(.failed)
         }
         finish()
     }

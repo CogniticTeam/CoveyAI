@@ -58,11 +58,10 @@ struct KeyboardDismissRegion: UIViewRepresentable {
 
         @objc private func dismissKeyboard() {
             guard let window = observedWindow, Self.editingResponder(in: window) != nil else { return }
-            let ended = window.endEditing(true)
+            window.endEditing(true)
             // Read-only UITextView selection does not deliver didEndEditing on
             // every OS version. Close the inline renderer explicitly as well.
             NotificationCenter.default.post(name: .coveyDismissInlineSelection, object: window)
-            if ended { CoveyHaptics.tap() }
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {

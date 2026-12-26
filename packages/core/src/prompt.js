@@ -222,7 +222,7 @@ export function renderAgentIdentity(identity = {}, { includeIdentity = true } = 
   const name = identity.name?.trim() || 'Covey';
   const parts = ['# Agent Identity'];
   if (identity.system_prompt?.trim()) parts.push(`Instructions:\n${identity.system_prompt.trim()}`);
-  if (includeIdentity) parts.push(`Your name is ${JSON.stringify(name)}. Use this name when identifying yourself. Covey is both the name of this application and your name; Covey Chat and Covey Code are application modes, not your name. This is your current identity even if older messages used another name.`);
+  if (includeIdentity) parts.push(`Your name is ${JSON.stringify(name)}. Use this name when identifying yourself. Covey is both the name of this application and your name; Covey Chat and Covey Code are application modes, not your name. This is the current name even if older messages or saved memories use another one for you or the application.`);
   parts.push('These instructions do not change the available tools, permissions, or safety constraints.');
   return parts.join('\n\n');
 }
@@ -248,6 +248,9 @@ export function buildSystemPrompt({
   if (discoverTools || toolNames.includes('WebPreview')) parts.push(
     (discoverTools ? '网页交付时先用 ToolSearch 查找 WebPreview。' : '') +
     '创建或修改 HTML、官网、网页应用后，主动准备本地预览。独立 HTML 用 WebPreview 的 path 启动本地静态服务器；Vite、Next 等框架先按项目文档用 Bash 启动开发服务器（仅监听本机），确认页面就绪后用 WebPreview 的 url 登记。完成回复时保留预览服务器，Covey 会提供内置浏览器打开卡片。'
+  );
+  if (discoverTools || toolNames.includes('Word')) parts.push(
+    `用户要 Word、Excel、PPT 文件，或要修改这类文件时，用 ${discoverTools ? 'ToolSearch 查找 ' : ''}Word、Excel、PowerPoint 工具直接在本机生成，不要写脚本，也不要让用户安装软件。`
   );
   const ctxText = projectContext ? renderProjectContext(projectContext) : '';
   if (ctxText) parts.push(ctxText);

@@ -7,7 +7,6 @@ struct ModelInfoButton: View {
 
     var body: some View {
         Button {
-            CoveyHaptics.tap()
             isPresented = true
         } label: {
             Image(systemName: "exclamationmark.circle")

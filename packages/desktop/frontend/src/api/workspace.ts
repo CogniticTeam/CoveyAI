@@ -33,6 +33,52 @@ export interface CheckpointView {
 	current?: boolean;
 }
 
+/** One changed file in the review panel, without its contents. */
+export interface ReviewFile {
+	/** Relative to `root`, or absolute for a file outside it. */
+	path: string;
+	/** Renamed files only. */
+	old_path?: string;
+	status: 'added' | 'modified' | 'deleted' | 'renamed';
+	/** `null` when lines cannot be counted: binary files, or too large. */
+	added: number | null;
+	removed: number | null;
+	binary?: boolean;
+	too_large?: boolean;
+	conflicted?: boolean;
+	mode_changed?: boolean;
+	/** A Git repository of its own inside this one. */
+	repository?: boolean;
+}
+
+export interface ReviewList {
+	/** What the files are compared with: the last commit, the conversation's first snapshot, or its recorded edits. */
+	source?: 'git' | 'checkpoint' | 'session';
+	root?: string;
+	/** The conversation's folder; inside `root`. */
+	cwd?: string;
+	base_at?: string;
+	files: ReviewFile[];
+	/** May exceed `files.length`: very long lists are cut. */
+	total: number;
+	added: number;
+	removed: number;
+	/** New files may be missing because looking for them took too long. */
+	incomplete?: boolean;
+	error_code?: 'no_workspace' | 'folder_missing' | 'not_git_repository' | 'git_unavailable' | 'git_diff_failed';
+}
+
+export interface ReviewPatch {
+	/** Hunks only, starting at the first `@@`. */
+	patch?: string;
+	truncated?: boolean;
+	binary?: boolean;
+	too_large?: boolean;
+	/** The file is no longer among the changes. */
+	missing?: boolean;
+	error_code?: string;
+}
+
 /** One user-authored slash command (`~/.tora/commands/*.md`). */
 export interface UserCommand {
 	name: string;
@@ -259,15 +305,14 @@ export const workspaceApi = {
 				{},
 			),
 
-		diff: (agentId: string, sessionId: string, opts: { staged?: boolean; path?: string } = {}) =>
-			client.get<{ diff: string; root?: string; error?: string; error_code?: 'not_git_repository' | 'git_unavailable' | 'git_diff_failed' }>(
-				'/workspace/diff',
-				{
-					agent_id: agentId,
-					session_id: sessionId,
-					...(opts.staged ? { staged: '1' } : {}),
-					...(opts.path ? { path: opts.path } : {}),
-				},
+		/** Files changed in the session's folder. Contents are read per file with `reviewFile`. */
+		review: (sessionId: string) =>
+			client.get<ReviewList>('/workspace/review', { session_id: sessionId }, { silent: true }),
+
+		reviewFile: (sessionId: string, path: string, oldPath?: string) =>
+			client.get<ReviewPatch>(
+				'/workspace/review/file',
+				{ session_id: sessionId, path, ...(oldPath ? { old_path: oldPath } : {}) },
 				{ silent: true },
 			),
 

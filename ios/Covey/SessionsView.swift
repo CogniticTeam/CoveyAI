@@ -75,7 +75,7 @@ struct SessionsView: View {
     private var footer: some View {
         HStack(spacing: 0) {
             Button {
-                CoveyHaptics.tap(); onOpenTab?(.home); newChat()
+                onOpenTab?(.home); newChat()
             } label: {
                 // A narrow column keeps the icon only.
                 ViewThatFits(in: .horizontal) {
@@ -96,7 +96,7 @@ struct SessionsView: View {
             if besideNew { Spacer().frame(width: 20) } else { Spacer(minLength: 6) }
             HStack(spacing: isOverlay ? 14 : 2) {
                 // Covey for desktop tells people to open the scanner from here.
-                Button { CoveyHaptics.tap(); showsDesktopQR = true } label: {
+                Button { showsDesktopQR = true } label: {
                     CoveyGlyph(name: .scan).frame(width: 44, height: 48).contentShape(Rectangle())
                 }
                 .disabled(!model.canUseAccount)
@@ -106,7 +106,6 @@ struct SessionsView: View {
                 }
                 .accessibilityLabel(L10n.text("搜索")).accessibilityIdentifier("sidebar-search")
                 Button {
-                    CoveyHaptics.tap()
                     openPanel(.settings)
                 } label: {
                     CoveyGlyph(name: .settings, size: 25.2).frame(width: 44, height: 48).contentShape(Rectangle())
@@ -136,7 +135,6 @@ struct SessionsView: View {
                            topInset: topInset, footerBottomInset: footerBottomInset, layout: layout,
                            openTab: { tab in
                                guard isActive, !busy else { return }
-                               CoveyHaptics.tap()
                                onOpenTab?(tab)
                                // A column beside the page stays; only a drawer over it gets out of the way.
                                if tab == .home { newChat() } else if isOverlay { onClose() }

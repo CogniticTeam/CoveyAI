@@ -1,6 +1,7 @@
 import { json, readBody, apiError } from './shared.js';
 import { listPermissionRules, addPermissionRule, clearPermissionRules, deletePermissionRule } from '../store.js';
 import { NEXT } from './next.js';
+import { readAudit } from '../../harness/run-log.js';
 
 /** 权限规则 */
 export async function routePermissionRules({ req, res, uiResources, url, p, method, q, desktopMemory, desktopPlugins, desktopHarness }) {
@@ -31,6 +32,11 @@ export async function routePermissionRules({ req, res, uiResources, url, p, meth
     const ok = deletePermissionRule(payload);
     if (!ok) return apiError(res, 404, '规则不存在');
     return json(res, 200, { status: 'ok', rules: listPermissionRules() });
+  }
+
+  // ---------- 操作审计：做过或被拒绝的、会改变东西的操作 ----------
+  if (p === '/permission/audit' && method === 'GET') {
+    return json(res, 200, { entries: readAudit({ sessionId: q.session_id || undefined, limit: Math.max(1, Math.min(Number(q.limit) || 200, 1000)) }) });
   }
 
   return NEXT;

@@ -13,7 +13,7 @@ const MAX_CYCLE = 3; // distinct calls a stuck run may alternate between
 const WAITING_MS = 1000;
 const REMEMBERED = 400;
 const MAX_REREADS = 3; // after that, trimming the context is no longer an excuse
-const TELLING = new Set(['Read', 'Glob', 'Grep', 'RepoMap', 'Lsp', 'Search', 'ToolSearch', 'ToolOutput', 'TaskGet', 'TaskList', 'Skill', 'WebSearch', 'WebFetch', 'Edit', 'Write', 'Bash']);
+const TELLING = new Set(['Read', 'Glob', 'Grep', 'RepoMap', 'Lsp', 'Search', 'ToolSearch', 'ToolOutput', 'TaskGet', 'TaskList', 'Skill', 'WebSearch', 'WebFetch', 'Edit', 'Write', 'Bash', 'Word', 'Excel', 'PowerPoint']);
 
 const stable = value => Array.isArray(value) ? value.map(stable)
   : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(key => [key, stable(value[key])])) : value;

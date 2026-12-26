@@ -31,7 +31,7 @@ final class ModelIdentityTests: XCTestCase {
         XCTAssertEqual(hostile.components(separatedBy: "<model_identity>").count, 2)
         XCTAssertEqual(hostile.components(separatedBy: "\n").count, 3)
         XCTAssertTrue(hostile.hasSuffix("</model_identity>"))
-        XCTAssertLessThan(hostile.count, 1400)
+        XCTAssertLessThan(hostile.count, 1700)
     }
 
     func testEachRequestCarriesTheIdentityOfTheModelItIsSentTo() async throws {

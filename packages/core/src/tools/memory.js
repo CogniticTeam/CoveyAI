@@ -11,7 +11,7 @@
 
 import {
   saveMemory, searchMemories, listMemories, deleteMemory,
-  projectKeyOf, isMemoryVisible, MemoryValidationError, MEMORY_KINDS
+  projectKeyOf, isExpired, isMemoryVisible, MemoryValidationError, MEMORY_KINDS
 } from '../asapi/memory.js';
 import { rankDesktopMemories } from '../asapi/desktop-memory-recall.js';
 
@@ -32,13 +32,14 @@ export const memorySaveTool = {
   description:
     '把值得跨会话记住的信息存入长期记忆：用户偏好（preference）、项目事实（fact）、' +
     '踩坑教训（pitfall）、团队约定（convention）。写自包含短句（脱离上下文也能看懂），' +
-    '重复条目可能自动合并。优先保存可复用的细节。',
+    '重复条目可能自动合并。优先保存可复用的细节。只存用户说过或已经验证过的内容，推测不要存。',
   parameters: {
     type: 'object',
     properties: {
       content: { type: 'string', description: `记忆内容（自包含短句，≤2000 字符）` },
       kind: { type: 'string', enum: MEMORY_KINDS, description: 'preference=偏好 / fact=事实 / pitfall=踩坑 / convention=约定，默认 fact' },
-      scope: { type: 'string', enum: ['global', 'project'], description: 'global=所有项目通用；缺省为 project（绑定当前工作目录）' }
+      scope: { type: 'string', enum: ['global', 'project'], description: 'global=所有项目通用；缺省为 project（绑定当前工作目录）' },
+      valid_days: { type: 'integer', minimum: 1, maximum: 3650, description: '只在一段时间内成立的内容（临时约定、进行中的事）填有效天数，到期后不再使用' }
     },
     required: ['content']
   },
@@ -52,7 +53,8 @@ export const memorySaveTool = {
         kind: args?.kind ?? 'fact',
         scope: args?.scope,
         project_key: projectKey,
-        source: 'tool'
+        source: 'tool',
+        ...(args?.valid_days ? { expires_at: new Date(Date.now() + args.valid_days * 86400000).toISOString() } : {})
       }, { desktop: !!desktop, origin: desktop?.origin });
       const line = memLine(memory);
       return deduped
@@ -84,7 +86,7 @@ export const memorySearchTool = {
     const limit = args?.limit ?? SEARCH_DEFAULT;
     const desktop = ctx.desktopMemory;
     const results = desktop
-      ? rankDesktopMemories(query, listMemories().filter(memory => isMemoryVisible(memory, desktop.projectKey)), { limit })
+      ? rankDesktopMemories(query, listMemories().filter(memory => isMemoryVisible(memory, desktop.projectKey) && !isExpired(memory)), { limit })
       : searchMemories(query, { limit });
     if (!results.length) return `没有与「${query.trim()}」相关的记忆。`;
     return [`找到 ${results.length} 条相关记忆：`, ...results.map(memLine)].join('\n');

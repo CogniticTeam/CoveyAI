@@ -61,11 +61,14 @@ enum ImageFlockMath {
             let n = (r.next() * 3).rounded(.down), k = pow(r.next(), 0.8), side: Double = r.next() < 0.5 ? -1 : 1
             return jitter(&r, (side * k * 13 + (n - 1) * 1.2, 1.2 + k * 4.6 - n * 2.5, -k * 7 - n * 3), 0.9 + k * 0.9)
         case 2:
-            // The chevron is two parallelograms, the cursor bar a rectangle. One bird in five stays outside and circles.
+            // A disc with three waves left empty, like the mark. One bird in five stays outside and circles.
             if r.next() < 0.2 { let d = 7 + 9 * r.next(), t = r.next() * tau, z = (r.next() - 0.5) * 12; return (d * cos(t), d * sin(t) * 0.62, z) }
-            let s = 5.2, z = (r.next() - 0.5) * 0.8, v = r.next(), w = r.next()
-            if r.next() < 0.76 { let wing: Double = r.next() < 0.5 ? 1 : -1; return ((-0.86 + v * 0.5 + w * 0.27) * s, wing * v * 0.5 * s, z) }
-            return ((-0.085 + v * 0.945) * s, (-0.5 + w * 0.174) * s, z)
+            let z = (r.next() - 0.5) * 0.8
+            while true {
+                let d = 45 * r.next().squareRoot(), t = r.next() * tau, x = d * cos(t), y = d * sin(t), u = 0.883 * x + 0.469 * y
+                let v = 0.469 * x - 0.883 * y + 0.168 * u - 4.02 * sin(0.108 * u) + 1
+                if min(abs(v), abs(v - 22), abs(v + 22)) > 4.2 { return (x * 0.07, y * 0.07, z) }
+            }
         case 3:
             let n = (r.next() * 5).rounded(.down), x = (r.next() - 0.5) * 36, y = (n - 2) * 1.5 + (r.next() - 0.5) * 0.7
             return (x, y, -n * 1.6 + (r.next() - 0.5) * 1.2)

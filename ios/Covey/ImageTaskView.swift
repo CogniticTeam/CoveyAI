@@ -186,7 +186,7 @@ struct ImageTaskView: View {
             }
             .frame(maxWidth: Self.width)
             .contentShape(shape)
-            .onTapGesture { if image != nil { CoveyHaptics.tap(); open() } }
+            .onTapGesture { if image != nil { open() } }
     }
 
     /// The work is under way, so there is something to estimate.

@@ -213,6 +213,7 @@ struct ChatMessage: Identifiable, Codable, Equatable, Sendable {
     var latestReminder: String?
     var serverToolCalls: [JSONValue]?
     var citations: [ChatCitation]?
+    var imageSearch: ReplyImageSearch?
     var replyVersions: [AssistantReplyVersion]?
     var selectedReplyVersion: Int?
     var responseModelID: String?
@@ -265,6 +266,9 @@ struct Conversation: Identifiable, Codable, Equatable, Sendable {
     /// The conversation's id on the device that created it, when that is not this UUID.
     var syncRemoteID: String?
     var isFromDesktop: Bool { syncOrigin == "desktop" }
+    /// Kept in memory only (see ConversationStore), out of the history and without memory; gone once it ends.
+    var temporary: Bool?
+    var isTemporary: Bool { temporary == true }
 
     /// A copy that goes on as a chat on this iPhone. The one that came from the desktop stays as it was.
     func continuedOnPhone() -> Conversation {

@@ -99,6 +99,16 @@ test('PDF 用的 HTML：深浅色、内嵌图片、去掉脚本和远程资源�
 	}
 });
 
+test('PDF 不能带出本机文件：拆开的标签、无引号的图片、内容安全策略', () => {
+	const hostile = '<if<script>rame src="file:///secret.txt"></iframe><img src=file:///secret.png><img src="file:///secret.jpg"><img alt="data:image/png;base64," src="file:///secret.gif"><p>正文</p>';
+	const html = lib.buildConversationHtml(messages, { title: 'x', labels, locale: 'zh-CN', theme: 'light', renderMarkdown: () => hostile });
+	assert.doesNotMatch(html, /<iframe|secret\./i);
+	assert.match(html, /<p>正文<\/p>/);
+	assert.match(html, /Content-Security-Policy" content="default-src 'none'; img-src data:;/);
+	const inline = `<p><img src="data:image/png;base64,${PNG}"></p>`;
+	assert.equal(lib.sanitizeExportHtml(inline), inline, '内嵌图片保留');
+});
+
 test('脱敏覆盖常见形态', () => {
 	const text = lib.redactSecrets('ghp_abcdefghijklmnopqrstu AKIAABCDEFGHIJKLMNOP token: abcdefgh12345 eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NSJ9.c2lnbmF0dXJlLXZhbHVl');
 	assert.equal(/ghp_abcdefghijklmnopqrstu|AKIAABCDEFGHIJKLMNOP|eyJzdWIiOiIxMjM0NSJ9/.test(text), false);

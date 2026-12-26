@@ -26,7 +26,8 @@ final class AllowanceDisplayTests: XCTestCase {
         XCTAssertEqual(AllowanceMultiple(of: ["a": 25], over: ["a": 10])?.isExact, false)
         XCTAssertNil(AllowanceMultiple(of: ["a": 5], over: ["a": 10]))
         XCTAssertNil(AllowanceMultiple(of: ["a": 5], over: ["a": 0]))
-        XCTAssertNil(AllowanceMultiple(of: ["a": 5], over: ["a": 5, "b": 5]))
+        XCTAssertEqual(AllowanceMultiple(of: ["a": 10], over: ["a": 5, "b": 5])?.times, 2, "a window only one plan has does not count")
+        XCTAssertNil(AllowanceMultiple(of: ["a": 5], over: ["b": 5]))
     }
 
     func testRemainingShareIsWholePercentAndHonestAtBothEnds() throws {

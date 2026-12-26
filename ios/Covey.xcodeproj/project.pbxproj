@@ -7,14 +7,23 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A100000000000000000000F2 /* SwaTexRender in Frameworks */ = {isa = PBXBuildFile; productRef = A100000000000000000000F1 /* SwaTexRender */; };
 		A10000000000000000000012 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000011 /* GoogleSignIn */; };
 		A10000000000000000000025 /* TencentOpenAPI.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = A10000000000000000000023 /* TencentOpenAPI.xcframework */; };
 		A10000000000000000000026 /* TencentOpenAPIPrivacy.bundle in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000024 /* TencentOpenAPIPrivacy.bundle */; };
 		A10000000000000000000056 /* image-ideas in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000055 /* image-ideas */; };
+		A10000000000000000000047 /* CoveyWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A10000000000000000000043 /* CoveyWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		A10000000000000000000048 /* CoveyShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A10000000000000000000044 /* CoveyShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		A1000000000000000000004A /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A1000000000000000000000A /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A10000000000000000000050;
+			remoteInfo = CoveyWidgets;
+		};
 		A1000000000000000000004C /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = A1000000000000000000000A /* Project object */;
@@ -31,6 +40,7 @@
 			dstPath = "";
 			dstSubfolderSpec = 13;
 			files = (
+				A10000000000000000000047 /* CoveyWidgets.appex in Embed Foundation Extensions */,
 				A10000000000000000000048 /* CoveyShare.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
@@ -43,8 +53,26 @@
 		A10000000000000000000023 /* TencentOpenAPI.xcframework */ = {isa = PBXFileReference; expectedSignature = "AppleDeveloperProgram:HKB8WPFBR9:Tencent Technology (Shenzhen) Co., Ltd"; lastKnownFileType = wrapper.xcframework; name = TencentOpenAPI.xcframework; path = ".qq-sdk/TencentOpenAPI.xcframework"; sourceTree = "<group>"; };
 		A10000000000000000000024 /* TencentOpenAPIPrivacy.bundle */ = {isa = PBXFileReference; lastKnownFileType = "wrapper.plug-in"; name = TencentOpenAPIPrivacy.bundle; path = ".qq-sdk/TencentOpenAPIPrivacy.bundle"; sourceTree = "<group>"; };
 		A10000000000000000000055 /* image-ideas */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "image-ideas"; path = "../packages/desktop/frontend/src/assets/image-ideas"; sourceTree = "<group>"; };
+		A10000000000000000000043 /* CoveyWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = CoveyWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000044 /* CoveyShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = CoveyShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		A10000000000000000000045 /* Exceptions for "Shared" folder in "CoveyWidgets" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				SharedInbox.swift,
+			);
+			target = A10000000000000000000050 /* CoveyWidgets */;
+		};
+		A10000000000000000000046 /* Exceptions for "Shared" folder in "CoveyShare" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				QuickEntry.swift,
+			);
+			target = A10000000000000000000060 /* CoveyShare */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		A10000000000000000000002 /* Covey */ = {
@@ -54,7 +82,16 @@
 		};
 		A10000000000000000000040 /* Shared */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				A10000000000000000000045 /* Exceptions for "Shared" folder in "CoveyWidgets" target */,
+				A10000000000000000000046 /* Exceptions for "Shared" folder in "CoveyShare" target */,
+			);
 			path = Shared;
+			sourceTree = "<group>";
+		};
+		A10000000000000000000041 /* CoveyWidgets */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = CoveyWidgets;
 			sourceTree = "<group>";
 		};
 		A10000000000000000000042 /* CoveyShare */ = {
@@ -70,7 +107,15 @@
 			buildActionMask = 2147483647;
 			files = (
 				A10000000000000000000012 /* GoogleSignIn in Frameworks */,
+				A100000000000000000000F2 /* SwaTexRender in Frameworks */,
 				A10000000000000000000025 /* TencentOpenAPI.xcframework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A10000000000000000000052 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -89,6 +134,7 @@
 			children = (
 				A10000000000000000000002 /* Covey */,
 				A10000000000000000000040 /* Shared */,
+				A10000000000000000000041 /* CoveyWidgets */,
 				A10000000000000000000042 /* CoveyShare */,
 				A10000000000000000000023 /* TencentOpenAPI.xcframework */,
 				A10000000000000000000024 /* TencentOpenAPIPrivacy.bundle */,
@@ -101,6 +147,7 @@
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000001 /* Covey.app */,
+				A10000000000000000000043 /* CoveyWidgets.appex */,
 				A10000000000000000000044 /* CoveyShare.appex */,
 			);
 			name = Products;
@@ -122,6 +169,7 @@
 			buildRules = (
 			);
 			dependencies = (
+				A1000000000000000000004B /* PBXTargetDependency */,
 				A1000000000000000000004D /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
@@ -131,10 +179,34 @@
 			name = Covey;
 			packageProductDependencies = (
 				A10000000000000000000011 /* GoogleSignIn */,
+				A100000000000000000000F1 /* SwaTexRender */,
 			);
 			productName = Covey;
 			productReference = A10000000000000000000001 /* Covey.app */;
 			productType = "com.apple.product-type.application";
+		};
+		A10000000000000000000050 /* CoveyWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A10000000000000000000054 /* Build configuration list for PBXNativeTarget "CoveyWidgets" */;
+			buildPhases = (
+				A10000000000000000000051 /* Sources */,
+				A10000000000000000000052 /* Frameworks */,
+				A10000000000000000000053 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				A10000000000000000000040 /* Shared */,
+				A10000000000000000000041 /* CoveyWidgets */,
+			);
+			name = CoveyWidgets;
+			packageProductDependencies = (
+			);
+			productName = CoveyWidgets;
+			productReference = A10000000000000000000043 /* CoveyWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 		A10000000000000000000060 /* CoveyShare */ = {
 			isa = PBXNativeTarget;
@@ -172,6 +244,9 @@
 					A10000000000000000000006 = {
 						CreatedOnToolsVersion = 27.2;
 					};
+					A10000000000000000000050 = {
+						CreatedOnToolsVersion = 27.2;
+					};
 					A10000000000000000000060 = {
 						CreatedOnToolsVersion = 27.2;
 					};
@@ -192,6 +267,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				A10000000000000000000010 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */,
+				A100000000000000000000F0 /* XCRemoteSwiftPackageReference "SwaTex" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = A10000000000000000000005 /* Products */;
@@ -199,6 +275,7 @@
 			projectRoot = "";
 			targets = (
 				A10000000000000000000006 /* Covey */,
+				A10000000000000000000050 /* CoveyWidgets */,
 				A10000000000000000000060 /* CoveyShare */,
 			);
 		};
@@ -211,6 +288,13 @@
 			files = (
 				A10000000000000000000026 /* TencentOpenAPIPrivacy.bundle in Resources */,
 				A10000000000000000000056 /* image-ideas in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A10000000000000000000053 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -254,6 +338,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A10000000000000000000051 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		A10000000000000000000061 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -264,6 +355,11 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		A1000000000000000000004B /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A10000000000000000000050 /* CoveyWidgets */;
+			targetProxy = A1000000000000000000004A /* PBXContainerItemProxy */;
+		};
 		A1000000000000000000004D /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = A10000000000000000000060 /* CoveyShare */;
@@ -327,14 +423,14 @@
 				CODE_SIGN_ENTITLEMENTS = Configuration/Covey.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 8;
 				DEVELOPMENT_TEAM = WR54859WSF;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Configuration/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Covey;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
-				INFOPLIST_KEY_NSCameraUsageDescription = "用于拍照并将照片作为聊天附件发送给你选择的模型。";
+				INFOPLIST_KEY_NSCameraUsageDescription = "用于拍照作为聊天附件和图片参考，以及扫描二维码登录 Covey。";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "用于语音输入。录音默认发送到 DeepSeek 转成文字，可在语音设置中改用本地识别。";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "用于将你选择的图片保存到相册。";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -383,14 +479,14 @@
 				CODE_SIGN_ENTITLEMENTS = Configuration/Covey.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 8;
 				DEVELOPMENT_TEAM = WR54859WSF;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Configuration/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Covey;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
-				INFOPLIST_KEY_NSCameraUsageDescription = "用于拍照并将照片作为聊天附件发送给你选择的模型。";
+				INFOPLIST_KEY_NSCameraUsageDescription = "用于拍照作为聊天附件和图片参考，以及扫描二维码登录 Covey。";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "用于语音输入。录音默认发送到 DeepSeek 转成文字，可在语音设置中改用本地识别。";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "用于将你选择的图片保存到相册。";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -429,6 +525,68 @@
 			};
 			name = Release;
 		};
+		A10000000000000000000057 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 8;
+				DEVELOPMENT_TEAM = WR54859WSF;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Configuration/CoveyWidgets-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Covey;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.1.3;
+				PRODUCT_BUNDLE_IDENTIFIER = com.cogniticteam.tora.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		A10000000000000000000058 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 8;
+				DEVELOPMENT_TEAM = WR54859WSF;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Configuration/CoveyWidgets-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Covey;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.1.3;
+				PRODUCT_BUNDLE_IDENTIFIER = com.cogniticteam.tora.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 		A10000000000000000000065 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -436,7 +594,7 @@
 				CODE_SIGN_ENTITLEMENTS = Configuration/CoveyShare.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 8;
 				DEVELOPMENT_TEAM = WR54859WSF;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Configuration/CoveyShare-Info.plist";
@@ -468,7 +626,7 @@
 				CODE_SIGN_ENTITLEMENTS = Configuration/CoveyShare.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 8;
 				DEVELOPMENT_TEAM = WR54859WSF;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Configuration/CoveyShare-Info.plist";
@@ -514,6 +672,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		A10000000000000000000054 /* Build configuration list for PBXNativeTarget "CoveyWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A10000000000000000000057 /* Debug */,
+				A10000000000000000000058 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		A10000000000000000000064 /* Build configuration list for PBXNativeTarget "CoveyShare" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
@@ -534,6 +701,14 @@
 				version = 10.1.0;
 			};
 		};
+		A100000000000000000000F0 /* XCRemoteSwiftPackageReference "SwaTex" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/PhraseHQ/SwaTex.git";
+			requirement = {
+				kind = exactVersion;
+				version = 0.6.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -541,6 +716,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = A10000000000000000000010 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */;
 			productName = GoogleSignIn;
+		};
+		A100000000000000000000F1 /* SwaTexRender */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A100000000000000000000F0 /* XCRemoteSwiftPackageReference "SwaTex" */;
+			productName = SwaTexRender;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

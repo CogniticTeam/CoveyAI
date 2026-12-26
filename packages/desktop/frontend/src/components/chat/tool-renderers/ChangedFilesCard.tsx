@@ -59,12 +59,8 @@ export function ChangedFilesCard({ files, verification }: { files: ChangedFileEn
 							className="shrink-0 text-muted-foreground"
 							aria-label={t('messageBubble.changedFiles.openPanel')}
 							onClick={() => {
-								if (files.some(file => !file.diff)) {
-									requestPanel('diff');
-									return;
-								}
-								const diff = files.map(file => /^--- /m.test(file.diff) ? file.diff : `--- ${file.path}\n+++ ${file.path}\n${file.diff}`).join('\n\n');
-								requestPanel('diff', { diff, root: files.length === 1 ? files[0].path : undefined });
+								const diff = files.filter(file => file.diff).map(file => /^--- /m.test(file.diff) ? file.diff : `--- ${file.path}\n+++ ${file.path}\n${file.diff}`).join('\n\n');
+								requestPanel('diff', { diff, files: files.map(file => file.path) });
 							}}
 						>
 							<ArrowUpRight className="size-4" />

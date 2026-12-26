@@ -54,7 +54,7 @@ try {
 		await page.close();
 		console.log('ok draft');
 	}
-	const texts = { zh: '当前任务完成后会提示更新', 'zh-TW': '目前任務完成後會提示更新', en: 'You can update when the current task finishes' };
+	const texts = { zh: '等任务、终端命令和输入停下后会提示更新', 'zh-TW': '等工作、終端機指令和輸入停下後會提示更新', en: 'You can update when you are not in the middle of something' };
 	for (const [lang, theme] of [['zh', 'light'], ['zh', 'dark'], ['zh-TW', 'light'], ['en', 'dark']]) {
 		const { page, errors } = await h.openPage({ locale: lang === 'en' ? 'en' : 'zh', theme, bridge, storage: { tora_language_preference: lang } });
 		await page.waitForFunction(() => typeof window.__menu === 'function');

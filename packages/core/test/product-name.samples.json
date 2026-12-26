@@ -1,0 +1,25 @@
+{
+  "dated": [
+    "当前应用名是 Tora，应用中的助手名是 Covey，两者不应混淆。",
+    "这个应用叫 Tora",
+    "应用本身叫「Tora」，助手叫 Covey",
+    "助手的名字是 Corey。",
+    "應用名稱是 Tora",
+    "The app is called Tora and its assistant is Covey.",
+    "The assistant's name is Corey",
+    "Tora 是当前应用的名字",
+    "Tora is the name of this app"
+  ],
+  "kept": [
+    "当前应用名是 Covey",
+    "The app is called Covey",
+    "源代码位于 ToraAI 仓库，稳定分支是 covey-latest",
+    "用户的 ToraAI 仓库在 Mac 上",
+    "数据目录是 ~/.tora",
+    "用户喜欢 Tora Bora 的纪录片",
+    "应用的包名是 com.cogniticteam.tora",
+    "用户正在写一个应用，配置放在 Tora/config 里",
+    "用户在学 Torah",
+    "默认用中文回复"
+  ]
+}

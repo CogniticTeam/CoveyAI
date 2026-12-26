@@ -61,7 +61,7 @@ final class ImageFlockKit {
             return try? device.makeRenderPipelineState(descriptor: wanted)
         }
         func buffer(_ numbers: [Float]) -> MTLBuffer? { device.makeBuffer(bytes: numbers, length: numbers.count * MemoryLayout<Float>.stride, options: .storageModeShared) }
-        // Two wings of the mark's chevron, meeting along the body.
+        // Two wings, meeting along the body.
         let wing: (Float) -> [Float] = { side in [[0, 0], [0.27, 0], [0.77, 0.5], [0, 0], [0.77, 0.5], [0.5, 0.5]].flatMap { [Float($0[0]) - 0.3, Float($0[1]) * side, side] } }
         let places = ImageFlockMath.shapes.indices.compactMap { buffer(ImageFlockMath.places($0)) }
         guard let glow = pipeline(adds: true), let ink = pipeline(adds: false), let wings = buffer(wing(1) + wing(-1)), let seeds = buffer(ImageFlockMath.seeds()),

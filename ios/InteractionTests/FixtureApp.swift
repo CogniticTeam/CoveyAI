@@ -66,6 +66,25 @@ final class InteractionHTTP: URLProtocol, @unchecked Sendable {
             client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type":"application/json"])!, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: data); client?.urlProtocolDidFinishLoading(self); return
         }
+        if request.url?.path == "/tochat/deepseek/proxy/v1/tools/search", case let sent = requestJSON(), let type = sent["type"] as? String, type != "text" {
+            let body: [String: Any], status: Int
+            let query = sent["query"] as? String ?? "", arguments = CommandLine.arguments
+            print("IMAGE_SEARCH", type, query, "image:", ((sent["image"] as? [String: Any])?["base64"] as? String)?.count ?? 0); fflush(stdout)
+            if arguments.contains("--image-search-too-large") { status = 413; body = ["detail": "请求过大"] }
+            else if arguments.contains("--image-search-blocked") { status = 400; body = ["error": ["message": "Content Exists Risk"]] }
+            else {
+                status = 200; body = ["type": "text_to_image", "results": arguments.contains("--image-search-empty") ? [] : (0..<10).map { number -> [String: Any] in
+                    ["title": "示例图片 \(number + 1)", "url": "https://example.com/page-\(number)", "site_name": number == 1 ? NSNull() : "示例网站",
+                     "image": ["url": "https://pictures.fixture.invalid/found-image/\(number)?size=full", "thumbnail_url": "https://pictures.fixture.invalid/found-image/\(number)", "image_alt": ""]]
+                }]
+            }
+            let answer = try! JSONSerialization.data(withJSONObject: body), code = status
+            DispatchQueue.global().asyncAfter(deadline: .now() + 2.5) { [self] in
+                client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, cacheStoragePolicy: .notAllowed)
+                client?.urlProtocol(self, didLoad: answer); client?.urlProtocolDidFinishLoading(self)
+            }
+            return
+        }
         switch request.url?.path {
         case "/mobile/devices" where CommandLine.arguments.contains("--device-settings-fixture"):
             if request.httpMethod == "POST" {
@@ -199,6 +218,20 @@ final class InteractionHTTP: URLProtocol, @unchecked Sendable {
             } else { data = Data() }
             let sent = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
             body = ["ok": true, "id": "F95E91CF-E5BD-471A-B93E-DA4455A638C6", "rating": sent?["rating"] as? Int ?? -1]
+        case let path? where path.hasPrefix("/found-image/"):
+            // The pictures of an image search. The fourth one has gone from the service.
+            let number = Int(path.dropFirst("/found-image/".count)) ?? 0
+            if number == 4 { status = 404; body = [:]; break }
+            let size = [CGSize(width: 900, height: 600), CGSize(width: 600, height: 900), CGSize(width: 800, height: 800)][number % 3]
+            let picture = UIGraphicsImageRenderer(size: size).image { context in
+                UIColor(hue: CGFloat(number) / 12, saturation: 0.45, brightness: 0.8, alpha: 1).setFill(); context.fill(CGRect(origin: .zero, size: size))
+                UIColor(white: 1, alpha: 0.8).setFill(); context.cgContext.fillEllipse(in: CGRect(x: size.width / 2 - 150, y: size.height / 2 - 150, width: 300, height: 300))
+            }.jpegData(compressionQuality: 0.8)!
+            DispatchQueue.global().asyncAfter(deadline: .now() + 0.3 + Double(number) * 0.15) { [self] in
+                client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "image/jpeg"])!, cacheStoragePolicy: .notAllowed)
+                client?.urlProtocol(self, didLoad: picture); client?.urlProtocolDidFinishLoading(self)
+            }
+            return
         case "/v1/tools/search", "/tochat/deepseek/proxy/v1/tools/search": body = ["results": [["title": "联网测试来源", "url": "https://example.com/search-source", "summary": "实际检索提供给当前模型的参考材料。"]]]
         case "/tochat/deepseek/direct": body = ["api_key": "fixture-official-deepseek-key"]
         case "/auth/check":
@@ -526,6 +559,35 @@ final class InteractionHTTP: URLProtocol, @unchecked Sendable {
             return ("用户想知道周末去哪里。先看季节：十二月底，北方很冷，南方温和。\n\n再看时间：只有两天，路程不宜超过三小时。综合起来，近处的古镇或温泉比较合适。",
                     "这个周末适合去**近处的温泉小镇**：路上不到两小时，白天逛老街，晚上泡温泉，两天正好。\n\n- 周六上午出发，中午到\n- 周日午饭后返回，避开晚高峰")
         }
+        if asked.contains("公式") {
+            return ("", #"""
+            ## 一元二次方程 $ax^2+bx+c=0$
+
+            当 $a \neq 0$ 时，**判别式** \(\Delta = b^2 - 4ac\) 决定根的个数，单价仍是 $5 到 $8，代码 `$x$` 不变。求根公式：
+
+            \[
+            x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}
+            \]
+
+            1. 平均值 $\bar{x} = \frac{1}{n}\sum_{i=1}^{n} x_i$，写在一行里。
+            2. 矩阵：
+
+            $$
+            A = \begin{pmatrix} 1 & 2 \\ 3 & 4 \end{pmatrix}, \quad f(x) = \begin{cases} x^2, & x \ge 0 \\ -x, & \text{其他} \end{cases}
+            $$
+
+            很长的公式可以左右滑动：
+
+            $$\int_{-\infty}^{\infty} e^{-x^2}\,dx = \sqrt{\pi}, \qquad \sum_{n=1}^{\infty} \frac{1}{n^2} = \frac{\pi^2}{6}, \qquad \lim_{x \to 0} \frac{\sin x}{x} = 1$$
+
+            | 量 | 公式 |
+            | --- | --- |
+            | 动能 | $E_k = \frac{1}{2}mv^2$ |
+            | 绝对值 | $|x|$ |
+
+            > 反应：$\ce{2H2 + O2 -> 2H2O}$，写错的 \(\frac{a\) 显示原文。
+            """#)
+        }
         if asked.contains("长") {
             return ("", (1...3).map(PerformanceBench.answer).joined(separator: "\n\n"))
         }
@@ -542,10 +604,13 @@ final class InteractionHTTP: URLProtocol, @unchecked Sendable {
                 try? await Task.sleep(for: .milliseconds(1400))
                 let start = ContinuousClock.now
                 for step in steps {
-                    guard let time = step.first as? Double, let piece = step.last as? String else { continue }
+                    guard let time = step.first as? Double else { continue }
                     do { try await Task.sleep(until: start + .milliseconds(time), tolerance: .milliseconds(1)) } catch { return }
                     guard let self, !Task.isCancelled else { return }
-                    self.emit(piece)
+                    // An object instead of a text is sent as it is: thinking, searches, an error.
+                    if let event = step.last as? [String: Any], let data = try? JSONSerialization.data(withJSONObject: event) {
+                        self.client?.urlProtocol(self, didLoad: Data("data: ".utf8) + data + Data("\n\n".utf8))
+                    } else if let piece = step.last as? String { self.emit(piece) }
                 }
                 guard let self, !Task.isCancelled else { return }
                 self.client?.urlProtocol(self, didLoad: Data("data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n".utf8))
@@ -735,6 +800,10 @@ struct InteractionApp: App {
             preferences.selectModel(OfficialChatPolicy.selectionID, owner: preferences.serviceURL + "|account:42")
         }
         if CommandLine.arguments.contains("--dark") { preferences.appearance = .dark }
+        if CommandLine.arguments.contains("--earlier-ai-consent") {
+            preferences.setAIDataConsents(["deepseek.moderation", "deepseek.chat", "deepseek.search", "deepseek.image-search", "deepseek.speech-input", "deepseek.speech-output"],
+                                          owner: preferences.serviceURL + "|account:42")
+        }
         let persistentLogin = CommandLine.arguments.contains("--persistent-login-fixture")
         let credentials: any CredentialStorage = persistentLogin
             ? KeychainStore(service: "com.cogniticteam.tora.interactionhost.saved-login")
@@ -762,10 +831,10 @@ struct InteractionApp: App {
                 CustomModel(name: "GPT", model: "gpt-5", baseURL: "https://brands.fixture.invalid/v1")
             ]
         }
-        if CommandLine.arguments.contains("--media-supported") || CommandLine.arguments.contains("--media-draft") {
+        if CommandLine.arguments.contains("--media-supported") || CommandLine.arguments.contains("--media-draft") || CommandLine.arguments.contains("--ink-attach-photo") {
             let media = CustomModel(name: "多模态测试", model: "media-fixture", baseURL: "https://media.fixture.invalid/v1", inputTypes: ["text", "image", "video", "file"])
             customModels.append(media)
-            if CommandLine.arguments.contains("--media-draft") { preferences.selectModel(media.id, owner: preferences.serviceURL + "|account:42") }
+            if CommandLine.arguments.contains("--media-draft") || CommandLine.arguments.contains("--ink-attach-photo") { preferences.selectModel(media.id, owner: preferences.serviceURL + "|account:42") }
         }
         if CommandLine.arguments.contains("--store-fixture") {
             customModels = []
@@ -785,6 +854,8 @@ struct InteractionApp: App {
                              regionalRouting: CommandLine.arguments.contains("--mainland-geo-fixture")
                                 || CommandLine.arguments.contains("--unavailable-geo-fixture"),
                              aiConsent: CommandLine.arguments.contains("--ai-consent-fixture") ? nil : ApprovedAIConsentFixture())
+        // The first-run pages; with --earlier-ai-consent the account comes from a version that knew fewer purposes.
+        value.asksForSetup = CommandLine.arguments.contains("--first-run-setup")
         if CommandLine.arguments.contains("--generation-lifecycle-fixture") {
             value.generationLifecycle = IOSGenerationLifecycle()
         }
@@ -822,10 +893,27 @@ struct InteractionApp: App {
         await model.bootstrap()
         try? await Task.sleep(for: .seconds(2))
         await model.newConversation()
+        if CommandLine.arguments.contains("--temporary-chat-fixture") {
+            await model.setTemporaryChat(true)
+            try? await Task.sleep(for: .seconds(3))
+        }
         for asked in CommandLine.arguments[index + 1].split(separator: ",") {
             try? await Task.sleep(for: .seconds(1))
+            if CommandLine.arguments.contains("--ink-attach-photo") {
+                // Large enough to search with, for `找同款` and the like.
+                let url = FileManager.default.temporaryDirectory.appending(path: "photo.jpg")
+                try? UIGraphicsImageRenderer(size: CGSize(width: 1_200, height: 900)).jpegData(withCompressionQuality: 0.8) { context in
+                    UIColor.systemTeal.setFill(); context.fill(CGRect(x: 0, y: 0, width: 1_200, height: 900))
+                }.write(to: url)
+                await model.importAttachment(from: url, context: model.draftInputContext())
+                try? FileManager.default.removeItem(at: url)
+            }
             model.draft = String(asked)
             model.sendDraft()
+            // `--ink-stop-after 1.5`: the stop button, that many seconds after sending.
+            if let stop = CommandLine.arguments.firstIndex(of: "--ink-stop-after"), CommandLine.arguments.count > stop + 1, let wait = Double(CommandLine.arguments[stop + 1]) {
+                try? await Task.sleep(for: .seconds(wait)); await model.stopReply()
+            }
             try? await Task.sleep(for: .seconds(1))
             while model.isGenerating { try? await Task.sleep(for: .milliseconds(100)) }
             try? await Task.sleep(for: .milliseconds(1500))

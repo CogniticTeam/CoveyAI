@@ -88,7 +88,7 @@ const routes = [
 
 function expectedWire(kind, level = 'high', on = true) {
   if (kind === 'adaptive' || kind === 'always') return {
-    thinking: { type: on ? 'adaptive' : 'disabled' }, output_config: { effort: on ? level : 'low' },
+    thinking: on ? { type: 'adaptive', display: 'summarized' } : { type: 'disabled' }, output_config: { effort: on ? level : 'low' },
   };
   if (kind === 'budget') return on ? { thinking: { type: 'enabled', budget_tokens: 2048 } } : {};
   if (kind === 'deepseek') return on ? { thinking: { type: 'enabled' }, reasoning_effort: level } : { thinking: { type: 'disabled' } };
@@ -101,6 +101,8 @@ function reasoningFields(body) {
 async function captureCompletion(cfg, native = false) {
   const requests = [];
   setModelFetcher(async (url, init) => {
+    // A service without background replies: the official route falls back to the plain request.
+    if (String(url).endsWith('/tasks')) return new Response(null, { status: 404 });
     requests.push({ url, init, body: JSON.parse(init.body) });
     return Response.json(native
       ? { content: [{ type: 'text', text: 'fixture response' }] }
@@ -141,7 +143,7 @@ const unsupported = [
   { provider: 'openai', model: 'gpt-5' },
   { provider: 'google', model: 'gemini-3.8-flash' },
   { provider: 'deepseek', model: 'deepseek-flash' },
-  ...['claude-unknown', 'claude-3-5-sonnet-latest', 'claude-haiku-5-5'].map(model => ({ provider: 'anthropic', model })),
+  ...['claude-unknown', 'claude-3-5-sonnet-latest'].map(model => ({ provider: 'anthropic', model })),
   { baseURL: anthropicURL, model: 'unknown-native' },
   ...['deepseek-chat', 'deepseek-reasoner', 'deepseek-future', 'deepseek-flash-preview', 'vendor/deepseek-flash'].map(model => ({ baseURL: deepseekURL, model })),
   ...[{ baseURL: openaiURL }, { provider: 'apiyi' }, { provider: 'shuliuyun' }].flatMap(cfg =>
@@ -171,7 +173,7 @@ test('unsupported models, generic endpoints and the Codex type never invent capa
   }
 });
 test('unsupported native Anthropic models do not acquire thinking wire fields', async () => {
-  for (const model of ['claude-unknown', 'claude-haiku-5-5']) {
+  for (const model of ['claude-unknown', 'claude-3-5-haiku-latest']) {
     assert.deepEqual(anthropicThinkingParameters(model), {});
     const body = await captureCompletion({ provider: 'anthropic', baseURL: genericURL, apiKey: 'synthetic-key', model, thinking: true }, true);
     assert.deepEqual(reasoningFields(body), {});

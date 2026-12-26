@@ -269,7 +269,6 @@ final class MobileVoiceController: ObservableObject {
     func toggleMode(model: AppModel) {
         if model.isVoiceBusy { cancel(model: model); return }
         CoveyHaptics.prepareVoice()
-        CoveyHaptics.tap()
         modeEnabled.toggle()
         modeEpoch = UUID()
         permissionTask?.cancel()
@@ -281,7 +280,7 @@ final class MobileVoiceController: ObservableObject {
             guard let self, let model, !Task.isCancelled, epoch == self.modeEpoch, self.modeEnabled else { return }
             self.permissionReady = allowed
             if allowed { CoveyHaptics.prepareVoice() }
-            if !allowed { self.modeEnabled = false; model.showMicrophoneDenied() }
+            if !allowed { self.modeEnabled = false; model.showPermissionDenied(.microphone) }
         }
     }
 
@@ -316,9 +315,9 @@ final class MobileVoiceController: ObservableObject {
         }
         recorder.failed = { [weak self, weak model] reason in
             guard let self, let model, self.context?.id == request.id, model.voiceRequestID == request.id else { return }
-            self.cancel(model: model, feedback: self.phase.isCapturing)
             // Nothing to decide about a recording that was too short: a line at the top says so and goes away.
             if reason == L10n.text("录音过短或未完成，请重试。") { model.banner = reason } else { model.showSentences(reason) }
+            self.cancel(model: model)
         }
         work = Task { @MainActor [weak self, weak model] in
             guard let self, let model, self.phase.isCapturing, model.voiceRequestID == request.id, !Task.isCancelled else { return }
@@ -327,8 +326,9 @@ final class MobileVoiceController: ObservableObject {
                 guard !Task.isCancelled, self.phase.isCapturing, self.context?.id == request.id, model.voiceRequestID == request.id else { return }
                 self.permissionReady = allowed
                 if !allowed {
+                    // Said first: cancelling ends this task, and an ended task shows no errors.
+                    model.showPermissionDenied(.microphone)
                     self.cancel(model: model)
-                    model.showMicrophoneDenied()
                     return
                 }
             }
@@ -357,13 +357,13 @@ final class MobileVoiceController: ObservableObject {
         if next != phase { phase = next; DisplayClock.quicken() }
         switch result {
         case .ignore: return
-        case .cancel: cancel(model: model, feedback: false)
+        case .cancel: cancel(model: model)
         case .submit:
             metering?.cancel()
-            guard let context else { cancel(model: model, feedback: false); return }
+            guard let context else { cancel(model: model); return }
             if recordedFile != nil || recordedTranscript != nil { submit(model: model, request: context) }
             else if recorder?.recording == true { recorder?.stop() }
-            else { cancel(model: model, feedback: false) }
+            else { cancel(model: model) }
         }
     }
 
@@ -378,8 +378,9 @@ final class MobileVoiceController: ObservableObject {
 
     func synchronize(requestID: UUID?) { if context != nil, requestID != context?.id { resetCapture() } }
 
-    func cancel(model: AppModel, leaveMode: Bool = false, feedback: Bool = true) {
-        if feedback && (context != nil || model.isVoiceBusy) { CoveyHaptics.voicePulse() }
+    func cancel(model: AppModel, leaveMode: Bool = false) {
+        // A recording that already ended had its pulse on release.
+        if phase.isCapturing { CoveyHaptics.voicePulse() }
         if let context, context.id == model.voiceRequestID { model.cancelVoiceInput() }
         resetCapture()
         if leaveMode {

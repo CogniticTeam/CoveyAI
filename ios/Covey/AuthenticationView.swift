@@ -137,7 +137,9 @@ struct AuthenticationView: View {
 
     var body: some View {
         entryContent
-            .accessibilityHidden(stage != .entry)
+            // `showAgreement` has to be read here, not only inside the cover: SwiftUI builds a cover from the last
+            // evaluated body, so opening it straight on the agreement would otherwise show an empty page.
+            .accessibilityHidden(stage != .entry || showAgreement)
             .overlay(alignment: .topTrailing) {
                 if canCloseAuthentication {
                     closeButton(action: closeAuthentication)
@@ -212,7 +214,6 @@ struct AuthenticationView: View {
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
                             Button(L10n.text("关闭"), systemImage: "xmark") {
-                                CoveyHaptics.tap()
                                 showHelp = false
                             }
                             .labelStyle(.iconOnly)
@@ -225,7 +226,6 @@ struct AuthenticationView: View {
             .background(CoveyColor.paper.ignoresSafeArea())
         }
         .accessibilityAction(.escape) {
-            CoveyHaptics.tap()
             if showAgreement {
                 declineAgreement()
             } else if showHelp {
@@ -283,7 +283,6 @@ struct AuthenticationView: View {
 
     private var helpButton: some View {
         Button(L10n.text("帮助")) {
-            CoveyHaptics.tap()
             showHelp = true
         }
         .font(.subheadline)
@@ -291,12 +290,10 @@ struct AuthenticationView: View {
     }
 
     private func goBack() {
-        CoveyHaptics.tap()
         back()
     }
 
     private func dismissSignIn() {
-        CoveyHaptics.tap()
         if stage == .form && canCloseAuthentication { closeAuthentication() }
         else { returnToEntry() }
     }
@@ -324,7 +321,6 @@ struct AuthenticationView: View {
 
                     providerButton(.apple, minimumHeight: buttonHeight, authorize: signInWithApple)
                     Button(L10n.text("登录或注册")) {
-                        CoveyHaptics.tap()
                         stage = .methods
                         showsSignInFlow = true
                     }
@@ -378,7 +374,6 @@ struct AuthenticationView: View {
 
     private func recentAccountButton(_ summary: RecentPasswordAccount) -> some View {
         Button {
-            CoveyHaptics.tap()
             clearSensitiveFields()
             // Saved only after a successful password login or registration on this device.
             hasAgreedToTerms = true
@@ -615,7 +610,6 @@ struct AuthenticationView: View {
 
                     submitButton.background(KeyboardDismissExclusion())
                     Button(L10n.text("忘记密码")) {
-                        CoveyHaptics.selection()
                         chooseMethod(.reset)
                     }
                     .font(.subheadline.weight(.medium))
@@ -628,7 +622,6 @@ struct AuthenticationView: View {
                         alternativeDivider
                         if method == .code {
                             Button(L10n.text("密码登录")) {
-                                CoveyHaptics.selection()
                                 chooseMethod(.password)
                             }
                             .accessibilityIdentifier("use-password-login")
@@ -682,7 +675,6 @@ struct AuthenticationView: View {
                 statusNotice
                 if method == .signup || method == .reset {
                     Button(L10n.text("返回密码登录")) {
-                        CoveyHaptics.selection()
                         chooseMethod(.password)
                     }
                     .font(.subheadline)
@@ -715,7 +707,6 @@ struct AuthenticationView: View {
 
     private var submitButton: some View {
         Button {
-            CoveyHaptics.tap()
             submit()
         } label: {
             HStack(spacing: 10) {
@@ -866,12 +857,10 @@ struct AuthenticationView: View {
                 .onSubmit {
                     if needsCode { focusedField = .code }
                     else if canSubmit {
-                        CoveyHaptics.tap()
                         submit()
                     }
                 }
                 Button {
-                    CoveyHaptics.selection()
                     let wasEditing = focusedField == passwordFocus
                     passwordVisible.toggle()
                     if wasEditing { focusedField = passwordFocus }
@@ -910,7 +899,6 @@ struct AuthenticationView: View {
             }
             .onSubmit {
                 if canSubmit {
-                    CoveyHaptics.tap()
                     submit()
                 }
             }
@@ -920,7 +908,6 @@ struct AuthenticationView: View {
         TimelineView(.periodic(from: .now, by: 1)) { timeline in
             let remaining = max(0, Int(ceil(cooldownUntil.timeIntervalSince(timeline.date))))
             Button {
-                CoveyHaptics.tap()
                 requestCode()
             } label: {
                 if method == .code, remaining > 0 {
@@ -984,7 +971,6 @@ struct AuthenticationView: View {
 
     private func acceptAgreement() {
         guard let action = agreementAction else { return }
-        CoveyHaptics.tap()
         hasAgreedToTerms = true
         if agreementIncludesQQ { hasAgreedToQQPrivacy = true }
         agreementAction = nil
@@ -1039,7 +1025,6 @@ struct AuthenticationView: View {
 
     private func useEmailCode() {
         guard method == .password, emailValid, !busy else { return }
-        CoveyHaptics.selection()
         chooseMethod(.code)
         if currentLoginCode == nil { requestCode() }
     }
@@ -1057,7 +1042,6 @@ struct AuthenticationView: View {
 
     private func signInWithGoogle(_ window: UIWindow) {
         guard stage != .form else { return }
-        CoveyHaptics.tap()
         let identity = model.identityGeneration
         authorizeAfterTerms {
             perform(requiresForm: false) {
@@ -1082,7 +1066,6 @@ struct AuthenticationView: View {
 
     private func signInWithPasskey() {
         guard stage == .methods else { return }
-        CoveyHaptics.tap()
         let identity = model.identityGeneration
         authorizeAfterTerms {
             perform(requiresForm: false) {
@@ -1105,7 +1088,6 @@ struct AuthenticationView: View {
 
     private func signInWithGitHub(_ window: UIWindow) {
         guard stage != .form else { return }
-        CoveyHaptics.tap()
         let identity = model.identityGeneration
         authorizeAfterTerms {
             perform(requiresForm: false) {
@@ -1124,7 +1106,6 @@ struct AuthenticationView: View {
 
     private func signInWithQQ() {
         guard stage == .methods else { return }
-        CoveyHaptics.tap()
         let identity = model.identityGeneration
         authorizeAfterTerms(includingQQ: true) {
             perform(requiresForm: false) {
@@ -1141,7 +1122,6 @@ struct AuthenticationView: View {
     private func acceptProviderSignIn(_ result: FederatedAuthResult, service: AuthService, identity: Int) async throws {
         if let proof = try await model.acceptFederatedAuthorization(result, from: service.baseURL, expectedIdentity: identity) {
             beginFederatedSignup(proof)
-            CoveyHaptics.success()
         }
     }
 

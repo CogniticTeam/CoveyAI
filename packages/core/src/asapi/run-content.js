@@ -6,6 +6,7 @@ import { maskSecrets } from '../secret-text.js';
 import { redact } from '../security.js';
 import { DEFAULT_TITLE, placeholderTitle } from '../title-rules.js';
 import { loadSessionRecord } from './store.js';
+import { isTemporarySessionId } from './temporary-sessions.js';
 
 const MAX_TEXT = 6000;
 export const MASK = '••••';
@@ -54,6 +55,8 @@ function parseArgs(input) {
 
 /** 会话标题；还没有正式标题时给出第一条问题，由通知截取开头。 */
 export function describeSession(sessionId, fallbackPrompt = '') {
+  // 通知会留在系统的通知中心，临时对话不带任何内容。
+  if (isTemporarySessionId(sessionId)) return { temporary: true };
   let record = null;
   try { record = loadSessionRecord(sessionId); } catch { /* 记录读不出来时用通用标题 */ }
   const first = textOf((record?.display || []).find(message => message?.role === 'user')?.content) || fallbackPrompt || '';
@@ -75,6 +78,7 @@ export function describeReply(blocks = []) {
     if (isImage(block)) images += 1;
     if (block?.type !== 'tool_result' || block.state !== 'success') continue;
     if (!VIEWING_TOOLS.test(block.name || '') && Array.isArray(block.output)) images += block.output.filter(isImage).length;
+    if (block.metadata?.office_file?.name) files.add(fileName(block.metadata.office_file.name));
     if (block.name === 'Write' || block.name === 'Edit') {
       const args = parseArgs(calls.get(block.id)?.input);
       const name = fileName(args.path ?? args.file_path);
@@ -101,7 +105,7 @@ export function describeToolCall(call) {
     const lines = maskForDisplay(String(args.command || '')).split('\n').map(line => line.trim()).filter(Boolean);
     const shown = lines.find(line => !line.startsWith('#')) || lines[0] || '';
     target = lines.length > 1 && shown ? `${shown} …` : shown;
-  } else if (['Read', 'Write', 'Edit'].includes(name)) target = fileName(args.path ?? args.file_path);
+  } else if (['Read', 'Write', 'Edit', 'Word', 'Excel', 'PowerPoint'].includes(name)) target = fileName(args.path ?? args.file_path);
   else if (name === 'Git') target = ['git', args.subcommand].filter(Boolean).join(' ');
   else if (name === 'Computer') target = String(args.target_app || '');
   else if (typeof args.url === 'string') { try { target = new URL(args.url).hostname; } catch { /* 不是网址 */ } }
@@ -116,6 +120,7 @@ export function describeToolCall(call) {
  */
 export function describeRunEvent(sessionId, event, { blocks = [], userText = '' } = {}) {
   const session = describeSession(sessionId, userText);
+  if (session.temporary) return session;
   const value = event?.value || {};
   if (event?.type === 'REPLY_END') {
     if (event.finished_reason === 'completed') return { ...session, ...describeReply(blocks || []) };

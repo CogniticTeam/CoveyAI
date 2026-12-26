@@ -244,7 +244,7 @@ private struct ThinkingOverlay: View {
     }
 
     private var title: some View {
-        Button { CoveyHaptics.tap(); chooseModel() } label: {
+        Button { chooseModel() } label: {
             HStack(spacing: 5) {
                 Text(modelName).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
                 Text(steps[index].title).foregroundStyle(CoveyColor.inputHint).fixedSize()
@@ -295,7 +295,7 @@ private struct ThinkingOverlay: View {
             .simultaneousGesture(DragGesture(minimumDistance: 5)
                 .onChanged { value in
                     let next = tick(at: value.location.x, width: width, stride: stride)
-                    if index != next { CoveyHaptics.selection() }
+                    if index != next { CoveyHaptics.play(.sliderStep) }
                     dragging = next
                 }
                 .onEnded { value in commit(tick(at: value.location.x, width: width, stride: stride)) })
@@ -311,7 +311,6 @@ private struct ThinkingOverlay: View {
 
     private func commit(_ n: Int) {
         if selected != n {
-            if index != n { CoveyHaptics.selection() }
             choose(n)
         }
         dragging = nil
@@ -392,13 +391,12 @@ struct ComposerModelSheet: View {
     }
 
     private func openPlans() {
-        CoveyHaptics.tap()
         onPlans()
     }
 
     private func choose(_ option: ChatModel) {
         guard option.id != model.composerModelSelectionID else { return }
-        CoveyHaptics.selection(); choosing = option.id
+        choosing = option.id
         Task { await model.chooseModel(option); choosing = nil }
     }
 }

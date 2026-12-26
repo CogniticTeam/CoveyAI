@@ -15,7 +15,7 @@ export function EditionBadge() {
 }
 
 export function BrandLogo({ size = 48 }: { size?: number }) {
-	// 品牌标：logo.PNG 生成的圆角图标（白底黑色 ‹_ 终端字形，四角透明）。
+	// 品牌标：logo.PNG 生成的圆角图标（白底黑色波纹圆，四角透明）。
 	// 圆角已烘焙进图片本身，无需再设 borderRadius。
 	return (
 		<span className="inline-flex flex-col items-center gap-2">

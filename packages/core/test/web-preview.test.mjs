@@ -43,7 +43,10 @@ test('a successful website turn auto-starts preview, emits its card event and pe
  try {
   globalThis.fetch=async(url,init)=>{
    if(String(url).endsWith('/tochat/title'))return Response.json({title:'Website'});
-   assert.match(String(url),/^http:\/\/127\.0\.0\.1:9\//);calls++;
+   assert.match(String(url),/^http:\/\/127\.0\.0\.1:9\//);
+   // Memory notes are taken after the reply and are not part of the task.
+   if(String(init.body).includes('记忆提炼器'))return Response.json({choices:[{message:{role:'assistant',content:'[]'}}]});
+   calls++;
    const delta=calls===1?{tool_calls:[{index:0,id:'html-write',type:'function',function:{name:'Write',arguments:JSON.stringify({path:'new-site.html',content:'<html><h1>Generated website</h1></html>'})}}]}:{content:'Created the website.'};
    return new Response('data: '+JSON.stringify({choices:[{delta,finish_reason:calls===1?'tool_calls':'stop'}],usage:{prompt_tokens:10,completion_tokens:10}})+'\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}});
   };

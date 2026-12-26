@@ -15,7 +15,8 @@ if (shots) mkdirSync(shots, { recursive: true });
 
 const json = body => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
 
-export async function startHarness(name) {
+/** `desktopHarness` runs tasks the way the desktop app does; the caller supplies the model (setModelFetcher). */
+export async function startHarness(name, { desktopHarness = false } = {}) {
 	const chrome = [process.env.TORA_CHROME_PATH, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find(path => path && existsSync(path));
 	if (!chrome) throw new Error('找不到 Chrome/Chromium，请设置 TORA_CHROME_PATH');
 	const home = mkdtempSync(join(tmpdir(), `covey-${name}-ui-`));
@@ -29,7 +30,7 @@ export async function startHarness(name) {
 	}
 	const { startASAPIServer } = await import('../../packages/core/src/asapi/server.js');
 	const store = await import('../../packages/core/src/asapi/store.js');
-	let server = await startASAPIServer({ port: 0 });
+	let server = await startASAPIServer({ port: 0, desktopHarness });
 	const port = server.address().port;
 	const base = `http://127.0.0.1:${port}`;
 	const browser = await chromium.launch({ headless: true, executablePath: chrome, args: ['--no-sandbox'] });
@@ -102,7 +103,7 @@ export async function startHarness(name) {
 	async function restart() {
 		server.closeAllConnections?.();
 		await new Promise(resolve => server.close(resolve));
-		server = await startASAPIServer({ port });
+		server = await startASAPIServer({ port, desktopHarness });
 	}
 
 	async function close() {

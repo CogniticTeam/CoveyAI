@@ -1,4 +1,4 @@
-import { AlignLeft, Brain, Check, Gauge, Paperclip, Sparkles } from 'lucide-react';
+import { AlignLeft, Brain, Check, Clock, Gauge, Paperclip, Sparkles } from 'lucide-react';
 
 import { PageHeader, Row } from './settings/shared';
 import { useAccountQuota } from '@/hooks/useAccountQuota';
@@ -72,9 +72,15 @@ export function SubscriptionSection() {
 										<Gauge className="mt-[3px] size-3.5 shrink-0 text-muted-foreground" aria-hidden />
 										{allowanceText(tier.id)}
 									</li>
+									{tier.credits && !tier.credits.fiveHour && (
+										<li className="flex items-start gap-1.5" data-plan-no-short-window>
+											<Clock className="mt-[3px] size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+											{t('subscription.allowance.noFiveHour')}
+										</li>
+									)}
 									<li className="flex items-start gap-1.5 text-muted-foreground">
 										<Sparkles className="mt-[3px] size-3.5 shrink-0" aria-hidden />
-										{t(`subscription.models.${tier.id === 'free' || tier.id === 'plus' ? 'basic' : tier.id === 'pro' ? 'pro' : 'all'}`)}
+										{t(`subscription.models.${tier.id === 'free' || tier.id === 'plus' ? 'basic' : tier.id === 'pro' || tier.id === 'max5' ? 'pro' : 'all'}`)}
 									</li>
 								</ul>
 							</article>

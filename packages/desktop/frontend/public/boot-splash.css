@@ -2,12 +2,10 @@
 	--startup-image: none;
 	--startup-base: #f7f7f7;
 	--startup-wash: rgba(255, 255, 255, .6);
-	--startup-mark-filter: none;
 }
 html.dark {
 	--startup-base: #151515;
 	--startup-wash: rgba(25, 25, 26, .6);
-	--startup-mark-filter: invert(1);
 }
 
 html, body { margin: 0; }
@@ -46,8 +44,8 @@ html, body { margin: 0; }
 	width: 88px;
 	height: 88px;
 	object-fit: contain;
-	filter: var(--startup-mark-filter);
 }
+html.dark .startup-loading-mark { content: url('/covey-mark-dark.png'); }
 #boot-splash.is-leaving {
 	opacity: 0;
 	pointer-events: none;

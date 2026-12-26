@@ -1,7 +1,8 @@
 import type { ToolCallBlock } from '@agentscope-ai/agentscope/message';
 import { useContext, type ReactNode } from 'react';
 
-import { getResultDiff, getResultText, ToolCallRow } from './_shared';
+import { appliedChanges, getResultDiff, getResultText, ToolCallRow } from './_shared';
+import { ApplyChangesRenderer, SubagentRenderer } from './AgentRenderer';
 import { BashRenderer } from './BashRenderer';
 import { ComputerRenderer } from './ComputerRenderer';
 import {
@@ -14,10 +15,12 @@ import { EditRenderer } from './EditRenderer';
 import { GlobRenderer } from './GlobRenderer';
 import { GrepRenderer } from './GrepRenderer';
 import { ToolReplyRunningContext } from './live';
+import { OfficeRenderer } from './OfficeRenderer';
 import { ReadRenderer } from './ReadRenderer';
 import { SkillRenderer } from './SkillRenderer';
 import { TaskCreateRenderer } from './TaskCreateRenderer';
 import {
+	ChangesBody,
 	describeAction,
 	FileChangeBody,
 	GenericBody,
@@ -27,6 +30,7 @@ import {
 	StatusNote,
 	toolKind,
 	toolStatus,
+	webSearchNote,
 	WebSourcesBody,
 } from './ToolCallDisplay';
 import { resultMedia, ToolResultMedia } from './ToolResultMedia';
@@ -44,6 +48,11 @@ const renderers: Record<string, ToolRenderer> = {
 	Grep: GrepRenderer,
 	TaskCreate: TaskCreateRenderer,
 	Skill: SkillRenderer,
+	Subagent: SubagentRenderer,
+	ApplyChanges: ApplyChangesRenderer,
+	Word: OfficeRenderer,
+	Excel: OfficeRenderer,
+	PowerPoint: OfficeRenderer,
 };
 
 function getRenderer(toolName: string): ToolRenderer {
@@ -80,13 +89,21 @@ export function ToolCallItem({ pair }: { pair: ToolCallWithResult }) {
 	const media = resultMedia(pair.result);
 	let body: ReactNode;
 	if (kind === 'shell') body = pair.call.input ? <ShellBody pair={pair} status={status} t={t} /> : null;
-	else if (kind === 'webSearch') {
+	else if (kind === 'webSearch' || kind === 'imageSearch') {
 		const sources = parseWebSources(getResultText(pair.result));
-		body = sources.length ? <WebSourcesBody sources={sources} /> : (pair.result ? defaultRenderBody(pair, t) : null);
+		const note = webSearchNote(pair, t);
+		body = note ? <p className="py-1 text-xs text-muted-foreground" data-web-search-note>{note}</p>
+			: sources.length ? <WebSourcesBody sources={sources} />
+			// Stopped by the user: the row says so, and there is nothing more to open.
+			: (pair.result && status !== 'interrupted' ? defaultRenderBody(pair, t) : null);
+		// The row hides what stands under it while it is open, so the pictures move inside.
+		if (media.length) body = <>{body}<ToolResultMedia blocks={media} /></>;
 	} else if ((kind === 'write' || kind === 'edit') && status === 'success' && pair.result && getResultDiff(pair.result)) {
 		body = <FileChangeBody pair={pair} t={t} />;
 	} else if (kind === 'image') body = <ToolResultMedia blocks={media} />;
-	else if (kind === 'mcp' || (kind === 'other' && !r.renderBody)) body = pair.result || status !== 'running' ? <GenericBody pair={pair} status={status} t={t} /> : null;
+	else if (kind === 'changes' && appliedChanges(pair.result).length) body = <ChangesBody pair={pair} />;
+	else if (kind === 'office') body = pair.result ? defaultRenderBody(pair, t) : null;
+	else if (kind === 'mcp' || kind === 'agent' || kind === 'changes' || (kind === 'other' && !r.renderBody)) body = pair.result || status !== 'running' ? <GenericBody pair={pair} status={status} t={t} /> : null;
 	else body = r.renderBody?.(pair, t) ?? defaultRenderBody(pair, t);
 	return (
 		<ToolCallRow

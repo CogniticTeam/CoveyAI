@@ -17,6 +17,9 @@ This product includes software developed by others, under their own licenses:
   Licenses: packages/desktop/frontend/public/licenses/
 - Icons from flag-icons (MIT), Lobe Icons (MIT) and Simple Icons (CC0 1.0).
   Product names and logos belong to their owners.
+- In the iOS app, mathematical formulas are set by SwaTex, Copyright 2026 Phrase and SwaTex contributors,
+  MIT License, with the KaTeX fonts, SIL Open Font License 1.1.
+  Licenses: ios/Covey/Resources/MathTypesetting-LICENSE.txt
 - The reasoning slider design from dsh-codex-effort-slider, MIT License.
 
 Every package in a released build is listed with its original license text in the build itself:

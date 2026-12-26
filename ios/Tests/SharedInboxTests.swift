@@ -49,6 +49,21 @@ final class SharedInboxTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: junk.path))
     }
 
+    func testAShareStillBeingCollectedIsLeftAloneForAnHour() throws {
+        let id = UUID()
+        let folder = try SharedInbox.prepare(id, root: root)
+        XCTAssertTrue(SharedInbox.pending(root: root).isEmpty)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: folder.path))
+        XCTAssertTrue(SharedInbox.pending(root: root, now: Date().addingTimeInterval(SharedInbox.unfinishedLifetime + 1)).isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+    }
+
+    func testLinksComeWithTheirPageTitle() {
+        var shared = item(prompt: "总结", urls: ["https://example.com/a"])
+        shared.linkTitles = ["https://example.com/a": "示例页面"]
+        XCTAssertEqual(shared.draftText, "总结\n\n示例页面\nhttps://example.com/a")
+    }
+
     func testFilesOutsideTheItemFolderAreRejected() throws {
         let shared = item(files: [SharedInboxItem.File(storedName: "a.png", displayName: "a.png")])
         try SharedInbox.write(shared, root: root)

@@ -2,6 +2,8 @@
 // 仅在边界转换输入、流式事件和工具调用；其他模型不经过此文件。
 import { contextLengthError, emptyResponseError, invalidToolCallError, markRefusal, outputLimitError, unsupportedToolsError, modelFetch, modelConnectionError, readModelResponse } from './model-transport.js';
 
+import { modelCapabilities } from './model-capabilities.js';
+
 function clean(value) {
   const text = String(value ?? '');
   return text.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '\uFFFD');
@@ -171,21 +173,38 @@ async function readNativeMessage(response, { signal, onDelta, onThinking }) {
 }
 
 export function anthropicThinkingParameters(model) {
-  const adaptive = /^claude-(?:(?:opus|sonnet)-(?:4-[6-9](?:[.-]|$)|[5-9](?:[.-]|$))|(?:fable|mythos)-)/i.test(model);
-  const alwaysThinking = /^claude-(?:opus-5-5(?:[.-]|$)|fable-|mythos-)/i.test(model);
-  if (adaptive) return {
-    ...(!alwaysThinking ? { thinking: { type: 'boolean', default: true } } : {}),
-    thinkingEffort: { type: 'string', enum: ['low', 'medium', 'high'], default: 'high' },
+  const { thinking } = modelCapabilities(model);
+  if (!thinking) return {};
+  return {
+    ...(thinking.canDisable ? { thinking: { type: 'boolean', default: true } } : {}),
+    ...(thinking.type === 'adaptive' ? { thinkingEffort: { type: 'string', enum: thinking.efforts, default: 'high' } } : {}),
   };
-  return /^claude-(?:3-7|(?:opus|sonnet|haiku)-4-[0-5])(?:[.-]|$)/i.test(model)
-    ? { thinking: { type: 'boolean', default: true } } : {};
+}
+
+const CACHE = { cache_control: { type: 'ephemeral' } };
+/** Compatible services that refused the marker; they get requests without it. */
+const withoutCaching = new Set();
+
+/**
+ * Marks where the unchanged part of the request ends: after the tools and system prompt, and after the two
+ * latest user turns, so each step of a task reads the previous one from the cache. Returns new objects:
+ * the history is never changed.
+ */
+function markCache(body) {
+  const system = [{ type: 'text', text: body.system, ...CACHE }];
+  const turns = body.messages.flatMap((message, i) => message.role === 'user' && Array.isArray(message.content) && message.content.length ? [i] : []).slice(-2);
+  const messages = body.messages.map((message, i) => turns.includes(i)
+    ? { ...message, content: message.content.map((block, n) => n === message.content.length - 1 && (block.type !== 'text' || block.text) ? { ...block, ...CACHE } : block) } : message);
+  return { ...body, ...(body.system ? { system } : {}), messages };
 }
 
 export async function anthropicCompletion(client, { messages, tools, signal, onDelta, onThinking }) {
+  const capabilities = modelCapabilities(client.model);
   const converted = toNativeMessages(messages, client.vision !== false);
   const body = {
     model: client.model,
-    max_tokens: client.maxTokens || 8192,
+    // Thinking counts too; with the old 8192 a long answer or file was cut off in the middle.
+    max_tokens: client.maxTokens || (capabilities.maxOutput ? Math.min(32_000, capabilities.maxOutput) : 8192),
     stream: true,
     messages: converted.messages
   };
@@ -202,40 +221,43 @@ export async function anthropicCompletion(client, { messages, tools, signal, onD
   const thinkingParameters = anthropicThinkingParameters(client.model);
   const adaptive = !!thinkingParameters.thinkingEffort;
   if (client.thinking) {
-    if (adaptive) body.thinking = { type: 'adaptive' };
+    if (adaptive) body.thinking = { type: 'adaptive', display: 'summarized' };
     else if (thinkingParameters.thinking) body.thinking = { type: 'enabled', budget_tokens: 2048 };
   } else if (adaptive && thinkingParameters.thinking) body.thinking = { type: 'disabled' };
   if (adaptive) body.output_config = { effort: client.thinking === false ? 'low' :
     (['low', 'medium', 'high'].includes(client.thinkingEffort) ? client.thinkingEffort : 'high') };
-  if (client.temperature != null && !body.thinking) body.temperature = Math.max(0, Math.min(1, Number(client.temperature)));
+  if (client.temperature != null && !body.thinking && capabilities.temperature) body.temperature = Math.max(0, Math.min(1, Number(client.temperature)));
 
-  let res;
-  try {
-    res = await modelFetch(client.baseURL + '/messages', {
-      method: 'POST', signal,
-      headers: {
-        'content-type': 'application/json',
-        'anthropic-version': '2023-06-01',
-        'x-api-key': client.apiKey
-      },
-      body: JSON.stringify(body)
-    });
-  } catch (error) {
-    if (signal?.aborted) throw Object.assign(new Error('已中止'), { code: 'ABORTED' });
-    throw modelConnectionError(' Claude 服务', client.baseURL, error);
-  }
-  if (!res.ok) {
+  for (;;) {
+    const cached = !withoutCaching.has(client.baseURL);
+    let res;
+    try {
+      res = await modelFetch(client.baseURL + '/messages', {
+        method: 'POST', signal,
+        headers: {
+          'content-type': 'application/json',
+          'anthropic-version': '2023-06-01',
+          'x-api-key': client.apiKey
+        },
+        body: JSON.stringify(cached ? markCache(body) : body)
+      });
+    } catch (error) {
+      if (signal?.aborted) throw Object.assign(new Error('已中止'), { code: 'ABORTED' });
+      throw modelConnectionError(' Claude 服务', client.baseURL, error);
+    }
+    if (res.ok) return readNativeMessage(res, { signal, onDelta, onThinking });
     let detail = '', raw = '';
     try {
       raw = (await res.text()).slice(0, 800);
       try { const parsed = JSON.parse(raw); detail = String(parsed.error?.message || parsed.message || raw); }
       catch { detail = raw; }
     } catch { /* 无错误正文 */ }
+    // A refused request was not run, so sending it again without the marker costs nothing.
+    if (cached && [400, 422].includes(res.status) && /cache_control/i.test(raw)) { withoutCaching.add(client.baseURL); continue; }
     const lengthError = contextLengthError(res.status, detail);
     if (lengthError) throw lengthError;
     const toolError = body.tools?.length && unsupportedToolsError(res.status, raw);
     if (toolError) throw toolError;
     throw markRefusal(new Error(`Claude API 错误 ${res.status}${detail ? `：${detail.slice(0, 400)}` : ''}`), res, raw);
   }
-  return readNativeMessage(res, { signal, onDelta, onThinking });
 }

@@ -11,16 +11,18 @@ export const MAX_CHAT_ATTACHMENTS = 10;
 
 /** File-picker filter: everything the extractor understands. */
 export const CHAT_ATTACHMENT_ACCEPT = [
-	'image/*', '.pdf', '.xlsx', '.docx', '.csv', '.tsv', '.txt', '.md', '.markdown', '.json', '.jsonl', '.yaml', '.yml',
+	'image/*', '.pdf', '.xlsx', '.docx', '.pptx', '.csv', '.tsv', '.txt', '.md', '.markdown', '.json', '.jsonl', '.yaml', '.yml',
 	'.xml', '.html', '.htm', '.log', '.ini', '.toml', '.js', '.mjs', '.ts', '.tsx', '.jsx', '.py', '.go', '.rs', '.java',
 	'.kt', '.swift', '.c', '.h', '.cpp', '.cs', '.php', '.rb', '.sh', '.sql', '.css', '.vue', '.tex', '.srt',
 ];
 
 export interface ExtractedAttachment {
-	kind: 'pdf' | 'xlsx' | 'docx' | 'text' | 'image';
+	kind: 'pdf' | 'xlsx' | 'docx' | 'pptx' | 'text' | 'image';
 	text?: string;
 	chars?: number;
-	meta?: { pages?: number; sheets?: number; rows?: number; ocr?: boolean; truncated?: boolean };
+	/** Set for Word, Excel and PowerPoint files picked from disk, so a changed copy can be made. */
+	path?: string;
+	meta?: { pages?: number; slides?: number; sheets?: number; rows?: number; ocr?: boolean; truncated?: boolean };
 }
 /** A data block carrying extracted text (sent) or its summary (history). */
 export type AttachmentBlock = DataBlock & { extracted?: ExtractedAttachment };
@@ -80,12 +82,12 @@ export async function processChatAttachment(file: File, { acceptsImages, name }:
 	const block: AttachmentBlock = {
 		id: crypto.randomUUID(), type: 'data', name: displayName, created_at,
 		source: { type: 'url', url: `covey-attachment:${encodeURIComponent(displayName)}`, media_type: file.type || image || 'application/octet-stream' },
-		extracted: { kind: extracted.kind, text: extracted.text, meta: extracted.meta ?? {}, chars: extracted.text.length },
+		extracted: { kind: extracted.kind, text: extracted.text, meta: extracted.meta ?? {}, chars: extracted.text.length, ...(extracted.path ? { path: extracted.path } : {}) },
 	};
 	return block as ContentBlock;
 }
 
-const KIND_LABEL: Record<ExtractedAttachment['kind'], string> = { pdf: 'PDF', xlsx: 'Excel', docx: 'Word', text: '', image: '' };
+const KIND_LABEL: Record<ExtractedAttachment['kind'], string> = { pdf: 'PDF', xlsx: 'Excel', docx: 'Word', pptx: 'PPT', text: '', image: '' };
 
 /** Short description under an attachment's name, e.g. "PDF · 12 页 · 已识别文字". */
 export function attachmentSummary(
@@ -98,6 +100,7 @@ export function attachmentSummary(
 	const meta = extracted.meta ?? {};
 	const parts = [KIND_LABEL[extracted.kind] || fallback];
 	if (meta.pages) parts.push(t('attachments.pages', { count: meta.pages }));
+	if (meta.slides) parts.push(t('attachments.pages', { count: meta.slides }));
 	if (meta.sheets) parts.push(t('attachments.sheets', { count: meta.sheets }));
 	if (meta.ocr) parts.push(t('attachments.ocr'));
 	if (meta.truncated) parts.push(t('attachments.truncated'));

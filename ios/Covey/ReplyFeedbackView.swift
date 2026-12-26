@@ -67,7 +67,7 @@ struct ReplyFeedbackView: View {
             .navigationTitle(picture != nil ? L10n.text("举报图片") : reporting ? L10n.text("举报内容") : L10n.text("反馈")).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { CoveyHaptics.tap(); dismiss() } label: { Image(systemName: "xmark") }
+                    Button { dismiss() } label: { Image(systemName: "xmark") }
                         .buttonStyle(ChromeButtonStyle()).accessibilityLabel(L10n.text("关闭")).disabled(submitting)
                 }
                 .sharedBackgroundVisibility(.hidden)
@@ -84,7 +84,6 @@ struct ReplyFeedbackView: View {
     private var reasonButtons: some View {
         ForEach(ReplyFeedbackReason.allCases, id: \.self) { reason in
             Button {
-                CoveyHaptics.selection()
                 if reasons.contains(reason) { reasons.remove(reason) } else { reasons.insert(reason) }
             } label: {
                 Text(reason.title).font(.footnote.weight(.medium)).foregroundStyle(CoveyColor.ink)
@@ -98,7 +97,7 @@ struct ReplyFeedbackView: View {
     }
     private func submit() {
         guard !submitting else { return }
-        CoveyHaptics.tap(); submitting = true
+        submitting = true
         let selected = ReplyFeedbackReason.allCases.filter { reasons.contains($0) }
         work = Task { @MainActor in
             defer { submitting = false }
@@ -106,7 +105,7 @@ struct ReplyFeedbackView: View {
                 if let picture { try await model.submitPictureReport(picture, comment: comment) }
                 else if reporting { try await model.submitContentReport(messageID: messageID, comment: comment) }
                 else { try await model.submitReplyFeedback(messageID: messageID, rating: -1, reasons: selected, comment: comment) }
-                CoveyHaptics.success(); dismiss(); sent(); model.banner = reporting ? L10n.text("举报已提交") : L10n.text("反馈已提交")
+                dismiss(); sent(); model.banner = reporting ? L10n.text("举报已提交") : L10n.text("反馈已提交")
             } catch {
                 if !(error is CancellationError), (error as? URLError)?.code != .cancelled { model.show(error) }
             }

@@ -46,7 +46,7 @@ export function recoverVerification(session, previousReplyId, userId) {
 
   const byParent = new Map(replies.slice(1).map(reply => [reply.metadata.resumed_from, reply.id]));
   const journal = new Map(replies.map(reply => [reply.id, []]));
-  const request = session.internal.findLastIndex(isUserRequest);
+  const request = session.internal.findLastIndex(message => isUserRequest(message) && !message.harness_steer);
   if (request >= 0 && (!session.internal[request].harness_user_id || session.internal[request].harness_user_id === userId)) {
     let attempt = replies[0].id, calls = new Map(), react;
     for (const message of session.internal.slice(request + 1)) {

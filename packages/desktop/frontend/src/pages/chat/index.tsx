@@ -7,6 +7,7 @@ import { FindInConversation, type FindTarget } from '@/components/chat/FindInCon
 import { AudioProvider } from '@/context/AudioContext';
 import { useAgents } from '@/hooks/useAgents';
 import { useSessions } from '@/hooks/useSessions';
+import { isTemporarySession } from '@/lib/temporaryChat';
 
 /**
  * The chat page's outer shell (Covey 定制版):
@@ -43,7 +44,7 @@ const ChatPageInner = () => {
 		memberId?: string;
 	}>();
 	const { agents } = useAgents();
-	const { sessions, refetch: refetchSessions } = useSessions(urlAgentId ?? null);
+	const { sessions, temporaryEnded, refetch: refetchSessions } = useSessions(urlAgentId ?? null, urlSessionId ?? null);
 
 	const currentView = sessions.find((v) => v.session.id === urlSessionId) ?? null;
 
@@ -82,7 +83,7 @@ const ChatPageInner = () => {
 	// from another page, or from a new tab — reopens it instead of
 	// making them pick the same pair again.
 	useEffect(() => {
-		if (!urlAgentId || !urlSessionId) return;
+		if (!urlAgentId || !urlSessionId || isTemporarySession(urlSessionId)) return;
 		localStorage.setItem(LAST_AGENT_KEY, urlAgentId);
 		localStorage.setItem(LAST_SESSION_KEY, urlSessionId);
 	}, [urlAgentId, urlSessionId]);
@@ -114,6 +115,11 @@ const ChatPageInner = () => {
 		if (agents.some((a) => a.id === urlAgentId)) return;
 		navigate(`/chat/${agents[0].id}`, { replace: true });
 	}, [agents, urlAgentId, navigate]);
+
+	// 返回键可能回到一段已经结束的临时对话：它不存在了，换成新对话。
+	useEffect(() => {
+		if (temporaryEnded && urlAgentId) navigate(`/chat/${urlAgentId}`, { replace: true });
+	}, [temporaryEnded, urlAgentId, navigate]);
 
 	// 恢复的会话可能已经不存在（被删、跨 profile 残留）。URL 指着一个死 id
 	// 时永远落空视图，且 remember effect 会一直续写这条死记忆 —— 修剪掉。

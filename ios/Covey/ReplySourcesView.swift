@@ -19,14 +19,13 @@ struct ReplySourcesView: View {
                     .accessibilityLabel(citation.title.isEmpty ? citation.url : citation.title)
                     .accessibilityRemoveTraits(.isButton)
                     .accessibilityAddTraits(.isLink)
-                    .simultaneousGesture(TapGesture().onEnded { CoveyHaptics.tap() })
                 }
             }
             .scrollContentBackground(.hidden).background(CoveyColor.paper)
             .navigationTitle(L10n.text("参考来源")).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { CoveyHaptics.tap(); dismiss() } label: { Image(systemName: "xmark") }
+                    Button { dismiss() } label: { Image(systemName: "xmark") }
                         .buttonStyle(ChromeButtonStyle()).accessibilityLabel(L10n.text("关闭"))
                 }
                 .sharedBackgroundVisibility(.hidden)

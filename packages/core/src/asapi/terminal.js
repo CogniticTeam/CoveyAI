@@ -47,7 +47,7 @@ export function createTerminal({ cwd, shell } = {}) {
     id: randomUUID(), proc, shell: sh, cwd: dir,
     subs: new Set(), history: [],
     created_at: Date.now(), last_active: Date.now(),
-    exited: false, closing: false, code: null, exit_at: 0,
+    exited: false, closing: false, code: null, exit_at: 0, command_at: 0,
   };
   proc.stdout?.on('data', (d) => {
     t.last_active = Date.now();
@@ -92,10 +92,38 @@ export function writeTerminal(id, data) {
   if (typeof data !== 'string') return false;
   if (!t.proc.stdin?.writable) return false;
   t.last_active = Date.now();
+  if (/[\r\n]/.test(data)) t.command_at ||= Date.now();
   // xterm 的 Enter 发出 CR；管道 shell 按 LF 读取命令。服务端也归一化，
   // 让旧前端和直接使用 API 的客户端都能正常执行。
   try { t.proc.stdin.write(data.replace(/\r\n?/g, '\n')); return true; }
   catch { return false; }
+}
+
+/** ps 的 etime（[[天-]时:]分:秒）换成秒。 */
+function elapsedSeconds(text) {
+  const [clock, days = '0'] = text.split('-').reverse();
+  return clock.split(':').reduce((sum, part) => sum * 60 + Number(part), 0) + Number(days) * 86_400;
+}
+
+/**
+ * 有没有终端正在执行用户输入的命令（更新页据此等待，见 packages/desktop/update-controller.js）。
+ * 比第一条命令更早启动的子进程是 shell 配置自带的后台程序，不算。
+ */
+export function terminalCommandRunning() {
+  const now = Date.now();
+  const used = [...terminals.values()].filter((t) => !t.exited && !t.closing && t.command_at);
+  if (!used.length) return false;
+  // Windows 没有 ps：两分钟内有输入或输出就当作还在运行。
+  if (process.platform === 'win32') return used.some((t) => now - t.last_active < 120_000);
+  const list = spawnSync('/bin/ps', ['-A', '-o', 'ppid=', '-o', 'etime=', '-o', 'stat='], {
+    encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 1000,
+  });
+  const shells = new Map(used.map((t) => [t.proc.pid, t]));
+  return (list.stdout ?? '').split('\n').some((line) => {
+    const [parent, elapsed, state] = line.trim().split(/\s+/);
+    const t = shells.get(Number(parent));
+    return Boolean(t) && !state?.startsWith('Z') && elapsedSeconds(elapsed) <= Math.ceil((now - t.command_at) / 1000);
+  });
 }
 
 export function interruptTerminal(id) {
@@ -130,6 +158,11 @@ export function killTerminal(id, reason) {
   const hard = setTimeout(() => { if (!t.exited) signalOwnedProcessTree(t.proc, 'SIGKILL'); }, 2000);
   hard.unref?.();
   return true;
+}
+
+/** 退出 Covey 时结束全部终端和其中的命令；它们在自己的进程组里，不会随主进程退出。 */
+export function closeTerminals() {
+  for (const id of terminals.keys()) killTerminal(id, 'Covey 已退出');
 }
 
 export function getTerminal(id) {

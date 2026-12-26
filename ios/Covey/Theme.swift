@@ -16,26 +16,36 @@ enum CoveyHaptics {
     private static var voiceWarmupScheduled = false
     private static var lastFeedback: CFTimeInterval = 0
 
-    static func tap() {
-        guard shouldPlay() else { return }
-        impact.prepare()
-        impact.impactOccurred()
+    /// Every moment that may be felt, apart from the voice pulses below. Ordinary taps, switching pages,
+    /// opening and closing, scrolling, copying and replies coming in stay still; the system's own controls
+    /// and long-press menus bring their feedback with them.
+    enum Moment {
+        /// A message or a picture request leaves the composer.
+        case sent
+        /// The thinking slider passes a step under the finger.
+        case sliderStep
+        /// Something is permanently deleted, once, when it is confirmed.
+        case deleted
+        /// The camera recognized a sign-in code.
+        case scanned
+        /// A subscription took effect.
+        case subscribed
+        /// The action could not go through.
+        case failed
     }
 
-    static func selection() {
+    static func play(_ moment: Moment) {
         guard shouldPlay() else { return }
-        picker.prepare()
-        picker.selectionChanged()
-    }
-
-    static func success() {
-        guard shouldPlay() else { return }
-        notification.notificationOccurred(.success)
-    }
-
-    static func warning() {
-        guard shouldPlay() else { return }
-        notification.notificationOccurred(.warning)
+        switch moment {
+        case .sent, .deleted:
+            impact.prepare()
+            impact.impactOccurred()
+        case .sliderStep:
+            picker.prepare()
+            picker.selectionChanged()
+        case .scanned, .subscribed: notification.notificationOccurred(.success)
+        case .failed: notification.notificationOccurred(.warning)
+        }
     }
 
     static func prepareVoice() {
@@ -185,7 +195,7 @@ enum CoveyColor {
     static let controlInk = paired(0x000000, 0xFFFFFF)
     static let controlFace = paired(0xFFFFFF, 0x111111)
     static let inputHint = paired(0x8B8B8B, 0xA1A1A1)
-    /// Primary actions outside the composer are ink, like Covey's mark: new chat and the thinking slider.
+    /// Primary actions outside the composer are ink: new chat and the thinking slider.
     static let action = accent
     /// The composer's send button and caret.
     static let engaged = Color(.displayP3, red: 0.283, green: 0.627, blue: 0.953)
@@ -218,6 +228,8 @@ enum CoveyColor {
     static let accentForeground = paired(0xFFFFFF, 0x141414)
     static let accentText = ink
     static let brand = ink
+    /// Covey's mark is black and white, like the text.
+    static let mark = ink
     static let authPrimary = paired(0x1C1C1C, 0xFFFFFF)
     static let authPrimaryText = paired(0xFFFFFF, 0x141414)
 
@@ -250,124 +262,7 @@ private struct ComposerPicker: ViewModifier {
     }
 }
 
-struct AIDataSharingView: View {
-    @EnvironmentObject private var model: AppModel
-    @Environment(\.dynamicTypeSize) private var typeSize
-    let disclosure: AIDataDisclosure
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(alignment: .center, spacing: 14) {
-                    Image(systemName: "hand.raised.fill")
-                        .font(.title2.weight(.semibold))
-                        .foregroundStyle(CoveyColor.ink)
-                        .frame(width: 50, height: 50)
-                        .background(CoveyColor.mist, in: RoundedRectangle(cornerRadius: 15))
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(L10n.text("第三方 AI 数据授权"))
-                            .font(.title2.weight(.semibold))
-                            .accessibilityAddTraits(.isHeader)
-                            .accessibilityIdentifier("ai-data-sharing-title")
-                        Text(model.aiDataSharingStatus(for: disclosure.recipients))
-                            .font(.subheadline)
-                            .foregroundStyle(CoveyColor.stone)
-                    }
-                }
-
-                ForEach(disclosure.providers, id: \.self) { provider in
-                    providerCard(provider)
-                }
-
-                Link(destination: SettingsLinks.privacy) {
-                    Label(L10n.text("隐私政策"), systemImage: "arrow.up.right")
-                        .font(.subheadline)
-                        .frame(minHeight: 44, alignment: .leading)
-                }
-            }
-            .frame(maxWidth: 536, alignment: .leading)
-            .padding(.horizontal, 22)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity)
-        }
-        .scrollBounceBehavior(.basedOnSize)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 10) {
-                Text(L10n.text("选择“不授权”将撤回已有授权。"))
-                    .font(.footnote)
-                    .foregroundStyle(CoveyColor.stone)
-                    .multilineTextAlignment(.center)
-                if typeSize.isAccessibilitySize { VStack(spacing: 8) { actions } }
-                else { HStack(spacing: 10) { actions } }
-            }
-            .frame(maxWidth: 536)
-            .padding(.horizontal, 22)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity)
-            .background(CoveyColor.paper)
-        }
-        .navigationBarTitleDisplayMode(.inline)
-        .foregroundStyle(CoveyColor.ink)
-        .background(CoveyColor.paper.ignoresSafeArea())
-    }
-
-    private func providerCard(_ provider: AIDataDisclosure.Provider) -> some View {
-        let recipients = disclosure.recipients.filter { $0.provider == provider }
-        return VStack(alignment: .leading, spacing: 9) {
-            Label(provider.title, systemImage: provider.icon)
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
-            ForEach(recipients, id: \.id) { recipient in
-                Text(recipient.explanation)
-                    .font(.subheadline)
-                    .foregroundStyle(CoveyColor.stone)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-        .background(CoveyColor.card, in: RoundedRectangle(cornerRadius: 18))
-    }
-
-    @ViewBuilder private var actions: some View {
-        Button(L10n.text("不授权")) {
-            model.resolveAIDataDisclosure(disclosure.id, allowed: false)
-        }
-        .buttonStyle(MonochromeButtonStyle())
-        .accessibilityIdentifier("ai-data-sharing-decline")
-
-        Button(L10n.text("允许共享")) {
-            model.resolveAIDataDisclosure(disclosure.id, allowed: true)
-        }
-        .buttonStyle(InkButtonStyle())
-        .accessibilityIdentifier("ai-data-sharing-allow")
-    }
-}
-
-private struct AIConsentAlert: ViewModifier {
-    @EnvironmentObject private var model: AppModel
-    let isActive: Bool
-
-    func body(content: Content) -> some View {
-        let disclosure = isActive && model.aiDataDisclosure?.presentation == .action ? model.aiDataDisclosure : nil
-        let presented = Binding(get: { disclosure != nil }, set: { visible in
-            if !visible, let disclosure {
-                // Native alerts can write the binding before invoking the selected action.
-                Task { @MainActor in model.dismissAIDataDisclosure(disclosure.id) }
-            }
-        })
-        content.alert(L10n.text("允许与第三方 AI 共享数据？"), isPresented: presented, presenting: disclosure) { request in
-            Button(L10n.text("允许共享")) { model.resolveAIDataDisclosure(request.id, allowed: true) }
-            Button(L10n.text("不授权"), role: .cancel) { model.resolveAIDataDisclosure(request.id, allowed: false) }
-        } message: { request in
-            Text(request.message)
-        }
-    }
-}
-
 extension View {
-    func coveyAIConsentAlert(isActive: Bool = true) -> some View { modifier(AIConsentAlert(isActive: isActive)) }
-
     func coveyComposerPicker(fill: Bool = false) -> some View { modifier(ComposerPicker(fill: fill)) }
 }
 
@@ -434,9 +329,8 @@ struct CoveyMark: View {
             .resizable()
             .renderingMode(.template)
             .scaledToFit()
-            .scaleEffect(1.56)
+            .foregroundStyle(CoveyColor.mark)
             .frame(width: size, height: size)
-            .clipped()
             .accessibilityHidden(true)
     }
 }
@@ -535,6 +429,29 @@ struct ChromeButtonStyle: ButtonStyle {
     }
 }
 
+/// Asks before a temporary chat ends, also from the search page and the drawer, which are on top of the root view.
+struct TemporaryExitPresenter: UIViewRepresentable {
+    @ObservedObject var model: AppModel
+
+    func makeUIView(context: Context) -> CoveyErrorAlertPresenter.Anchor {
+        let view = CoveyErrorAlertPresenter.Anchor()
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: CoveyErrorAlertPresenter.Anchor, context: Context) {
+        view.present(model.temporaryExit?.id) { [weak model] in
+            guard let model, model.temporaryExit != nil else { return nil }
+            let alert = UIAlertController(title: L10n.text("结束临时对话？"), message: L10n.text("这段对话会被删除，无法恢复。"), preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: L10n.text("取消"), style: .cancel) { [weak model] _ in model?.answerTemporaryExit(false) })
+            alert.addAction(UIAlertAction(title: L10n.text("结束并删除"), style: .destructive) { [weak model] _ in CoveyHaptics.play(.deleted); model?.answerTemporaryExit(true) })
+            return alert
+        }
+    }
+
+    static func dismantleUIView(_ view: CoveyErrorAlertPresenter.Anchor, coordinator: ()) { view.cancelPendingPresentation() }
+}
+
 struct CoveyErrorAlertPresenter: UIViewRepresentable {
     @ObservedObject var model: AppModel
 
@@ -563,28 +480,37 @@ struct CoveyErrorAlertPresenter: UIViewRepresentable {
         }
 
         func schedulePresentation(for model: AppModel) {
-            let id = model.errorNotice?.id
+            present(model.errorNotice?.id) { [weak model] in
+                guard let model, let notice = model.errorNotice else { return nil }
+                let id = notice.id
+                let alert = UIAlertController(
+                    title: notice.title,
+                    message: notice.message,
+                    preferredStyle: .alert
+                )
+                alert.addAction(UIAlertAction(title: notice.dismissTitle ?? L10n.text("关闭"), style: .cancel) { [weak model] _ in
+                    model?.dismissError(id)
+                })
+                if notice.retry != nil {
+                    alert.addAction(UIAlertAction(title: notice.retryTitle ?? L10n.text("重试"), style: .default) { [weak model] _ in
+                        model?.dismissError(id, retry: true)
+                    })
+                }
+                return alert
+            }
+        }
+
+        /// Shows one alert per id over whatever is on screen, waiting for a moment when that is possible.
+        func present(_ id: UUID?, _ alert: @escaping @MainActor () -> UIAlertController?) {
             guard id != scheduledID else { return }
             cancelPendingPresentation()
             scheduledID = id
             guard let id else { return }
-            pending = Task { @MainActor [weak self, weak model] in
+            pending = Task { @MainActor [weak self] in
                 while !Task.isCancelled {
-                    guard let self, let model, let notice = model.errorNotice, notice.id == id else { return }
+                    guard let self, self.scheduledID == id else { return }
                     if let presenter = self.activePresenter {
-                        let alert = UIAlertController(
-                            title: notice.title,
-                            message: notice.message,
-                            preferredStyle: .alert
-                        )
-                        alert.addAction(UIAlertAction(title: notice.dismissTitle ?? L10n.text("关闭"), style: .cancel) { [weak model] _ in
-                            model?.dismissError(id)
-                        })
-                        if notice.retry != nil {
-                            alert.addAction(UIAlertAction(title: notice.retryTitle ?? L10n.text("重试"), style: .default) { [weak model] _ in
-                                model?.dismissError(id, retry: true)
-                            })
-                        }
+                        guard let alert = alert() else { return }
                         presenter.present(alert, animated: true)
                         return
                     }
@@ -660,7 +586,7 @@ private struct CoveyFeedbackCard: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            Button { CoveyHaptics.tap(); model.dismissFeedback(notice.id) } label: {
+            Button { model.dismissFeedback(notice.id) } label: {
                 Image(systemName: "xmark").font(.system(size: 8, weight: .black))
                     .foregroundStyle(CoveyColor.stone)
                     .frame(width: 17, height: 17)
@@ -687,7 +613,7 @@ private struct CoveyFeedbackCard: View {
             .gesture(DragGesture(minimumDistance: 10).onEnded { if $0.translation.height < -10 { model.dismissFeedback(notice.id) } })
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("app-feedback-toast")
-            .accessibilityAction(named: L10n.text("关闭提示")) { CoveyHaptics.tap(); model.dismissFeedback(notice.id) }
+            .accessibilityAction(named: L10n.text("关闭提示")) { model.dismissFeedback(notice.id) }
             .task(id: notice.id) {
                 let duration = notice.remainingDuration(voiceOver: voiceOver)
                 guard duration > 0 else { model.dismissFeedback(notice.id); return }

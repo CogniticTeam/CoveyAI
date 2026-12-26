@@ -25,7 +25,7 @@ export function withCurrentOfficialModel<T extends { credential_id?: string; mod
 	return config && isBuiltinCredential(config.credential_id) && RETIRED_OFFICIAL_MODELS.includes(config.model) ? { ...config, model: TOCHAT_MODELS[0].id } : config;
 }
 export const isBuiltinCredential = (id?: string) => id === BUILTIN_CREDENTIAL_ID || id === 'tora-tochat-official';
-export type AgentQuota = { remainingPercent: number; canUseAgent: boolean; /** One allowance for every official model; `windows` then holds it, for accounts without a plan too. */ sharedPool?: boolean; chatUnlimited?: boolean; subscription: { planId: string; name: string; expiresAt: string } | null; windows: { key: 'fiveHour' | 'week' | 'month'; remainingPercent: number; resetAt: string | null }[] };
+export type AgentQuota = { remainingPercent: number; canUseAgent: boolean; /** One allowance for every official model; `windows` then holds it, for accounts without a plan too. */ sharedPool?: boolean; /** Set while the shared allowance is used up: the one official model that still answers, without thinking and without charge. */ usedUp?: { model: string; thinking: boolean; /** Today's free answers are used up as well, until then. */ until?: string }; chatUnlimited?: boolean; subscription: { planId: string; name: string; expiresAt: string } | null; windows: { key: 'fiveHour' | 'week' | 'month'; remainingPercent: number; resetAt: string | null }[] };
 export type ModelTrial = {model:string;total:number;used:number;remaining:number};
 export type PlanLimits = { contextTokens: number; maxAttachments: number; maxFileBytes: number; memories: number | null };
 /** Covey 模式额度：Free / Chat+ 为月额度（每月 1 日重置），Pro 及以上沿用订阅窗口。服务端是唯一权威。 */
@@ -54,11 +54,18 @@ export const toChatEffort = (id: string, effort: string, models?: ToChatModelAva
 
 /** Without a shared allowance (older service), Claude models have one of their own next to the DeepSeek work Credits. */
 const poolModel = (id: string, quota?: BuiltinQuota | null) => !quota?.sharedPool && !!quota?.models?.some(model => model.id === id && model.pool);
+/** When free DeepSeek comes back after its daily limit; null while it answers. */
+export const freeAnswersReturnAt = (quota?: BuiltinQuota | null) => {
+ const until = quota?.usedUp?.until ? new Date(quota.usedUp.until) : null;
+ return until && until.getTime() > Date.now() ? until : null;
+};
+/** The allowance is used up and this model is not the one that stays. */
+export const needsAllowance = (id: string, quota?: BuiltinQuota | null) => !!quota?.usedUp && (quota.usedUp.model !== id || freeAnswersReturnAt(quota) !== null);
 export const canUseWorkModel = (id: string, quota?: BuiltinQuota | null, mode='work') => !!quota && modelAvailable(id,quota.models,mode) &&
- (poolModel(id,quota) || quota.canUseAgent);
+ (poolModel(id,quota) || quota.canUseAgent && !needsAllowance(id,quota));
 /** Covey 模式：有订阅窗口按窗口判断；月额度账户始终可以发送（额度用完时服务端只保留普通聊天）。 */
 export const canUseCoveyModel = (id: string, quota?: BuiltinQuota | null) => !!quota && modelAvailable(id,quota.models,'tocode') &&
- (poolModel(id,quota) || quota.covey?.source === 'monthly' || quota.canUseAgent);
+ (poolModel(id,quota) || quota.covey?.source === 'monthly' || quota.canUseAgent && !needsAllowance(id,quota));
 export const coveyMonthlyExhausted = (id: string, quota?: BuiltinQuota | null) => !poolModel(id,quota) && quota?.covey?.source === 'monthly' && quota.covey.exhausted;
 /** When the used-up allowance starts to come back, or null. */
 export function quotaReturnsAt(quota?: BuiltinQuota | null){

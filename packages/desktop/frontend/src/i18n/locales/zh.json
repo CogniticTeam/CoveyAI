@@ -139,6 +139,53 @@
     "tools": "工具",
     "addTool": "添加工具"
   },
+  "livePreview": {
+    "title": "实时预览",
+    "open": "打开预览",
+    "browser": "用内置浏览器打开",
+    "writing": "正在编写…",
+    "loading": "正在载入…",
+    "emptyTitle": "还没有可以预览的内容",
+    "emptyDescription": "让 AI 写一个网页或图表，它会在这里直接运行。",
+    "kind": {
+      "html": "网页",
+      "svg": "图形",
+      "mermaid": "图表",
+      "site": "网页文件"
+    },
+    "previous": "上一个",
+    "next": "下一个",
+    "computerWidth": "按电脑宽度显示",
+    "panelWidth": "按面板宽度显示",
+    "actualSize": "原始大小",
+    "fit": "适应面板",
+    "reload": "重新运行",
+    "more": "更多",
+    "copy": "复制代码",
+    "copied": "代码已复制",
+    "save": "保存为文件",
+    "link": "页面想打开 {{host}}",
+    "openLink": "在浏览器中打开",
+    "askFix": "让 AI 修复",
+    "problem": {
+      "script": "页面运行时出错",
+      "resource": "有外部内容没有载入，页面可能显示不完整",
+      "chart": "图表代码有误，无法绘制",
+      "site": "无法预览这个网页，文件可能已移动，或项目需要先启动开发服务器",
+      "failed": "页面没能打开，请重新运行",
+      "gone": "页面占用过多资源，已停止",
+      "slow": "页面一直没有载入完，可能在等外部内容，或脚本停不下来",
+      "large": "内容太大，无法预览",
+      "cut": "回答中途停止，代码没有写完",
+      "download": "预览里不能下载文件"
+    },
+    "fix": {
+      "error": "「{{name}}」运行出错：\n{{error}}\n请修复，并重新给出完整代码。",
+      "resource": "「{{name}}」有外部内容没有载入：\n{{error}}\n请改成不依赖外部资源，并重新给出完整代码。",
+      "slow": "「{{name}}」一直载入不完，请检查脚本是否有停不下来的循环，并去掉外部资源，重新给出完整代码。",
+      "cut": "「{{name}}」的代码没有写完，请重新给出完整代码。"
+    }
+  },
   "webPreview": {
     "title": "网页预览",
     "open": "用内置浏览器打开",
@@ -385,7 +432,11 @@
       "TeamDocRead": "读取团队文档",
       "TeamDelete": "删除团队",
       "TodoWrite": "更新待办",
-      "Skill": "使用技能"
+      "Skill": "使用技能",
+      "Word": "Word 文档",
+      "Excel": "Excel 表格",
+      "PowerPoint": "PPT",
+      "ApplyChanges": "合入改动"
     },
     "input": "输入",
     "output": "输出",
@@ -418,6 +469,24 @@
       "fallback": "{{count}} 次工具调用",
       "skill": "{{count}} 个技能"
     },
+    "webSearch": {
+      "imageExpired": "图片已过期",
+      "openPage": "打开来源网页",
+      "previousImage": "上一张",
+      "nextImage": "下一张",
+      "empty": "没有找到结果。",
+      "errors": {
+        "no-image": "没有找到附上的图片，请把图片附在消息里。",
+        "image-invalid": "这张图片无法用于搜索，请换一张。",
+        "image-too-large": "图片太大，请换一张小一些的。",
+        "signed-out": "登录 Covey 后才能搜索网页。",
+        "rate-limited": "搜索次数过多，请稍后再试。",
+        "blocked": "搜索内容未通过审核，请换个说法。",
+        "timeout": "搜索超时，请稍后再试。",
+        "network": "连接不上搜索服务，请检查网络。",
+        "unavailable": "搜索暂不可用，请稍后再试。"
+      }
+    },
     "media": {
       "image": "图片",
       "enlarge": "放大查看{{name}}",
@@ -438,6 +507,14 @@
         "webSearch": {
           "done": "已搜索网页：",
           "running": "正在搜索网页："
+        },
+        "imageSearch": {
+          "done": "已搜索图片：",
+          "running": "正在搜索图片："
+        },
+        "searchByImage": {
+          "done": "已用图片搜索",
+          "running": "正在用图片搜索"
         },
         "webFetch": {
           "done": "已读取网页",
@@ -462,6 +539,10 @@
         "image": {
           "done": "已查看图像",
           "running": "正在查看图像"
+        },
+        "changes": {
+          "done": "已合入",
+          "running": "正在合入"
         }
       },
       "status": {
@@ -489,6 +570,8 @@
         "edit_other": "编辑了 {{count}} 个文件",
         "webSearch_one": "搜索了网页",
         "webSearch_other": "搜索了 {{count}} 次网页",
+        "imageSearch_one": "搜索了图片",
+        "imageSearch_other": "搜索了 {{count}} 次图片",
         "webFetch_one": "读取了 {{count}} 个网页",
         "webFetch_other": "读取了 {{count}} 个网页",
         "image_one": "查看了 {{count}} 张图像",
@@ -517,6 +600,7 @@
         "active": {
           "shell": "正在运行命令",
           "webSearch": "正在搜索网页",
+          "imageSearch": "正在搜索图片",
           "webFetch": "正在读取网页",
           "write": "正在写入文件",
           "edit": "正在编辑文件",
@@ -530,9 +614,32 @@
           "browser": "正在操作浏览器",
           "memory": "正在处理记忆",
           "git": "正在执行 Git 操作",
-          "other": "正在调用工具"
-        }
-      }
+          "other": "正在调用工具",
+          "office": "正在处理文档",
+          "agent": "正在分派子代理",
+          "changes": "正在合入改动"
+        },
+        "office_one": "处理了 {{count}} 份文档",
+        "office_other": "处理了 {{count}} 份文档",
+        "agent_one": "分派了 {{count}} 个子代理",
+        "agent_other": "分派了 {{count}} 个子代理",
+        "changes_one": "合入了 {{count}} 份改动",
+        "changes_other": "合入了 {{count}} 份改动"
+      },
+      "role": {
+        "explorer": "代码探索",
+        "architect": "架构分析",
+        "reviewer": "代码审查",
+        "security": "安全审计",
+        "researcher": "资料研究",
+        "developer": "代码实现",
+        "debugger": "问题定位",
+        "tester": "测试验证",
+        "ui": "界面实现",
+        "performance": "性能优化"
+      },
+      "changedFiles_other": "{{count}} 个文件",
+      "changedFiles_one": "{{count}} 个文件"
     }
   },
   "textInput": {
@@ -571,7 +678,33 @@
     "optimizeApply": "应用",
     "optimizeRetry": "重新优化",
     "optimizeDiscard": "放弃",
-    "optimizeBy": "由 DeepSeek 优化"
+    "optimizeBy": "由 DeepSeek 优化",
+    "pauseRun": "暂停",
+    "continueRun": "继续"
+  },
+  "messageQueue": {
+    "add": "排队发送",
+    "placeholder": "继续输入，完成后按顺序发送",
+    "next": "接下来 · {{count}}",
+    "paused": "已暂停 · {{reason}}",
+    "reason": {
+      "interrupted": "上一轮已停止",
+      "failed": "上一轮没有完成",
+      "restart": "Covey 重新启动过"
+    },
+    "continueAll": "继续发送",
+    "sendNow": "立即发送",
+    "sendNext": "恢复并排到最前",
+    "edit": "编辑",
+    "save": "保存",
+    "move": "调整顺序",
+    "moveHint": "拖动，或按上下方向键调整顺序",
+    "attachmentsOnly": "仅附件",
+    "full": "最多排队 20 条消息，请先处理已有的。",
+    "gone": "这条消息已发送或已删除。",
+    "failed": "没能更新排队的消息，请重试。",
+    "steer": "告诉正在进行的任务",
+    "steerRefused": "现在没法交给正在进行的任务，消息仍在排队。"
   },
   "browserPanel": {
     "redesign": {
@@ -634,7 +767,8 @@
     "allowOnce": "仅允许一次",
     "deny": "拒绝",
     "replyPlaceholder": "或告诉 Covey 该怎么做",
-    "denyAndReply": "拒绝并回复"
+    "denyAndReply": "拒绝并回复",
+    "alwaysInFolder": "在这个文件夹里始终允许"
   },
   "messageBubble": {
     "image": "图片",
@@ -648,7 +782,13 @@
       "hour": "小时",
       "minute": "分钟",
       "second": "秒",
-      "noConclusion": "本轮已结束，但模型未给出结语。可展开任务过程查看详情。"
+      "noConclusion": "本轮已结束，但模型未给出结语。可展开任务过程查看详情。",
+      "stage": {
+        "waiting": "等待你确认",
+        "pausing": "做完这一步后暂停",
+        "paused": "已暂停",
+        "verifying": "正在验证"
+      }
     },
     "audioGenerating": "正在生成音频…",
     "playAudio": "播放音频",
@@ -702,6 +842,27 @@
     "actions": "消息操作",
     "deleteFailed": "删除消息失败",
     "deleteWait": "请等待回复完成后删除消息",
+    "branch": {
+      "edit": "编辑",
+      "editLabel": "编辑消息",
+      "editNote": "会在新对话中重新提问，原对话保留。",
+      "changesKept": "已改动的文件不会还原。",
+      "send": "发送",
+      "regenerate": "重新生成",
+      "regenerateElsewhere": "在新对话中重新生成",
+      "answer": "生成回答",
+      "branch": "从这里分支",
+      "name": "{{name}}（分支）",
+      "confirmTitle": "重新生成回答？",
+      "confirmHere": "已改动的文件和已执行的操作不会撤销。当前回答会保留，可以随时切回。",
+      "confirmElsewhere": "已改动的文件和已执行的操作不会撤销。新回答会在新对话中生成，原对话保留。",
+      "previous": "上一个回答",
+      "next": "下一个回答",
+      "position": "第 {{index}} 个回答，共 {{total}} 个",
+      "continuedFrom": "后面的对话基于第 {{index}} 个回答",
+      "from": "从“{{name}}”分支",
+      "fromDeleted": "从已删除的对话分支"
+    },
     "readAloud": {
       "start": "朗读",
       "stop": "停止朗读",
@@ -729,6 +890,16 @@
   "questionPanel": {
     "prev": "上一步",
     "next": "下一步"
+  },
+  "temporaryChat": {
+    "title": "临时对话",
+    "start": "开始临时对话",
+    "leave": "退出临时对话",
+    "end": "结束临时对话",
+    "note": "不存入历史，不使用记忆，结束后删除。发给模型的内容和用量记录仍按隐私政策处理。",
+    "confirmTitle": "结束临时对话？",
+    "confirmDescription": "这段对话会被删除，无法恢复。已保存到文件夹的文件会保留。",
+    "confirm": "结束并删除"
   },
   "chat": {
     "inputPlaceholder": "随心输入",
@@ -799,6 +970,7 @@
       "description": "输入新消息可继续对话，或点击继续以完成当前任务。",
       "continue": "继续"
     },
+    "replyStopped": "已停止",
     "runInterrupted": {
       "title": "任务已中断",
       "description": "继续时会沿用原任务和已保存的进度。"
@@ -1272,7 +1444,7 @@
     },
     "workspace": {
       "checkpoint": "检查点",
-      "diff": "变更预览",
+      "diff": "改动审阅",
       "browser": "浏览器",
       "terminal": "终端",
       "hooks": "钩子"
@@ -1302,7 +1474,17 @@
       "deleteRule": "删除这条规则",
       "loadFailed": "规则加载失败：{{detail}}",
       "emptyTitle": "暂无规则",
-      "emptyDescription": "允许 / 拒绝 / 询问规则会在添加后显示在这里。"
+      "emptyDescription": "允许 / 拒绝 / 询问规则会在添加后显示在这里。",
+      "everywhere": "全部",
+      "recentActions": "最近的操作",
+      "noRecentActions": "还没有操作记录",
+      "wasDenied": "已拒绝",
+      "allowedBy": {
+        "mode": "自动允许",
+        "rule": "规则允许",
+        "user": "你允许",
+        "hook": "钩子允许"
+      }
     },
     "search": {
       "emptyTitle": "无结果",
@@ -1717,7 +1899,7 @@
         "upToDate": "当前已是最新版本。",
         "available": "发现 Covey {{version}}，请按更新提示继续。",
         "downloading": "发现 Covey {{version}}，正在后台下载。",
-        "deferred": "发现 Covey {{version}}，当前任务完成后会提示更新。",
+        "deferred": "发现 Covey {{version}}，等任务、终端命令和输入停下后会提示更新。",
         "ready": "Covey {{version}} 已下载，等待重启安装。",
         "development": "开发环境无法检测正式发布版本。",
         "unavailable": "此平台暂不支持自动更新。",
@@ -2255,7 +2437,8 @@
     "allowance": {
       "base": "基础额度",
       "times": "额度为 {{base}} 的 {{times}} 倍",
-      "atLeast": "额度为 {{base}} 的 {{times}} 倍以上"
+      "atLeast": "额度为 {{base}} 的 {{times}} 倍以上",
+      "noFiveHour": "无 5 小时限制"
     },
     "appStoreNote": "用同一个 Covey 账号登录。价格为美国区，其他地区以 App Store 为准。"
   },
@@ -2293,7 +2476,12 @@
     "busy": "请先结束正在运行的官方模型任务，再使用重置卡",
     "resetSuccess": "额度已重置",
     "sharedPool": "DeepSeek 和 Claude 共用，各设备同步",
-    "usedUp": "额度已用完，将从 {{time}} 起逐步恢复。可升级套餐，或改用自定义模型。"
+    "usedUp": "额度已用完，将从 {{time}} 起逐步恢复。可升级套餐，或改用自定义模型。",
+    "usedUpNoThinking": "额度已用完，已切换为不思考的 DeepSeek，不再消耗额度",
+    "usedUpNoThinkingUntil": "额度已用完，已切换为不思考的 DeepSeek，不再消耗额度。{{time}} 起恢复",
+    "usedUpSwitch": "额度已用完。可改选 DeepSeek（不思考）继续",
+    "usedUpSwitchUntil": "额度已用完，{{time}} 起恢复。可改选 DeepSeek（不思考）继续",
+    "usedUpFree": "额度已用完，今天的免费 DeepSeek 也已用到上限，{{time}} 起恢复"
   },
   "enforcement": {
     "title": "账号状态与申诉",
@@ -2935,5 +3123,178 @@
       "拼贴风格的旅行手账",
       "冻在冰川里的时钟"
     ]
+  },
+  "review": {
+    "files": "已更改的文件",
+    "fileCount_one": "{{count}} 个文件",
+    "fileCount_other": "{{count}} 个文件",
+    "commentsUnit": "条意见",
+    "refresh": "刷新",
+    "retry": "重试",
+    "back": "返回",
+    "backToFiles": "返回文件列表",
+    "previous": "上一个文件",
+    "next": "下一个文件",
+    "line": "第 {{line}} 行",
+    "lineRemoved": "第 {{line}} 行（已删除）",
+    "outdated": "已过期",
+    "renamedFrom": "原名 {{path}}",
+    "unchanged_one": "{{count}} 行未改动",
+    "unchanged_other": "{{count}} 行未改动",
+    "outdatedHint": "这些意见对应的代码已经改动，下面是原来的行：",
+    "listCut": "文件太多，只列出前 {{count}} 个。",
+    "incomplete": "新文件太多，未能全部列出。",
+    "fileCut": "文件太长，只显示前面的部分。",
+    "fileFailed": "无法读取这个文件的改动",
+    "pending_one": "{{count}} 条意见待发送",
+    "pending_other": "{{count}} 条意见待发送",
+    "pendingOutdated": "{{count}} 条已过期",
+    "check": "检查并发送",
+    "queued": "回答完成后自动发送",
+    "waitForReply": "当前回复结束后即可发送",
+    "status": {
+      "added": "新增",
+      "deleted": "删除",
+      "renamed": "重命名",
+      "conflicted": "有冲突"
+    },
+    "kind": {
+      "binary": "二进制",
+      "large": "文件过大",
+      "repository": "Git 仓库"
+    },
+    "source": {
+      "git": "尚未提交的改动",
+      "checkpoint": "与 {{time}} 的快照相比",
+      "session": "本对话中每个文件最近一次的修改"
+    },
+    "focus": {
+      "reply": "仅显示这次回复改动的文件",
+      "past": "已提交或撤销。以下是每个文件最后一次修改的记录",
+      "all": "查看全部"
+    },
+    "empty": {
+      "clean": "没有改动",
+      "cleanHint": "文件被修改后会显示在这里。",
+      "noFolder": "未选择文件夹",
+      "noFolderHint": "为对话选择文件夹后，即可查看文件改动。",
+      "noHistory": "还没有可显示的改动",
+      "noHistoryHint": "Covey 修改文件后会显示在这里。",
+      "missing": "找不到文件夹",
+      "missingHint": "它可能已被移动或删除。",
+      "failed": "无法读取改动",
+      "failedHint": "请重试。"
+    },
+    "nothing": {
+      "binary": "二进制文件，无法逐行显示。",
+      "large": "文件过大，无法逐行显示。",
+      "repository": "这是一个独立的 Git 仓库，它的改动不在这里显示。",
+      "renamed": "仅重命名，内容没有变化。",
+      "mode": "仅文件权限有变化。",
+      "empty": "没有可显示的内容。",
+      "missing": "这个文件已没有改动。",
+      "office": "{{app}}没有可逐行比较的内容，可以打开文件查看。"
+    },
+    "comment": {
+      "label": "审阅意见",
+      "placeholder": "写下修改意见",
+      "add": "添加意见",
+      "addAt": "在第 {{line}} 行添加意见",
+      "edit": "编辑意见",
+      "delete": "删除意见"
+    },
+    "summary": {
+      "title_one": "{{count}} 条意见",
+      "title_other": "{{count}} 条意见",
+      "clear": "全部删除",
+      "outdated_one": "{{count}} 条意见对应的代码已改动。发送时会附上原来的代码。",
+      "outdated_other": "{{count}} 条意见对应的代码已改动。发送时会附上原来的代码。",
+      "open": "查看这一行",
+      "note": "补充说明（可选）",
+      "send_one": "发送 {{count}} 条意见",
+      "send_other": "发送 {{count}} 条意见"
+    },
+    "message": {
+      "intro": "请根据以下审阅意见修改文件：",
+      "line": "{{path}} 第 {{line}} 行",
+      "removed": "{{path}} 第 {{line}} 行（改动前的行号，这一行已被删除）",
+      "outdated": "{{path}} 原第 {{line}} 行（代码之后有改动，以下是写意见时的内容）"
+    }
+  },
+  "officeFile": {
+    "preview": "预览",
+    "open": "打开",
+    "more": "更多操作",
+    "revealMac": "在访达中显示",
+    "reveal": "在文件夹中显示",
+    "saveAs": "另存为…",
+    "saved": "已保存“{{name}}”",
+    "copied": "另存的副本，原文件未改动",
+    "missing": "文件已被移动或删除",
+    "openFailed": "无法打开，请确认电脑上有能打开它的应用",
+    "revealFailed": "无法显示文件位置",
+    "saveFailed": "保存失败，请换个位置重试",
+    "previewFailed": "暂时无法预览，可以直接打开文件",
+    "retry": "重试",
+    "approximate": "预览与 Office 中的显示可能略有不同",
+    "truncated": "内容较多，这里只显示前面一部分",
+    "moreRows": "这里显示前 {{rows}} 行，共 {{total}} 行",
+    "edits_one": "{{count}} 处修改",
+    "edits_other": "{{count}} 处修改",
+    "kind": {
+      "docx": "Word 文档",
+      "xlsx": "Excel 表格",
+      "pptx": "PPT 演示文稿"
+    },
+    "count": {
+      "xlsx_one": "{{count}} 个工作表",
+      "xlsx_other": "{{count}} 个工作表",
+      "pptx_one": "{{count}} 页",
+      "pptx_other": "{{count}} 页"
+    },
+    "action": {
+      "create": "生成 {{app}}",
+      "read": "读取 {{app}}",
+      "edit": "修改 {{app}}"
+    }
+  },
+  "research": {
+    "title": "深度研究",
+    "on": "开始深度研究",
+    "off": "关闭深度研究",
+    "placeholder": "想研究什么？",
+    "note": "会搜索并阅读多个网页，再写成带来源的报告。通常要几分钟，消耗的额度明显多于普通提问，可以随时停止。",
+    "low": "剩余额度可能不够完成这次研究。额度用完时会停下，已经查到的内容会保留。",
+    "plan": "研究计划",
+    "planning": "正在制定研究计划",
+    "thinking": "正在整理资料",
+    "writing": "正在写报告",
+    "searching": "正在搜索：{{text}}",
+    "reading": "正在阅读：{{text}}",
+    "searches_one": "搜索 {{count}} 次",
+    "searches_other": "搜索 {{count}} 次",
+    "pages_one": "已读 {{count}} 个网页",
+    "pages_other": "已读 {{count}} 个网页",
+    "sources_one": "已读来源 {{count}} 个",
+    "sources_other": "已读来源 {{count}} 个",
+    "unreadable_one": "{{count}} 个网页打不开",
+    "unreadable_other": "{{count}} 个网页打不开",
+    "steps": "查看每一步",
+    "unresolved": "没有查清",
+    "unfinished": "报告还没有写完。上面是已经得到的结论，来源也保留着。",
+    "nothingRead": "这次没有读到可用的网页。",
+    "saveWord": "存为 Word",
+    "saved": "已保存 {{name}}",
+    "saveFailed": "没能保存报告，请重试。",
+    "fallbackName": "研究报告",
+    "status": {
+      "open": "还没开始",
+      "working": "正在查",
+      "done": "已有结论"
+    },
+    "tool": {
+      "plan": "研究计划",
+      "note": "记录结论"
+    }
   }
 }

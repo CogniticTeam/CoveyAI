@@ -9,6 +9,7 @@ import { normalizeMcpServers, invalidateChangedMcpClients } from '../../tools/mc
 import { hasActiveRuns, loadExtraTools } from '../bridge.js';
 import { routeCodex } from '../codex.js';
 import { json, readBody, apiError, coveyAccountOrigin } from './shared.js';
+import { clearAllQueued } from '../message-queue.js';
 import { resetAll, loadSessionRecord, listWorkspaceRecents, listSessionRecords } from '../store.js';
 import { usageMilestoneStatus, acknowledgeUsageMilestone } from '../usage-store.js';
 import { usageStats, ensureUsageHistoryImported } from '../usage.js';
@@ -23,6 +24,7 @@ export async function routeAdmin({ req, res, uiResources, url, p, method, q, des
     if (hasActiveRuns()) return apiError(res, 409, '会话正在运行，先中止再清空数据');
     forgetAllCodexConnections();
     const counts = resetAll();
+    clearAllQueued();
     return json(res, 200, { status: 'ok', ...counts });
   }
 

@@ -51,7 +51,7 @@ struct HomeTabBar: View {
     }
 
     private func choose(_ tab: HomeTab) {
-        if tab == selection { onReselect(tab) } else { CoveyHaptics.selection(); selection = tab }
+        if tab == selection { onReselect(tab) } else { selection = tab }
     }
 
     /// Lying on its side for the standing bar, whose control is turned a quarter.
@@ -501,7 +501,7 @@ struct HomeMorePage: View {
     var body: some View {
         HomePageFrame(topInset: topInset, bottomInset: bottomInset, overhang: overhang, headerClearance: headerClearance,
                       showsHistoryToggle: showsHistoryToggle, onToggleHistory: onToggleHistory) {
-            Button { CoveyHaptics.tap(); model.sheet = .settings } label: { CoveyGlyph(name: .settings) }
+            Button { model.sheet = .settings } label: { CoveyGlyph(name: .settings) }
                 .buttonStyle(ChromeButtonStyle())
                 .accessibilityLabel(L10n.text("打开设置"))
                 .accessibilityIdentifier("more-settings")
@@ -515,7 +515,7 @@ struct HomeMorePage: View {
                 card(.scan, L10n.text("扫码登录"), id: "more-desktop-qr") { showsDesktopQR = true }
             }
         } bottom: {
-            Button { CoveyHaptics.tap(); onSearch(.search) } label: {
+            Button { onSearch(.search) } label: {
                 Text(L10n.text("搜索")).font(.body).foregroundStyle(CoveyColor.inputHint)
                     .frame(maxWidth: .infinity, minHeight: 46)
                     .overlay(alignment: .leading) { CoveyGlyph(name: .search).frame(width: 46, height: 46) }
@@ -539,7 +539,7 @@ struct HomeMorePage: View {
                 }
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button(L10n.text("关闭"), systemImage: "xmark") { CoveyHaptics.tap(); destination = nil }
+                        Button(L10n.text("关闭"), systemImage: "xmark") { destination = nil }
                             .labelStyle(.iconOnly).accessibilityIdentifier("panel-close")
                     }
                 }
@@ -551,7 +551,7 @@ struct HomeMorePage: View {
     }
 
     private func card(_ art: CoveyCardArt.Name, _ title: String, id: String, action: @escaping () -> Void) -> some View {
-        Button { CoveyHaptics.tap(); action() } label: {
+        Button { action() } label: {
             HomeCard(title: title) { CoveyCardArt(name: art) }
         }
         .buttonStyle(HomeCardButtonStyle())

@@ -24,6 +24,8 @@ struct PickedMobileMedia: Transferable {
 }
 
 struct MobileUploadButton: View {
+    /// A new value opens the camera, for the camera button of the widgets.
+    var cameraRequest: UUID? = nil
     @EnvironmentObject private var model: AppModel
     @State private var showsPhotos = false
     @State private var showsFiles = false
@@ -47,13 +49,13 @@ struct MobileUploadButton: View {
                     }
                     if capabilities.images || capabilities.videos || capabilities.localDocuments {
                         Button(L10n.text("相册"), systemImage: "photo.on.rectangle") {
-                            context = model.draftInputContext(); selected = []; showsPhotos = true; CoveyHaptics.tap()
+                            context = model.draftInputContext(); selected = []; showsPhotos = true
                         }
                         .disabled(uploadsUnavailable)
                     }
                     if capabilities.canUpload {
                         Button(L10n.text("文件"), systemImage: "folder") {
-                            context = model.draftInputContext(); showsFiles = true; CoveyHaptics.tap()
+                            context = model.draftInputContext(); showsFiles = true
                         }
                         .disabled(uploadsUnavailable)
                     }
@@ -113,6 +115,14 @@ struct MobileUploadButton: View {
             }
         }
         .onChange(of: model.draftInputContext()) { _, _ in cancel() }
+        .onChange(of: cameraRequest) { _, request in
+            guard request != nil, model.canUseAccount, !loading else { return }
+            guard model.draftAttachments.count < MediaInputPolicy.maximumCount else {
+                model.showError(L10n.text("选择的附件过多"), L10n.text("每次最多添加 \(MediaInputPolicy.maximumCount) 个附件。"))
+                return
+            }
+            openCamera()
+        }
         .onDisappear { if !showsCamera && !showsPhotos && !showsFiles { cancel() } }
     }
 
@@ -133,7 +143,6 @@ struct MobileUploadButton: View {
     }
 
     private func openCamera() {
-        CoveyHaptics.tap()
         guard UIImagePickerController.isSourceTypeAvailable(.camera) else { model.showSentences(L10n.text("当前设备没有可用相机。")); return }
         let request = model.draftInputContext()
         context = request
@@ -142,7 +151,7 @@ struct MobileUploadButton: View {
             let allowed = await AVCaptureDevice.requestAccess(for: .video)
             guard !Task.isCancelled, model.draftInputContext() == request else { return }
             if allowed { showsCamera = true }
-            else { model.showError(L10n.text("无法使用相机"), L10n.text("请在系统设置中允许 Covey 使用相机后重试。")) }
+            else { model.showPermissionDenied(.camera) }
         }
     }
 
@@ -264,7 +273,7 @@ struct MobileAttachmentStrip: View {
                     HStack(spacing: 6) {
                         AttachmentThumbnail(attachment: item)
                         if removable {
-                            Button { CoveyHaptics.tap(); model.removeDraftAttachment(item.id) } label: {
+                            Button { model.removeDraftAttachment(item.id) } label: {
                                 Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(CoveyColor.stone)
                                     .frame(width: item.kind == .image ? 44 : 36, height: 44).contentShape(Rectangle())
                             }
@@ -330,7 +339,7 @@ private struct AttachmentThumbnail: View {
         }
         .accessibilityLabel(attachment.kind == .image ? L10n.text("图片") : L10n.text("\(attachment.kind == .video ? L10n.text("视频") : L10n.text("文件"))附件，\(attachment.name)"))
         .contentShape(Rectangle())
-        .onTapGesture { if image != nil { CoveyHaptics.tap(); showsViewer = true } }
+        .onTapGesture { if image != nil { showsViewer = true } }
         .fullScreenCover(isPresented: $showsViewer) {
             ChatImageViewer(initial: .attachment(attachment))
         }

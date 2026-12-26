@@ -1,4 +1,4 @@
-import bundledPlans from '../../../../../ios/Covey/Resources/CoveySubscriptionPlans.json';
+import bundledPlans from './coveySubscriptionPlans.json';
 import type { AgentQuota } from '@/lib/tochatModels';
 
 type SubscriptionTier = {

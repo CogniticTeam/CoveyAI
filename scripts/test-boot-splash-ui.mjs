@@ -34,13 +34,13 @@ try {
 			position: getComputedStyle(element).position,
 			mark: element.querySelector('img')?.getAttribute('src'),
 			blur: getComputedStyle(element, '::before').filter,
-			filter: getComputedStyle(element.querySelector('img')).filter,
+			content: getComputedStyle(element.querySelector('img')).content,
 			background: getComputedStyle(element).backgroundColor,
 		}));
 		assert.equal(before.position, 'fixed');
 		assert.equal(before.mark, '/tora-mark-transparent.png');
 		assert.match(before.blur, /blur\(38px\)/);
-		assert.equal(before.filter.includes('invert(1)'), dark, '深色主题应使用白色品牌符号');
+		assert.equal(before.content.includes('covey-mark-dark.png'), dark, '深色主题应使用白色品牌符号');
 		if (process.env.TORA_BOOT_TEST_OUTPUT) {
 			// 主脚本被刻意挂起时 document.fonts.ready 也会等待；直接截取当前合成帧。
 			const cdp = await page.context().newCDPSession(page);

@@ -4,7 +4,7 @@ import {createUIUpdateController} from './ui-update-controller.js';
 // Covey 桌面版主进程：启动本地 ASAPI 服务（agentscope 前端协议），加载构建好的前端
 // 渲染层无任何 Node 集成（contextIsolation 默认开启）；前端通过 127.0.0.1 HTTP/SSE 通信，
 // 与浏览器打开完全同构。preload 在页面脚本执行前预置本地服务连接，首屏只加载一次。
-import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, powerMonitor, powerSaveBlocker, safeStorage, screen, shell, systemPreferences, Tray } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, powerMonitor, powerSaveBlocker, protocol, safeStorage, screen, session, shell, systemPreferences, Tray } from 'electron';
 import electronUpdater from 'electron-updater';
 import { randomBytes } from 'node:crypto';
 import { join, dirname, basename, resolve } from 'node:path';
@@ -21,6 +21,8 @@ import { createAccountMessageNotification } from './message-notifications.js';
 import { createPermissionService, loadPermissionAddon, PERMISSION_IDS } from './permissions.js';
 import { createTaskNotifier } from './task-notifications.js';
 import { createConversationExporter } from './conversation-export.js';
+import { createOfficeFiles } from './office-files.js';
+import { createLivePreview, preparePreviewWebview, PREVIEW_PARTITION, PREVIEW_SCHEME } from './live-preview.js';
 import { createQuickAccess, quickAccessStorePath } from './quick-access.js';
 import { createPowerManager } from './power.js';
 import { createComputerOverlay } from './computer-overlay.js';
@@ -313,9 +315,31 @@ const exportConversation = createConversationExporter({
   BrowserWindow,
   getWindow: () => (win && !win.isDestroyed() ? win : null),
   defaultDirectory: () => app.getPath('documents'),
+  // 研究报告存成 Word：只有文字和链接，不读取本机的任何文件。
+  writeWord: async (markdown) => {
+    const { createDocument } = await import(pathToFileURL(join(coreRoot, 'src', 'office', 'word.js')).href);
+    return createDocument({ content: markdown }, { resolveImage: () => { throw new Error('报告里没有图片'); } }).buffer;
+  },
 });
 ipcMain.handle('conversation:export', (event, payload) =>
   isMainWindowSender(event) ? exportConversation(payload) : { status: 'denied' });
+// 对话里生成的 Word、Excel、PPT：打开、在访达中显示、另存为（见 office-files.js）。
+const officeFile = createOfficeFiles({
+  shell, dialog,
+  getWindow: () => (win && !win.isDestroyed() ? win : null),
+  defaultDirectory: () => app.getPath('documents'),
+});
+ipcMain.handle('office-file:act', (event, action, path) =>
+  isMainWindowSender(event) ? officeFile(action, path) : { status: 'denied' });
+// 回答里写出的网页和图表：在单独隔离的页面里运行（见 live-preview.js）。协议必须在 app ready 之前登记。
+protocol.registerSchemesAsPrivileged([{ scheme: PREVIEW_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
+let isPreviewServer = () => false;
+const livePreview = createLivePreview({
+  getSession: () => session.fromPartition(PREVIEW_PARTITION),
+  isSiteServer: origin => isPreviewServer(origin),
+  notify: notice => { if (win && !win.isDestroyed()) win.webContents.send('live-preview:notice', notice); },
+});
+ipcMain.handle('live-preview:prepare', (event, input) => (isMainWindowSender(event) ? livePreview.prepare(input) : null));
 // 随时唤起：全局快捷键 + 菜单栏 / 托盘图标（见 quick-access.js）。
 // 唤起时显示主窗口并新建对话；窗口已在前台时再按一次则收起。
 function sendMenuCommandWhenReady(action) {
@@ -368,6 +392,7 @@ ipcMain.handle('power:set', (event, patch) => (isMainWindowSender(event) ? power
 }) : null));
 // 电脑控制的可视提示：虚拟光标、状态条和停止按钮（见 computer-overlay.js）。
 let interruptRun = () => false;
+let closeTemporarySessions = () => {};
 const computerOverlay = createComputerOverlay({
   BrowserWindow, screen, globalShortcut,
   userData: app.getPath('userData'),
@@ -479,6 +504,11 @@ const OFFICIAL_DOWNLOAD_URL = 'https://cogniticteam.com/products/tora/#download'
 let updateChecksScheduled = false;
 // core 的运行中任务查询；core 加载前没有任务。
 let activeRunCount = () => 0;
+let terminalCommandRunning = () => false;
+let closeTerminals = () => {};
+/** 停止打字多久后才算打完；更新页在这之前不出现。 */
+const TYPING_PAUSE_MS = 15_000;
+let lastTypedAt = 0;
 const releaseNotesService = createReleaseNotesService({
   currentVersion: () => app.getVersion(),
   readState: () => JSON.parse(readFileSync(join(app.getPath('userData'), 'release-notes-state.json'), 'utf8')),
@@ -589,7 +619,8 @@ const updates = createUpdateController({
     fetcher: (url, init) => net.fetch(url, { ...init, bypassCustomProtocolHandlers: true }),
   }),
   checkFallback: process.platform === 'darwin' ? checkMacForUpdateFallback : null,
-  isBusy: () => activeRunCount() > 0,
+  isBusy: () => activeRunCount() > 0 || Date.now() - lastTypedAt < TYPING_PAUSE_MS,
+  isTerminalBusy: () => terminalCommandRunning(),
   setBlocked: blocked => setDesktopAccessBlocked('update', blocked ? '请更新 Covey 后继续使用' : ''),
   onState: state => { if (win && !win.isDestroyed()) win.webContents.send('updates:required', state); },
   loadNotes: loadRequiredReleaseNotes,
@@ -777,6 +808,8 @@ async function createWindow() {
     win.on(event, updateTitlebarState);
   }
   win.webContents.on('did-finish-load', updateTitlebarState);
+  // 只记最近一次按键的时间，不看按了什么。快捷键不算打字。
+  win.webContents.on('before-input-event', (_event, input) => { if (input.type === 'keyDown' && !input.meta && !input.control) lastTypedAt = Date.now(); });
 
   // 深浅色桥：渲染层主题就绪/变化时上报实际深浅，同步窗口原生背景（加载页底色）。
   // 同时持久化进 theme-cache.json，下次启动建窗直接用它（用户固定主题零偏差）。
@@ -868,7 +901,7 @@ async function createWindow() {
   function refreshAccountAccess() {
     const token = getSecure('token');
     void requestSigner.enroll(token);
-    if (!token) { setDesktopAccessBlocked('account', '请先登录 Covey'); return { status: 'expired' }; }
+    if (!token) { closeTemporarySessions(); setDesktopAccessBlocked('account', '请先登录 Covey'); return { status: 'expired' }; }
     if (pendingAccountCheck?.token === token) return pendingAccountCheck.promise;
     const promise = verifyAccountAccess(token).finally(() => {
       if (pendingAccountCheck?.promise === promise) pendingAccountCheck = null;
@@ -1074,6 +1107,7 @@ async function createWindow() {
   // 内置浏览器的安全收窄：<webview> 只用来显示网页，不需要任何 Node 能力。
   // 不写这一条的话，webview 会继承宿主的一些默认值，等于凭空多一个攻击面。
   win.webContents.on('will-attach-webview', (event, webPreferences, params) => {
+    if (preparePreviewWebview(event, webPreferences, params)) return;
     delete webPreferences.preload;
     webPreferences.nodeIntegration = false;
     webPreferences.contextIsolation = true;
@@ -1101,6 +1135,8 @@ async function createWindow() {
   win.on('focus', () => taskNotifier.windowFocused());
   win.on('closed', () => {
     taskNotifier.setVisibleSession(null);
+    // 临时对话只在打开着的窗口里存在。
+    closeTemporarySessions();
     uiController?.close();
     windowIpc.dispose();
     nativeTheme.removeListener('updated', updateNativeBackground);
@@ -1214,7 +1250,7 @@ if (gotLock) {
   // Chromium 拦掉，根本到不了这里。到达后一律 deny（不真的开系统窗口），
   // 把 url 转给渲染层，由内置浏览器开成一个新的标签页。
   app.on('web-contents-created', (_event, contents) => {
-    if (contents.getType() !== 'webview') return;
+    if (contents.getType() !== 'webview' || livePreview.adopt(contents)) return;
     contents.setWindowOpenHandler(({ url }) => {
       if (/^https?:/i.test(url) && win && !win.isDestroyed()) {
         win.webContents.send('browser:popup', url);
@@ -1229,7 +1265,7 @@ if (gotLock) {
       : { edition: null, origin: DEFAULT_TORA_SERVICE };
     if (!coveyService) { app.quit(); return; }
 
-    const [asapi, browser, web, transport, codex, voice, pluginRuntime, mcpHttp, mcpWorkshop, computerTool] = await Promise.all([
+    const [asapi, browser, web, transport, codex, voice, pluginRuntime, mcpHttp, mcpWorkshop, computerTool, webPreview] = await Promise.all([
       import(pathToFileURL(join(coreRoot, 'src', 'asapi', 'server.js')).href),
       import(pathToFileURL(join(coreRoot, 'src', 'tools', 'browser.js')).href),
       import(pathToFileURL(join(coreRoot, 'src', 'tools', 'web.js')).href),
@@ -1240,8 +1276,11 @@ if (gotLock) {
       import(pathToFileURL(join(coreRoot, 'src', 'tools', 'mcp-http.js')).href),
       import(pathToFileURL(join(coreRoot, 'src', 'tools', 'mcp-workshop.js')).href),
       import(pathToFileURL(join(coreRoot, 'src', 'tools', 'computer.js')).href),
+      import(pathToFileURL(join(coreRoot, 'src', 'web-preview.js')).href),
     ]);
+    isPreviewServer = webPreview.isPreviewServer;
     if (asapi.interruptRun) interruptRun = asapi.interruptRun;
+    if (asapi.closeTemporarySessions) closeTemporarySessions = asapi.closeTemporarySessions;
     if (asapi.describeSession) describeSession = asapi.describeSession;
     computerTool.setComputerFeedback?.(computerOverlay.handle);
     if (process.platform === 'darwin' && helperBuildId(computerHelperApp.source)) {
@@ -1258,6 +1297,8 @@ if (gotLock) {
     asapi.onRunAttention?.(notice => { taskNotifier.handle(notice); power.attention(notice); });
     asapi.onRunActivity?.(ids => { power.setActiveRuns(ids); updates.activityChanged(); });
     if (asapi.activeRuns) activeRunCount = () => asapi.activeRuns().length;
+    if (asapi.terminalCommandRunning) terminalCommandRunning = asapi.terminalCommandRunning;
+    if (asapi.closeTerminals) closeTerminals = asapi.closeTerminals;
     void power.checkLeftover();
     ({ DesktopPluginError } = pluginRuntime);
     desktopPlugins = pluginRuntime.createDesktopPluginRegistry({ fetcher: (url, init) => net.fetch(url, init) });
@@ -1280,12 +1321,21 @@ if (gotLock) {
     })));
     // core 里少数直接用 fetch 访问账号服务的地方（例如读取额度）。其他地址原样通过。
     globalThis.fetch = signedFetch(globalThis.fetch);
-    // WebFetch/WebSearch 使用 Chromium 网络栈以继承系统代理；Node fetch 不会。
+    // WebFetch 使用 Chromium 网络栈以继承系统代理；Node fetch 不会。WebSearch 走上面的模型请求器，带账号签名。
     // URL 与逐跳 DNS 安全校验仍由 core/src/tools/web.js 在请求前执行。
     // 不带内置浏览器的登录 Cookie，避免模型的网页读取继承用户会话。
     web.setWebFetcher((url, init) => net.fetch(url, {
       ...init, credentials: 'omit', bypassCustomProtocolHandlers: true,
     }));
+    // 以图搜图：大图先缩到长边 2048 像素再上传，省流量，也避免超出服务端上限。
+    web.setSearchImagePreparer(bytes => {
+      const picture = nativeImage.createFromBuffer(bytes);
+      const { width, height } = picture.getSize();
+      const longest = Math.max(width, height);
+      if (!longest || (longest <= 2048 && bytes.length <= 2 * 1024 * 1024)) return bytes;
+      const scale = Math.min(1, 2048 / longest);
+      return picture.resize({ width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)), quality: 'best' }).toJPEG(88);
+    });
     desktopStarted = true;
     quickAccess.setLanguage(normalizeNativeLanguage(app.getLocale()));
     quickAccess.start();
@@ -1306,6 +1356,6 @@ if (gotLock) {
     event.preventDefault();
     Promise.race([stopping, new Promise(done => setTimeout(done, 1500))]).finally(() => app.quit());
   });
-  app.on('will-quit', () => { quickAccess.stop(); power.stop(); computerOverlay.dispose(); permissionGuide.close(); computerHelperClient?.quitIfRunning(); });
+  app.on('will-quit', () => { closeTerminals(); quickAccess.stop(); power.stop(); computerOverlay.dispose(); permissionGuide.close(); computerHelperClient?.quitIfRunning(); });
   app.on('activate', () => { if (desktopStarted && !win) void ensureWindow().catch(error => console.error('[window]', error)); });
 }

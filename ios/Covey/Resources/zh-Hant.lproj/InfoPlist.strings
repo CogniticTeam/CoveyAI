@@ -1,4 +1,4 @@
 /* Static app localization; edit via the localization manifest and translation data. */
-"NSCameraUsageDescription" = "用於拍照並將照片作為聊天附件傳送給你選擇的模型。";
+"NSCameraUsageDescription" = "用於拍照作為聊天附件和圖片參考，以及掃描 QR Code 登入 Covey。";
 "NSMicrophoneUsageDescription" = "用於語音輸入。錄音預設會傳送到 DeepSeek 轉成文字，可在語音設定中改用本機辨識。";
 "NSPhotoLibraryAddUsageDescription" = "用於將你選擇的圖片儲存至相簿。";

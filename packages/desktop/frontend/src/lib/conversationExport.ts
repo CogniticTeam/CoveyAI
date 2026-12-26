@@ -77,7 +77,9 @@ export function exportFileBase(title: string | null | undefined, fallback = 'Cov
 function blocksOf(message: ExportMessage): Block[] {
 	const content = message.content;
 	if (Array.isArray(content)) {
-		const blocks = content.filter((block): block is Block => !!block && typeof block === 'object');
+		const blocks = content.filter((block): block is Block => !!block && typeof block === 'object')
+			// What the user added while the task ran reads as a quotation inside the reply.
+			.map((block) => ((block as { type: string }).type === 'steer' && typeof block.text === 'string' ? { ...block, type: 'text', text: block.text.replace(/^/gm, '> ') } as Block : block));
 		return message.role === 'user' ? orderedUserContent({ content: blocks, metadata: message.metadata }) : blocks;
 	}
 	if (typeof content === 'string') return [{ type: 'text', text: content }];
@@ -214,12 +216,22 @@ export type HtmlExportOptions = {
  * second line.
  */
 export function sanitizeExportHtml(html: string): string {
+	// Removing one tag can join the pieces of another, so go on until nothing changes.
+	for (let round = 0; round < 10; round++) {
+		const next = sanitizeOnce(html);
+		if (next === html) return html;
+		html = next;
+	}
+	return escapeHtml(html);
+}
+
+function sanitizeOnce(html: string): string {
 	return html
 		.replace(/<(script|style|iframe|object|embed|form|link|meta|base|svg|math)\b[\s\S]*?(<\/\1>|\/?>)/gi, '')
 		.replace(/\s(on[a-z]+|srcset|formaction)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
 		.replace(/\s(href)\s*=\s*("\s*javascript:[^"]*"|'\s*javascript:[^']*')/gi, '')
 		// Remote images would be fetched while printing; keep only embedded ones.
-		.replace(/<img\b[^>]*\bsrc\s*=\s*("|')(?!data:image\/(?:png|jpeg|gif|webp);base64,)[^"']*\1[^>]*>/gi, '');
+		.replace(/<img\b[^>]*>/gi, tag => (/\ssrc\s*=\s*["']data:image\/(?:png|jpeg|gif|webp);base64,/i.test(tag) ? tag : ''));
 }
 
 const PALETTE = {
@@ -260,6 +272,9 @@ hr { border: none; border-top: 1px solid ${color.border}; }
 `;
 }
 
+// The page is opened from disk: without this it could show other local files in the PDF.
+const EXPORT_CSP = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
+
 export function buildConversationHtml(messages: readonly ExportMessage[], options: HtmlExportOptions): string {
 	const { labels, locale } = options;
 	const color = PALETTE[options.theme];
@@ -293,7 +308,7 @@ export function buildConversationHtml(messages: readonly ExportMessage[], option
 
 	const title = escapeHtml(redactTitle(options.title));
 	return `<!DOCTYPE html>
-<html lang="${escapeHtml(locale)}"><head><meta charset="utf-8"><title>${title}</title>
+<html lang="${escapeHtml(locale)}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${EXPORT_CSP}"><title>${title}</title>
 <style>
 ${exportStyles(color)}</style></head>
 <body><h1 class="title">${title}</h1><div class="meta">${escapeHtml(labels.exportedAt)} ${escapeHtml(formatTime((options.now ?? new Date()).toISOString(), locale))}</div>

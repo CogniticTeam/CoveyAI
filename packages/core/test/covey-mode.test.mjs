@@ -34,6 +34,10 @@ test('自动授权：发送邮件消息、删除文件、推送部署需要确�
 		assert.equal(beh('Bash', { command }), 'ask', command);
 	}
 	assert.equal(beh('Git', { subcommand: 'push', args: ['origin', 'main'] }), 'ask');
+	// 过长的命令不逐条匹配规则，直接请用户确认，也不会卡住界面
+	const began = performance.now();
+	assert.equal(beh('Bash', { command: 'echo ' + 'rsync '.repeat(40000) }), 'ask');
+	assert.ok(performance.now() - began < 2000);
 	for (const tool of ['mcp__gmail__send_message', 'mcp__slack__post_message', 'mcp__gmail__reply', 'mcp__drive__delete_file', 'mcp__github__merge_pull_request']) {
 		assert.equal(beh(tool, {}), 'ask', tool);
 	}

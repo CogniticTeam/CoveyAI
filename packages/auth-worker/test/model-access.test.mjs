@@ -9,6 +9,8 @@ function fixture(beforeMigration=''){
  const sqlite=new DatabaseSync(':memory:');
  sqlite.exec('CREATE TABLE users(id INTEGER PRIMARY KEY); INSERT INTO users VALUES(1),(2),(3);');
  for(const file of ['0003_subscriptions.sql','0004_quota_resets.sql','0017_app_store_subscriptions.sql','0019_subscription_promotions.sql','0010_doubao_work.sql'])sqlite.exec(readFileSync(new URL('../migrations/'+file,import.meta.url),'utf8'));
+ // The holiday promotion is on from 2026-12-25 to 2027-01-01 and would lift every account to Pro while these tests run.
+ sqlite.exec('DELETE FROM subscription_promotions');
  if(beforeMigration)sqlite.exec(beforeMigration);
  const migrate=()=>sqlite.exec(readFileSync(new URL('../migrations/0008_model_access_trials.sql',import.meta.url),'utf8'));migrate();
  let queue=Promise.resolve();

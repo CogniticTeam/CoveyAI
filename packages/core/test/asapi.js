@@ -1787,9 +1787,11 @@ async function main() {
       assert.equal(trEnd.state, 'success');
       assert.match(readFileSync(join(hitlDir, 'approved.txt'), 'utf8'), /approved/);
 
-      // 4) "以后都允许"的规则落盘了
+      const hitlStore = await import('../src/asapi/store.js');
+      // 4) 卡片写的是「本次对话内都允许」：规则随这个对话落盘，不进全局配置
       const rules = await (await realFetch(base + '/permission/rules')).json();
-      assert.ok(rules.rules.some((r) => r.tool_name === 'Write' && r.behavior === 'allow'), '规则应持久化到配置');
+      assert.ok(!rules.rules.some((r) => r.tool_name === 'Write' && r.behavior === 'allow'), '对话内的规则不应变成全局规则');
+      assert.ok(hitlStore.loadSessionRecord(sid).state.permission_rules.some((r) => r.tool_name === 'Write' && r.behavior === 'allow'), '规则应随对话持久化');
 
       // 5) 落盘 display 里已答复的卡片必须翻牌（否则刷新/重启后"已答复"
       //    卡片复活成可点状态，再作答就撞"没有等待中的确认请求"）

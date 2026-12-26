@@ -34,8 +34,16 @@ struct AccountQuotaOverview: Decodable, Sendable {
         let status: String
     }
 
+    /// Sent while the allowance is used up: the one official model that still answers, without thinking and without charge.
+    struct UsedUp: Decodable, Equatable, Sendable {
+        let model: String
+        /// Set once today's free answers are used up as well: when they come back.
+        var until: String? = nil
+    }
+
     let subscription: Subscription?
     let workAllowed: Bool?
+    var usedUp: UsedUp? = nil
     let windows: [Window]
     let cards: [Card]
 
@@ -53,7 +61,8 @@ struct AllowanceMultiple: Equatable, Sendable {
     let isExact: Bool
 
     init?(of limits: [String: Int], over base: [String: Int]) {
-        guard !base.isEmpty, Set(limits.keys) == Set(base.keys), base.values.allSatisfy({ $0 > 0 }) else { return nil }
+        let base = base.filter { limits[$0.key] != nil }
+        guard !base.isEmpty, base.values.allSatisfy({ $0 > 0 }) else { return nil }
         let ratios = base.map { Double(limits[$0.key] ?? 0) / Double($0.value) }
         guard let least = ratios.min(), least >= 1 else { return nil }
         times = Int(least)

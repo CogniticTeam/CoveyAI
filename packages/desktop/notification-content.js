@@ -18,6 +18,7 @@ const COPY = {
     images: n => `生成了 ${n} 张图片`,
     files: (n, names, more) => `更新了 ${n} 个文件：${names}${more ? ' 等' : ''}`,
     empty: '这次回复没有文字，点击查看', code: '回答是一段代码，点击查看',
+    temporary: '临时对话', temporaryDone: '回答已完成',
     failed: '出错了', limit: '已到步数上限，任务停在半途，点击可以继续',
     briefFailed: '简报没有生成', approval: '需要你批准', question: '需要你回答', more: n => `（共 ${n} 个问题）`,
     computerAccess: '需要你授权：操作电脑要用到屏幕录制和辅助功能权限',
@@ -42,6 +43,7 @@ const COPY = {
     images: n => `產生了 ${n} 張圖片`,
     files: (n, names, more) => `更新了 ${n} 個檔案：${names}${more ? ' 等' : ''}`,
     empty: '這次回覆沒有文字，點擊查看', code: '回答是一段程式碼，點擊查看',
+    temporary: '臨時對話', temporaryDone: '回答已完成',
     failed: '出錯了', limit: '已到步數上限，任務停在半途，點擊可以繼續',
     briefFailed: '簡報沒有產生', approval: '需要你批准', question: '需要你回答', more: n => `（共 ${n} 個問題）`,
     computerAccess: '需要你授權：操作電腦要用到螢幕錄製和輔助使用權限',
@@ -66,6 +68,7 @@ const COPY = {
     images: n => `Created ${n} image${n === 1 ? '' : 's'}`,
     files: (n, names, more) => `Updated ${n} file${n === 1 ? '' : 's'}: ${names}${more ? ' and more' : ''}`,
     empty: 'The reply has no text. Click to view it.', code: 'The answer is a block of code. Click to view it.',
+    temporary: 'Temporary chat', temporaryDone: 'The reply is ready',
     failed: 'Something went wrong', limit: 'Stopped at the step limit before finishing. Click to continue.',
     briefFailed: 'The brief was not created', approval: 'Needs your approval', question: 'Needs your answer', more: n => ` (${n} questions)`,
     computerAccess: 'Needs your permission: screen recording and accessibility access to use this computer',
@@ -275,6 +278,15 @@ export function taskNotificationCopy(notice, language) {
   let content = {};
   // 取内容失败（会话记录损坏等）时通知照发，用通用文案。
   try { content = (typeof notice.content === 'function' ? notice.content() : notice.content) || {}; } catch { /* 见上 */ }
+  if (content.temporary) {
+    // 通知会留在通知中心：临时对话只说状态，不带标题、问题和回答。
+    const copy = COPY[copyLocale(language)];
+    return {
+      title: copy.temporary,
+      body: notice.kind === 'completed' ? copy.temporaryDone : notice.kind === 'failed' ? copy.failed
+        : notice.action === 'question' ? copy.question : notice.action === 'computer_access' ? copy.computerAccess : copy.approval,
+    };
+  }
   return {
     title: truncate(one(content.title) || one(content.prompt), TITLE_WIDTH) || 'Covey',
     body: truncate(bodyText(notice, content, language), BODY_WIDTH),

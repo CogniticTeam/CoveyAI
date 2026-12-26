@@ -13,6 +13,7 @@ import { appendEvent, AssistantMsg, UserMsg } from '@agentscope-ai/agentscope/me
 import type { Msg, ContentBlock } from '@agentscope-ai/agentscope/message';
 import type { ToolCallBlock } from '@agentscope-ai/agentscope/message';
 import { useState, useCallback, useRef, useEffect, useLayoutEffect } from 'react';
+import { toast } from 'sonner';
 
 import type { CreateSessionRequest } from '@/api';
 import { sessionApi, takeFreshlyCreated } from '@/api';
@@ -20,6 +21,7 @@ import { chatApi } from '@/api';
 import { useAudioManager } from '@/context/AudioContext';
 import i18n from '@/i18n';
 import { playNotificationSound } from '@/lib/sound';
+import { noteSubagent } from '@/lib/subagentStatus';
 
 /**
  * One pending subagent HITL request, projected from a team *member*
@@ -92,6 +94,23 @@ export type UserQuestionEntry = {
  *   event never arrives (dropped SSE frame, backend bug, etc.).
  */
 export type ReplyPhase = 'idle' | 'streaming' | 'interrupting';
+
+/** Where the running task is, from the local service (core/src/harness/run-state.js). Null without a task. */
+export interface RunStatus {
+	state: 'starting' | 'planning' | 'running' | 'waiting' | 'paused' | 'verifying' | 'completed' | 'failed' | 'cancelled';
+	/** A pause was asked for; it takes effect after the step under way (``state`` is then ``paused``). */
+	pauseRequested: boolean;
+}
+
+/** Something the user said to a task under way. It stands inside the reply, where it was taken into account. */
+export interface SteerBlock {
+	type: 'steer';
+	id: string;
+	text: string;
+	files: ContentBlock[];
+	created_at: string;
+	finished_at: string;
+}
 
 /** Safety fallback: force phase back to idle if REPLY_END is not seen. */
 const INTERRUPT_TIMEOUT_MS = 10_000;
@@ -187,6 +206,8 @@ export function useMessages(
 		 */
 		newSessionExtras?: () => Partial<CreateSessionRequest>;
 		beforeSend?: () => Promise<void>;
+		/** The messages waiting behind the running reply changed (see useMessageQueue). */
+		onQueueUpdated?: () => void;
 	},
 ) {
 	const [msgs, setMsgs] = useState<Msg[]>([]);
@@ -197,6 +218,7 @@ export function useMessages(
 	// state over a session that does have messages.
 	const [loadedKey, setLoadedKey] = useState<string | null>(null);
 	const [phase, setPhase] = useState<ReplyPhase>('idle');
+	const [run, setRun] = useState<RunStatus | null>(null);
 	const [error, setError] = useState<Error | null>(null);
 	// Pending subagent HITL cards projected onto this (leader) session.
 	const [subagentHitl, setSubagentHitl] = useState<SubagentHitlEntry[]>([]);
@@ -213,6 +235,8 @@ export function useMessages(
 	const optimisticSessionRef = useRef<string | null>(null);
 	const lifecycleRef = useRef<object>({});
 	const resumeRequestRef = useRef<object | null>(null);
+	/** Settles once the latest direct send was accepted (true) or refused (false) by the service. */
+	const startingRef = useRef<Promise<boolean>>(Promise.resolve(true));
 	const activeRouteRef = useRef<string | null>(null);
 	useLayoutEffect(() => {
 		lifecycleRef.current = {};
@@ -277,6 +301,18 @@ export function useMessages(
 					optionsRef.current?.onStateUpdated?.(custom.value as Record<string, unknown>);
 				} else if (custom.name === 'session_updated') {
 					optionsRef.current?.onSessionUpdated?.();
+				} else if (custom.name === 'queue_updated') {
+					optionsRef.current?.onQueueUpdated?.();
+				} else if (custom.name === 'queued_message_sent' && custom.value) {
+					// The local service sent the next queued message; nothing showed it optimistically.
+					const { message } = custom.value as unknown as { message: Msg };
+					if (!msgsRef.current.some((m) => m.id === message.id)) {
+						msgsRef.current = [...msgsRef.current, { ...message, __sendEntrance: true } as Msg];
+					}
+					currentReplyRef.current = null;
+					clearInterruptTimer();
+					setPhase('streaming');
+					scheduleUpdate();
 				} else if (custom.name === 'harness_run_finished' && custom.value) {
 					const harness = custom.value as { reply_id?: string; verification?: unknown };
 					const index = msgsRef.current.findIndex(msg => msg.id === harness.reply_id && msg.role === 'assistant');
@@ -287,6 +323,24 @@ export function useMessages(
 						if (currentReplyRef.current?.id === updated.id) currentReplyRef.current = updated;
 						scheduleUpdate();
 					}
+				} else if (custom.name === 'run_state' && custom.value) {
+					const { state } = custom.value as { state: RunStatus['state'] };
+					setRun((prev) => ['completed', 'failed', 'cancelled'].includes(state) ? null : { state, pauseRequested: prev?.pauseRequested ?? false });
+				} else if (custom.name === 'pause_changed' && custom.value) {
+					const { paused } = custom.value as { paused: boolean };
+					setRun((prev) => prev && { ...prev, pauseRequested: paused });
+				} else if (custom.name === 'message_steered' && custom.value) {
+					const { reply_id, block } = custom.value as unknown as { reply_id: string; block: SteerBlock };
+					const index = msgsRef.current.findIndex((message) => message.id === reply_id && message.role === 'assistant');
+					const previous = msgsRef.current[index];
+					if (previous && !previous.content.some((existing) => existing.id === block.id)) {
+						const updated = { ...previous, content: [...previous.content, block as unknown as ContentBlock] };
+						msgsRef.current[index] = updated;
+						if (currentReplyRef.current?.id === reply_id) currentReplyRef.current = updated;
+						scheduleUpdate();
+					}
+				} else if (custom.name.startsWith('subagent_') && ['subagent_progress', 'subagent_completed'].includes(custom.name) && custom.value) {
+					noteSubagent(custom.name, custom.value as Parameters<typeof noteSubagent>[1]);
 				} else if (custom.name === 'web_preview_ready' && custom.value) {
 					const value=custom.value as {reply_id:string;preview:Msg['metadata'][string]};
 					msgsRef.current=msgsRef.current.map(message=>message.id===value.reply_id?{...message,metadata:{...message.metadata,web_preview:value.preview}}:message);
@@ -453,8 +507,11 @@ export function useMessages(
 				if (event.type === EventType.REPLY_END) {
 					clearInterruptTimer();
 					// 回复收尾：用户没主动打断过才响提示音；出错或步数用尽响「出错」。
-					if (!interruptedRef.current) {
-						const reason = (event as { finished_reason?: string }).finished_reason;
+					const reason = (event as { finished_reason?: string }).finished_reason;
+					if (interruptedRef.current) {
+						// 停止的提示只在顶部出现一次，不留在对话里。
+						if (reason === 'interrupted') toast(i18n.t('chat.replyStopped'), { id: 'reply-stopped', duration: 3000 });
+					} else {
 						if (reason !== 'interrupted') {
 							playNotificationSound(reason === 'error' || reason === 'exceed_max_iters' ? 'error' : 'reply_done');
 						}
@@ -647,14 +704,17 @@ export function useMessages(
 	 *   the slash menu. Stored on message.metadata for render + forwarded
 	 *   to backend as ``selected_skill_ids`` so bridge.js can build a fresh
 	 *   skill context for the LLM.
+	 * @param options - ``research``: answer with a deep research; stored on
+	 *   the message, so asking again and going on do the same.
 	 */
-	const send = useCallback(
+	const sendNow = useCallback(
 		async (
 			content: ContentBlock[],
 			autoContext?: ContentBlock[],
 			selectedSkills?: { id: string; name: string; display_name?: string | null }[],
-		) => {
-			if (!agentId) return;
+			options?: { research?: boolean },
+		): Promise<boolean> => {
+			if (!agentId) return false;
 			const lifecycle = lifecycleRef.current;
 			const sendOptions = optionsRef.current;
 			const titleLanguage = i18n.language;
@@ -674,9 +734,10 @@ export function useMessages(
 			const userMsg = UserMsg({
 				name: 'user',
 				content,
-				metadata: selectedSkillIds.length > 0
-					? { selected_skill_ids: selectedSkillIds }
-					: {},
+				metadata: {
+					...(selectedSkillIds.length > 0 ? { selected_skill_ids: selectedSkillIds } : {}),
+					...(options?.research ? { research: true } : {}),
+				},
 			});
 			// 仅用于本地入场动效；发给服务端的仍是原始 userMsg，
 			// 因此刷新历史不会重播，也不会把 UI 标记写进会话数据。
@@ -704,7 +765,7 @@ export function useMessages(
 					}
 					realSessionId = await pendingCreateRef.current;
 				} catch (e) {
-					if (lifecycleRef.current !== lifecycle) return;
+					if (lifecycleRef.current !== lifecycle) return false;
 					setError(e as Error);
 					playNotificationSound('error');
 					// create 失败：撤回这条乐观消息（toast 已由 client 弹出），
@@ -713,7 +774,7 @@ export function useMessages(
 					msgsRef.current = msgsRef.current.filter((m) => m.id !== userMsg.id);
 					scheduleUpdate();
 					setPhase('idle');
-					return;
+					return false;
 				}
 				// 先把用户消息追加进内存，再通知宿主改 URL —— 跳转触发的
 				// 加载 effect 会走「接管」分支（freshlyCreated），不会把
@@ -742,26 +803,36 @@ export function useMessages(
 					...(selectedSkillIds.length > 0
 						? { selected_skill_ids: selectedSkillIds }
 						: {}),
+					...(options?.research ? { research: true } : {}),
 				});
 				// 「发送」提示音默认关闭，打开后在服务端接下任务时响一声。
 				playNotificationSound('send');
 				if (lifecycleRef.current !== lifecycle) sendOptions?.onSessionUpdated?.();
+				return true;
 			} catch (e) {
-				if (lifecycleRef.current !== lifecycle && activeRouteRef.current !== `${agentId}:${realSessionId}`) return;
+				if (lifecycleRef.current !== lifecycle && activeRouteRef.current !== `${agentId}:${realSessionId}`) return false;
 				setError(e as Error);
 				playNotificationSound('error');
 				// 请求未被服务端接收时不会有 REPLY_END，必须把乐观进入的
 				// streaming 状态复位，避免“思考中”与停止按钮永久停留。
 				setPhase('idle');
+				return false;
 			}
 		},
 		[agentId, sessionId, scheduleUpdate],
 	);
+	const send = useCallback(async (...args: Parameters<typeof sendNow>) => {
+		const starting = sendNow(...args);
+		startingRef.current = starting;
+		await starting;
+	}, [sendNow]);
+	/** A queued message must not reach the service before the message it waits for. */
+	const whenStarted = useCallback(() => startingRef.current, []);
 
-	const resume = useCallback(async (replyId: string) => {
-		if (!agentId || !sessionId || phase !== 'idle' || msgsRef.current.at(-1)?.id !== replyId) return;
+	const resumeNow = useCallback(async (replyId: string): Promise<boolean> => {
+		if (!agentId || !sessionId || phase !== 'idle' || msgsRef.current.at(-1)?.id !== replyId) return true;
 		const lifecycle = lifecycleRef.current;
-		if (resumeRequestRef.current === lifecycle) return;
+		if (resumeRequestRef.current === lifecycle) return true;
 		resumeRequestRef.current = lifecycle;
 		const opts = optionsRef.current;
 		setError(null);
@@ -769,15 +840,75 @@ export function useMessages(
 		try {
 			await opts?.beforeSend?.();
 			await sessionApi.resume(sessionId, agentId, replyId, opts?.viewMode);
+			return true;
 		} catch (e) {
 			if (lifecycleRef.current === lifecycle) {
 				setError(e as Error);
 				if (!currentReplyRef.current) setPhase('idle');
 			}
+			return false;
 		} finally {
 			if (resumeRequestRef.current === lifecycle) resumeRequestRef.current = null;
 		}
 	}, [agentId, sessionId, phase]);
+	const resume = useCallback(async (replyId: string) => {
+		const starting = resumeNow(replyId);
+		startingRef.current = starting;
+		await starting;
+	}, [resumeNow]);
+
+	/** Reads the whole conversation again, for changes made on the server outside a reply. */
+	const reload = useCallback(async () => {
+		if (!agentId || !sessionId) return;
+		const lifecycle = lifecycleRef.current;
+		const { messages } = await sessionApi.messages(sessionId, agentId);
+		if (lifecycleRef.current !== lifecycle) return;
+		msgsRef.current = messages;
+		setMsgs([...messages]);
+	}, [agentId, sessionId]);
+
+	/**
+	 * Answers a question that was already asked. With ``keepThrough`` the new
+	 * answer arrives here, after that message; without it, in the conversation
+	 * the request returns. Resolves to that conversation's id, or null when it
+	 * was refused or the user has moved on.
+	 */
+	const rerunNow = useCallback(async (request: () => Promise<{ session_id: string }>, keepThrough?: string) => {
+		if (!agentId || !sessionId || phase !== 'idle') return null;
+		const lifecycle = lifecycleRef.current;
+		if (resumeRequestRef.current === lifecycle) return null;
+		resumeRequestRef.current = lifecycle;
+		setError(null);
+		if (keepThrough) {
+			const end = msgsRef.current.findIndex(message => message.id === keepThrough) + 1;
+			msgsRef.current = msgsRef.current.slice(0, end);
+			currentReplyRef.current = null;
+			setMsgs([...msgsRef.current]);
+			setPhase('streaming');
+		}
+		try {
+			await optionsRef.current?.beforeSend?.();
+			const { session_id } = await request();
+			if (lifecycleRef.current === lifecycle) return session_id;
+			optionsRef.current?.onSessionUpdated?.();
+		} catch (e) {
+			if (lifecycleRef.current === lifecycle) {
+				setError(e as Error);
+				if (keepThrough) {
+					await reload().catch(() => { /* Offline: the history is read again on reconnect. */ });
+					if (!currentReplyRef.current) setPhase('idle');
+				}
+			}
+		} finally {
+			if (resumeRequestRef.current === lifecycle) resumeRequestRef.current = null;
+		}
+		return null;
+	}, [agentId, sessionId, phase, reload]);
+	const rerun = useCallback(async (...args: Parameters<typeof rerunNow>) => {
+		const starting = rerunNow(...args);
+		if (args[1]) startingRef.current = starting.then((id) => id !== null);
+		return starting;
+	}, [rerunNow]);
 
 	/**
 	 * Confirm or deny a tool call (human-in-the-loop). Fires a
@@ -926,6 +1057,12 @@ export function useMessages(
 		}
 	}, [agentId, sessionId, clearInterruptTimer]);
 
+	const setPaused = useCallback(async (paused: boolean) => {
+		if (!sessionId) return;
+		try { await sessionApi.pause(sessionId, paused); }
+		catch (e) { setError(e as Error); }
+	}, [sessionId]);
+
 	/**
 	 * Confirm or deny a tool call that a *team member* is awaiting,
 	 * from this leader view (design §3.6 — backend routing).
@@ -1042,9 +1179,14 @@ export function useMessages(
 		msgs: showConversation ? msgs : [],
 		loading,
 		phase: showConversation ? phase : ('idle' as ReplyPhase),
+		run: showConversation && phase !== 'idle' ? run : null,
+		setPaused,
 		error: showConversation ? error : null,
 		send,
+		whenStarted,
 		resume,
+		rerun,
+		reload,
 		onUserConfirm,
 		onSubagentConfirm,
 		subagentHitl: showConversation ? subagentHitl : [],

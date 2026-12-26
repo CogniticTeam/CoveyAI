@@ -6,6 +6,7 @@ import type {
 	InterruptSessionResponse,
 	SessionListResponse,
 	SessionRecord,
+	SessionView,
 	UpdateSessionRequest,
 	Msg,
 } from './types';
@@ -27,6 +28,12 @@ export interface MessagesResponse {
 	messages: Msg[];
 	is_running: boolean;
 	has_more: boolean;
+}
+
+/** The answers given to one question. The one on screen has no messages here: it is in the conversation. */
+export interface ReplyVersions {
+	active: number;
+	items: { messages: Msg[] | null }[];
 }
 
 export type SessionStreamFrame =
@@ -71,8 +78,25 @@ export function hasFreshlyCreated(sessionId: string): boolean {
 
 export const sessionApi = {
  deleteMessage: (sessionId:string, agentId:string, messageId:string) => client.delete(`/sessions/${sessionId}/messages/${encodeURIComponent(messageId)}`, {agent_id:agentId}),
+	/** Copies the conversation up to a question, rewrites it and answers it there. */
+	editMessage: (sessionId: string, agentId: string, messageId: string, text: string, name: string) =>
+		client.post<{ session_id: string }>(`/sessions/${sessionId}/messages/${encodeURIComponent(messageId)}/edit`, { text, name, view_mode: 'tocode' }, { agent_id: agentId }),
+	/** Answers again: in place for the last question, in a new conversation for an earlier one. */
+	regenerate: (sessionId: string, agentId: string, messageId: string, name: string) =>
+		client.post<{ session_id: string }>(`/sessions/${sessionId}/messages/${encodeURIComponent(messageId)}/regenerate`, { name, view_mode: 'tocode' }, { agent_id: agentId }),
+	/** New conversation with everything up to and including a message. */
+	branch: (sessionId: string, agentId: string, messageId: string, name: string) =>
+		client.post<{ session_id: string }>(`/sessions/${sessionId}/messages/${encodeURIComponent(messageId)}/branch`, { name }, { agent_id: agentId }),
+	replyVersions: (sessionId: string, agentId: string) =>
+		client.get<{ versions: Record<string, ReplyVersions> }>(`/sessions/${sessionId}/reply-versions`, { agent_id: agentId }, { silent: true }),
+	selectReplyVersion: (sessionId: string, agentId: string, userMessageId: string, index: number) =>
+		client.post(`/sessions/${sessionId}/reply-versions/${encodeURIComponent(userMessageId)}`, { index }, { agent_id: agentId }),
   preview: (sessionId: string, agentId: string, replyId: string) => client.post<{kind: 'html' | 'server';url: string;entry?: string}>(`/sessions/${sessionId}/preview`, {reply_id:replyId}, {agent_id:agentId}, {silent:true}),
 	list: (agentId: string) => client.get<SessionListResponse>('/sessions/', { agent_id: agentId }),
+
+	/** One session; the only way to read a temporary one, which no list contains. */
+	get: (sessionId: string, agentId: string) =>
+		client.get<SessionView>(`/sessions/${sessionId}`, { agent_id: agentId }, { silent: true }),
 
 	/** Full-text search over titles and visible messages, newest first. */
 	search: (query: string, agentId: string, signal?: AbortSignal) =>
@@ -119,6 +143,10 @@ export const sessionApi = {
 		client.post<InterruptSessionResponse>(`/sessions/${sessionId}/interrupt`, null, {
 			agent_id: agentId,
 		}),
+
+	/** Takes effect between two steps of the running task. */
+	pause: (sessionId: string, paused: boolean) =>
+		client.post<{ accepted: boolean }>(`/sessions/${sessionId}/pause`, { paused }, undefined, { silent: true }),
 
 	resume: (sessionId: string, agentId: string, replyId: string, viewMode?: 'tocode' | 'tochat') =>
 		client.post<{ session_id: string }>(`/sessions/${sessionId}/resume`, {

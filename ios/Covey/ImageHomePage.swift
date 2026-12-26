@@ -106,7 +106,6 @@ struct ImageHomePage: View {
                 .font(.subheadline).foregroundStyle(CoveyColor.stone)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button {
-                CoveyHaptics.tap()
                 asking = true
                 Task { await model.refreshImageCapabilities(); asking = false }
             } label: {
@@ -144,7 +143,6 @@ struct ImageHomePage: View {
     private func chip(_ name: String, _ value: String?) -> some View {
         let selected = category == value
         return Button {
-            CoveyHaptics.selection()
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { category = value }
         } label: {
             Text(name).font(.body.weight(.medium))
@@ -203,7 +201,6 @@ struct ImageHomePage: View {
             }
         }
         .foregroundStyle(CoveyColor.ink)
-        .simultaneousGesture(TapGesture().onEnded { CoveyHaptics.tap() })
         .accessibilityLabel(L10n.text("图像模型"))
         .accessibilityValue([option?.name, aspect?.label].compactMap { $0 }.joined(separator: "，"))
         .accessibilityIdentifier("image-model")
@@ -313,7 +310,7 @@ struct ImageHomePage: View {
         if (option?.maxInputImages ?? 0) > 0 {
             Menu {
                 ForEach(ImagePictureSource.allCases) { source in
-                    Button(source.title, systemImage: source.symbol) { CoveyHaptics.tap(); picking = source }
+                    Button(source.title, systemImage: source.symbol) { picking = source }
                 }
                 .disabled(remainingPictures == 0)
             } label: {
@@ -332,7 +329,7 @@ struct ImageHomePage: View {
                         .frame(width: 60, height: 60).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .accessibilityLabel(L10n.text("参考图片"))
                         .overlay(alignment: .topTrailing) {
-                            Button { CoveyHaptics.tap(); remove(picture) } label: {
+                            Button { remove(picture) } label: {
                                 Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
                                     .frame(width: 20, height: 20).background(.black.opacity(0.6), in: Circle())
                                     .padding(4).frame(width: 44, height: 44, alignment: .topTrailing).contentShape(Rectangle())
@@ -379,7 +376,6 @@ struct ImageHomePage: View {
     }
 
     private func open(_ item: ImageTemplate) {
-        CoveyHaptics.tap()
         restoresKeyboard = keyboard
         setFocus(false)
         template = item
@@ -395,7 +391,7 @@ struct ImageHomePage: View {
 
     private func sendDraft() {
         guard !prompt.isEmpty, !submitting else { return }
-        CoveyHaptics.tap()
+        CoveyHaptics.play(.sent)
         let text = prompt, chosen = pictures
         Task {
             guard await send(prompt: text, aspect: aspect, pictures: chosen) else { return }
@@ -438,7 +434,6 @@ struct ImageHomePage: View {
     }
 
     private func dropUnsupported() {
-        CoveyHaptics.selection()
         resolution = nil
         guard let option else { return }
         if let aspect, !option.aspects.contains(aspect) { self.aspect = nil }
@@ -615,7 +610,7 @@ struct ImageTemplatePanel: View {
                         button(.camera, L10n.text("拍照")).buttonStyle(MistButtonStyle())
                         button(.library, L10n.text("选择照片")).buttonStyle(InkButtonStyle())
                     } else {
-                        Button(L10n.text("使用")) { CoveyHaptics.tap(); use() }.buttonStyle(InkButtonStyle())
+                        Button(L10n.text("使用")) { use() }.buttonStyle(InkButtonStyle())
                             .accessibilityIdentifier("image-template-use")
                     }
                 }
@@ -629,7 +624,7 @@ struct ImageTemplatePanel: View {
         .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { sides = $0 }
         .ignoresSafeArea(.container, edges: .bottom)
         .overlay(alignment: .topTrailing) {
-            Button { CoveyHaptics.tap(); dismiss() } label: { CoveyGlyph(name: .close) }
+            Button { dismiss() } label: { CoveyGlyph(name: .close) }
                 .buttonStyle(ChromeButtonStyle()).padding(16)
                 .accessibilityLabel(L10n.text("关闭")).accessibilityIdentifier("image-template-close")
         }
@@ -645,7 +640,7 @@ struct ImageTemplatePanel: View {
     }
 
     private func button(_ source: ImagePictureSource, _ title: String) -> some View {
-        Button { CoveyHaptics.tap(); working = source; picking = source } label: {
+        Button { working = source; picking = source } label: {
             Text(title).opacity(working == source ? 0 : 1).overlay { if working == source { ProgressView() } }
         }
         .disabled(working != nil)
@@ -736,7 +731,7 @@ struct ImagePicturePicker: ViewModifier {
             }
             Task {
                 if await AVCaptureDevice.requestAccess(for: .video) { showsCamera = true }
-                else { ended(); model.showError(L10n.text("无法使用相机"), L10n.text("请在系统设置中允许 Covey 使用相机后重试。")) }
+                else { ended(); model.showPermissionDenied(.camera) }
             }
         }
     }

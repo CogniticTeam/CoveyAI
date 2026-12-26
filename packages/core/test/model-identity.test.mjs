@@ -81,7 +81,7 @@ test('typed names cannot close the block, add lines or run long', () => {
   assert.equal(blocks(text).length, 1);
   assert.equal(text.split('\n').length, 3);
   assert.ok(text.endsWith('</model_identity>'));
-  assert.ok(text.length < 1400);
+  assert.ok(text.length < 1700);
   assert.equal(identityLabel('ｇｐｔ－４ｏ\u0000\u202e'), 'gpt-4o');
 });
 

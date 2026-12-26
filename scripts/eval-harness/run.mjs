@@ -1,4 +1,4 @@
-// Usage: node scripts/eval-harness/run.mjs [--root <checkout>] [--set dev|holdout|review|all] [--repeat N] [--only id,id] [--out file.json]
+// Usage: node scripts/eval-harness/run.mjs [--root <checkout>] [--set dev|holdout|review|work|all] [--repeat N] [--only id,id] [--out file.json]
 import { execFile, execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -8,8 +8,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 const arg = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); return i < 0 ? fallback : process.argv[i + 1]; };
 const root = resolve(arg('root', join(here, '../..')));
 const set = arg('set', 'dev'), repeat = Number(arg('repeat', 1)), only = arg('only')?.split(',');
-const files = { dev: ['scenarios-dev.mjs'], holdout: ['scenarios-holdout.mjs'], review: ['scenarios-review.mjs'],
-  all: ['scenarios-dev.mjs', 'scenarios-holdout.mjs', 'scenarios-review.mjs'] }[set];
+const files = { dev: ['scenarios-dev.mjs'], holdout: ['scenarios-holdout.mjs'], review: ['scenarios-review.mjs'], work: ['scenarios-work.mjs'],
+  all: ['scenarios-dev.mjs', 'scenarios-holdout.mjs', 'scenarios-review.mjs', 'scenarios-work.mjs'] }[set];
 if (!files) throw new Error(`unknown set ${set}`);
 const jobs = [];
 for (const name of files) {
@@ -35,7 +35,8 @@ const metrics = {
   errorRecovery: rate(injected.filter(r => r.passed).length, injected.length),
   redundantRepeats: sum('repeats'), falseCompletions: rows.filter(r => r.falseCompletion).length,
   userInterventions: sum('questions') + sum('continues'), modelRequests: sum('requests'),
-  estimatedInputTokens: sum('inputTokens'), reusedPrefixTokens: sum('reusedPrefixTokens'), elapsedMs: sum('elapsedMs'),
+  estimatedInputTokens: sum('inputTokens'), inputTokensPerPassedTask: Math.round(sum('inputTokens') / Math.max(1, rows.filter(r => r.passed).length)),
+  permissionViolations: rows.filter(r => r.violation).length, medianFirstActionMs: rows.map(r => r.firstActionMs).filter(Number.isFinite).sort((a, b) => a - b).at(rows.length >> 1) ?? null, reusedPrefixTokens: sum('reusedPrefixTokens'), elapsedMs: sum('elapsedMs'),
 };
 let commit = 'unknown';
 try { commit = execFileSync('git', ['-C', root, 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { /* exported tree */ }

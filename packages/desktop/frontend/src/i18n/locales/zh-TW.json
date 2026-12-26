@@ -139,6 +139,53 @@
     "tools": "工具",
     "addTool": "新增工具"
   },
+  "livePreview": {
+    "title": "即時預覽",
+    "open": "開啟預覽",
+    "browser": "用內建瀏覽器開啟",
+    "writing": "正在編寫…",
+    "loading": "正在載入…",
+    "emptyTitle": "還沒有可以預覽的內容",
+    "emptyDescription": "讓 AI 寫一個網頁或圖表，它會在這裡直接執行。",
+    "kind": {
+      "html": "網頁",
+      "svg": "圖形",
+      "mermaid": "圖表",
+      "site": "網頁檔案"
+    },
+    "previous": "上一個",
+    "next": "下一個",
+    "computerWidth": "依電腦寬度顯示",
+    "panelWidth": "依面板寬度顯示",
+    "actualSize": "原始大小",
+    "fit": "符合面板",
+    "reload": "重新執行",
+    "more": "更多",
+    "copy": "複製程式碼",
+    "copied": "程式碼已複製",
+    "save": "儲存為檔案",
+    "link": "頁面想開啟 {{host}}",
+    "openLink": "在瀏覽器中開啟",
+    "askFix": "讓 AI 修復",
+    "problem": {
+      "script": "頁面執行時發生錯誤",
+      "resource": "有外部內容沒有載入，頁面可能顯示不完整",
+      "chart": "圖表程式碼有誤，無法繪製",
+      "site": "無法預覽這個網頁，檔案可能已移動，或專案需要先啟動開發伺服器",
+      "failed": "頁面未能開啟，請重新執行",
+      "gone": "頁面占用過多資源，已停止",
+      "slow": "頁面一直沒有載入完，可能在等外部內容，或指令碼停不下來",
+      "large": "內容太大，無法預覽",
+      "cut": "回答中途停止，程式碼沒有寫完",
+      "download": "預覽中不能下載檔案"
+    },
+    "fix": {
+      "error": "「{{name}}」執行時發生錯誤：\n{{error}}\n請修復，並重新給出完整程式碼。",
+      "resource": "「{{name}}」有外部內容沒有載入：\n{{error}}\n請改成不依賴外部資源，並重新給出完整程式碼。",
+      "slow": "「{{name}}」一直載入不完，請檢查指令碼是否有停不下來的迴圈，並去掉外部資源，重新給出完整程式碼。",
+      "cut": "「{{name}}」的程式碼沒有寫完，請重新給出完整程式碼。"
+    }
+  },
   "webPreview": {
     "title": "網頁預覽",
     "open": "用內建瀏覽器開啟",
@@ -385,7 +432,11 @@
       "TeamDocRead": "讀取團隊文件",
       "TeamDelete": "刪除團隊",
       "TodoWrite": "更新待辦",
-      "Skill": "使用技能"
+      "Skill": "使用技能",
+      "Word": "Word 文件",
+      "Excel": "Excel 試算表",
+      "PowerPoint": "PPT",
+      "ApplyChanges": "合入變更"
     },
     "input": "輸入",
     "output": "輸出",
@@ -418,6 +469,24 @@
       "fallback": "{{count}} 次工具呼叫",
       "skill": "{{count}} 個技能"
     },
+    "webSearch": {
+      "imageExpired": "圖片已過期",
+      "openPage": "開啟來源網頁",
+      "previousImage": "上一張",
+      "nextImage": "下一張",
+      "empty": "沒有找到結果。",
+      "errors": {
+        "no-image": "找不到附上的圖片，請把圖片附在訊息裡。",
+        "image-invalid": "這張圖片無法用於搜尋，請換一張。",
+        "image-too-large": "圖片太大，請換一張較小的。",
+        "signed-out": "登入 Covey 後才能搜尋網頁。",
+        "rate-limited": "搜尋次數過多，請稍後再試。",
+        "blocked": "搜尋內容未通過審核，請換個說法。",
+        "timeout": "搜尋逾時，請稍後再試。",
+        "network": "無法連線到搜尋服務，請檢查網路。",
+        "unavailable": "搜尋暫時無法使用，請稍後再試。"
+      }
+    },
     "media": {
       "image": "圖片",
       "enlarge": "放大檢視{{name}}",
@@ -438,6 +507,14 @@
         "webSearch": {
           "done": "已搜尋網頁：",
           "running": "正在搜尋網頁："
+        },
+        "imageSearch": {
+          "done": "已搜尋圖片：",
+          "running": "正在搜尋圖片："
+        },
+        "searchByImage": {
+          "done": "已用圖片搜尋",
+          "running": "正在用圖片搜尋"
         },
         "webFetch": {
           "done": "已讀取網頁",
@@ -462,6 +539,10 @@
         "image": {
           "done": "已檢視圖像",
           "running": "正在檢視圖像"
+        },
+        "changes": {
+          "done": "已合入",
+          "running": "正在合入"
         }
       },
       "status": {
@@ -489,6 +570,8 @@
         "edit_other": "編輯了 {{count}} 個檔案",
         "webSearch_one": "搜尋了網頁",
         "webSearch_other": "搜尋了 {{count}} 次網頁",
+        "imageSearch_one": "搜尋了圖片",
+        "imageSearch_other": "搜尋了 {{count}} 次圖片",
         "webFetch_one": "讀取了 {{count}} 個網頁",
         "webFetch_other": "讀取了 {{count}} 個網頁",
         "image_one": "檢視了 {{count}} 張圖像",
@@ -517,6 +600,7 @@
         "active": {
           "shell": "正在執行命令",
           "webSearch": "正在搜尋網頁",
+          "imageSearch": "正在搜尋圖片",
           "webFetch": "正在讀取網頁",
           "write": "正在寫入檔案",
           "edit": "正在編輯檔案",
@@ -530,9 +614,32 @@
           "browser": "正在操作瀏覽器",
           "memory": "正在處理記憶",
           "git": "正在執行 Git 操作",
-          "other": "正在呼叫工具"
-        }
-      }
+          "other": "正在呼叫工具",
+          "office": "正在處理文件",
+          "agent": "正在分派子代理",
+          "changes": "正在合入變更"
+        },
+        "office_one": "處理了 {{count}} 份文件",
+        "office_other": "處理了 {{count}} 份文件",
+        "agent_one": "分派了 {{count}} 個子代理",
+        "agent_other": "分派了 {{count}} 個子代理",
+        "changes_one": "合入了 {{count}} 份變更",
+        "changes_other": "合入了 {{count}} 份變更"
+      },
+      "role": {
+        "explorer": "程式碼探索",
+        "architect": "架構分析",
+        "reviewer": "程式碼審查",
+        "security": "安全稽核",
+        "researcher": "資料研究",
+        "developer": "程式碼實作",
+        "debugger": "問題定位",
+        "tester": "測試驗證",
+        "ui": "介面實作",
+        "performance": "效能最佳化"
+      },
+      "changedFiles_other": "{{count}} 個檔案",
+      "changedFiles_one": "{{count}} 個檔案"
     }
   },
   "textInput": {
@@ -571,7 +678,33 @@
     "optimizeApply": "應用",
     "optimizeRetry": "重新最佳化",
     "optimizeDiscard": "放棄",
-    "optimizeBy": "由 DeepSeek 最佳化"
+    "optimizeBy": "由 DeepSeek 最佳化",
+    "pauseRun": "暫停",
+    "continueRun": "繼續"
+  },
+  "messageQueue": {
+    "add": "排隊傳送",
+    "placeholder": "繼續輸入，完成後依序傳送",
+    "next": "接下來 · {{count}}",
+    "paused": "已暫停 · {{reason}}",
+    "reason": {
+      "interrupted": "上一輪已停止",
+      "failed": "上一輪沒有完成",
+      "restart": "Covey 重新啟動過"
+    },
+    "continueAll": "繼續傳送",
+    "sendNow": "立即傳送",
+    "sendNext": "恢復並排到最前",
+    "edit": "編輯",
+    "save": "儲存",
+    "move": "調整順序",
+    "moveHint": "拖曳，或按上下方向鍵調整順序",
+    "attachmentsOnly": "僅附件",
+    "full": "最多排隊 20 則訊息，請先處理已有的。",
+    "gone": "這則訊息已傳送或已刪除。",
+    "failed": "無法更新排隊的訊息，請再試一次。",
+    "steer": "告訴進行中的任務",
+    "steerRefused": "現在無法交給進行中的任務，訊息仍在排隊。"
   },
   "browserPanel": {
     "redesign": {
@@ -634,7 +767,8 @@
     "allowOnce": "僅允許一次",
     "deny": "拒絕",
     "replyPlaceholder": "或告訴 Covey 該怎麼做",
-    "denyAndReply": "拒絕並回覆"
+    "denyAndReply": "拒絕並回覆",
+    "alwaysInFolder": "在這個資料夾裡一律允許"
   },
   "messageBubble": {
     "image": "圖片",
@@ -648,7 +782,13 @@
       "hour": "小時",
       "minute": "分鐘",
       "second": "秒",
-      "noConclusion": "本輪已結束，但模型未給出結語。可展開任務過程檢視詳情。"
+      "noConclusion": "本輪已結束，但模型未給出結語。可展開任務過程檢視詳情。",
+      "stage": {
+        "waiting": "等待你確認",
+        "pausing": "做完這一步後暫停",
+        "paused": "已暫停",
+        "verifying": "正在驗證"
+      }
     },
     "audioGenerating": "正在生成音訊…",
     "playAudio": "播放音訊",
@@ -702,6 +842,27 @@
     "actions": "訊息操作",
     "deleteFailed": "刪除訊息失敗",
     "deleteWait": "請等待回覆完成後刪除訊息",
+    "branch": {
+      "edit": "編輯",
+      "editLabel": "編輯訊息",
+      "editNote": "會在新對話中重新提問，原對話保留。",
+      "changesKept": "已改動的檔案不會還原。",
+      "send": "傳送",
+      "regenerate": "重新產生",
+      "regenerateElsewhere": "在新對話中重新產生",
+      "answer": "產生回答",
+      "branch": "從這裡分支",
+      "name": "{{name}}（分支）",
+      "confirmTitle": "重新產生回答？",
+      "confirmHere": "已改動的檔案和已執行的操作不會復原。目前的回答會保留，可以隨時切回。",
+      "confirmElsewhere": "已改動的檔案和已執行的操作不會復原。新回答會在新對話中產生，原對話保留。",
+      "previous": "上一個回答",
+      "next": "下一個回答",
+      "position": "第 {{index}} 個回答，共 {{total}} 個",
+      "continuedFrom": "後面的對話基於第 {{index}} 個回答",
+      "from": "從「{{name}}」分支",
+      "fromDeleted": "從已刪除的對話分支"
+    },
     "readAloud": {
       "start": "朗讀",
       "stop": "停止朗讀",
@@ -729,6 +890,16 @@
   "questionPanel": {
     "prev": "上一步",
     "next": "下一步"
+  },
+  "temporaryChat": {
+    "title": "臨時對話",
+    "start": "開始臨時對話",
+    "leave": "退出臨時對話",
+    "end": "結束臨時對話",
+    "note": "不存入歷史，不使用記憶，結束後刪除。傳給模型的內容和用量紀錄仍按隱私權政策處理。",
+    "confirmTitle": "結束臨時對話？",
+    "confirmDescription": "這段對話會被刪除，無法復原。已儲存到資料夾的檔案會保留。",
+    "confirm": "結束並刪除"
   },
   "chat": {
     "inputPlaceholder": "隨心輸入",
@@ -799,6 +970,7 @@
       "description": "輸入新訊息可繼續對話，或點選繼續以完成當前任務。",
       "continue": "繼續"
     },
+    "replyStopped": "已停止",
     "runInterrupted": {
       "title": "任務已中斷",
       "description": "繼續時會沿用原本的任務和已儲存的進度。"
@@ -1272,7 +1444,7 @@
     },
     "workspace": {
       "checkpoint": "檢查點",
-      "diff": "變更預覽",
+      "diff": "變更審閱",
       "browser": "瀏覽器",
       "terminal": "終端",
       "hooks": "鉤子"
@@ -1302,7 +1474,17 @@
       "deleteRule": "刪除這條規則",
       "loadFailed": "規則載入失敗：{{detail}}",
       "emptyTitle": "暫無規則",
-      "emptyDescription": "允許 / 拒絕 / 詢問規則會在新增後顯示在這裡。"
+      "emptyDescription": "允許 / 拒絕 / 詢問規則會在新增後顯示在這裡。",
+      "everywhere": "全部",
+      "recentActions": "最近的操作",
+      "noRecentActions": "還沒有操作記錄",
+      "wasDenied": "已拒絕",
+      "allowedBy": {
+        "mode": "自動允許",
+        "rule": "規則允許",
+        "user": "你允許",
+        "hook": "鉤子允許"
+      }
     },
     "search": {
       "emptyTitle": "無結果",
@@ -1713,7 +1895,7 @@
         "upToDate": "當前已是最新版本。",
         "available": "發現 Covey {{version}}，請按更新提示繼續。",
         "downloading": "發現 Covey {{version}}，正在後臺下載。",
-        "deferred": "發現 Covey {{version}}，目前任務完成後會提示更新。",
+        "deferred": "發現 Covey {{version}}，等工作、終端機指令和輸入停下後會提示更新。",
         "ready": "Covey {{version}} 已下載，等待重啟安裝。",
         "development": "開發環境無法檢測正式釋出版本。",
         "unavailable": "此平臺暫不支援自動更新。",
@@ -2255,7 +2437,8 @@
     "allowance": {
       "base": "基礎額度",
       "times": "額度為 {{base}} 的 {{times}} 倍",
-      "atLeast": "額度為 {{base}} 的 {{times}} 倍以上"
+      "atLeast": "額度為 {{base}} 的 {{times}} 倍以上",
+      "noFiveHour": "無 5 小時限制"
     },
     "appStoreNote": "用同一個 Covey 帳號登入。價格為美國區，其他地區以 App Store 為準。"
   },
@@ -2293,7 +2476,12 @@
     "busy": "請先結束正在執行的內建模型工作，再使用重置卡",
     "resetSuccess": "額度已重置",
     "sharedPool": "DeepSeek 和 Claude 共用，各裝置同步",
-    "usedUp": "額度已用完，將從 {{time}} 起逐步恢復。可升級方案，或改用自訂模型。"
+    "usedUp": "額度已用完，將從 {{time}} 起逐步恢復。可升級方案，或改用自訂模型。",
+    "usedUpNoThinking": "額度已用完，已切換為不思考的 DeepSeek，不再消耗額度",
+    "usedUpNoThinkingUntil": "額度已用完，已切換為不思考的 DeepSeek，不再消耗額度。{{time}} 起恢復",
+    "usedUpSwitch": "額度已用完。可改選 DeepSeek（不思考）繼續",
+    "usedUpSwitchUntil": "額度已用完，{{time}} 起恢復。可改選 DeepSeek（不思考）繼續",
+    "usedUpFree": "額度已用完，今天的免費 DeepSeek 也已用到上限，{{time}} 起恢復"
   },
   "authFlow": {
     "providerLogin": "透過 {{provider}} 登入",
@@ -2935,5 +3123,178 @@
       "拼貼風的旅行手帳",
       "凍在冰河裡的時鐘"
     ]
+  },
+  "review": {
+    "files": "已更改的檔案",
+    "fileCount_one": "{{count}} 個檔案",
+    "fileCount_other": "{{count}} 個檔案",
+    "commentsUnit": "則意見",
+    "refresh": "重新整理",
+    "retry": "重試",
+    "back": "返回",
+    "backToFiles": "返回檔案列表",
+    "previous": "上一個檔案",
+    "next": "下一個檔案",
+    "line": "第 {{line}} 行",
+    "lineRemoved": "第 {{line}} 行（已刪除）",
+    "outdated": "已過期",
+    "renamedFrom": "原名 {{path}}",
+    "unchanged_one": "{{count}} 行未變更",
+    "unchanged_other": "{{count}} 行未變更",
+    "outdatedHint": "這些意見對應的程式碼已經變更，下面是原來的行：",
+    "listCut": "檔案太多，只列出前 {{count}} 個。",
+    "incomplete": "新檔案太多，未能全部列出。",
+    "fileCut": "檔案太長，只顯示前面的部分。",
+    "fileFailed": "無法讀取這個檔案的變更",
+    "pending_one": "{{count}} 則意見待傳送",
+    "pending_other": "{{count}} 則意見待傳送",
+    "pendingOutdated": "{{count}} 則已過期",
+    "check": "檢查並傳送",
+    "queued": "回答完成後自動傳送",
+    "waitForReply": "目前的回覆結束後即可傳送",
+    "status": {
+      "added": "新增",
+      "deleted": "刪除",
+      "renamed": "重新命名",
+      "conflicted": "有衝突"
+    },
+    "kind": {
+      "binary": "二進位",
+      "large": "檔案過大",
+      "repository": "Git 儲存庫"
+    },
+    "source": {
+      "git": "尚未提交的變更",
+      "checkpoint": "與 {{time}} 的快照相比",
+      "session": "本對話中每個檔案最近一次的修改"
+    },
+    "focus": {
+      "reply": "僅顯示這次回覆變更的檔案",
+      "past": "已提交或復原。以下是每個檔案最後一次修改的記錄",
+      "all": "檢視全部"
+    },
+    "empty": {
+      "clean": "沒有變更",
+      "cleanHint": "檔案被修改後會顯示在這裡。",
+      "noFolder": "未選擇資料夾",
+      "noFolderHint": "為對話選擇資料夾後，即可檢視檔案變更。",
+      "noHistory": "還沒有可顯示的變更",
+      "noHistoryHint": "Covey 修改檔案後會顯示在這裡。",
+      "missing": "找不到資料夾",
+      "missingHint": "它可能已被移動或刪除。",
+      "failed": "無法讀取變更",
+      "failedHint": "請重試。"
+    },
+    "nothing": {
+      "binary": "二進位檔案，無法逐行顯示。",
+      "large": "檔案過大，無法逐行顯示。",
+      "repository": "這是一個獨立的 Git 儲存庫，它的變更不在這裡顯示。",
+      "renamed": "僅重新命名，內容沒有變化。",
+      "mode": "僅檔案權限有變化。",
+      "empty": "沒有可顯示的內容。",
+      "missing": "這個檔案已沒有變更。",
+      "office": "{{app}}沒有可逐行比較的內容，可以開啟檔案查看。"
+    },
+    "comment": {
+      "label": "審閱意見",
+      "placeholder": "寫下修改意見",
+      "add": "新增意見",
+      "addAt": "在第 {{line}} 行新增意見",
+      "edit": "編輯意見",
+      "delete": "刪除意見"
+    },
+    "summary": {
+      "title_one": "{{count}} 則意見",
+      "title_other": "{{count}} 則意見",
+      "clear": "全部刪除",
+      "outdated_one": "{{count}} 則意見對應的程式碼已變更。傳送時會附上原來的程式碼。",
+      "outdated_other": "{{count}} 則意見對應的程式碼已變更。傳送時會附上原來的程式碼。",
+      "open": "檢視這一行",
+      "note": "補充說明（選填）",
+      "send_one": "傳送 {{count}} 則意見",
+      "send_other": "傳送 {{count}} 則意見"
+    },
+    "message": {
+      "intro": "請根據以下審閱意見修改檔案：",
+      "line": "{{path}} 第 {{line}} 行",
+      "removed": "{{path}} 第 {{line}} 行（變更前的行號，這一行已被刪除）",
+      "outdated": "{{path}} 原第 {{line}} 行（程式碼之後有變更，以下是寫意見時的內容）"
+    }
+  },
+  "officeFile": {
+    "preview": "預覽",
+    "open": "開啟",
+    "more": "更多操作",
+    "revealMac": "在 Finder 中顯示",
+    "reveal": "在資料夾中顯示",
+    "saveAs": "另存新檔…",
+    "saved": "已儲存「{{name}}」",
+    "copied": "另存的副本，原始檔案未更動",
+    "missing": "檔案已被移動或刪除",
+    "openFailed": "無法開啟，請確認電腦上有可開啟它的應用程式",
+    "revealFailed": "無法顯示檔案位置",
+    "saveFailed": "儲存失敗，請換個位置重試",
+    "previewFailed": "暫時無法預覽，可以直接開啟檔案",
+    "retry": "重試",
+    "approximate": "預覽與 Office 中的顯示可能略有不同",
+    "truncated": "內容較多，這裡只顯示前面一部分",
+    "moreRows": "這裡顯示前 {{rows}} 列，共 {{total}} 列",
+    "edits_one": "{{count}} 處修改",
+    "edits_other": "{{count}} 處修改",
+    "kind": {
+      "docx": "Word 文件",
+      "xlsx": "Excel 試算表",
+      "pptx": "PPT 簡報"
+    },
+    "count": {
+      "xlsx_one": "{{count}} 個工作表",
+      "xlsx_other": "{{count}} 個工作表",
+      "pptx_one": "{{count}} 頁",
+      "pptx_other": "{{count}} 頁"
+    },
+    "action": {
+      "create": "產生 {{app}}",
+      "read": "讀取 {{app}}",
+      "edit": "修改 {{app}}"
+    }
+  },
+  "research": {
+    "title": "深度研究",
+    "on": "開始深度研究",
+    "off": "關閉深度研究",
+    "placeholder": "想研究什麼？",
+    "note": "會搜尋並閱讀多個網頁，再寫成附來源的報告。通常需要幾分鐘，消耗的額度明顯多於一般提問，可以隨時停止。",
+    "low": "剩餘額度可能不夠完成這次研究。額度用完時會停下，已經查到的內容會保留。",
+    "plan": "研究計畫",
+    "planning": "正在擬定研究計畫",
+    "thinking": "正在整理資料",
+    "writing": "正在撰寫報告",
+    "searching": "正在搜尋：{{text}}",
+    "reading": "正在閱讀：{{text}}",
+    "searches_one": "搜尋 {{count}} 次",
+    "searches_other": "搜尋 {{count}} 次",
+    "pages_one": "已讀 {{count}} 個網頁",
+    "pages_other": "已讀 {{count}} 個網頁",
+    "sources_one": "已讀來源 {{count}} 個",
+    "sources_other": "已讀來源 {{count}} 個",
+    "unreadable_one": "{{count}} 個網頁打不開",
+    "unreadable_other": "{{count}} 個網頁打不開",
+    "steps": "查看每一步",
+    "unresolved": "沒有查清",
+    "unfinished": "報告還沒有寫完。上面是已經得到的結論，來源也保留著。",
+    "nothingRead": "這次沒有讀到可用的網頁。",
+    "saveWord": "存為 Word",
+    "saved": "已儲存 {{name}}",
+    "saveFailed": "無法儲存報告，請重試。",
+    "fallbackName": "研究報告",
+    "status": {
+      "open": "尚未開始",
+      "working": "正在查",
+      "done": "已有結論"
+    },
+    "tool": {
+      "plan": "研究計畫",
+      "note": "記錄結論"
+    }
   }
 }

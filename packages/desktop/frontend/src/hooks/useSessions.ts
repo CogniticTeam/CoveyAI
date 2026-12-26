@@ -1,14 +1,18 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 
 import { sessionApi } from '../api';
 import type { SessionView, CreateSessionRequest, UpdateSessionRequest } from '../api';
+import { isTemporarySession } from '../lib/temporaryChat';
 
 /** Stable empty list, so `sessions` keeps its identity between renders. */
 const NO_SESSIONS: SessionView[] = [];
 
 /** Every agent's session list, so one mutation refreshes all of them. */
 const SESSIONS_KEY = ['sessions'];
+
+/** Under the same root, so a write refreshes an open temporary chat too. */
+export const temporarySessionKey = (agentId: string, sessionId: string) => [...SESSIONS_KEY, agentId, 'temporary', sessionId];
 
 /**
  * Manages session views for a given agent.
@@ -25,11 +29,12 @@ const SESSIONS_KEY = ['sessions'];
  * that view wants.
  *
  * @param agentId - The agent whose sessions to load. Pass null to skip fetching.
+ * @param openId - The session on screen. A temporary one is in no list, so it is read on its own and added here.
  * @returns Object with the loaded `sessions` array plus `loading` /
  *   `error` flags and `refetch` / `create` / `update` / `remove`
  *   helpers that all keep the list in sync.
  */
-export function useSessions(agentId: string | null) {
+export function useSessions(agentId: string | null, openId: string | null = null) {
 	const queryClient = useQueryClient();
 
 	const {
@@ -48,6 +53,21 @@ export function useSessions(agentId: string | null) {
 		// 聊天记录同步会在后台改动标题和置顶，没有事件通知；前台时每分钟对一次。
 		refetchInterval: 60_000,
 	});
+
+	const temporaryId = isTemporarySession(openId) ? openId : null;
+	const temporary = useQuery({
+		queryKey: temporarySessionKey(agentId ?? '', temporaryId ?? ''),
+		queryFn: () => sessionApi.get(temporaryId as string, agentId as string),
+		enabled: agentId !== null && temporaryId !== null,
+		staleTime: 5_000,
+		gcTime: 0,
+		retry: false,
+	});
+	const temporaryView = temporaryId ? temporary.data : undefined;
+	const sessions = useMemo(
+		() => (temporaryView ? [...(data ?? NO_SESSIONS), temporaryView] : data ?? NO_SESSIONS),
+		[data, temporaryView],
+	);
 
 	/** Drop every agent's list, so both mounts re-read after a write. */
 	const invalidate = useCallback(
@@ -107,7 +127,9 @@ export function useSessions(agentId: string | null) {
 	);
 
 	return {
-		sessions: data ?? NO_SESSIONS,
+		sessions,
+		/** The temporary chat asked for has already ended. */
+		temporaryEnded: temporaryId !== null && temporary.isError,
 		loading: agentId !== null && isPending,
 		fetching: agentId !== null && isFetching,
 		error: error as Error | null,

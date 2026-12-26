@@ -1,5 +1,7 @@
 import {useEffect} from 'react';
 
+import {onTemporaryChat} from './temporaryChat';
+
 export const UI_CHECKPOINT_EVENT='tora-ui:checkpoint';
 const KEY='tora-ui-checkpoint-v1';
 type Snapshot={route:string;account:string;time:number;values:Record<string,unknown>;scroll:number[]};
@@ -37,6 +39,8 @@ function writeUpdateDraft(draft:UpdateDraft){
  }catch{/* Storage failure must never stop the update. */}
 }
 export function saveUpdateDraft(){
+ // Text typed into a temporary chat never reaches the disk.
+ if(onTemporaryChat())return;
  const values:Record<string,unknown>={};
  window.dispatchEvent(new CustomEvent(UI_CHECKPOINT_EVENT,{detail:{force:true,save:(key:string,value:unknown)=>{if(DRAFT_KEYS.includes(key))values[key]=value;},deny:()=>{}}}));
  // No composer on screen (or the page is already up): keep whatever was saved before.
@@ -51,12 +55,13 @@ export function useUICheckpoint(key:string,value:unknown,blocked:boolean|(()=>bo
    }
   }catch{/* Storage failure only postpones the next update. */}
   // Same for the text saved by the update page: editing or sending it replaces the saved copy.
-  if(DRAFT_KEYS.includes(key)){const draft=readUpdateDraft();if(draft)writeUpdateDraft({...draft,values:{...draft.values,[key]:value}});}
+  if(DRAFT_KEYS.includes(key)&&!onTemporaryChat()){const draft=readUpdateDraft();if(draft)writeUpdateDraft({...draft,values:{...draft.values,[key]:value}});}
   const save=(event:Event)=>{const detail=(event as CheckpointEvent).detail;if(typeof blocked==='function'?blocked():blocked){detail.deny();if(!detail.force)return;}detail.save(key,value);};
   window.addEventListener(UI_CHECKPOINT_EVENT,save);return()=>window.removeEventListener(UI_CHECKPOINT_EVENT,save);
  },[key,value,blocked]);
 }
 export function captureUICheckpoint():boolean{
+ if(onTemporaryChat())return false;
  if(document.querySelector('[role="dialog"],[role="menu"],[data-slot="popover-content"][data-state="open"],webview,.xterm'))return false;
  // Other forms can contain unsaved credentials or edits; wait until they are closed/cleared.
  if([...document.querySelectorAll<HTMLInputElement|HTMLTextAreaElement>('input,textarea')].some(input=>input.id!=='tour-chat-textarea'&&input.type!=='hidden'&&!!input.value))return false;

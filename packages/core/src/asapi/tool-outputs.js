@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { TORA_DIR } from '../config.js';
 import { realpathAllowMissing } from '../security.js';
 import { TOOL_OUTPUT_ENTRY_BYTES } from '../tools/output.js';
+import { isTemporarySessionId, temporaryToolOutputs } from './temporary-sessions.js';
 
 const SESSION_BYTES = 32 * TOOL_OUTPUT_ENTRY_BYTES;
 const ID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
@@ -37,6 +38,20 @@ function readOutput(sessionId, id) {
 }
 
 export function sessionToolOutputs(sessionId) {
+  if (isTemporarySessionId(sessionId)) {
+    let kept = 0;
+    return {
+      read: id => temporaryToolOutputs(sessionId)?.get(id) ?? null,
+      save(text) {
+        const outputs = temporaryToolOutputs(sessionId), bytes = Buffer.byteLength(text);
+        if (!outputs || bytes > TOOL_OUTPUT_ENTRY_BYTES || kept + bytes > SESSION_BYTES) return null;
+        const id = randomUUID();
+        outputs.set(id, text);
+        kept += bytes;
+        return id;
+      },
+    };
+  }
   let usedBytes;
   return {
     read: id => readOutput(sessionId, id),

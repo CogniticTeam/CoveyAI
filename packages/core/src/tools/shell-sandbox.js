@@ -104,6 +104,8 @@ export function prepareShellSandbox(cwd, sandbox = {}) {
       if (!executable) throw new Error('缺少 bwrap，无法隔离 Bash 子进程');
       const args = ['--die-with-parent', '--ro-bind', '/', '/', '--dev-bind', '/dev', '/dev', '--proc', '/proc',
         ...protectedPaths.filter(existsSync).flatMap((path) => statSync(path).isDirectory() ? ['--tmpfs', path] : ['--ro-bind', '/dev/null', path]),
+        // A program that lies in a folder hidden above (a plugin's server in Covey's data) must stay readable, as on macOS.
+        ...(sandbox.readable ?? []).map(realpathAllowMissing).filter(existsSync).flatMap((path) => ['--ro-bind', path, path]),
         ...roots.flatMap((root) => ['--bind', root, root]), '--bind', scratch, scratch, '--chdir', cwd];
       if (sandbox.networkAccess === false) args.push('--unshare-net');
       for (const name of sandbox.allowGitMetadata ? ['.tora'] : ['.git', '.tora']) {

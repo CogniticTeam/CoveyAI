@@ -7,7 +7,9 @@
 //  - 切回窗口时检查，最多每 10 分钟一次；上次没查成（离线、服务出错）时缩短到 1 分钟。
 //  - 检查失败不打扰用户，按 1 / 5 / 15 / 30 分钟安静重试。
 //  - 服务器要求更新时也走应用内更新；更新源没有新版或此平台不支持时才引导去官网。
-//  - 有任务在运行时只在后台下载，等全部任务结束再显示更新页（显示更新页会中止运行中的任务）。
+//  - 有任务在运行、内置终端在执行命令或用户正在打字时只在后台下载，都停下后再显示更新页
+//    （显示更新页会中止运行中的任务，也会盖住正在输入的内容）。终端命令最多等两小时，
+//    否则一直开着的开发服务器会让更新永远出不来；更新页出现后命令仍在运行，退出 Covey 时才结束。
 
 const MINUTE = 60_000;
 export const FOCUS_INTERVAL_MS = 10 * MINUTE;
@@ -18,6 +20,9 @@ export const RETRY_DELAYS_MS = Object.freeze([MINUTE, 5 * MINUTE, 15 * MINUTE, 3
 export const MAX_AUTO_DOWNLOAD_FAILURES = 3;
 /** 任务结束后稍等片刻：连续任务（排队消息）之间不插进更新页。 */
 export const IDLE_SETTLE_MS = 3_000;
+/** 终端命令结束、停止打字没有事件通知，更新页在等时隔一会儿看一次。 */
+export const BUSY_RECHECK_MS = 5_000;
+export const TERMINAL_WAIT_MS = 2 * 60 * MINUTE;
 
 const IN_PROGRESS = ['downloading', 'ready'];
 
@@ -32,6 +37,8 @@ export function createUpdateController({
   /** 应用内检查失败时直接读更新源（macOS）：{ status: 'available', version, releaseInfo } 等。 */
   checkFallback = null,
   isBusy = () => false,
+  /** 内置终端是否在执行命令；从第一次推迟算起只等 TERMINAL_WAIT_MS。 */
+  isTerminalBusy = () => false,
   /** 更新页状态变化；null 表示收起更新页。 */
   onState = () => {},
   /** 更新页显示期间不允许开始新任务。 */
@@ -52,6 +59,8 @@ export function createUpdateController({
   let failedDownloads = 0;
   let retryTimer = null;
   let idleTimer = null;
+  let busyTimer = null;
+  let deferredAt = null;
   let attached = false;
 
   const later = (callback, delay) => {
@@ -60,8 +69,19 @@ export function createUpdateController({
     return timer;
   };
 
+  const occupied = () => isBusy() || ((deferredAt === null || now() - deferredAt < TERMINAL_WAIT_MS) && isTerminalBusy());
+
+  /** 现在不能打扰用户：过一会儿再看。 */
+  function waitWhileBusy() {
+    if (!state || visible || busyTimer) return;
+    deferredAt ??= now();
+    busyTimer = later(() => { busyTimer = null; activityChanged(); }, BUSY_RECHECK_MS);
+  }
+
   function reveal() {
-    if (!state || visible || isBusy()) return;
+    if (!state || visible) return;
+    if (occupied()) { waitWhileBusy(); return; }
+    deferredAt = null;
     visible = true;
     setBlocked(true);
   }
@@ -72,14 +92,16 @@ export function createUpdateController({
       patch = { bytesPerSecond: null, totalBytes: null, transferredBytes: null, progressAt: null, ...patch };
     }
     state = { ...state, ...patch };
-    // 正在等任务收尾时（idleTimer）不因下载进度提前显示。
-    if (!idleTimer) reveal();
+    // 正在等用户忙完（busyTimer）或任务收尾（idleTimer）时，不因下载进度提前显示。
+    if (!idleTimer && !busyTimer) reveal();
     if (visible) onState(state);
   }
 
   function clear() {
     failedDownloads = 0;
     if (idleTimer) { clearTimer(idleTimer); idleTimer = null; }
+    if (busyTimer) { clearTimer(busyTimer); busyTimer = null; }
+    deferredAt = null;
     if (!state) return;
     state = null;
     if (!visible) return;
@@ -91,7 +113,9 @@ export function createUpdateController({
   /** 任务开始或结束时调用：推迟的更新页在空闲后显示。 */
   function activityChanged() {
     if (idleTimer) { clearTimer(idleTimer); idleTimer = null; }
-    if (!state || visible || isBusy()) return;
+    if (!state || visible) return;
+    if (occupied()) { waitWhileBusy(); return; }
+    if (busyTimer) { clearTimer(busyTimer); busyTimer = null; }
     idleTimer = later(() => {
       idleTimer = null;
       reveal();

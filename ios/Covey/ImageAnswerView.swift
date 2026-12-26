@@ -54,7 +54,7 @@ struct ImageAnswerView: View {
             if let source = task.sourceImageID, !deleted { ImageSourceRow(image: source) { viewing = RemoteImage(id: source) } }
             switch task.phase {
             case .failed: ended(task.failure.map { AppErrorText(image: $0).title } ?? L10n.text("图片没有生成"))
-            case .cancelled: ended(L10n.text("已停止"))
+            case .cancelled: ended(nil)
             case _ where deleted: ended(L10n.text("图片已删除"))
             default:
                 ImageTaskView(task: task, preview: preview, image: image, arrives: wasRunning) { viewing = task.result }
@@ -80,7 +80,7 @@ struct ImageAnswerView: View {
                 .onDisappear { try? FileManager.default.removeItem(at: file.url.deletingLastPathComponent()) }
         }
         .alert(L10n.text("删除这张图片？"), isPresented: $confirmsDelete) {
-            Button(L10n.text("删除"), role: .destructive) { perform { try await model.deleteImage($0) } }
+            Button(L10n.text("删除"), role: .destructive) { CoveyHaptics.play(.deleted); perform { try await model.deleteImage($0) } }
             Button(L10n.text("取消"), role: .cancel) {}
         } message: { Text(L10n.text("图片会从所有对话和设备中永久删除，无法恢复。")) }
     }
@@ -94,17 +94,18 @@ struct ImageAnswerView: View {
     }
 
     private var allowanceNote: String? {
-        guard task.phase == .cancelled || task.phase == .failed, let used = task.usedAllowance else { return nil }
+        guard task.phase == .failed, let used = task.usedAllowance else { return nil }
         return used ? L10n.text("已使用一次额度") : L10n.text("未使用额度")
     }
 
-    private func ended(_ text: String) -> some View {
+    /// Without a text only the way to try again is left: that a job was stopped is said at the top of the screen.
+    private func ended(_ text: String?) -> some View {
         HStack(spacing: 4) {
-            Text([text, allowanceNote].compactMap { $0 }.joined(separator: " · ")).font(.subheadline).foregroundStyle(CoveyColor.stone)
+            if let text { Text([text, allowanceNote].compactMap { $0 }.joined(separator: " · ")).font(.subheadline).foregroundStyle(CoveyColor.stone) }
             if regenerates, task.canRetry {
-                Button(L10n.text("重试")) { CoveyHaptics.tap(); model.regenerateImage(message: message) }
+                Button(L10n.text("重试")) { model.regenerateImage(message: message) }
                     .font(.subheadline.weight(.medium)).foregroundStyle(CoveyColor.ink)
-                    .padding(.horizontal, 10).frame(minHeight: 44).contentShape(Rectangle())
+                    .padding(.horizontal, text == nil ? 0 : 10).frame(minWidth: 44, minHeight: 44, alignment: text == nil ? .leading : .center).contentShape(Rectangle())
                     .buttonStyle(.plain).disabled(model.openImageTask != nil)
                     .accessibilityIdentifier("image-retry")
             }
@@ -131,9 +132,9 @@ struct ImageAnswerView: View {
                 Button(L10n.text("复制图片"), systemImage: "doc.on.doc") {
                     export { data, marked in ImageExport.copy(data); model.banner = marked ? L10n.text("已复制。这张图片较早生成，仍带有水印。") : L10n.text("已复制") }
                 }
-                Button(L10n.text("图片信息"), systemImage: "info.circle") { CoveyHaptics.tap(); info = result }
-                Button(L10n.text("举报图片"), systemImage: "exclamationmark.bubble") { CoveyHaptics.tap(); reported = result }
-                Button(L10n.text("删除图片"), systemImage: "trash", role: .destructive) { CoveyHaptics.tap(); confirmsDelete = true }
+                Button(L10n.text("图片信息"), systemImage: "info.circle") { info = result }
+                Button(L10n.text("举报图片"), systemImage: "exclamationmark.bubble") { reported = result }
+                Button(L10n.text("删除图片"), systemImage: "trash", role: .destructive) { confirmsDelete = true }
             } label: { glyph("ellipsis") }
             .accessibilityLabel(L10n.text("更多选项")).accessibilityIdentifier("image-more")
             if busy { ProgressView().controlSize(.small) }
@@ -149,7 +150,7 @@ struct ImageAnswerView: View {
     }
 
     private func icon(_ name: String, _ label: String, _ id: String, action: @escaping () -> Void) -> some View {
-        Button { CoveyHaptics.tap(); action() } label: { glyph(name) }.accessibilityLabel(label).accessibilityIdentifier(id)
+        Button { action() } label: { glyph(name) }.accessibilityLabel(label).accessibilityIdentifier(id)
     }
     private func glyph(_ name: String) -> some View {
         Image(systemName: name).font(.system(size: 16)).foregroundStyle(CoveyColor.stone)
@@ -161,10 +162,10 @@ struct ImageAnswerView: View {
         export { data, marked in
             let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
             guard status == .authorized || status == .limited else {
-                model.showError(L10n.text("无法保存到相册"), L10n.text("请在系统设置中允许保存图片到相册。")); return
+                model.showPermissionDenied(.photos); return
             }
             try await ImageExport.saveToPhotos(data)
-            CoveyHaptics.success(); saved = true
+            saved = true
             if marked { model.banner = L10n.text("已保存。这张图片较早生成，仍带有水印。") }
             try? await Task.sleep(for: .seconds(1.6))
             saved = false
@@ -199,7 +200,7 @@ struct StopImageQuestion: ViewModifier {
         content
             .alert(L10n.text("停止生成图片？"), isPresented: Binding(get: { task != nil }, set: { if !$0 { task = nil } }), presenting: task) { image in
                 Button(L10n.text("停止"), role: .destructive) {
-                    if model.isGeneratingInOpenConversation { Task { await model.stopGeneration() } } else { model.stopImage(image.id) }
+                    if model.isGeneratingInOpenConversation { Task { await model.stopReply() } } else { model.stopImage(image.id) }
                 }
                 Button(L10n.text("继续等待"), role: .cancel) {}
             } message: { _ in Text(L10n.text("已经开始生成，停止后仍会使用这次的额度。")) }
@@ -218,7 +219,7 @@ private struct ImageSourceRow: View {
 
     var body: some View {
         if !missing {
-            Button { CoveyHaptics.tap(); open() } label: {
+            Button { open() } label: {
                 HStack(spacing: 8) {
                     RoundedRectangle(cornerRadius: 8, style: .continuous).fill(CoveyColor.card)
                         .overlay { if let thumbnail { Image(uiImage: thumbnail).resizable().scaledToFill() } }
@@ -300,10 +301,10 @@ struct ImageEditorView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Button { CoveyHaptics.tap(); dismiss() } label: { CoveyGlyph(name: .close) }
+                Button { dismiss() } label: { CoveyGlyph(name: .close) }
                     .accessibilityLabel(L10n.text("关闭")).accessibilityIdentifier("image-editor-close")
                 Spacer()
-                Button { CoveyHaptics.tap(); marks.removeLast() } label: { Image(systemName: "arrow.uturn.backward") }
+                Button { marks.removeLast() } label: { Image(systemName: "arrow.uturn.backward") }
                     .disabled(marks.isEmpty)
                     .accessibilityLabel(L10n.text("撤销上一个标记")).accessibilityIdentifier("image-editor-undo")
             }
@@ -411,7 +412,7 @@ struct ImageEditorView: View {
         .padding(.horizontal, CoveyLayout.expandedComposerInset).padding(.vertical, 12)
     }
 
-    private func add(_ mark: ImageRegion) { marks.append(mark); CoveyHaptics.selection() }
+    private func add(_ mark: ImageRegion) { marks.append(mark) }
 
     private static func box(_ a: CGPoint, _ b: CGPoint, in size: CGSize) -> CGRect {
         CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y)).intersection(CGRect(origin: .zero, size: size))
@@ -423,7 +424,7 @@ struct ImageEditorView: View {
 
     private func send() {
         guard canSend else { return }
-        CoveyHaptics.tap(); sending = true
+        CoveyHaptics.play(.sent); sending = true
         Task { @MainActor in
             defer { sending = false }
             let submission = ImageSubmission(prompt: text, modelID: option?.id, base: image, regions: marks)

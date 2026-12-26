@@ -8,9 +8,10 @@
 import type { PanelKey } from '@/components/panel/PanelDock';
 
 export const OPEN_PANEL_EVENT = 'tora:open-panel';
-export type PanelOpenDetail = PanelKey | {key: PanelKey; diff?: string; root?: string; exclusive?: boolean};
+/** `diff` 与 `files` 只给改动审阅用：某次回复改过的文件，以及当时记录下来的差异。`preview` 是实时预览要显示的那一项。 */
+export type PanelOpenDetail = PanelKey | {key: PanelKey; diff?: string; files?: string[]; preview?: string; exclusive?: boolean};
 
 /** 请求把某个右侧面板打开（已经打开时是 no-op）。 */
-export function requestPanel(key: PanelKey, preview?: {diff?: string; root?: string; exclusive?: boolean}) {
-	window.dispatchEvent(new CustomEvent<PanelOpenDetail>(OPEN_PANEL_EVENT, { detail: preview ? {key,...preview} : key }));
+export function requestPanel(key: PanelKey, options?: {diff?: string; files?: string[]; preview?: string; exclusive?: boolean}) {
+	window.dispatchEvent(new CustomEvent<PanelOpenDetail>(OPEN_PANEL_EVENT, { detail: options ? {key,...options} : key }));
 }

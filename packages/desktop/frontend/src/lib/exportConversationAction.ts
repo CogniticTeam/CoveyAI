@@ -10,13 +10,16 @@ import {
 	type ExportAsset,
 	type ExportLabels,
 	type ExportMessage,
+	redactSecrets,
 } from '@/lib/conversationExport';
+import { reportTitle } from '@/lib/research';
 
 export type ConversationExportFormat = 'markdown' | 'pdf';
 
 type ExportPayload =
 	| { format: 'markdown'; fileBase: string; markdown: string; assets: ExportAsset[] }
-	| { format: 'pdf'; fileBase: string; html: string; dark: boolean };
+	| { format: 'pdf'; fileBase: string; html: string; dark: boolean }
+	| { format: 'word'; fileBase: string; markdown: string };
 
 type ExportBridge = { exportConversation?: (payload: ExportPayload) => Promise<{ status: string; name?: string }> };
 
@@ -82,5 +85,19 @@ export async function exportConversation(options: { sessionId: string; agentId: 
 		else if (result.status !== 'canceled') toast.error(t('conversationExport.failed'));
 	} catch {
 		toast.error(t('conversationExport.failed'));
+	}
+}
+
+/** Saves one research report as a Word document. Toasts the outcome; never throws. */
+export async function saveReport(text: string) {
+	const t = i18n.t.bind(i18n);
+	try {
+		const result = await bridge()?.exportConversation?.({
+			format: 'word', fileBase: exportFileBase(reportTitle(text), t('research.fallbackName')), markdown: redactSecrets(text),
+		});
+		if (result?.status === 'saved') toast.success(t('research.saved', { name: result.name ?? '' }));
+		else if (result?.status !== 'canceled') toast.error(t('research.saveFailed'));
+	} catch {
+		toast.error(t('research.saveFailed'));
 	}
 }

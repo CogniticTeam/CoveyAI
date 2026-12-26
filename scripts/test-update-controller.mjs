@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { createUpdateController, FOCUS_INTERVAL_MS, FOCUS_RETRY_MS, IDLE_SETTLE_MS, MAX_AUTO_DOWNLOAD_FAILURES, RETRY_DELAYS_MS } from '../packages/desktop/update-controller.js';
+import { BUSY_RECHECK_MS, TERMINAL_WAIT_MS, createUpdateController, FOCUS_INTERVAL_MS, FOCUS_RETRY_MS, IDLE_SETTLE_MS, MAX_AUTO_DOWNLOAD_FAILURES, RETRY_DELAYS_MS } from '../packages/desktop/update-controller.js';
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
@@ -35,7 +35,7 @@ function fixture({ feed = 'none', policy = { status: 'current' }, fallback, upda
   f.controller = createUpdateController({
     platform: 'darwin', currentVersion: () => '1.1.7', downloadUrl: 'https://cogniticteam.com/', updater: withUpdater ? updater : null,
     checkPolicy: async () => { f.policyChecks += 1; return f.policy; },
-    checkFallback: fallback ?? null, isBusy: () => f.busy,
+    checkFallback: fallback ?? null, isBusy: () => f.busy, isTerminalBusy: () => Boolean(f.terminal),
     onState: state => states.push(state), setBlocked: value => blocked.push(value),
     loadNotes: info => f.controller.setNotes(info.version, { version: info.version }),
     now: () => clock, warn() {},
@@ -207,4 +207,42 @@ test('running tasks are never interrupted: the page waits until all of them fini
   assert.deepEqual(forced.blocked, [], 'also for the server switch');
   forced.busy = false; forced.controller.activityChanged(); await forced.advance(IDLE_SETTLE_MS);
   assert.equal(forced.controller.getState().status, 'manual');
+});
+
+test('typing and terminal commands end without an event: the page looks again by itself', async () => {
+  const f = fixture({ feed: '1.1.8' });
+  f.busy = true;
+  await f.controller.check();
+  await f.advance(BUSY_RECHECK_MS * 20);
+  assert.deepEqual([f.blocked, f.states, f.timers.size], [[], [], 1], 'one timer at a time');
+  f.busy = false;
+  f.updater.emit('download-progress', { percent: 50, bytesPerSecond: 1, total: 2, transferred: 1 });
+  assert.deepEqual(f.blocked, [], 'progress does not show it early');
+  await f.advance(BUSY_RECHECK_MS + IDLE_SETTLE_MS);
+  assert.deepEqual([f.blocked, f.timers.size], [[true], 0]);
+
+  const gone = fixture({ policy: { status: 'required', version: '1.1.8', message: null } });
+  gone.busy = true; await gone.controller.check();
+  gone.policy = { status: 'current' }; await gone.controller.check();
+  gone.busy = false; await gone.advance(BUSY_RECHECK_MS * 3);
+  assert.deepEqual(gone.blocked, [], 'nothing left to show');
+});
+
+test('a command that never ends, such as a dev server, holds the page back for two hours at most', async () => {
+  const f = fixture({ policy: { status: 'required', version: '1.1.8', message: null } });
+  f.terminal = true;
+  await f.controller.check();
+  await f.advance(TERMINAL_WAIT_MS - BUSY_RECHECK_MS);
+  assert.deepEqual(f.blocked, []);
+  await f.advance(BUSY_RECHECK_MS * 2 + IDLE_SETTLE_MS);
+  assert.deepEqual(f.blocked, [true]);
+
+  // A withdrawn update starts the time over; tasks have no limit.
+  const g = fixture({ policy: { status: 'required', version: '1.1.8', message: null } });
+  g.terminal = true; await g.controller.check(); await g.advance(TERMINAL_WAIT_MS / 2);
+  const required = g.policy; g.policy = { status: 'current' }; await g.controller.check();
+  g.policy = required; await g.controller.check(); await g.advance(TERMINAL_WAIT_MS * 0.75);
+  assert.deepEqual(g.blocked, []);
+  g.busy = true; await g.advance(TERMINAL_WAIT_MS * 3);
+  assert.deepEqual(g.blocked, []);
 });

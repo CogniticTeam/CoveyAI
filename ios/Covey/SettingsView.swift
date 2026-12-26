@@ -66,7 +66,6 @@ struct SettingsView: View {
         .navigationTitle(L10n.text("设置"))
         .navigationBarTitleDisplayMode(.inline)
         .interactiveDismissDisabled(isClearingHistory || model.isSigningOut)
-        .onChange(of: model.appearance) { _, _ in CoveyHaptics.selection() }
     }
 }
 
@@ -122,7 +121,6 @@ private struct AboutSettingsView: View {
             SettingsGroup {
                 Button {
                     UIPasteboard.general.string = "Covey \(appVersion)"
-                    CoveyHaptics.tap()
                     model.banner = L10n.text("已复制")
                 } label: {
                     SettingsRow(icon: "info.circle", title: "Covey", value: appVersion, showsChevron: false)
@@ -144,7 +142,6 @@ private struct AboutSettingsView: View {
 
     private func link(_ icon: String, _ title: String, _ url: URL) -> some View {
         Link(destination: url) { SettingsRow(icon: icon, title: title) }
-            .simultaneousGesture(TapGesture().onEnded { CoveyHaptics.tap() })
     }
 
     private var appVersion: String {
@@ -155,23 +152,146 @@ private struct AboutSettingsView: View {
     }
 }
 
-/// A menu that opens from the whole row, so the value never has to fit a fixed-height control at large text sizes.
+/// A menu row: a tap anywhere on it opens the menu, which grows out of the value at its trailing end.
+/// The system centres a menu on its label, so a `Menu` around the whole row opens mid-screen, and one around
+/// the value alone answers only there. `RowMenuHost` keeps the label small and opens it from the rest of the row,
+/// the way a system form does.
 struct SettingsPickerRow<Selection: Hashable, Choices: View>: View {
     let icon: String
     let title: String
     @Binding var selection: Selection
     let selectionDescription: String
     @ViewBuilder var choices: () -> Choices
+    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
+        SettingsRowLayout(icon: icon) {
+            // The value drops under the title when both do not fit on one line.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    SettingsRowTitle(text: title)
+                    Spacer(minLength: 8)
+                    slot(value: selectionDescription)
+                }
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        SettingsRowTitle(text: title)
+                        SettingsRowValue(text: selectionDescription)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    slot(value: nil)
+                }
+            }
+        }
+        .accessibilityHidden(true)
+        .overlayPreferenceValue(RowMenuSlot.self) { slot in
+            GeometryReader { row in
+                if let slot {
+                    let label = row[slot.bounds]
+                    RowMenuHost(menu: menu(value: slot.value, row: CGRect(origin: .zero, size: row.size).offsetBy(dx: -label.minX, dy: -label.minY)),
+                                labelFrame: label)
+                        .opacity(isEnabled ? 1 : 0.45)
+                }
+            }
+        }
+    }
+
+    /// Holds the place of the menu's label, which the menu itself draws there.
+    private func slot(value: String?) -> some View {
+        RowMenuLabel(value: value).hidden()
+            .anchorPreference(key: RowMenuSlot.self, value: .bounds) { RowMenuSlot(value: value, bounds: $0) }
+    }
+
+    private func menu(value: String?, row: CGRect) -> some View {
         Menu {
             Picker(title, selection: $selection) { choices() }.pickerStyle(.inline)
         } label: {
-            SettingsRow(icon: icon, title: title, value: selectionDescription, accessory: "chevron.up.chevron.down")
+            RowMenuLabel(value: value)
         }
+        // VoiceOver outlines the whole row, as it does for the rows around it.
+        .contentShape(.accessibility, Path(row))
         .accessibilityLabel(title)
         .accessibilityValue(selectionDescription)
         .accessibilityIdentifier("settings-picker-row-" + title)
+        .disabled(!isEnabled)
+    }
+}
+
+private struct RowMenuLabel: View {
+    var value: String?
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if let value { SettingsRowValue(text: value) }
+            SettingsRowIndicator(name: "chevron.up.chevron.down")
+        }
+    }
+}
+
+private struct RowMenuSlot: PreferenceKey {
+    let value: String?
+    let bounds: Anchor<CGRect>
+
+    static var defaultValue: RowMenuSlot? { nil }
+    static func reduce(value: inout RowMenuSlot?, nextValue: () -> RowMenuSlot?) { value = value ?? nextValue() }
+}
+
+/// Lays a menu out at its label's size and opens it when the row around it is tapped.
+private struct RowMenuHost<MenuContent: View>: UIViewControllerRepresentable {
+    let menu: MenuContent
+    let labelFrame: CGRect
+
+    func makeUIViewController(context: Context) -> Controller { Controller(menu: menu) }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.host.rootView = menu
+        controller.area.labelFrame = labelFrame
+    }
+
+    final class Controller: UIViewController {
+        let host: UIHostingController<MenuContent>
+        let area = RowTouchArea()
+
+        init(menu: MenuContent) {
+            host = UIHostingController(rootView: menu)
+            super.init(nibName: nil, bundle: nil)
+        }
+
+        required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+        override func loadView() {
+            view = area
+            host.safeAreaRegions = []
+            host.view.backgroundColor = .clear
+            addChild(host)
+            area.addSubview(host.view)
+            area.target = host.view
+            host.didMove(toParent: self)
+        }
+    }
+}
+
+private final class RowTouchArea: UIView {
+    weak var target: UIView?
+    var labelFrame = CGRect.zero { didSet { if labelFrame != oldValue { setNeedsLayout() } } }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(openMenu)))
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        target?.frame = labelFrame
+    }
+
+    /// Touches on the label reach the menu by themselves; this answers for the rest of the row.
+    @objc private func openMenu() {
+        guard let target else { return }
+        let center = CGPoint(x: target.bounds.midX, y: target.bounds.midY)
+        (target.hitTest(center, with: nil) as? UIControl)?.performPrimaryAction()
     }
 }
 
@@ -238,7 +358,6 @@ private struct AccountSettingsView: View {
                 if account.banned != true && !model.sessionVerified {
                     SettingsGroup {
                         Button {
-                            CoveyHaptics.tap()
                             let owner = model.owner
                             refreshTask?.cancel()
                             refreshTask = Task { @MainActor in
@@ -251,7 +370,7 @@ private struct AccountSettingsView: View {
                         }
                         .disabled(mutationsUnavailable || model.isRefreshingModels)
                         SettingsDivider()
-                        Button { CoveyHaptics.tap(); model.sheet = .login } label: {
+                        Button { model.sheet = .login } label: {
                             SettingsRow(icon: "person.crop.circle.badge.checkmark", title: L10n.text("重新登录"))
                         }
                         .disabled(mutationsUnavailable || model.isRefreshingModels)
@@ -279,7 +398,7 @@ private struct AccountSettingsView: View {
                 }
             } else {
                 SettingsGroup {
-                    Button { CoveyHaptics.tap(); model.sheet = .login } label: {
+                    Button { model.sheet = .login } label: {
                         SettingsRow(icon: "person.crop.circle", title: L10n.text("登录 Covey"))
                     }
                     .disabled(mutationsUnavailable)
@@ -318,10 +437,7 @@ private struct DataSettingsView: View {
                     .accessibilityIdentifier("settings-transfer")
             }
             SettingsGroup {
-                Button {
-                    CoveyHaptics.tap()
-                    model.reviewAIDataSharingInSettings()
-                } label: {
+                NavigationLink { AIDataSharingView() } label: {
                     SettingsRow(icon: "hand.raised", title: L10n.text("第三方 AI 数据授权"),
                                 value: model.canUseAccount ? model.aiDataSharingStatus : nil)
                 }
@@ -343,7 +459,6 @@ private struct DataSettingsView: View {
             SettingsGroup {
                 if model.storageError != nil {
                     Button {
-                        CoveyHaptics.tap()
                         isRetryingStorage = true
                         Task {
                             await model.retryStorage()
@@ -359,7 +474,6 @@ private struct DataSettingsView: View {
                 Button(role: .destructive) {
                     clearOwner = model.owner
                     confirmsClear = true
-                    CoveyHaptics.warning()
                 } label: {
                     SettingsRow(icon: "trash", title: isClearingHistory ? L10n.text("正在清除…") : L10n.text("清除此设备的聊天记录"),
                                 showsChevron: false, isDestructive: true, isLoading: isClearingHistory)
@@ -369,11 +483,6 @@ private struct DataSettingsView: View {
         }
         .navigationTitle(L10n.text("数据与隐私"))
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(isPresented: showsSharingDisclosure) {
-            if let disclosure = model.aiDataDisclosure, disclosure.presentation == .settings {
-                AIDataSharingView(disclosure: disclosure)
-            }
-        }
         .interactiveDismissDisabled(isClearingHistory || model.isSigningOut)
         .preference(key: CoveyPanelBusyKey.self, value: isClearingHistory)
         .onChange(of: model.owner) { _, _ in
@@ -383,7 +492,7 @@ private struct DataSettingsView: View {
         .confirmationDialog(L10n.text("清除聊天记录？"), isPresented: $confirmsClear, titleVisibility: .visible) {
             Button(L10n.text("清除聊天记录"), role: .destructive) {
                 guard let owner = clearOwner, owner == model.owner else { return }
-                CoveyHaptics.tap()
+                CoveyHaptics.play(.deleted)
                 isClearingHistory = true
                 Task {
                     guard owner == model.owner else { isClearingHistory = false; return }
@@ -391,20 +500,10 @@ private struct DataSettingsView: View {
                     isClearingHistory = false
                 }
             }
-            Button(L10n.text("取消"), role: .cancel) { CoveyHaptics.tap() }
+            Button(L10n.text("取消"), role: .cancel) {}
         } message: {
             Text(L10n.text("此设备上当前账号的聊天记录将永久清除，无法撤销。\(model.isGenerating ? L10n.text("正在生成的回答也会停止。") : "")"))
         }
-    }
-
-    private var showsSharingDisclosure: Binding<Bool> {
-        Binding(get: {
-            model.aiDataDisclosure?.presentation == .settings
-        }, set: { isPresented in
-            if !isPresented, let disclosure = model.aiDataDisclosure, disclosure.presentation == .settings {
-                model.dismissAIDataDisclosure(disclosure.id)
-            }
-        })
     }
 }
 
@@ -437,7 +536,6 @@ private struct ConnectedModelsView: View {
                             Button(L10n.text("移除"), role: .destructive) {
                                 removalOwner = model.owner
                                 removing = custom
-                                CoveyHaptics.warning()
                             }
                             .frame(minHeight: 44)
                             .disabled(locked)
@@ -462,7 +560,7 @@ private struct ConnectedModelsView: View {
                             titleVisibility: .visible, presenting: removing) { custom in
             Button(L10n.text("移除模型"), role: .destructive) {
                 guard removalOwner == model.owner, !locked else { return }
-                do { try model.removeCustomModel(custom); CoveyHaptics.success() } catch { model.show(error) }
+                do { try model.removeCustomModel(custom); CoveyHaptics.play(.deleted) } catch { model.show(error) }
                 if saved.isEmpty, !model.hasManageableChatGPTAccount { dismiss() }
             }
             Button(L10n.text("取消"), role: .cancel) {}
@@ -484,14 +582,12 @@ private struct SettingsAuthenticationSection: View {
                     .foregroundStyle(CoveyColor.stone)
             }
             Button(model.account == nil ? L10n.text("登录 Covey") : L10n.text("重新登录 Covey")) {
-                CoveyHaptics.tap()
                 model.sheet = .login
             }
             .frame(minWidth: 44, minHeight: 44)
             .disabled(model.canUseAccount || model.isGenerating || model.isStopping || model.isSigningOut || model.isBootstrapping)
             if model.account != nil && model.account?.banned != true && !model.canUseAccount {
                 Button {
-                    CoveyHaptics.tap()
                     let owner = model.owner
                     refreshTask?.cancel()
                     refreshTask = Task { @MainActor in
@@ -528,7 +624,6 @@ private struct SettingsSignOutRow: View {
         Button(role: .destructive) {
             signOutOwner = model.owner
             confirmsSignOut = true
-            CoveyHaptics.warning()
         } label: {
             SettingsRow(icon: "rectangle.portrait.and.arrow.right", title: model.isSigningOut ? L10n.text("正在退出…") : L10n.text("退出登录"),
                         showsChevron: false, isDestructive: true, isLoading: model.isSigningOut)
@@ -545,13 +640,12 @@ private struct SettingsSignOutRow: View {
         .confirmationDialog(L10n.text("退出登录？"), isPresented: $confirmsSignOut, titleVisibility: .visible) {
             Button(L10n.text("退出登录"), role: .destructive) {
                 guard !isUnavailable, let owner = signOutOwner, owner == model.owner else { return }
-                CoveyHaptics.tap()
                 Task { @MainActor in
                     guard owner == model.owner, !model.isSigningOut, !model.isBootstrapping, !model.isGenerating, !model.isStopping else { return }
                     await model.signOut()
                 }
             }
-            Button(L10n.text("取消"), role: .cancel) { CoveyHaptics.tap(); signOutOwner = nil }
+            Button(L10n.text("取消"), role: .cancel) { signOutOwner = nil }
         } message: {
             Text(L10n.text("此设备上的聊天记录会保留，重新登录后可继续查看。"))
         }
@@ -565,7 +659,6 @@ struct AppHelpView: View {
                 Link(destination: SettingsLinks.feedback) {
                     SettingsRow(icon: "bubble.left.and.bubble.right", title: L10n.text("前往 GitHub Issues"))
                 }
-                .simultaneousGesture(TapGesture().onEnded { CoveyHaptics.tap() })
             }
         }
         .navigationTitle(L10n.text("帮助与反馈"))
@@ -674,8 +767,6 @@ struct SettingsGroup<Content: View>: View {
 }
 
 struct SettingsRow: View {
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.isEnabled) private var isEnabled
     var icon: String
     var title: String
     var value: String? = nil
@@ -684,6 +775,44 @@ struct SettingsRow: View {
     var accessory = "chevron.forward"
     var isDestructive = false
     var isLoading = false
+
+    var body: some View {
+        SettingsRowLayout(icon: icon, avatar: avatar, isDestructive: isDestructive) {
+            if let value {
+                // The value drops under the title when both do not fit on one line.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        SettingsRowTitle(text: title)
+                        Spacer(minLength: 8)
+                        SettingsRowValue(text: value)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        SettingsRowTitle(text: title)
+                        SettingsRowValue(text: value)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                SettingsRowTitle(text: title)
+                Spacer(minLength: 8)
+            }
+            if isLoading {
+                ProgressView()
+            } else if showsChevron {
+                SettingsRowIndicator(name: accessory)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The frame every settings row shares: its icon, insets, height and tap area.
+private struct SettingsRowLayout<Content: View>: View {
+    @Environment(\.isEnabled) private var isEnabled
+    var icon: String
+    var avatar: AccountProfile? = nil
+    var isDestructive = false
+    @ViewBuilder var content: () -> Content
 
     var body: some View {
         HStack(spacing: 12) {
@@ -696,32 +825,7 @@ struct SettingsRow: View {
             }
             .frame(width: 24, height: 24)
             .accessibilityHidden(true)
-            if value == nil {
-                titleText
-                Spacer(minLength: 8)
-            } else {
-                // The value drops under the title when both do not fit on one line.
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) {
-                        titleText
-                        Spacer(minLength: 8)
-                        valueText
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
-                        titleText
-                        valueText
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-            if isLoading {
-                ProgressView()
-            } else if showsChevron {
-                Image(systemName: accessory)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(CoveyColor.settingsSecondary)
-                    .accessibilityHidden(true)
-            }
+            content()
         }
         .foregroundStyle(isDestructive ? Color.red : CoveyColor.ink)
         .padding(.horizontal, 16)
@@ -729,21 +833,38 @@ struct SettingsRow: View {
         .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
         .contentShape(Rectangle())
         .opacity(isEnabled ? 1 : 0.45)
-        .accessibilityElement(children: .combine)
     }
+}
 
-    private var titleText: some View {
-        Text(title).font(.body).fixedSize(horizontal: false, vertical: true)
+private struct SettingsRowTitle: View {
+    let text: String
+
+    var body: some View {
+        Text(text).font(.body).fixedSize(horizontal: false, vertical: true)
     }
+}
 
-    @ViewBuilder private var valueText: some View {
-        if let value {
-            Text(value)
-                .font(.body)
-                .foregroundStyle(CoveyColor.settingsSecondary)
-                .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
-                .truncationMode(.middle)
-        }
+private struct SettingsRowValue: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.body)
+            .foregroundStyle(CoveyColor.settingsSecondary)
+            .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+            .truncationMode(.middle)
+    }
+}
+
+private struct SettingsRowIndicator: View {
+    let name: String
+
+    var body: some View {
+        Image(systemName: name)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(CoveyColor.settingsSecondary)
+            .accessibilityHidden(true)
     }
 }
 
@@ -810,7 +931,6 @@ struct ChatGPTAccountSettingsView: View {
                         Button(L10n.text("断开 ChatGPT 连接"), role: .destructive) {
                             disconnectOwner = model.owner
                             confirmsDisconnect = true
-                            CoveyHaptics.warning()
                         }
                         .frame(minWidth: 44, minHeight: 44)
                         .disabled(operation != nil || connectionUnavailable)
@@ -837,7 +957,7 @@ struct ChatGPTAccountSettingsView: View {
         .onAppear {
             isVisible = true
             if pageOwner == nil { pageOwner = model.owner }
-            refreshConnection(userInitiated: false)
+            refreshConnection()
         }
         .onDisappear {
             isVisible = false
@@ -847,14 +967,14 @@ struct ChatGPTAccountSettingsView: View {
         .onChange(of: model.owner) { _, _ in invalidateIdentity() }
         .onChange(of: model.canUseAccount) { _, allowed in
             if !allowed { invalidateIdentity() }
-            else if isVisible && pageOwner == model.owner { refreshConnection(userInitiated: false) }
+            else if isVisible && pageOwner == model.owner { refreshConnection() }
         }
         .onChange(of: model.chatGPTStatus?.needsReauth == true, initial: true) { _, needsReauth in
             if needsReauth { model.showChatGPTExpired() }
         }
         .confirmationDialog(L10n.text("断开 ChatGPT 连接？"), isPresented: $confirmsDisconnect, titleVisibility: .visible) {
             Button(L10n.text("断开连接"), role: .destructive, action: disconnect)
-            Button(L10n.text("取消"), role: .cancel) { CoveyHaptics.tap(); clearDisconnect() }
+            Button(L10n.text("取消"), role: .cancel) { clearDisconnect() }
         } message: {
             Text(L10n.text("此设备上的 ChatGPT 授权将移除，正在生成的回答会停止。"))
         }
@@ -886,14 +1006,13 @@ struct ChatGPTAccountSettingsView: View {
                 ProgressView(operationTitle)
                     .frame(minHeight: 44)
             }
-            Button { refreshConnection(userInitiated: true) } label: {
+            Button { refreshConnection() } label: {
                 Label(L10n.text("刷新连接与目录"), systemImage: "arrow.clockwise")
                     .frame(minWidth: 44, minHeight: 44)
             }
             .disabled(operation != nil || connectionUnavailable)
             if operation != nil && operation != .saving && operation != .disconnecting {
                 Button(L10n.text("取消当前操作")) {
-                    CoveyHaptics.tap()
                     cancelWork()
                 }
                 .frame(minWidth: 44, minHeight: 44)
@@ -921,7 +1040,6 @@ struct ChatGPTAccountSettingsView: View {
                         .foregroundStyle(CoveyColor.stone)
                     Spacer(minLength: 8)
                     Button(selectedIDs.isEmpty ? L10n.text("全选") : L10n.text("清除勾选")) {
-                        CoveyHaptics.selection()
                         withAnimation(CoveyMotion.page(reduceMotion: reduceMotion)) {
                             selectedIDs = selectedIDs.isEmpty ? Set(catalog.map(\.id)) : []
                         }
@@ -990,9 +1108,8 @@ struct ChatGPTAccountSettingsView: View {
         return selectedIDs != Set(model.chatGPTStatus?.selectedModelIDs ?? [])
     }
 
-    private func refreshConnection(userInitiated: Bool) {
+    private func refreshConnection() {
         guard !connectionUnavailable, operation == nil else { return }
-        if userInitiated { CoveyHaptics.tap() }
         run(.refreshing) { owner, request in
             await model.refreshChatGPTStatus()
             try checkCurrent(request, owner: owner)
@@ -1015,10 +1132,9 @@ struct ChatGPTAccountSettingsView: View {
         guard !mutationUnavailable, operation == nil else { return }
         if !selectedIDs.contains(id) && selectedIDs.count >= 200 {
             model.showError(L10n.text("选择的模型过多"), L10n.text("每个服务最多添加 200 个模型。"))
-            CoveyHaptics.warning()
+            CoveyHaptics.play(.failed)
             return
         }
-        CoveyHaptics.selection()
         withAnimation(CoveyMotion.page(reduceMotion: reduceMotion)) {
             if !selectedIDs.insert(id).inserted { selectedIDs.remove(id) }
         }
@@ -1027,12 +1143,10 @@ struct ChatGPTAccountSettingsView: View {
     private func saveSelection() {
         guard canSaveSelection else { return }
         let ids = catalog.map(\.id).filter { selectedIDs.contains($0) }
-        CoveyHaptics.tap()
         run(.saving) { owner, request in
             try await model.selectChatGPTModels(ids)
             try checkCurrent(request, owner: owner)
             selectedIDs = Set(model.chatGPTStatus?.selectedModelIDs ?? [])
-            CoveyHaptics.success()
         }
     }
 
@@ -1045,7 +1159,6 @@ struct ChatGPTAccountSettingsView: View {
             catalog = []
             selectedIDs = []
             catalogQuery = ""
-            CoveyHaptics.success()
         }
     }
 

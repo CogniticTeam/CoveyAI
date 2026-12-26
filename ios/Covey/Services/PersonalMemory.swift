@@ -56,7 +56,7 @@ struct PersonalMemory: Codable, Equatable, Sendable {
         var used = 0
         for item in ordered {
             let line = Self.clean(item.text, limit: Self.syncedItemLimit)
-            guard !line.isEmpty else { continue }
+            guard !line.isEmpty, !Self.namesAppByOldName(line) else { continue }
             if used + line.count > Self.promptBudget { continue }
             used += line.count
             facts.append(line)
@@ -82,6 +82,27 @@ struct PersonalMemory: Codable, Equatable, Sendable {
             .replacingOccurrences(of: ">", with: "›")
             .prefix(limit))
     }
+
+    /// The app and its assistant were called CoCode, Corey and Tora before Covey. A fact from those days ("the app is
+    /// called Tora", often distilled on the Mac and synced here) is dated, and a model repeats what it is told to
+    /// remember, so it is left out of the prompt. It stays in the person's list. Mentions of a repository or folder
+    /// are kept. The same rule as `packages/core/src/product-name.js`.
+    static func namesAppByOldName(_ text: String) -> Bool {
+        let value = text.precomposedStringWithCompatibilityMapping
+        return oldNameRules.contains { $0.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)) != nil }
+    }
+
+    private static let oldNameRules: [NSRegularExpression] = {
+        let old = #"(?:ToraAI|Tora|CoCode|Corey)(?![A-Za-z0-9_/-]|\.[A-Za-z0-9_])"#
+        let own = #"(?:应用程序|应用|應用程式|應用|软件|軟體|產品|产品|助手|助理|(?<![A-Za-z0-9_])(?:app|application|assistant|product)(?![A-Za-z0-9_]))"#
+        let called = #"(?:名字|名称|名稱|名为|名為|名|叫做|叫|称为|稱為|是|(?<![A-Za-z0-9_])(?:named?|called|is)(?![A-Za-z0-9_]))"#
+        let gap = #"[^。.;；\n]"#
+        let patterns = [
+            own + gap + "{0,12}" + called + gap + "{0,8}" + old,
+            #"(?<![A-Za-z0-9_./~-])"# + old + #"["”」』]?\s*(?:是|为|為|(?<![A-Za-z0-9_])is(?![A-Za-z0-9_]))\s*(?:当前|當前|本|这个|這個|该|(?:the|this)(?![A-Za-z0-9_]))?(?:的|\s|(?:name|of|the|this)(?![A-Za-z0-9_])){0,8}"# + own,
+        ]
+        return patterns.compactMap { try? NSRegularExpression(pattern: $0, options: .caseInsensitive) }
+    }()
 
     /// Credential-shaped text (API keys, tokens, private keys, "password: …") is never kept.
     static func looksSecret(_ text: String) -> Bool {

@@ -1,8 +1,9 @@
 import type { PermissionContext } from '@agentscope-ai/agentscope/permission';
-import { Ban, CircleHelp, FolderOpen, Plus, ShieldCheck, ShieldX, Trash2 } from 'lucide-react';
+import { Ban, CircleHelp, FolderOpen, History, Plus, ShieldCheck, ShieldX, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { permissionApi, type PermissionRuleRecord } from '@/api';
+import type { AuditEntry } from '@/api/permission';
 import { PanelEmpty } from '@/components/panel/PanelEmpty';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -117,8 +118,8 @@ function ToolRuleCard({ toolName, rules, onDelete }: { toolName: string; rules: 
 								{t('panel.permission.anyInvocation')}
 							</span>
 						)}
-						<Badge variant="outline" className="shrink-0">
-							{rule.source}
+						<Badge variant="outline" className="max-w-28 shrink-0" title={rule.cwd}>
+							<span className="truncate">{rule.cwd ? rule.cwd.split('/').filter(Boolean).at(-1) : t('panel.permission.everywhere')}</span>
 						</Badge>
 						<Button
 							variant="ghost"
@@ -133,6 +134,43 @@ function ToolRuleCard({ toolName, rules, onDelete }: { toolName: string; rules: 
 					</li>
 				))}
 			</ul>
+		</div>
+	);
+}
+
+const RECENT_ACTIONS = 50;
+
+/** What Covey did or was refused, newest first. Kept on this computer only. */
+function RecentActions() {
+	const { t } = useTranslation();
+	const [entries, setEntries] = useState<AuditEntry[] | null>(null);
+	useEffect(() => {
+		let active = true;
+		permissionApi.audit(RECENT_ACTIONS).then((r) => { if (active) setEntries(r.entries); }).catch(() => { /* an older local service has no record */ });
+		return () => { active = false; };
+	}, []);
+	if (!entries) return null;
+	return (
+		<div className="flex flex-col gap-y-1.5" data-testid="recent-actions">
+			<div className="flex items-center gap-x-1.5 text-xs font-medium text-muted-foreground">
+				<History className="size-3.5" />
+				{t('panel.permission.recentActions')}
+			</div>
+			{entries.length === 0 ? (
+				<p className="px-1 py-2 text-xs text-muted-foreground">{t('panel.permission.noRecentActions')}</p>
+			) : (
+				<ul className="flex flex-col rounded-md border">
+					{entries.map((entry, index) => (
+						<li key={`${entry.at}-${index}`} className="flex items-center gap-x-2 px-2 py-1.5 text-xs not-last:border-b">
+							<span className="shrink-0">{getToolDisplayName(entry.tool, t)}</span>
+							<TruncatedCode value={entry.target} />
+							<span className={entry.decision === 'deny' ? 'shrink-0 text-destructive' : 'shrink-0 text-muted-foreground'}>
+								{t(entry.decision === 'deny' ? 'panel.permission.wasDenied' : `panel.permission.allowedBy.${entry.by}`)}
+							</span>
+						</li>
+					))}
+				</ul>
+			)}
 		</div>
 	);
 }
@@ -333,6 +371,7 @@ export function PermissionPanel({ permissionContext }: PermissionPanelProps) {
 						})
 					)}
 				</div>
+				<RecentActions />
 			</div>
 		</div>
 	);

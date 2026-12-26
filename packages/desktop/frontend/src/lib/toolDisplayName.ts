@@ -22,6 +22,7 @@ const builtinToolNames = [
 	'AskUserQuestion',
 	'Computer',
 	'Subagent',
+	'ApplyChanges',
 	'MemorySave',
 	'MemorySearch',
 	'MemoryList',
@@ -37,6 +38,9 @@ const builtinToolNames = [
 	'TeamDelete',
 	'TodoWrite',
 	'Skill',
+	'Word',
+	'Excel',
+	'PowerPoint',
 ] as const;
 
 export function getToolDisplayName(name: string, t: (key: string) => string): string {

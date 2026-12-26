@@ -7,6 +7,9 @@ import {
 	ArrowUp,
 	Sparkles,
 	MousePointer2,
+	Telescope,
+	Pause,
+	Play,
 } from 'lucide-react';
 import mime from 'mime';
 import React, {
@@ -79,7 +82,14 @@ interface ProcessedFile {
 interface TextInputProps {
 	/** Single-row chat composer; the default work composer remains unchanged. */
 	variant?: 'default' | 'capsule';
-	onSend: (blocks: ContentBlock[], commands: SlashItem[]) => void;
+	onSend: (blocks: ContentBlock[], commands: SlashItem[], research: boolean) => void;
+	/**
+	 * Set while a message has to wait its turn (a reply is running): Enter and the send button
+	 * queue the draft instead. Resolves false when it was not queued, and the draft comes back.
+	 */
+	onQueue?: (blocks: ContentBlock[], commands: SlashItem[], research: boolean) => Promise<boolean>;
+	/** Offers deep research for the next message; `note` says what it costs while it is switched on. */
+	research?: { note: string };
 	placeholder?: string;
 	/** Status displayed inside the composer without replacing a draft. */
 	notice?: string;
@@ -124,6 +134,8 @@ interface TextInputProps {
 	phase?: ReplyPhase;
 	autoFocus?: boolean;
 	onInterrupt?: () => void;
+	/** The task under way can be paused between two steps. */
+	pause?: { on: boolean; set: (on: boolean) => void };
 	/**
 	 * Optional project picker strip shown only on a new chat, above the card.
 	 */
@@ -173,6 +185,8 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 	(
 		{
 			onSend,
+			onQueue,
+			research,
 			placeholder,
 			notice,
 			variant = 'default',
@@ -185,6 +199,7 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 			phase = 'idle',
 			autoFocus = true,
 			onInterrupt,
+			pause,
 			headerSlot,
 			footerLeft,
 			footerRight,
@@ -200,7 +215,11 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 		const [capsuleExpanded, setCapsuleExpanded] = useState(false);
 		const noticeId = useId();
 		const secretId = useId();
-		const defaultPlaceholder = placeholder || t('chat.inputPlaceholder');
+		// Applies to one message: the next one is an ordinary question again.
+		const [researchChosen, setResearchChosen] = useState(()=>restoreUIState('draft-research',false));
+		const researching = researchChosen && !!research;
+		const researchNoteId = useId();
+		const defaultPlaceholder = researching ? t('research.placeholder') : placeholder || t('chat.inputPlaceholder');
 		const [value, setValue] = useState(()=>restoreUIState('draft-text',''));
 		const [files, setFiles] = useState<ProcessedFile[]>([]);
 		const [isFocused, setIsFocused] = useState(false);
@@ -290,6 +309,7 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 		useUICheckpoint('draft-text',value,()=>files.length>0||voiceBusy||voiceRecording||composing.current||phase!=='idle');
 		useUICheckpoint('draft-commands',selectedCommands);
 		useUICheckpoint('draft-elements',elementRefs);
+		useUICheckpoint('draft-research',researchChosen);
 
 		useImperativeHandle(ref, () => ({
 			focus: () => textareaRef.current?.focus(),
@@ -585,7 +605,7 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 			// The skills-only case must be allowed too: the button already enables
 			// itself when chips are attached, so bailing on `!value.trim()` here
 			// made Enter (and the button) silently do nothing.
-			if (phase !== 'idle' || (!hasText && !hasSkills && !hasElements && !hasFiles) || disabled || sendDisabled || hasProcessing) return;
+			if ((phase !== 'idle' && !onQueue) || (!hasText && !hasSkills && !hasElements && !hasFiles) || disabled || sendDisabled || hasProcessing) return;
 
 			const blocks: ContentBlock[] = [];
 
@@ -632,12 +652,26 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 			// the LLM-side context and renders the visible chip row above the
 			// user bubble. Empty ``[]`` is fine — the parent treats absence and
 			// zero-length the same.
-			onSend?.(blocks, sendSkills);
+			const releasePreviews = () => files.forEach((f) => f.preview && URL.revokeObjectURL(f.preview));
+			if (onQueue) {
+				void onQueue(blocks, sendSkills, researching).then((queued) => {
+					if (queued) { releasePreviews(); return; }
+					// Not queued: give the draft back, after anything typed since.
+					setValue((current) => [value, current].filter(Boolean).join('\n'));
+					setFiles((current) => [...files, ...current]);
+					setSelectedCommands((current) => [...selectedCommands, ...current.filter((c) => !selectedCommands.some((s) => s.id === c.id))]);
+					setElementRefs((current) => [...elementRefs, ...current]);
+					if (researching) setResearchChosen(true);
+				});
+			} else {
+				onSend?.(blocks, sendSkills, researching);
+				releasePreviews();
+			}
 			setValue('');
-			files.forEach((f) => f.preview && URL.revokeObjectURL(f.preview));
 			setFiles([]);
 			setSelectedCommands([]);
 			setElementRefs([]);
+			setResearchChosen(false);
 		};
 
 		/**
@@ -647,6 +681,7 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 		 * button) with a filled square glyph — a thin stroked icon reads too
 		 * weak for such a high-stakes action.
 		 */
+		const hasContent = !!value.trim() || selectedCommands.length > 0 || elementRefs.length > 0 || files.some((f) => f.status === 'done');
 		const sendButton: {
 			mode: 'send' | 'stop' | 'stopping';
 			tooltip: string;
@@ -678,8 +713,7 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 				// chips with no text is a real use case (e.g. pick a button in the
 				// browser, then just say "make it rounder").
 				disabled:
-					disabled || sendDisabled || hasProcessing
-					|| (!value.trim() && selectedCommands.length === 0 && elementRefs.length === 0 && !files.some((f) => f.status === 'done')),
+					disabled || sendDisabled || hasProcessing || !hasContent,
 				onClick: handleSend,
 			};
 		})();
@@ -841,6 +875,9 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 						))}
 					</div>
 				)}
+				{researching && (
+					<p id={researchNoteId} role="status" data-testid="research-note" className="mb-1.5 px-2 text-xs leading-5 text-muted-foreground text-pretty">{research.note}</p>
+				)}
 				<div
 					{...secret.scopeProps}
 					id="tour-chat-input"
@@ -965,7 +1002,7 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 								onBlur={() => setIsFocused(false)}
 								placeholder={voiceBusy || notice || ghostText ? '' : defaultPlaceholder}
 								aria-label={t('chat.inputPlaceholder')}
-								aria-describedby={[notice && noticeId, secret.count > 0 && secretId].filter(Boolean).join(' ') || undefined}
+								aria-describedby={[notice && noticeId, secret.count > 0 && secretId, researching && researchNoteId].filter(Boolean).join(' ') || undefined}
 								disabled={disabled || voiceBusy}
 								rows={1}
 								className={cn(notice && !value ? 'hidden' : 'block', 'w-full resize-none border-0 bg-transparent text-[15px] leading-7 outline-none placeholder:text-muted-foreground focus:outline-none disabled:cursor-not-allowed disabled:opacity-70')}
@@ -1030,6 +1067,19 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 									</TooltipTrigger>
 									<TooltipContent>{attachDisabled && allowedInputTypes?.length === 0 ? t('textInput.attachNotSupported') : t('textInput.attach')}</TooltipContent>
 								</Tooltip>
+								{research && (
+									<Tooltip>
+										<TooltipTrigger asChild>
+											<Button type="button" variant="ghost" size="icon-lg" data-testid="research-toggle" aria-pressed={researching}
+												aria-label={t(researching ? 'research.off' : 'research.on')} disabled={disabled}
+												onClick={() => { setResearchChosen(!researching); textareaRef.current?.focus(); }}
+												className={cn('shrink-0 rounded-rect', researching && 'bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary')}>
+												<Telescope className="size-[18px]" />
+											</Button>
+										</TooltipTrigger>
+										<TooltipContent>{t(researching ? 'research.off' : 'research.on')}</TooltipContent>
+									</Tooltip>
+								)}
 							</div>
 							<div className="composer-trailing-controls flex min-w-0 items-center justify-end gap-1.5">
 								{secret.count > 0 && (
@@ -1052,6 +1102,18 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 										textareaRef.current?.focus();
 									}}
 								/>
+								{sendButton.mode === 'stop' && pause && (
+									<Tooltip>
+										<TooltipTrigger asChild>
+											<Button type="button" variant="ghost" size="icon-lg" data-testid="pause-run" aria-pressed={pause.on}
+												aria-label={t(pause.on ? 'textInput.continueRun' : 'textInput.pauseRun')} onClick={() => pause.set(!pause.on)}
+												className="size-[30px] shrink-0 rounded-full text-muted-foreground hover:text-foreground">
+												{pause.on ? <Play className="size-4" /> : <Pause className="size-4" />}
+											</Button>
+										</TooltipTrigger>
+										<TooltipContent>{t(pause.on ? 'textInput.continueRun' : 'textInput.pauseRun')}</TooltipContent>
+									</Tooltip>
+								)}
 								<Tooltip>
 									<TooltipTrigger asChild>
 										{sendButton.mode === 'send' ? (
@@ -1071,6 +1133,18 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 									</TooltipTrigger>
 									<TooltipContent>{sendButton.tooltip}</TooltipContent>
 								</Tooltip>
+								{/* Stop stays where it is; what was typed meanwhile gets its own button. */}
+								{sendButton.mode !== 'send' && onQueue && hasContent && (
+									<Tooltip>
+										<TooltipTrigger asChild>
+											<Button type="button" data-testid="queue-send" onClick={handleSend} disabled={disabled || sendDisabled || hasProcessing}
+												size="icon-lg" aria-label={t('messageQueue.add')} className="btn-brand size-[30px] shrink-0 rounded-full border-0">
+												<ArrowUp className="size-4" />
+											</Button>
+										</TooltipTrigger>
+										<TooltipContent>{t('messageQueue.add')}</TooltipContent>
+									</Tooltip>
+								)}
 							</div>
 							<input ref={fileInputRef} type="file" multiple accept={acceptAttr} onChange={handleFileSelect} className="hidden" />
 						</div>

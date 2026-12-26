@@ -14,7 +14,7 @@
 import { mkdirSync, existsSync, readFileSync, writeFileSync, appendFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { loadConfig, saveConfig, TORA_DIR } from '../config.js';
+import { TORA_DIR } from '../config.js';
 import { createWorktree, removeWorktree } from './tora-git.js';
 import {
   isRunning, pushCustomToLeaderBus, registerSubagentConfirm, cancelSubagentConfirms
@@ -22,7 +22,7 @@ import {
 import { askingToolCall } from '../asapi/protocol.js';
 import {
   getAgent, createAgent,
-  createSessionRecord, loadSessionRecord, saveSessionRecord
+  createSessionRecord, loadSessionRecord, rememberPermissionRule, saveSessionRecord
 } from '../asapi/store.js';
 import {
   listTeams, getTeam, createTeam, updateTeam,
@@ -235,8 +235,7 @@ async function runWorker({
       // 并广播 permission_rule_added 让前端规则面板同步。
       onRuleAdded: (rule) => {
         try {
-          const next = [...(loadConfig().permissionRules || []), rule];
-          saveConfig({ permissionRules: next });
+          rememberPermissionRule(rule, { sessionId: leaderSessionId, cwd });
           pushCustomToLeaderBus(leaderSessionId, 'permission_rule_added', { rule });
         } catch { /* ignore */ }
       }

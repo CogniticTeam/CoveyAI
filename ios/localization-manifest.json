@@ -3214,11 +3214,6 @@
       "file": "Covey/AccountDataViews.swift",
       "line": 101
     },
-    "不授权": {
-      "source": "不授权",
-      "file": "Covey/Theme.swift",
-      "line": 336
-    },
     "未授权": {
       "source": "未授权",
       "file": "Covey/AppModel.swift",
@@ -3233,11 +3228,6 @@
       "source": "已授权",
       "file": "Covey/AppModel.swift",
       "line": 1253
-    },
-    "选择“不授权”将撤回已有授权。": {
-      "source": "选择“不授权”将撤回已有授权。",
-      "file": "Covey/Theme.swift",
-      "line": 288
     },
     "信息": {
       "source": "信息",
@@ -3353,41 +3343,6 @@
       "file": "Covey/Services/ChatGPTAccountDTO.swift",
       "line": 55
     },
-    "DeepSeek 会接收对话上下文、适用的附件及搜索请求，用于回答和联网搜索。": {
-      "source": "DeepSeek 会接收对话上下文、适用的附件及搜索请求，用于回答和联网搜索。",
-      "file": "Covey/Services/AIDataConsent.swift",
-      "line": 37
-    },
-    "使用 Claude 模型时，Anthropic 会接收对话上下文和适用的附件，用于生成回答；DeepSeek 会接收第一条消息，用于生成对话标题。": {
-      "source": "使用 Claude 模型时，Anthropic 会接收对话上下文和适用的附件，用于生成回答；DeepSeek 会接收第一条消息，用于生成对话标题。",
-      "file": "Covey/Services/AIDataConsent.swift",
-      "line": 47
-    },
-    "DeepSeek 会接收搜索查询，用于返回网页结果。": {
-      "source": "DeepSeek 会接收搜索查询，用于返回网页结果。",
-      "file": "Covey/Services/AIDataConsent.swift",
-      "line": 39
-    },
-    "DeepSeek 会接收要朗读的回复文本，用于生成语音。": {
-      "source": "DeepSeek 会接收要朗读的回复文本，用于生成语音。",
-      "file": "Covey/Services/AIDataConsent.swift",
-      "line": 49
-    },
-    "DeepSeek 会接收通过语音输入录制的音频，用于转写文字。": {
-      "source": "DeepSeek 会接收通过语音输入录制的音频，用于转写文字。",
-      "file": "Covey/Services/AIDataConsent.swift",
-      "line": 47
-    },
-    "OpenAI 会接收对话上下文和适用的附件，用于通过你连接的 ChatGPT 账户回答。": {
-      "source": "OpenAI 会接收对话上下文和适用的附件，用于通过你连接的 ChatGPT 账户回答。",
-      "file": "Covey/Services/AIDataConsent.swift",
-      "line": 41
-    },
-    "OpenAI 会接收对话上下文和适用的附件，用于通过官方 API 生成回答。": {
-      "source": "OpenAI 会接收对话上下文和适用的附件，用于通过官方 API 生成回答。",
-      "file": "Covey/Services/AIDataConsent.swift",
-      "line": 43
-    },
     "Covey 中国大陆数据跨境传输协议": {
       "source": "Covey 中国大陆数据跨境传输协议",
       "file": "Covey/RootView.swift",
@@ -3458,11 +3413,6 @@
       "file": "Covey/AppModel.swift",
       "line": 2656
     },
-    "你配置的模型服务（%1$@）会接收对话上下文和适用的附件，用于生成回答。": {
-      "source": "你配置的模型服务（%1$@）会接收对话上下文和适用的附件，用于生成回答。",
-      "file": "Covey/Services/AIDataConsent.swift",
-      "line": 54
-    },
     "使用 QQ 账号继续": {
       "source": "使用 QQ 账号继续",
       "context": "Existing app message or label"
@@ -3485,11 +3435,6 @@
       "source": "允许与第三方 AI 共享数据？",
       "file": "Covey/Theme.swift",
       "line": 352
-    },
-    "允许共享": {
-      "source": "允许共享",
-      "file": "Covey/Theme.swift",
-      "line": 332
     },
     "允许后可重新执行刚才的操作。你可以随时在设置中撤回授权。": {
       "source": "允许后可重新执行刚才的操作。你可以随时在设置中撤回授权。",
@@ -4937,11 +4882,6 @@
       "file": "Covey/ThinkingPresentation.swift",
       "line": 389
     },
-    "DeepSeek 会接收当前问题，用于内容安全审核。": {
-      "source": "DeepSeek 会接收当前问题，用于内容安全审核。",
-      "file": "Covey/Services/AIDataConsent.swift",
-      "line": 13
-    },
     "手电筒": {
       "source": "手电筒",
       "file": "Covey/DesktopQRScannerView.swift",
@@ -6072,6 +6012,26 @@
       "file": "Covey/Services/AppErrorText.swift",
       "line": 130
     },
+    "额度已用完，已切换为不思考的 DeepSeek，不再消耗额度。": {
+      "source": "额度已用完，已切换为不思考的 DeepSeek，不再消耗额度。",
+      "file": "Covey/ChatView.swift",
+      "line": 1034
+    },
+    "额度已用完，可以改选 DeepSeek（不思考）继续聊天。": {
+      "source": "额度已用完，可以改选 DeepSeek（不思考）继续聊天。",
+      "file": "Covey/ChatView.swift",
+      "line": 1035
+    },
+    "无 5 小时限制": {
+      "source": "无 5 小时限制",
+      "file": "Covey/SubscriptionQuotaView.swift",
+      "line": 532
+    },
+    "额度已用完，今天的免费 DeepSeek 也已用到上限。": {
+      "source": "额度已用完，今天的免费 DeepSeek 也已用到上限。",
+      "file": "Covey/ChatView.swift",
+      "line": 1033
+    },
     "额度不足": {
       "source": "额度不足",
       "file": "Covey/Services/AppErrorText.swift",
@@ -6652,16 +6612,6 @@
       "file": "Covey/ChatImageViewer.swift",
       "line": 449
     },
-    "生成或修改图片时，%1$@会接收图片描述、参考图片和要修改的图片。": {
-      "source": "生成或修改图片时，%1$@会接收图片描述、参考图片和要修改的图片。",
-      "file": "Covey/Services/AIDataConsent.swift",
-      "line": 49
-    },
-    "%1$@负责传输这些内容，图片描述和图片会经过它的服务器。": {
-      "source": "%1$@负责传输这些内容，图片描述和图片会经过它的服务器。",
-      "file": "Covey/SessionsView.swift",
-      "line": 64
-    },
     "雨后屋檐下的一只蜗牛": {
       "source": "雨后屋檐下的一只蜗牛",
       "file": "Covey/Services/ImageHints.swift",
@@ -6921,6 +6871,356 @@
       "source": "Free：基础额度、128K 上下文、每条 5 个附件（单个 10 MB）、20 条记忆。",
       "file": "Covey/SubscriptionQuotaView.swift",
       "line": 1
+    },
+    "临时对话": {
+      "source": "临时对话",
+      "file": "Covey/ChatView.swift",
+      "line": 589
+    },
+    "开始临时对话": {
+      "source": "开始临时对话",
+      "file": "Covey/ChatView.swift",
+      "line": 617
+    },
+    "退出临时对话": {
+      "source": "退出临时对话",
+      "file": "Covey/ChatView.swift",
+      "line": 617
+    },
+    "结束临时对话": {
+      "source": "结束临时对话",
+      "file": "Covey/ChatView.swift",
+      "line": 617
+    },
+    "结束临时对话？": {
+      "source": "结束临时对话？",
+      "file": "Covey/Theme.swift",
+      "line": 551
+    },
+    "这段对话会被删除，无法恢复。": {
+      "source": "这段对话会被删除，无法恢复。",
+      "file": "Covey/Theme.swift",
+      "line": 551
+    },
+    "结束并删除": {
+      "source": "结束并删除",
+      "file": "Covey/Theme.swift",
+      "line": 553
+    },
+    "不存入历史，不使用记忆，结束后删除。发给模型的内容和用量记录仍按隐私政策处理。": {
+      "source": "不存入历史，不使用记忆，结束后删除。发给模型的内容和用量记录仍按隐私政策处理。",
+      "file": "Covey/NowView.swift",
+      "line": 22
+    },
+    "图片无法打开。": {
+      "source": "图片无法打开。",
+      "file": "Covey/Services/ImageSearch.swift",
+      "line": 1
+    },
+    "图片链接已过期。": {
+      "source": "图片链接已过期。",
+      "file": "Covey/Services/ImageSearch.swift",
+      "line": 1
+    },
+    "图片链接已过期": {
+      "source": "图片链接已过期",
+      "file": "Covey/ChatImageViewer.swift",
+      "line": 1
+    },
+    "重新生成回答可以再次搜索。": {
+      "source": "重新生成回答可以再次搜索。",
+      "file": "Covey/ChatImageViewer.swift",
+      "line": 1
+    },
+    "打开来源网页：%1$@": {
+      "source": "打开来源网页：%1$@",
+      "file": "Covey/ChatImageViewer.swift",
+      "line": 1
+    },
+    "正在搜索图片…": {
+      "source": "正在搜索图片…",
+      "file": "Covey/ReplyImagesView.swift",
+      "line": 1
+    },
+    "没有找到相关图片": {
+      "source": "没有找到相关图片",
+      "file": "Covey/ReplyImagesView.swift",
+      "line": 1
+    },
+    "图片链接已过期，重新生成回答可以再次搜索。": {
+      "source": "图片链接已过期，重新生成回答可以再次搜索。",
+      "file": "Covey/ReplyImagesView.swift",
+      "line": 1
+    },
+    "图片搜索结果": {
+      "source": "图片搜索结果",
+      "file": "Covey/ReplyImagesView.swift",
+      "line": 1
+    },
+    "没有搜索图片：网络已断开。": {
+      "source": "没有搜索图片：网络已断开。",
+      "file": "Covey/ReplyImagesView.swift",
+      "line": 1
+    },
+    "没有搜索图片：请求过于频繁，请稍后重试。": {
+      "source": "没有搜索图片：请求过于频繁，请稍后重试。",
+      "file": "Covey/ReplyImagesView.swift",
+      "line": 1
+    },
+    "没有搜索图片：内容未通过安全检查。": {
+      "source": "没有搜索图片：内容未通过安全检查。",
+      "file": "Covey/ReplyImagesView.swift",
+      "line": 1
+    },
+    "没有搜索图片：图片过大。": {
+      "source": "没有搜索图片：图片过大。",
+      "file": "Covey/ReplyImagesView.swift",
+      "line": 1
+    },
+    "没有搜索图片：无法读取这张图片。": {
+      "source": "没有搜索图片：无法读取这张图片。",
+      "file": "Covey/ReplyImagesView.swift",
+      "line": 1
+    },
+    "没有搜索图片：服务暂时不可用。": {
+      "source": "没有搜索图片：服务暂时不可用。",
+      "file": "Covey/ReplyImagesView.swift",
+      "line": 1
+    },
+    "提问": {
+      "source": "提问",
+      "file": "Shared/QuickEntry.swift",
+      "line": 1
+    },
+    "拍照提问": {
+      "source": "拍照提问",
+      "file": "Shared/QuickEntry.swift",
+      "line": 1
+    },
+    "语音提问": {
+      "source": "语音提问",
+      "file": "Shared/QuickEntry.swift",
+      "line": 1
+    },
+    "快捷入口": {
+      "source": "快捷入口",
+      "file": "Shared/QuickEntry.swift",
+      "line": 1
+    },
+    "打开 Covey 快捷入口": {
+      "source": "打开 Covey 快捷入口",
+      "file": "Shared/QuickEntry.swift",
+      "line": 1
+    },
+    "正在修改一条消息": {
+      "source": "正在修改一条消息",
+      "file": "Covey/ChatView.swift",
+      "line": 1
+    },
+    "请先完成或取消修改，再添加照片或使用语音。": {
+      "source": "请先完成或取消修改，再添加照片或使用语音。",
+      "file": "Covey/ChatView.swift",
+      "line": 1
+    },
+    "正在回答上一个问题": {
+      "source": "正在回答上一个问题",
+      "file": "Covey/ChatView.swift",
+      "line": 1
+    },
+    "回答完成后就可以添加照片或使用语音。": {
+      "source": "回答完成后就可以添加照片或使用语音。",
+      "file": "Covey/ChatView.swift",
+      "line": 1
+    },
+    "语音输入还没有准备好": {
+      "source": "语音输入还没有准备好",
+      "file": "Covey/ChatView.swift",
+      "line": 1
+    },
+    "请稍等片刻，再点输入框旁的麦克风。": {
+      "source": "请稍等片刻，再点输入框旁的麦克风。",
+      "file": "Covey/ChatView.swift",
+      "line": 1
+    },
+    "已收到分享的内容，当前操作完成后会放进输入框。": {
+      "source": "已收到分享的内容，当前操作完成后会放进输入框。",
+      "file": "Covey/RootView.swift",
+      "line": 1
+    },
+    "已收到分享的内容，登录后会放进输入框。": {
+      "source": "已收到分享的内容，登录后会放进输入框。",
+      "file": "Covey/SharedInboxReceiver.swift",
+      "line": 1
+    },
+    "模型还没有加载好": {
+      "source": "模型还没有加载好",
+      "file": "Covey/SharedInboxReceiver.swift",
+      "line": 1
+    },
+    "分享的内容已保留。请检查网络，再重新打开 Covey。": {
+      "source": "分享的内容已保留。请检查网络，再重新打开 Covey。",
+      "file": "Covey/SharedInboxReceiver.swift",
+      "line": 1
+    },
+    "%1$@：每次最多添加 %2$@ 个附件": {
+      "source": "%1$@：每次最多添加 %2$@ 个附件",
+      "file": "Covey/SharedInboxReceiver.swift",
+      "line": 1
+    },
+    "%1$@：无法读取文件": {
+      "source": "%1$@：无法读取文件",
+      "file": "Covey/SharedInboxReceiver.swift",
+      "line": 1
+    },
+    "%1$@：%2$@": {
+      "source": "%1$@：%2$@",
+      "file": "Covey/SharedInboxReceiver.swift",
+      "line": 1
+    },
+    "有 %1$@ 个附件没有添加": {
+      "source": "有 %1$@ 个附件没有添加",
+      "file": "Covey/SharedInboxReceiver.swift",
+      "line": 1
+    },
+    "麦克风": {
+      "source": "麦克风",
+      "file": "Covey/SetupViews.swift",
+      "line": 25
+    },
+    "相机": {
+      "source": "相机",
+      "file": "Covey/SetupViews.swift",
+      "line": 26
+    },
+    "用于语音输入": {
+      "source": "用于语音输入",
+      "file": "Covey/SetupViews.swift",
+      "line": 34
+    },
+    "用于拍照提问和扫码登录": {
+      "source": "用于拍照提问和扫码登录",
+      "file": "Covey/SetupViews.swift",
+      "line": 35
+    },
+    "只用于保存图片，不会读取你的照片": {
+      "source": "只用于保存图片，不会读取你的照片",
+      "file": "Covey/SetupViews.swift",
+      "line": 36
+    },
+    "回答完成时通知你": {
+      "source": "回答完成时通知你",
+      "file": "Covey/SetupViews.swift",
+      "line": 37
+    },
+    "同意全部并继续": {
+      "source": "同意全部并继续",
+      "file": "Covey/SetupViews.swift",
+      "line": 122
+    },
+    "Covey 会用到这些权限": {
+      "source": "Covey 会用到这些权限",
+      "file": "Covey/SetupViews.swift",
+      "line": 133
+    },
+    "接下来 iOS 会逐项询问。你可以拒绝任何一项，之后也能在系统设置中更改。": {
+      "source": "接下来 iOS 会逐项询问。你可以拒绝任何一项，之后也能在系统设置中更改。",
+      "file": "Covey/SetupViews.swift",
+      "line": 133
+    },
+    "Covey 通过以下服务提供 AI 功能。只有在你使用相应功能时，它们才会收到列出的内容。": {
+      "source": "Covey 通过以下服务提供 AI 功能。只有在你使用相应功能时，它们才会收到列出的内容。",
+      "file": "Covey/SetupViews.swift",
+      "line": 158
+    },
+    "不同意也能进入 Covey，但聊天、语音和图片会在使用前再次询问。可随时在设置中更改。": {
+      "source": "不同意也能进入 Covey，但聊天、语音和图片会在使用前再次询问。可随时在设置中更改。",
+      "file": "Covey/SetupViews.swift",
+      "line": 171
+    },
+    "暂不同意": {
+      "source": "暂不同意",
+      "file": "Covey/SetupViews.swift",
+      "line": 180
+    },
+    "同意全部": {
+      "source": "同意全部",
+      "file": "Covey/SetupViews.swift",
+      "line": 293
+    },
+    "关闭后不再向该服务发送新内容，需要它的功能会在使用前再次询问。已发送的内容由对方按其隐私政策处理。": {
+      "source": "关闭后不再向该服务发送新内容，需要它的功能会在使用前再次询问。已发送的内容由对方按其隐私政策处理。",
+      "file": "Covey/AIDataSharingView.swift",
+      "line": 10
+    },
+    "撤回全部授权": {
+      "source": "撤回全部授权",
+      "file": "Covey/AIDataSharingView.swift",
+      "line": 26
+    },
+    "%1$@同意": {
+      "source": "%1$@同意",
+      "file": "Covey/AIDataSharingView.swift",
+      "line": 65
+    },
+    "你的问题，用于内容安全审核": {
+      "source": "你的问题，用于内容安全审核",
+      "file": "Covey/Services/AIDataConsent.swift",
+      "line": 29
+    },
+    "对话内容和附件，用于回答和生成对话标题": {
+      "source": "对话内容和附件，用于回答和生成对话标题",
+      "file": "Covey/Services/AIDataConsent.swift",
+      "line": 31
+    },
+    "搜索词，用于查找网页和图片": {
+      "source": "搜索词，用于查找网页和图片",
+      "file": "Covey/Services/AIDataConsent.swift",
+      "line": 33
+    },
+    "以图搜图时附上的图片": {
+      "source": "以图搜图时附上的图片",
+      "file": "Covey/Services/AIDataConsent.swift",
+      "line": 35
+    },
+    "通过你连接的 ChatGPT 账户回答时的对话内容和附件": {
+      "source": "通过你连接的 ChatGPT 账户回答时的对话内容和附件",
+      "file": "Covey/Services/AIDataConsent.swift",
+      "line": 37
+    },
+    "使用 Claude 模型时的对话内容和附件，用于回答": {
+      "source": "使用 Claude 模型时的对话内容和附件，用于回答",
+      "file": "Covey/Services/AIDataConsent.swift",
+      "line": 39
+    },
+    "图片描述、参考图片和要修改的图片，用于生成图片": {
+      "source": "图片描述、参考图片和要修改的图片，用于生成图片",
+      "file": "Covey/Services/AIDataConsent.swift",
+      "line": 41
+    },
+    "传输生成图片所需的描述和图片": {
+      "source": "传输生成图片所需的描述和图片",
+      "file": "Covey/Services/AIDataConsent.swift",
+      "line": 43
+    },
+    "语音输入的录音，用于转成文字": {
+      "source": "语音输入的录音，用于转成文字",
+      "file": "Covey/Services/AIDataConsent.swift",
+      "line": 45
+    },
+    "要朗读的回答，用于生成语音": {
+      "source": "要朗读的回答，用于生成语音",
+      "file": "Covey/Services/AIDataConsent.swift",
+      "line": 47
+    },
+    "使用你添加的模型时的对话内容和附件，用于回答": {
+      "source": "使用你添加的模型时的对话内容和附件，用于回答",
+      "file": "Covey/Services/AIDataConsent.swift",
+      "line": 52
+    },
+    "火山引擎（豆包）": {
+      "source": "火山引擎（豆包）",
+      "file": "Covey/Services/AIDataConsent.swift",
+      "line": 71
     }
   },
   "excluded": [

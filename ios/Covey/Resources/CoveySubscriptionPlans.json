@@ -43,7 +43,6 @@
     },
     "monthlyProductID": "com.cogniticteam.tora.subscription.max.monthly",
     "credits": {
-      "fiveHour": 6000,
       "week": 20000
     }
   },
@@ -56,7 +55,6 @@
     },
     "monthlyProductID": "com.cogniticteam.tora.subscription.maxplus.monthly",
     "credits": {
-      "fiveHour": 12000,
       "week": 40000
     }
   },
@@ -69,7 +67,6 @@
     },
     "monthlyProductID": "com.cogniticteam.tora.subscription.ultra.monthly",
     "credits": {
-      "fiveHour": 30000,
       "week": 100000
     }
   }

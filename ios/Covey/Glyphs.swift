@@ -3,7 +3,7 @@ import SwiftUI
 /// Line icons drawn for Covey on a shared 24-point grid with a 2-point round stroke, so the header,
 /// composer, tab bar and drawer read as one set.
 struct CoveyGlyph: View {
-    enum Name { case menu, home, more, settings, microphone, plus, scan, search, compose, close, check, arrowUp, images, attach, options, back }
+    enum Name { case menu, home, more, settings, microphone, plus, scan, search, compose, close, check, arrowUp, images, attach, options, back, temporary }
 
     let name: Name
     var filled = false
@@ -52,6 +52,19 @@ struct CoveyGlyph: View {
             }
             context.stroke(corners, with: .foreground, style: style)
             context.stroke(Self.lines([(-4.6, 0, 4.6, 0)]), with: .foreground, style: style)
+        case .temporary:
+            // A round speech bubble, dashed all but its tail.
+            let radius = 8.2, from = Angle.degrees(112), to = Angle.degrees(158)
+            var tail = Path()
+            tail.move(to: CGPoint(x: radius * cos(to.radians), y: radius * sin(to.radians)))
+            tail.addArc(tangent1End: CGPoint(x: -8.6, y: 8.6), tangent2End: CGPoint(x: radius * cos(from.radians), y: radius * sin(from.radians)), radius: 1.4)
+            tail.addLine(to: CGPoint(x: radius * cos(from.radians), y: radius * sin(from.radians)))
+            context.stroke(tail, with: .foreground, style: style)
+            var round = Path()
+            round.addArc(center: .zero, radius: radius, startAngle: from, endAngle: to, clockwise: true)
+            // Five dashes between the ends of the tail, each gap as wide as the next.
+            let length = radius * 314 * .pi / 180, dash = 4.0, gap = (length - 5 * dash) / 6
+            context.stroke(round, with: .foreground, style: StrokeStyle(lineWidth: style.lineWidth, lineCap: .round, dash: [dash, gap], dashPhase: dash))
         case .search:
             context.stroke(Path(ellipseIn: CGRect(x: -8.2, y: -7.65, width: 14.3, height: 14.3)), with: .foreground, style: style)
             context.stroke(Self.lines([(4.3, 4.9, 8.35, 9)]), with: .foreground, style: style)

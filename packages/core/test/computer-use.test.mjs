@@ -8,7 +8,7 @@ import { join } from 'node:path';
 
 process.env.TORA_HOME = mkdtempSync(join(tmpdir(), 'covey-cu-home-'));
 
-const { hoistToolImages, RECENT_TOOL_IMAGES } = await import('../src/tool-images.js');
+const { hoistToolImages, RECENT_TOOL_IMAGES, DROPPED_TOGETHER } = await import('../src/tool-images.js');
 const { computerUnavailableReason, coordScaleFor, keySpec, SHOT_MAX_EDGE, SHOT_MAX_PIXELS } = await import('../src/tools/computer.js');
 const { openAIResponsesBody } = await import('../src/openai-responses.js');
 const { geminiRequestBody } = await import('../src/gemini.js');
@@ -57,14 +57,28 @@ test('同一轮多个工具结果后只插一条用户消息；后面已有用�
   assert.equal(out[4].content.at(-1).text, '继续', '用户自己的话保留在合并后的消息末尾');
 });
 
-test(`只保留最近 ${RECENT_TOOL_IMAGES} 张截图，更早的换成一行说明`, () => {
+test(`截图成批去掉，去掉后保留最近 ${RECENT_TOOL_IMAGES} 张，更早的换成一行说明`, () => {
   const messages = [{ role: 'user', content: 'go' }];
-  for (let i = 1; i <= 5; i++) messages.push(call(`c${i}`), toolShot(`c${i}`, i));
+  for (let i = 1; i <= 7; i++) messages.push(call(`c${i}`), toolShot(`c${i}`, i));
   const out = hoistToolImages(messages);
   const sent = out.flatMap(images);
-  assert.deepEqual(sent, [shot(3), shot(4), shot(5)]);
+  assert.deepEqual(sent, [shot(5), shot(6), shot(7)]);
   assert.match(out.find(m => m.tool_call_id === 'c1').content, /earlier screenshot was removed/);
   assert.equal(out.filter(m => m.role === 'user').length, 4, '只有带图的工具结果后面才插入用户消息');
+});
+
+test('新截图多数时候只在末尾追加，前面的消息不变', () => {
+  const messages = [{ role: 'user', content: 'go' }];
+  let before = [], rewritten = 0;
+  for (let i = 1; i <= 15; i++) {
+    messages.push(call(`c${i}`), toolShot(`c${i}`, i));
+    const out = hoistToolImages(messages);
+    const sent = out.flatMap(images).length;
+    assert.ok(sent >= Math.min(i, RECENT_TOOL_IMAGES) && sent < RECENT_TOOL_IMAGES + DROPPED_TOGETHER, `${i}: ${sent}`);
+    if (JSON.stringify(out.slice(0, before.length)) !== JSON.stringify(before)) rewritten++;
+    before = out;
+  }
+  assert.equal(rewritten, 3);
 });
 
 test('没有工具截图时原样返回，用户自己的图片不动', () => {

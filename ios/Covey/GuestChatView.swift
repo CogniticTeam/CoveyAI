@@ -140,7 +140,7 @@ struct GuestChatView: View {
 
     private func replyActions(_ text: String) -> some View {
         HStack(spacing: 0) {
-            Button { UIPasteboard.general.string = text; CoveyHaptics.tap() } label: { actionIcon("square.on.square") }
+            Button { UIPasteboard.general.string = text } label: { actionIcon("square.on.square") }
                 .accessibilityLabel(L10n.text("复制回答"))
             Button(action: onLogin) { actionIcon("speaker.wave.2") }.accessibilityLabel(L10n.text("朗读回答"))
             ShareLink(item: text) { actionIcon("square.and.arrow.up") }.accessibilityLabel(L10n.text("分享"))

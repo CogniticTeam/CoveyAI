@@ -38,6 +38,7 @@ private struct ImageZoomDestination: ViewModifier {
 struct ChatImageViewer: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     let initial: ChatImageReference
@@ -73,6 +74,7 @@ struct ChatImageViewer: View {
 
     private var current: ChatImageReference { items.first { $0.id == selection } ?? initial }
     private var remote: RemoteImage? { if case .remote(let image) = current { image } else { nil } }
+    private var found: FoundImage? { if case .found(let image) = current { image } else { nil } }
     private var index: Int { items.firstIndex { $0.id == selection } ?? 0 }
     /// The picture this one was made from, when it can be shown.
     private var before: RemoteImage? {
@@ -156,7 +158,7 @@ struct ChatImageViewer: View {
         .sheet(item: $info) { ImageInfoView(image: $0).environmentObject(model) }
         .fullScreenCover(item: $reported) { PictureReportView(image: $0) { show(L10n.text("举报已提交")) }.environmentObject(model) }
         .alert(L10n.text("删除这张图片？"), isPresented: $confirmsDelete, presenting: remote) { image in
-            Button(L10n.text("删除"), role: .destructive) { delete(image) }
+            Button(L10n.text("删除"), role: .destructive) { CoveyHaptics.play(.deleted); delete(image) }
             Button(L10n.text("取消"), role: .cancel) {}
         } message: { _ in Text(L10n.text("图片会从所有对话和设备中永久删除，无法恢复。")) }
         .alert(L10n.text("无法保存到相册"), isPresented: $photosDenied) {
@@ -185,7 +187,7 @@ struct ChatImageViewer: View {
         let clearance = geometry?.isExpandedPhone == true ? geometry?.headerClearance(columnStart: 0, columnWidth: geometry?.width ?? 0) : nil
         return VStack(spacing: 0) {
             HStack(spacing: 12) {
-                Button { CoveyHaptics.tap(); dismiss() } label: { CoveyGlyph(name: .close) }
+                Button { dismiss() } label: { CoveyGlyph(name: .close) }
                     .buttonStyle(ChromeButtonStyle())
                     .accessibilityLabel(L10n.text("关闭")).accessibilityIdentifier("image-viewer-close")
                     .keyboardShortcut(.cancelAction)
@@ -212,6 +214,7 @@ struct ChatImageViewer: View {
                 if items.count > 1 {
                     Text("\(index + 1) / \(items.count)").font(.subheadline.weight(.semibold).monospacedDigit()).accessibilityIdentifier("image-viewer-counter")
                 }
+                if let found, !found.title.isEmpty { Text(found.title).font(.caption).lineLimit(1).foregroundStyle(zoomed ? CoveyColor.ink : CoveyColor.stone) }
                 // The mark in the picture's corner is out of sight once enlarged.
                 if remote?.aiGenerated == true, zoomed || remote?.visibleLabel != true { Text(L10n.text("AI 生成")).font(.caption).foregroundStyle(zoomed ? CoveyColor.ink : CoveyColor.stone) }
             }
@@ -230,8 +233,8 @@ struct ChatImageViewer: View {
                 if let remote, remote.deleted != true {
                     HStack(spacing: 0) {
                         if before != nil { compareButton }
-                        if model.selectedImageModel?.canEdit == true, model.openImageTask == nil {
-                            Button { CoveyHaptics.tap(); editing = remote } label: {
+                        if !model.isTemporaryChat, model.selectedImageModel?.canEdit == true, model.openImageTask == nil {
+                            Button { editing = remote } label: {
                                 Label { Text(L10n.text("编辑")).font(.body.weight(.medium)) } icon: { CoveyGlyph(name: .compose, size: 21) }
                                     .labelStyle(.titleAndIcon).padding(.horizontal, 18).frame(minHeight: 48).contentShape(Capsule())
                             }
@@ -241,6 +244,16 @@ struct ChatImageViewer: View {
                     .lineLimit(1).dynamicTypeSize(...DynamicTypeSize.accessibility1)
                     .buttonStyle(ComposerButtonStyle())
                     .glassEffect(.regular.interactive(), in: Capsule())
+                } else if let found, let page = found.pageURL {
+                    Button { openURL(page) } label: {
+                        Label { Text(found.siteName).font(.body.weight(.medium)) } icon: { Image(systemName: "safari") }
+                            .labelStyle(.titleAndIcon).padding(.horizontal, 18).frame(minHeight: 48).contentShape(Capsule())
+                    }
+                    .lineLimit(1).dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                    .buttonStyle(ComposerButtonStyle())
+                    .glassEffect(.regular.interactive(), in: Capsule())
+                    .accessibilityLabel(L10n.text("打开来源网页：\(found.siteName)")).accessibilityRemoveTraits(.isButton).accessibilityAddTraits(.isLink)
+                    .accessibilityIdentifier("image-viewer-source")
                 }
                 Spacer(minLength: 0)
                 round(work == .saved ? L10n.text("已保存到相册") : L10n.text("保存到相册"), "image-viewer-save", busy: work == .saving, action: savePhoto) {
@@ -252,7 +265,7 @@ struct ChatImageViewer: View {
     }
 
     private func round<Icon: View>(_ label: String, _ id: String, busy: Bool, action: @escaping () -> Void, @ViewBuilder icon: () -> Icon) -> some View {
-        Button { CoveyHaptics.tap(); action() } label: {
+        Button { action() } label: {
             ZStack { if busy { ProgressView() } else { icon() } }
                 .font(.system(size: 19)).frame(width: 48, height: 48).contentShape(Circle())
         }
@@ -268,7 +281,7 @@ struct ChatImageViewer: View {
             .frame(width: 52, height: 48).contentShape(Rectangle())
             .opacity(comparing ? 0.5 : 1)
             .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { _ in if !comparing { CoveyHaptics.selection(); withAnimation(motion) { comparing = true } } }
+                .onChanged { _ in if !comparing { withAnimation(motion) { comparing = true } } }
                 .onEnded { _ in withAnimation(motion) { comparing = false } })
             .accessibilityElement()
             .accessibilityLabel(L10n.text("按住查看修改前"))
@@ -283,17 +296,17 @@ struct ChatImageViewer: View {
             Button(L10n.text("存储到文件"), systemImage: "folder") { perform(.other) { exportDocument = ImageExportDocument(data: $0); exporting = true; if $1 { show(L10n.text("这张图片较早生成，仍带有水印。")) } } }
             if let remote {
                 if let prompt = remote.prompt, !prompt.isEmpty {
-                    Button(L10n.text("复制描述"), systemImage: "text.quote") { CoveyHaptics.tap(); UIPasteboard.general.string = prompt; show(L10n.text("已复制")) }
+                    Button(L10n.text("复制描述"), systemImage: "text.quote") { UIPasteboard.general.string = prompt; show(L10n.text("已复制")) }
                 }
                 Divider()
                 if let answer {
-                    Button(L10n.text("重新生成"), systemImage: "arrow.clockwise") { CoveyHaptics.tap(); model.regenerateImage(message: answer); dismiss() }
+                    Button(L10n.text("重新生成"), systemImage: "arrow.clockwise") { model.regenerateImage(message: answer); dismiss() }
                 }
-                Button(L10n.text("图片信息"), systemImage: "info.circle") { CoveyHaptics.tap(); info = remote }
+                Button(L10n.text("图片信息"), systemImage: "info.circle") { info = remote }
                 if remote.aiGenerated == true {
-                    Button(L10n.text("举报图片"), systemImage: "exclamationmark.bubble") { CoveyHaptics.tap(); reported = remote }
+                    Button(L10n.text("举报图片"), systemImage: "exclamationmark.bubble") { reported = remote }
                 }
-                Button(L10n.text("删除图片"), systemImage: "trash", role: .destructive) { CoveyHaptics.tap(); confirmsDelete = true }
+                Button(L10n.text("删除图片"), systemImage: "trash", role: .destructive) { confirmsDelete = true }
             }
         } label: {
             Image(systemName: "ellipsis").font(.system(size: 18)).frame(width: CoveyLayout.headerControlSize, height: CoveyLayout.headerControlSize)
@@ -349,7 +362,6 @@ struct ChatImageViewer: View {
             let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
             guard status == .authorized || status == .limited else { photosDenied = true; return }
             try await ImageExport.saveToPhotos(data)
-            CoveyHaptics.success()
             withAnimation(motion) { work = .saved }
             show(marked ? L10n.text("已保存。这张图片较早生成，仍带有水印。") : L10n.text("已保存到相册"))
         }
@@ -386,7 +398,6 @@ private struct ImageFilmstrip: View {
                     ForEach(Array(items.enumerated()), id: \.element.id) { position, item in
                         let selected = item.id == selection
                         Button {
-                            CoveyHaptics.selection()
                             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { selection = item.id }
                         } label: {
                             Thumbnail(reference: item)
@@ -444,6 +455,7 @@ private struct ImageViewerPage: View {
 
     private var label: String {
         if case .remote(let remote) = reference, let prompt = remote.prompt, !prompt.isEmpty { return L10n.text("图片：\(prompt)") }
+        if case .found(let found) = reference, !found.title.isEmpty { return L10n.text("图片：\(found.title)") }
         return L10n.text("图片预览")
     }
 
@@ -463,7 +475,7 @@ private struct ImageViewerPage: View {
                 } description: {
                     if let message = problem.message { Text(message) }
                 } actions: {
-                    if problem.canRetry { Button(L10n.text("重试")) { CoveyHaptics.tap(); attempt += 1 }.buttonStyle(.bordered).accessibilityIdentifier("image-viewer-retry") }
+                    if problem.canRetry { Button(L10n.text("重试")) { attempt += 1 }.buttonStyle(.bordered).accessibilityIdentifier("image-viewer-retry") }
                 }
                 .contentShape(Rectangle()).onTapGesture(perform: onTap)
             } else { ProgressView() }
@@ -490,7 +502,9 @@ private struct ImageViewerPage: View {
             } catch {
                 // With something to look at, a missing original is not worth a message; saving it would say why.
                 guard image == nil, !Task.isCancelled, model.owner == owner else { return }
-                if case ChatError.http(404, _, _) = error { problem = AppErrorText(L10n.text("图片已删除"), L10n.text("这张图片已在某台设备上删除。")) }
+                if case .found = reference, case ChatError.http(let status, _, _) = error, [404, 410].contains(status) {
+                    problem = AppErrorText(L10n.text("图片链接已过期"), L10n.text("重新生成回答可以再次搜索。"))
+                } else if case ChatError.http(404, _, _) = error { problem = AppErrorText(L10n.text("图片已删除"), L10n.text("这张图片已在某台设备上删除。")) }
                 else if case .generated = reference, !(error is URLError) { problem = AppErrorText(L10n.text("无法打开这张图片"), L10n.text("图片可能已损坏，或已从此设备删除。")) }
                 else { problem = AppErrorText(error) }
                 return
@@ -602,7 +616,6 @@ private final class ZoomImageScrollView: UIScrollView, UIScrollViewDelegate {
         let target: CGFloat = zoomScale > 1.05 ? 1 : 2.5
         let point = tap.location(in: imageView), size = CGSize(width: bounds.width / target, height: bounds.height / target)
         zoom(to: CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width, height: size.height), animated: !UIAccessibility.isReduceMotionEnabled)
-        CoveyHaptics.tap()
     }
 }
 

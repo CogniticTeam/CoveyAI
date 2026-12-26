@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { TORA_DIR } from '../config.js';
+import { isTemporarySessionId, updateTemporarySession } from './temporary-sessions.js';
 
 const SESSIONS_DIR = join(TORA_DIR, 'asapi', 'sessions');
 export const JOURNAL_VERSION = 2;
@@ -85,6 +86,12 @@ export function assertWritableSession(sessionId, record) {
 }
 
 export function appendSessionEvent(sessionId, type, data, record) {
+  if (isTemporarySessionId(sessionId)) {
+    // 没有日志文件：直接并进内存里的记录，刷新界面时仍能看到进行中的回复。
+    const event = { type, data: structuredClone(data) };
+    updateTemporarySession(sessionId, live => projectSessionEvents(live, [event]));
+    return event;
+  }
   // Normal bridge writes carry cursors validated by loadSessionRecord. Low-level
   // writers without a base must verify the existing logs before appending.
   let source = record;
@@ -249,6 +256,8 @@ export function markInterruptedReply(record) {
   if (reply?.role !== 'assistant' || reply.finished_at !== null) return null;
   reply.finished_at = new Date().toISOString();
   reply.finished_reason = 'interrupted';
+  // 应用中途关闭，不是用户点的停止：界面据此保留“任务已中断”的说明。
+  reply.metadata = { ...reply.metadata, interrupted_by: 'restart' };
   for (const block of reply.content || []) {
     if (block.type === 'tool_call' && block.state === 'asking') block.state = 'finished';
   }

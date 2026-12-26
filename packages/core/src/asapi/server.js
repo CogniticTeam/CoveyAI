@@ -5,10 +5,12 @@
 // - Covey 扩展：/admin/reset /admin/config /admin/workspace-recents /admin/models /admin/models-config
 // - 静态托管 desktop/frontend/dist（SPA fallback 收紧到页面导航）
 import { createServer } from 'node:http';
+import { isDeepStrictEqual } from 'node:util';
 import { loadConfig } from '../config.js';
 import { getAgent, createSessionRecord, listSessionRecords, loadSessionRecord, saveSessionRecord } from './store.js';
 import { accessBlockReason, setAccessBlock } from './access.js';
-import { startChatRun, isRunning, hasActiveRuns, interrupt } from './bridge.js';
+import { startChatRun, isRunning, hasActiveRuns, interrupt, notifySession } from './bridge.js';
+import { configureMessageQueue, sweepQueued } from './message-queue.js';
 import { briefPrompt, briefSessionName, previousBriefText } from './briefs.js';
 import { importCouncilHistory } from './council-history.js';
 import { listRuns, startScheduler, setScheduleFireHandler, setSchedulePauseProvider, evaluateSchedules } from './schedules.js';
@@ -21,7 +23,8 @@ import { routeAttachments } from './routes/attachments.js';
 import { routeTerminal } from './routes/terminal.js';
 import { routeModelsAndAgents } from './routes/models-and-agents.js';
 import { routeSessions } from './routes/sessions.js';
-import { routeChat } from './routes/chat.js';
+import { routeChat, steerMessage, submitMessage } from './routes/chat.js';
+import { routeQueue } from './routes/queue.js';
 import { routeCredentials } from './routes/credentials.js';
 import { routeModels } from './routes/models.js';
 import { routeWorkspace } from './routes/workspace.js';
@@ -30,6 +33,7 @@ import { routeSkillHubs } from './routes/skill-hubs.js';
 import { routeKnowledge } from './routes/knowledge.js';
 import { routeSuggest } from './routes/suggest.js';
 import { NEXT } from './routes/next.js';
+import { sweepTemporaryCheckpoints, temporarySessionIds } from './temporary-sessions.js';
 import { apiError, isLoopbackOrigin, isPageNavigation, json, serveStatic } from './routes/shared.js';
 import { foreignRequestReason, localAccessReason } from './local-access.js';
 
@@ -53,8 +57,9 @@ export { accessBlockReason };
 export { onRunAttention } from './run-attention.js';
 export { describeSession } from './run-content.js';
 export { onRunActivity, activeRuns } from './run-activity.js';
+export { closeTerminals, terminalCommandRunning } from './terminal.js';
 // 桌面端「停止电脑控制」按钮用：中止某个会话正在进行的回复。
-export { interrupt as interruptRun } from './bridge.js';
+export { interrupt as interruptRun, closeTemporarySessions } from './bridge.js';
 
 export function startASAPIServer({
   port = 0, host = '127.0.0.1', uiResources, desktopMemory = false, desktopPlugins = null, desktopHarness = false, accessToken = '',
@@ -63,6 +68,25 @@ export function startASAPIServer({
   const server = createServer(async (req, res) => {
     try { await route(req, res, uiResources, { desktopMemory, desktopPlugins, desktopHarness, accessToken }); }
     catch (e) { apiError(res, 500, e?.message || String(e)); }
+  });
+  // 排队的消息轮到时，走与直接发送相同的流程；用它自己的模型，工作目录取当前值。
+  configureMessageQueue({
+    isRunning,
+    notify: (id) => notifySession(id, 'queue_updated'),
+    steer: (id, item) => steerMessage(id, item, { desktopMemory, desktopPlugins, desktopHarness }),
+    dispatch: (id, item, onRejected) => {
+      const record = loadSessionRecord(id);
+      if (!record) return '会话不存在';
+      if (item.chat_model_config && !isDeepStrictEqual({ ...record.config.chat_model_config, user_selected: true }, { ...item.chat_model_config, user_selected: true })) {
+        record.config.chat_model_config = { ...item.chat_model_config, user_selected: true };
+        saveSessionRecord(record);
+      }
+      const context = `[Loaded context]\n- CWD: ${record.config.cwd || 'workspace root'}`;
+      return submitMessage({
+        ...item, session_id: id,
+        auto_context: [{ type: 'text', text: context }, ...(item.auto_context ?? [])],
+      }, { desktopMemory, desktopPlugins, desktopHarness, queued: true, onRejected }).error ?? null;
+    },
   });
   // 定时任务到点：建一个归属该 agent 的会话，用任务描述当首条消息跑一轮。
   // 无人值守，权限模式取任务配置（默认 dont_ask），失败由调度器记入执行历史。
@@ -96,6 +120,8 @@ export function startASAPIServer({
       { desktopMemory, desktopHarness, scheduled: true });
     return record.id;
   });
+  sweepTemporaryCheckpoints();
+  sweepQueued();
   importCouncilHistory(); // 旧议会记录 → 普通对话；没有时只看一眼目录
   return new Promise((resolve, reject) => {
     // listen 失败（如固定端口被占）必须 reject，否则 Promise 永远挂起，
@@ -111,7 +137,7 @@ export function startASAPIServer({
 export function setDesktopAccessBlocked(source, message) {
   const previous = accessBlockReason();
   setAccessBlock(source, message);
-  if (message && previous !== accessBlockReason()) for (const session of listSessionRecords()) interrupt(session.id);
+  if (message && previous !== accessBlockReason()) for (const id of [...listSessionRecords().map(session => session.id), ...temporarySessionIds()]) interrupt(id);
 }
 
 // Pause new mutations atomically after all runs finish; never interrupts an existing run.
@@ -124,7 +150,7 @@ export function acquireUIUpdateLock(){
 
 // 路由按功能拆成独立的处理函数，按顺序尝试；某个函数没有处理就返回 NEXT，交给下一个。
 // 顺序与拆分前的 if 链完全一致（前面的匹配优先），新增端点放进对应的功能函数里。
-const ROUTES = [routeAdmin, routeHooks, routeCodeIndex, routePermissionRules, routeMemory, routeAttachments, routeTerminal, routeModelsAndAgents, routeSessions, routeChat, routeCredentials, routeModels, routeWorkspace, routeSchedules, routeSkillHubs, routeKnowledge, routeSuggest];
+const ROUTES = [routeAdmin, routeHooks, routeCodeIndex, routePermissionRules, routeMemory, routeAttachments, routeTerminal, routeModelsAndAgents, routeSessions, routeQueue, routeChat, routeCredentials, routeModels, routeWorkspace, routeSchedules, routeSkillHubs, routeKnowledge, routeSuggest];
 
 async function route(req, res, uiResources, { desktopMemory, desktopPlugins, desktopHarness, accessToken }) {
   const url = new URL(req.url, 'http://localhost');

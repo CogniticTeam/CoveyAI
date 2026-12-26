@@ -59,6 +59,7 @@ private struct ConversationActionDialogs: ViewModifier {
             .confirmationDialog(L10n.text("删除这段对话？"), isPresented: shows { if case .delete = $0 { true } else { false } },
                                 titleVisibility: .visible, presenting: action) { item in
                 Button(L10n.text("删除"), role: .destructive) {
+                    CoveyHaptics.play(.deleted)
                     let owner = model.owner
                     Task { if owner == model.owner { await model.deleteConversation(item.id) } }
                 }

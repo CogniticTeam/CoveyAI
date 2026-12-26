@@ -1,4 +1,8 @@
 {
+	"temporaryChat": {
+		"note": "不存入歷史，不使用記憶，結束後刪除。傳送給模型的內容和用量記錄仍按私隱政策處理。",
+		"confirmDescription": "這段對話會被刪除，無法還原。已儲存到資料夾的檔案會保留。"
+	},
 	"secretMask": {
 		"show": "顯示密鑰",
 		"hide": "隱藏密鑰",
@@ -548,7 +552,7 @@
 				"title": "軟件更新",
 				"desc": "後台下載，完成後提示重新啟動安裝",
 				"downloading": "發現 Covey {{version}}，正在後台下載。",
-				"deferred": "發現 Covey {{version}}，目前任務完成後會提示更新。",
+				"deferred": "發現 Covey {{version}}，等任務、終端機指令和輸入停下後會提示更新。",
 				"ready": "Covey {{version}} 已下載，等待重啓安裝。",
 				"development": "開發環境無法檢測正式發佈版本。",
 				"unavailable": "此平台暫不支持自動更新。"

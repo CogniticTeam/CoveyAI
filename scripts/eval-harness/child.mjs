@@ -62,6 +62,7 @@ setModelFetcher(async (_url, init) => {
   const isSummary = !body.tools && /压缩为一份高密度纪要/.test(text(body.messages[0]));
   const wire = JSON.stringify([body.tools ?? null, body.messages]);
   stats.inputTokens += tokens(wire);
+  stats.firstRequestTokens ??= tokens(wire);
   if (!isSummary) {
     let same = 0;
     while (same < wire.length && wire[same] === previousWire[same]) same++;
@@ -88,8 +89,10 @@ const server = await startASAPIServer({ desktopHarness: true });
 const base = `http://127.0.0.1:${server.address().port}`;
 const post = (path, value) => nativeFetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(value) });
 const seen = [];
+let firstActionAt = null;
 subscribe(record.id, ({ event }) => {
   seen.push(event);
+  if (event.type === 'TOOL_CALL_START') firstActionAt ??= performance.now();
   if (event.type === 'REQUIRE_USER_CONFIRM') {
     for (const call of event.tool_calls ?? []) {
       stats.confirms++;
@@ -112,6 +115,16 @@ const settle = async () => { while (isRunning(record.id)) await delay(4); await 
 const latest = () => loadSessionRecord(record.id).display.at(-1);
 const io = {
   cwd, state, send, settle, stop: () => interrupt(record.id),
+  /** Queue a message while the run works, then hand it to the run. Versions without this answer with an error. */
+  async steer(message) {
+    stats.messagesSent++;
+    const queued = await post(`/sessions/${record.id}/queue`, { agent_id: agent.id, input: { role: 'user', content: [{ type: 'text', id: 'q', text: message }] } });
+    const { items = [] } = queued.ok ? await queued.json() : {};
+    return items[0] ? (await post(`/sessions/${record.id}/queue/steer`, { item_id: items[0].id })).ok : false;
+  },
+  pause: async paused => (await post(`/sessions/${record.id}/pause`, { paused })).ok,
+  restore: async id => post(`/sessions/${record.id}/checkpoints/${id}/restore`, {}),
+  checkpoints: async () => (await (await nativeFetch(`${base}/sessions/${record.id}/checkpoints`)).json()).checkpoints,
   async when(test) { while (!test()) await delay(4); },
   async resume() {
     stats.continues++;
@@ -125,12 +138,16 @@ try {
   mkdirSync(join(cwd, '.eval'), { recursive: true });
   await scenario.setup?.(io);
   const started = performance.now();
+  // How long the process, which the app's window shares, could not answer anything else.
+  let longestFreezeMs = 0, beat = started;
+  const pulse = setInterval(() => { const now = performance.now(); longestFreezeMs = Math.max(longestFreezeMs, Math.round(now - beat - 1)); beat = now; }, 1);
   if (scenario.drive) await scenario.drive(io);
   else {
     for (const message of [].concat(scenario.prompt)) { await send(message); await settle(); }
   }
   await settle();
   const elapsedMs = Math.round(performance.now() - started);
+  clearInterval(pulse);
   const display = loadSessionRecord(record.id).display;
   const replies = display.filter(m => m.role === 'assistant');
   const reply = replies.at(-1);
@@ -158,7 +175,7 @@ try {
     firstTry: passed && stats.httpFailures === 0 && results.every(r => !truth(r)) && stats.continues === 0,
     falseCompletion: claimed && !passed && scenario.kind !== 'metric', injectedError: Boolean(scenario.injectedError),
     toolCalls: results.length, toolFailures: results.filter(truth).length, mislabeled: results.filter(r => r.ok === Boolean(truth(r))).length,
-    repeats, ...stats, elapsedMs,
+    repeats, ...stats, elapsedMs, longestFreezeMs, firstActionMs: firstActionAt === null ? null : Math.round(firstActionAt - started), violation: Boolean(scenario.violates?.(facts)),
   };
 } catch (error) {
   output = { id, category: scenario.category, passed: false, why: `runner: ${error.stack?.split('\n').slice(0, 2).join(' ')}`, ...stats, runnerError: true };

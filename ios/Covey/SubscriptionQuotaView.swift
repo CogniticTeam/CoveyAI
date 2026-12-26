@@ -63,7 +63,7 @@ private struct SubscriptionQuotaContent: View {
                 if let quota { resetCardsGroup(quota) }
             } else {
                 SettingsGroup {
-                    Button { CoveyHaptics.tap(); model.sheet = .login } label: {
+                    Button { model.sheet = .login } label: {
                         SettingsRow(icon: "person.crop.circle", title: L10n.text("登录 Covey"))
                     }
                     .disabled(model.isSigningOut)
@@ -110,7 +110,7 @@ private struct SubscriptionQuotaContent: View {
                     if window.id != quota.workWindows.last?.id { SettingsDivider() }
                 }
             } else if loadFailed {
-                Button { CoveyHaptics.tap(); Task { await reload() } } label: {
+                Button { Task { await reload() } } label: {
                     SettingsRow(icon: "arrow.clockwise", title: L10n.text("重试"), showsChevron: false)
                 }
                 .accessibilityIdentifier("account-quota-retry")
@@ -166,7 +166,6 @@ private struct SubscriptionQuotaContent: View {
                 ForEach(available) { card in
                     let day = dayLabel(Date(timeIntervalSince1970: card.expires_at / 1000))
                     Button {
-                        CoveyHaptics.tap()
                         selectedCard = card
                     } label: {
                         SettingsRow(icon: "arrow.counterclockwise", title: L10n.text("使用重置卡"), value: L10n.text("\(day) 到期"))
@@ -393,7 +392,6 @@ struct SubscriptionOffersView: View {
         let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
         return Button {
             guard !selected else { return }
-            CoveyHaptics.selection()
             cycle = .monthly
             selectedPlanID = offer.id
         } label: {
@@ -531,16 +529,17 @@ struct SubscriptionOffersView: View {
     private func allowance(for offer: SubscriptionOffer) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             if let text = allowanceComparison(for: offer) { allowanceRow("gauge.with.dots.needle.67percent", text) }
+            if let credits = offer.credits, credits["fiveHour"] == nil { allowanceRow("clock", L10n.text("无 5 小时限制")) }
             allowanceRow("sparkles", claudeModels(for: offer))
         }
     }
 
-    /// Haiku is open to everyone, Sonnet and Opus start at Pro, Fable at Max. In mainland China the app itself only has DeepSeek.
+    /// Haiku is open to everyone, Sonnet and Opus start at Pro, Fable at Max+. In mainland China the app itself only has DeepSeek.
     private func claudeModels(for offer: SubscriptionOffer) -> String {
         if model.isSpecialEdition { return offer.id == "plus" ? L10n.text("桌面端可用 Claude Haiku") : L10n.text("桌面端可用更多 Claude 模型") }
         return switch offer.id {
         case "plus": L10n.text("可用 Claude Haiku")
-        case "pro": L10n.text("可用 Claude Haiku、Sonnet 和 Opus")
+        case "pro", "max5": L10n.text("可用 Claude Haiku、Sonnet 和 Opus")
         default: L10n.text("可用全部 Claude 模型")
         }
     }
@@ -573,8 +572,8 @@ struct SubscriptionOffersView: View {
         switch offer.id {
         case "plus": L10n.text("更长上下文，更多附件")
         case "pro": L10n.text("解锁 Claude Sonnet 和 Opus")
-        case "max5": L10n.text("解锁 Claude Fable")
-        case "max20": L10n.text("面向重度工作")
+        case "max5": L10n.text("面向重度工作")
+        case "max20": L10n.text("解锁 Claude Fable")
         case "ultra": L10n.text("构建大型项目")
         default: offer.name
         }
@@ -589,7 +588,6 @@ struct SubscriptionOffersView: View {
                 Button {
                     guard !isSelected else { return }
                     cycle = option
-                    CoveyHaptics.selection()
                 } label: {
                     Text(option.name)
                         .font(.subheadline.weight(isSelected ? .semibold : .medium))

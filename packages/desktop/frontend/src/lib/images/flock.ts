@@ -24,11 +24,14 @@ export const FLOCK_SHAPES: readonly Shape[] = [
 	{ move: ROAM, size: 0.23, light: 0.9, zoom: 1.12, point: r => { const u = r(), t = r() * TAU, d = 3.5 + 10 * Math.sqrt(u), y = (r() - 0.5) * (7 - d * 0.25) + 1.2 * Math.sin(t * 2); return [d * Math.cos(t), y, d * Math.sin(t) * 0.75 - 1]; } },
 	{ move: DRIFT, size: 0.3, light: 1, zoom: 0.8, point: r => { const n = Math.floor(r() * 3), k = Math.pow(r(), 0.8), side = r() < 0.5 ? -1 : 1; return jitter(r, [side * k * 13 + (n - 1) * 1.2, 1.2 + k * 4.6 - n * 2.5, -k * 7 - n * 3], 0.9 + k * 0.9); } },
 	{ move: HOLD, size: 0.19, light: 0.46, zoom: 1.5, point: r => {
-		// The chevron is two parallelograms, the cursor bar a rectangle. One bird in five stays outside and circles.
+		// A disc with three waves left empty, like the mark. One bird in five stays outside and circles.
 		if (r() < 0.2) { const d = 7 + 9 * r(), t = r() * TAU, z = (r() - 0.5) * 12; return [d * Math.cos(t), d * Math.sin(t) * 0.62, z]; }
-		const s = 5.2, z = (r() - 0.5) * 0.8, v = r(), w = r();
-		if (r() < 0.76) { const wing = r() < 0.5 ? 1 : -1; return [(-0.86 + v * 0.5 + w * 0.27) * s, wing * v * 0.5 * s, z]; }
-		return [(-0.085 + v * 0.945) * s, (-0.5 + w * 0.174) * s, z];
+		const z = (r() - 0.5) * 0.8;
+		for (;;) {
+			const d = 45 * Math.sqrt(r()), t = r() * TAU, x = d * Math.cos(t), y = d * Math.sin(t), u = 0.883 * x + 0.469 * y;
+			const v = 0.469 * x - 0.883 * y + 0.168 * u - 4.02 * Math.sin(0.108 * u) + 1;
+			if (Math.min(Math.abs(v), Math.abs(v - 22), Math.abs(v + 22)) > 4.2) return [x * 0.07, y * 0.07, z];
+		}
 	} },
 	{ move: STREAM, size: 0.21, light: 1, zoom: 1.45, point: r => { const n = Math.floor(r() * 5), x = (r() - 0.5) * 36, y = (n - 2) * 1.5 + (r() - 0.5) * 0.7; return [x, y, -n * 1.6 + (r() - 0.5) * 1.2]; } },
 	{ move: DISC, size: 0.17, light: 0.85, zoom: 1.02, point: r => {
@@ -164,7 +167,7 @@ function prepare(): Gpu | null {
 	if (!gl.getProgramParameter(program, gl.LINK_STATUS)) { broken = true; return null; }
 	gl.useProgram(program);
 	const buffer = (data: Float32Array) => { const made = gl.createBuffer()!; gl.bindBuffer(gl.ARRAY_BUFFER, made); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); return made; };
-	// Two wings of the mark's chevron, meeting along the body.
+	// Two wings, meeting along the body.
 	const wing = (side: number) => [[0, 0], [0.27, 0], [0.77, 0.5], [0, 0], [0.77, 0.5], [0.5, 0.5]].flatMap(([x, y]) => [x - 0.3, y * side, side]);
 	buffer(new Float32Array([...wing(1), ...wing(-1)]));
 	gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);

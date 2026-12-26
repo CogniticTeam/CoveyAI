@@ -61,11 +61,10 @@ test('ordinary Covey Chat retains the latest user correction and numbered source
   const correction = '发布安排更正：周四下午，交接编号 KX-04871。';
   const search = '列出三份校验资料，接下来我会指定引用哪一份。';
   const links = ['https://docs.example/alpha', 'https://docs.example/source-4df8a2', 'https://docs.example/gamma'];
-  const hits = links.map((url, i) => `<a class="result__a" href="${url}">资料 ${i + 1}</a><a class="result__snippet">${'已发布的材料说明'.repeat(40)}</a>`).join('');
+  const hits = links.map((url, i) => ({ url, title: `资料 ${i + 1}`, summary: '已发布的材料说明'.repeat(40) }));
   const nativeFetch = globalThis.fetch;
   let searches = 0;
   t.mock.method(globalThis, 'fetch', (url, init) => {
-    if (new URL(url).hostname.endsWith('duckduckgo.com')) { searches++; return Promise.resolve(new Response(hits)); }
     assert.equal(new URL(url).origin, base);
     return nativeFetch(url, init);
   });
@@ -77,8 +76,9 @@ test('ordinary Covey Chat retains the latest user correction and numbered source
   ];
   saveSessionRecord(record);
   const requests = [];
-  setModelFetcher(async (_url, init) => {
+  setModelFetcher(async (url, init) => {
     const body = JSON.parse(init.body);
+    if (new URL(url).pathname.endsWith('/v1/tools/search')) { searches++; return Response.json({ type: 'text', results: hits }); }
     requests.push(body);
     if (requests.length === 1) return Response.json({ choices: [{ message: { role: 'assistant', content: '', tool_calls: [
       { id: 'search', type: 'function', function: { name: 'WebSearch', arguments: '{"query":"公开校验材料"}' } },
@@ -116,6 +116,8 @@ test('same work session accepts both execution views, retains messages/cwd, and 
   const sent = [];
   setModelFetcher(async (url, init) => {
     if (url === base + '/tochat/title') return Response.json({ title: 'Shared work' });
+    // A service without background replies: the plain request is made instead.
+    if (url === base + '/tochat/v1/tasks') return new Response(null, { status: 404 });
     assert.equal(url, base + '/tochat/v1/chat/completions');
     sent.push({ headers: init.headers, body: JSON.parse(init.body) });
     return Response.json({ choices: [{ message: { role: 'assistant', content: 'reply-' + sent.length } }] });

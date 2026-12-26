@@ -4,12 +4,15 @@ import * as mime from 'mime-types';
 import { Dialog as DialogPrimitive } from 'radix-ui';
 import { useState } from 'react';
 
+import { webImages, WebImageGallery, type WebImage } from './WebImageGallery';
 import { useTranslation } from '@/i18n/useI18n';
 
-/** Non-text outputs of a tool result (screenshots, audio, files). */
+/** Non-text outputs of a tool result (screenshots, audio, files, pictures found on the web). */
 export function resultMedia(result?: ToolResultBlock): DataBlock[] {
-	if (!result || typeof result.output === 'string' || !Array.isArray(result.output)) return [];
-	return result.output.filter((block): block is DataBlock => block.type === 'data' && !!block.source?.media_type);
+	if (!result) return [];
+	const found = webImages(result);
+	if (typeof result.output === 'string' || !Array.isArray(result.output)) return found;
+	return [...found, ...result.output.filter((block): block is DataBlock => block.type === 'data' && !!block.source?.media_type)];
 }
 
 function sourceUrl(block: DataBlock): string | null {
@@ -50,9 +53,12 @@ function ImageThumb({ block, src }: { block: DataBlock; src: string }) {
 export function ToolResultMedia({ blocks }: { blocks: DataBlock[] }) {
 	const { t } = useTranslation();
 	if (!blocks.length) return null;
-	return (
-		<div className="mt-1.5 mb-1 flex flex-wrap items-start gap-2 ps-0.5" data-testid="tool-result-media">
-			{blocks.map(block => {
+	const found = blocks.filter((block): block is WebImage => 'web' in block);
+	const own = blocks.filter((block) => !('web' in block));
+	return <>
+		{found.length > 0 && <WebImageGallery images={found} />}
+		{own.length > 0 && <div className="mt-1.5 mb-1 flex flex-wrap items-start gap-2 ps-0.5" data-testid="tool-result-media">
+			{own.map(block => {
 				const src = sourceUrl(block);
 				const kind = block.source.media_type.split('/')[0];
 				if (src && kind === 'image') return <ImageThumb key={block.id} block={block} src={src} />;
@@ -65,6 +71,6 @@ export function ToolResultMedia({ blocks }: { blocks: DataBlock[] }) {
 					</span>
 				);
 			})}
-		</div>
-	);
+		</div>}
+	</>;
 }

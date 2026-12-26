@@ -54,13 +54,14 @@ try {
   assert.equal(requests[0].headers['x-api-key'], 'test-key');
   assert.equal(requests[0].headers['anthropic-version'], '2023-06-01');
   assert.equal(requests[0].headers.authorization, undefined);
-  assert.equal(requests[0].body.system, '系统提示');
-  assert.equal(requests[0].body.max_tokens, 8192);
+  assert.match(requests[0].body.system[0].text, /^系统提示/);
+  assert.deepEqual(requests[0].body.system[0].cache_control, { type: 'ephemeral' });
+  assert.equal(requests[0].body.max_tokens, 32_000);
   assert.equal(requests[0].body.stream, true);
   assert.deepEqual(requests[0].body.tools[0], {
     name: 'Read', description: 'Read a file', input_schema: tool.function.parameters
   });
-  assert.deepEqual(requests[0].body.thinking, { type: 'adaptive' });
+  assert.deepEqual(requests[0].body.thinking, { type: 'adaptive', display: 'summarized' });
   assert.deepEqual(requests[0].body.output_config, { effort: 'medium' });
   assert.deepEqual(text, ['你好']);
   assert.deepEqual(thinking, ['先看']);

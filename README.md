@@ -31,6 +31,8 @@ Covey is for people who want one assistant for everyday questions and for real w
 - **Can go back.** Covey saves a checkpoint before it changes files, so you can restore the folder to an earlier state.
 - **Uses the model you choose.** Connect OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter and others with your own key, a ChatGPT subscription, or a local model through Ollama, LM Studio or vLLM.
 - **Learns your way of working.** Write instructions as skills, install plugins, and connect tools through MCP servers.
+- **Makes office files.** Covey creates, reads and edits Word, Excel and PowerPoint files, and shows a preview beside the chat.
+- **Researches with sources.** Deep research searches and reads web pages in several rounds, then writes a report that cites the pages it read.
 - **Runs on a schedule.** Set up recurring tasks and read the results when you are ready.
 - **Operates your Mac when you allow it.** Covey can click and type in other apps. You approve each app separately and can stop it at any time.
 
@@ -62,7 +64,7 @@ Covey is for people who want one assistant for everyday questions and for real w
 | | What you get | Requirements |
 |---|---|---|
 | **Desktop** | The full app: chat, files, terminal, browser, automation | macOS 13 or later (Apple silicon or Intel), or 64-bit Windows 10 or 11 |
-| **iPhone and iPad** | Chat, voice input, photos and files, official or custom models | iOS or iPadOS 26. Not available on the App Store in mainland China |
+| **iPhone and iPad** | Chat with the official models, voice input, photos and files, image generation | iOS or iPadOS 26. Not available on the App Store in mainland China |
 | **Web** | Chat in the browser, nothing to install | A current browser |
 | **Command line** | The same engine in your terminal | Node.js, run from this repository |
 

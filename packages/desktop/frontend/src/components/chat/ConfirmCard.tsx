@@ -21,12 +21,13 @@ function ConfirmBody({ toolCall }: { toolCall: ToolCallBlock }) {
 interface Caution { code: 'planted' | 'secretOut' | 'secretTyped' | 'skill' | 'privateOut'; source: string }
 const CAUTIONS = new Set(['planted', 'secretOut', 'secretTyped', 'skill', 'privateOut']);
 
-type SelectOption = 'yes' | 'yes_with_rule' | 'no';
+type SelectOption = 'yes' | 'yes_with_rule' | 'yes_in_folder' | 'no';
 
 /**
  * 权限确认卡：与问题卡同一外观（编号选项 + 「或告诉 Covey 该怎么做」输入行）。
  *
- * - 1 允许 / 2 允许并记住规则（有建议规则时）/ 最后一项 拒绝；数字键、点击直接作答。
+ * - 1 允许 / 2 本次对话内都允许 / 3 在这个文件夹里始终允许（有建议规则时）/ 最后一项 拒绝；数字键、点击直接作答。
+ *   范围写在选项上，也随规则交给本地服务，说到哪就管到哪。
  * - 写了回复再发送 = 拒绝，并把这段话交给 AI（它据此换做法）。回复永远不会变成授权。
  * - 关闭 / Esc = 拒绝。
  * - 没有任何动画：出现、消失、悬停、作答都不过渡。
@@ -57,7 +58,7 @@ export function ConfirmCard({
 	// 有「记住」选项时第一项写明「仅允许一次」，免得和第二项分不清。
 	const yesLabel = hasSuggestedRules && !computerApp ? t('confirmCard.allowOnce') : t('confirmCard.allow');
 	const noLabel = computerApp ? t('confirmCard.cancel') : t('confirmCard.deny');
-	const keys: SelectOption[] = hasSuggestedRules ? ['yes', 'yes_with_rule', 'no'] : ['yes', 'no'];
+	const keys: SelectOption[] = !hasSuggestedRules ? ['yes', 'no'] : computerApp ? ['yes', 'yes_with_rule', 'no'] : ['yes', 'yes_with_rule', 'yes_in_folder', 'no'];
 
 	const [picked, setPicked] = useState<SelectOption | null>(null);
 	const [reply, setReply] = useState('');
@@ -71,7 +72,10 @@ export function ConfirmCard({
 			setPicked(choice);
 			setBusy(true);
 			try {
-				if (choice === 'yes_with_rule') await onUserConfirm(true, [toolCall.suggested_rules![0]]);
+				if (choice === 'yes_with_rule' || choice === 'yes_in_folder') {
+					const scope = computerApp ? 'always' : choice === 'yes_in_folder' ? 'project' : 'session';
+					await onUserConfirm(true, [{ ...toolCall.suggested_rules![0], scope } as NonNullable<ToolCallBlock['suggested_rules']>[number]]);
+				}
 				else if (choice === 'yes') await onUserConfirm(true);
 				else await onUserConfirm(false, undefined, feedback);
 			} catch {
@@ -80,7 +84,7 @@ export function ConfirmCard({
 				setPicked(null);
 			}
 		},
-		[onUserConfirm, toolCall.suggested_rules],
+		[onUserConfirm, toolCall.suggested_rules, computerApp],
 	);
 
 	const ruleLabel = hasSuggestedRules
@@ -93,7 +97,7 @@ export function ConfirmCard({
 					ruleContent: maskTitle(toolCall.suggested_rules![0].rule_content ?? '') || t('panel.permission.anyInvocation'),
 				})
 		: '';
-	const labels: Record<SelectOption, string> = { yes: yesLabel, yes_with_rule: ruleLabel, no: noLabel };
+	const labels: Record<SelectOption, string> = { yes: yesLabel, yes_with_rule: ruleLabel, yes_in_folder: t('confirmCard.alwaysInFolder'), no: noLabel };
 	const trimmed = reply.trim();
 
 	return (

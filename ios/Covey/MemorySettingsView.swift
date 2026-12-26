@@ -89,7 +89,7 @@ struct MemorySettingsView: View {
         }
         .confirmationDialog(L10n.text("清除全部记忆？"), isPresented: $confirmsClear, titleVisibility: .visible) {
             Button(L10n.text("清除全部记忆"), role: .destructive) {
-                CoveyHaptics.tap()
+                CoveyHaptics.play(.deleted)
                 memory = PersonalMemory(enabled: memory.enabled)
             }
             Button(L10n.text("取消"), role: .cancel) {}
@@ -107,7 +107,7 @@ struct MemorySettingsView: View {
     private func add() {
         var next = memory
         switch next.remember(newItem, limit: model.memoryItemLimit) {
-        case .saved: memory = next; newItem = ""; CoveyHaptics.tap()
+        case .saved: memory = next; newItem = ""
         case .duplicate: model.banner = L10n.text("记忆中已有这条内容")
         case .full: model.banner = model.memoryFullMessage
         case .empty: break

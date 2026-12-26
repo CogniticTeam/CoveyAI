@@ -22,6 +22,11 @@ for code in codes:
   if tokens(row['source']) and re.search(r'%(?!\d+\$@|@|%)',value):errors.append(code+': invalid format token '+key)
  privacy=json.loads(subprocess.check_output(['plutil','-convert','json','-o','-',str(folder/'InfoPlist.strings')]))
  if set(privacy)!={'NSCameraUsageDescription','NSMicrophoneUsageDescription','NSPhotoLibraryAddUsageDescription'} or not all(privacy.values()):errors.append(code+': missing privacy copy')
+# The widgets have a small table of their own; every language needs the same keys, and every key they show must be in it.
+widgets={code:json.loads(subprocess.check_output(['plutil','-convert','json','-o','-',str(ROOT/'ios/CoveyWidgets'/(code+'.lproj')/'Localizable.strings')])) for code in codes}
+shown=set(re.findall(r'"([^"\n]*[\u4e00-\u9fff][^"\n]*)"',''.join(path.read_text() for path in [*(ROOT/'ios/CoveyWidgets').glob('*.swift'),ROOT/'ios/Shared/QuickEntry.swift'])))
+for code,table in widgets.items():
+ if set(table)!=shown or not all(value.strip() for value in table.values()):errors.append(code+': widget texts '+repr(sorted(set(table)^shown)))
 # SwiftSyntax comes from the installed Xcode toolchain, no downloaded parser.
 developer=Path(subprocess.check_output(['xcode-select','-p'],text=True).strip())
 host=developer/'Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host'

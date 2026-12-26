@@ -7,7 +7,13 @@ import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 
 const MAX_TEXT = 40 * 1024 * 1024;
+const MAX_REPORT = 4 * 1024 * 1024;
 const MAX_ASSETS = 500;
+const FILE_TYPES = {
+  pdf: { name: 'PDF', extensions: ['pdf'] },
+  markdown: { name: 'Markdown', extensions: ['md', 'markdown'] },
+  word: { name: 'Word', extensions: ['docx'] },
+};
 const MAX_ASSET_BYTES = 8 * 1024 * 1024;
 const SAFE_ASSET = /^image-\d{1,4}\.(png|jpg|gif|webp)$/;
 
@@ -41,6 +47,10 @@ export function validateExportPayload(payload) {
     if (typeof payload.html !== 'string' || payload.html.length > MAX_TEXT) return null;
     return { format: 'pdf', fileBase, html: payload.html, dark: payload.dark === true };
   }
+  if (payload.format === 'word') {
+    if (typeof payload.markdown !== 'string' || !payload.markdown.trim() || payload.markdown.length > MAX_REPORT) return null;
+    return { format: 'word', fileBase, markdown: payload.markdown };
+  }
   return null;
 }
 
@@ -54,13 +64,13 @@ export function relinkAssets(markdown, assets, folder) {
   return out;
 }
 
-export function createConversationExporter({ dialog, BrowserWindow, getWindow, defaultDirectory }) {
+export function createConversationExporter({ dialog, BrowserWindow, getWindow, defaultDirectory, writeWord }) {
   async function choosePath(format, fileBase) {
-    const ext = format === 'pdf' ? 'pdf' : 'md';
+    const ext = FILE_TYPES[format].extensions[0];
     const parent = getWindow();
     const options = {
       defaultPath: join(defaultDirectory(), `${fileBase}.${ext}`),
-      filters: format === 'pdf' ? [{ name: 'PDF', extensions: ['pdf'] }] : [{ name: 'Markdown', extensions: ['md', 'markdown'] }],
+      filters: [FILE_TYPES[format]],
       properties: ['createDirectory', 'showOverwriteConfirmation'],
     };
     const result = parent ? await dialog.showSaveDialog(parent, options) : await dialog.showSaveDialog(options);
@@ -101,6 +111,8 @@ export function createConversationExporter({ dialog, BrowserWindow, getWindow, d
     try {
       if (clean.format === 'pdf') {
         writeFileSync(target, await printPdf(clean.html, clean.dark));
+      } else if (clean.format === 'word') {
+        writeFileSync(target, await writeWord(clean.markdown));
       } else {
         let markdown = clean.markdown;
         if (clean.assets.length) {

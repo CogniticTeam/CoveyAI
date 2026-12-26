@@ -11,9 +11,22 @@ export interface PermissionRuleRecord {
 	rule_content: string | null;
 	behavior: 'allow' | 'deny' | 'ask';
 	source: string;
+	/** Holds in this folder only; absent = everywhere. */
+	cwd?: string;
+}
+
+/** One action on record (core/src/harness/run-log.js). */
+export interface AuditEntry {
+	at: string;
+	tool: string;
+	target: string;
+	decision: 'allow' | 'deny';
+	by: 'mode' | 'rule' | 'user' | 'hook';
+	ok?: boolean;
 }
 
 export const permissionApi = {
+	audit: (limit: number) => client.get<{ entries: AuditEntry[] }>('/permission/audit', { limit: String(limit) }),
 	list: () => client.get<{ rules: PermissionRuleRecord[]; total: number }>('/permission/rules'),
 	add: (rule: PermissionRuleRecord) =>
 		client.post<{ status: string; rule: PermissionRuleRecord; rules: PermissionRuleRecord[] }>(

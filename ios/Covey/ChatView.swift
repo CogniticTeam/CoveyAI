@@ -36,6 +36,7 @@ struct ChatView: View {
     @StateObject private var voice = MobileVoiceController()
     @StateObject private var readout = ChatReadoutController()
     @State private var composerFocus = ChatTextFocus(focused: false)
+    /// The thinking opened by hand. Unlike on Desktop it never opens by itself, not even while it runs.
     @State private var expandedReasoning: Set<UUID> = []
     @State private var followsBottom = true
     @State private var animateNextMessagePosition = false
@@ -57,6 +58,7 @@ struct ChatView: View {
     @State private var plansAfterModels = false
     @State private var editingBeforeModels = false
     @State private var isStartingConversation = false
+    @State private var cameraRequest: UUID?
     @State private var editingMessage: ChatMessage?
     @State private var editedText = ""
     @State private var submittingEdit = false
@@ -358,7 +360,6 @@ struct ChatView: View {
                 .overlay(alignment: .bottom) {
                     // A sibling of the scroll view stays tappable while its pan is decelerating.
                     JumpToLatestButton(shown: offersJumpToLatest, value: isUserScrolling ? L10n.text("滚动中") : L10n.text("已暂停")) {
-                        CoveyHaptics.tap()
                         scrollController.stopMomentum()
                         isUserScrolling = false
                         isJumpingToBottom = true
@@ -458,6 +459,7 @@ struct ChatView: View {
         .onDisappear { flight.finish(); scrollController.cancelMessageJump(); cancelEditing(); voice.cancel(model: model, leaveMode: true); readout.invalidate(); MarkdownRenderCache.clear(); CoveyHaptics.suspendVoice() }
         .onChange(of: model.voiceRequestID) { _, id in voice.synchronize(requestID: id); if id != nil { readout.stop() } }
         .onChange(of: model.composerFocusRequest) { _, _ in setComposerFocus(true) }
+        .onReceive(QuickEntryRouter.shared.deliveries) { entry in Task { await begin(entry) } }
         .onChange(of: model.conversation?.id) { _, _ in
             cancelEditing(); readout.stop()
             selectingMessageID = nil
@@ -528,9 +530,10 @@ struct ChatView: View {
             hidesBubble: flight.message == message.id,
             edit: { beginEditing(message) }
         ) {
-            CoveyHaptics.tap(); readout.stop()
+            readout.stop()
             if message.id == messages.last?.id { followsBottom = true; scrollRequest += 1 }
             else { pauseFollowing() }
+            expandedReasoning.remove(message.id)
             model.regenerateReply(message.id)
         }
         .equatable()
@@ -549,9 +552,8 @@ struct ChatView: View {
             primaryHeader
             if let notice = model.promotionNotice {
                 PromotionNoticeBar(notice: notice, subscribe: {
-                    CoveyHaptics.tap(); setComposerFocus(false); model.sheet = .subscription
+                    setComposerFocus(false); model.sheet = .subscription
                 }, dismiss: {
-                    CoveyHaptics.tap()
                     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { model.dismissPromotionNotice() }
                 })
                 .padding(.horizontal, 16)
@@ -566,7 +568,7 @@ struct ChatView: View {
     private var primaryHeader: some View {
         HStack(spacing: 12) {
             if let onBack {
-                Button { CoveyHaptics.tap(); setComposerFocus(false); voice.cancel(model: model); onBack() } label: { CoveyGlyph(name: .back) }
+                Button { setComposerFocus(false); voice.cancel(model: model); onBack() } label: { CoveyGlyph(name: .back) }
                     .buttonStyle(ChromeButtonStyle())
                     .accessibilityLabel(L10n.text("返回"))
                     .accessibilityIdentifier("chat-back")
@@ -576,7 +578,7 @@ struct ChatView: View {
                     if usesOverlayHistory { setComposerFocus(false) }
                     voice.cancel(model: model)
                     if let onToggleHistory { onToggleHistory() }
-                    else { CoveyHaptics.selection(); model.sheet = .history }
+                    else { model.sheet = .history }
                 }
                 .keyboardShortcut("s", modifiers: [.control, .command])
                 .disabled(model.isBootstrapping || model.isStopping || isStartingConversation)
@@ -586,7 +588,7 @@ struct ChatView: View {
         }
         .frame(height: CoveyLayout.controlSize(rail))
         .overlay {
-            if let title = model.conversation?.title, !messages.isEmpty {
+            if let title = model.isTemporaryChat ? L10n.text("临时对话") : messages.isEmpty ? nil : model.conversation?.title {
                 Text(title)
                     .font(.body.weight(.medium))
                     .foregroundStyle(CoveyColor.ink)
@@ -607,9 +609,16 @@ struct ChatView: View {
         .environment(\.layoutDirection, .leftToRight)
     }
 
-    /// Nothing on an empty chat; an open one keeps everything that can be done to it behind one button.
+    /// An empty chat can be made temporary; an open one keeps everything that can be done to it behind one button.
+    /// A temporary one can only end.
     @ViewBuilder private var headerActions: some View {
-        if !messages.isEmpty, let conversation = model.conversation {
+        if model.isTemporaryChat || (messages.isEmpty && onBack == nil) {
+            Button(action: toggleTemporaryChat) { CoveyGlyph(name: model.isTemporaryChat ? .close : .temporary, size: model.isTemporaryChat ? 20 : 24) }
+                .buttonStyle(ChromeButtonStyle())
+                .disabled(!model.canUseAccount || model.isBootstrapping || model.isStopping || isStartingConversation || model.isImportingAttachments)
+                .accessibilityLabel(!model.isTemporaryChat ? L10n.text("开始临时对话") : messages.isEmpty ? L10n.text("退出临时对话") : L10n.text("结束临时对话"))
+                .accessibilityIdentifier("chat-temporary")
+        } else if !messages.isEmpty, let conversation = model.conversation {
             let size = CoveyLayout.controlSize(rail)
             let pinned = model.pinnedConversations.contains { $0.id == conversation.id }
             Menu {
@@ -624,7 +633,6 @@ struct ChatView: View {
                 Button(L10n.text("重命名"), systemImage: "pencil") { request(.rename(conversation.id, conversation.title)) }
                     .accessibilityIdentifier("chat-rename")
                 Button(pinned ? L10n.text("取消置顶") : L10n.text("置顶"), systemImage: pinned ? "pin.slash" : "pin") {
-                    CoveyHaptics.selection()
                     let owner = model.owner
                     Task { if model.owner == owner { await model.setSidebarPin(!pinned, id: conversation.id) } }
                 }
@@ -640,14 +648,17 @@ struct ChatView: View {
             }
             .menuOrder(.fixed)
             .buttonStyle(ChromeButtonStyle())
-            .simultaneousGesture(TapGesture().onEnded { CoveyHaptics.tap() })
             .accessibilityLabel(L10n.text("更多操作"))
             .accessibilityIdentifier("chat-actions")
         }
     }
 
+    private func toggleTemporaryChat() {
+        if messages.isEmpty { Task { await model.setTemporaryChat(!model.isTemporaryChat) } }
+        else { startNewConversation() }
+    }
+
     private func request(_ action: ConversationAction) {
-        CoveyHaptics.tap()
         setComposerFocus(false)
         pendingAction = action
     }
@@ -662,7 +673,7 @@ struct ChatView: View {
                         Text(L10n.text("修改输入")).font(.subheadline.weight(.medium))
                         Spacer()
                         Button {
-                            CoveyHaptics.tap(); cancelEditing()
+                            cancelEditing()
                         } label: {
                             Image(systemName: "xmark").font(.system(size: 13, weight: .semibold))
                                 .frame(width: 28, height: 28)
@@ -685,7 +696,7 @@ struct ChatView: View {
                 }
                 let showsPrimaryAction = model.isGeneratingInOpenConversation || model.openImageTask != nil || hasDraftContent || editingMessage != nil
                 ComposerControlsLayout(expansion: composerExpanded ? 1 : 0, showsPrimaryAction: showsPrimaryAction, hintWidth: hintWidth) {
-                    MobileUploadButton()
+                    MobileUploadButton(cameraRequest: cameraRequest)
                     .disabled(editingMessage != nil)
                     .modifier(GivesWayToDictation(hidden: dictationVisible))
                     .layoutValue(key: ComposerSlot.self, value: .leading)
@@ -821,7 +832,6 @@ struct ChatView: View {
         let steps = model.composerThinkingSteps
         let level = steps.dropFirst(model.composerThinkingIndex).first?.title
         return Button {
-            CoveyHaptics.tap()
             if steps.isEmpty { openModels() } else { showsThinking.toggle() }
         } label: {
             HStack(spacing: 4) {
@@ -862,13 +872,7 @@ struct ChatView: View {
     }
 
     private var dictationButton: some View {
-        Button {
-            voice.begin(model: model, fromEditor: true, sendWhenReady: false) {
-                showsThinking = false
-                readout.stop()
-                setComposerFocus(false)
-            }
-        } label: {
+        Button(action: startDictation) {
             CoveyGlyph(name: .microphone)
                 .foregroundStyle(.primary)
                 .frame(width: 44, height: 44)
@@ -878,6 +882,14 @@ struct ChatView: View {
         .disabled(editingMessage != nil || !interactionAllowed || !model.canBeginVoiceInput)
         .accessibilityLabel(L10n.text("语音转文字"))
         .accessibilityIdentifier("composer-dictation")
+    }
+
+    private func startDictation() {
+        voice.begin(model: model, fromEditor: true, sendWhenReady: false) {
+            showsThinking = false
+            readout.stop()
+            setComposerFocus(false)
+        }
     }
 
     private var dictationControls: some View {
@@ -919,7 +931,6 @@ struct ChatView: View {
     private var composerAction: some View {
         if let image = model.openImageTask?.task, !model.isGeneratingInOpenConversation {
             Button {
-                CoveyHaptics.tap()
                 if image.refundsOnCancel { model.stopImage(image.id) } else { stoppingImage = image }
             } label: {
                 if image.isCancelling { ProgressView().controlSize(.small).frame(width: 44, height: 44) }
@@ -931,9 +942,8 @@ struct ChatView: View {
             .accessibilityIdentifier("image-stop")
         } else if model.isGeneratingInOpenConversation {
             Button {
-                CoveyHaptics.tap()
                 if let image = model.runningImageTask, image.canCancel, !image.refundsOnCancel { stoppingImage = image }
-                else { Task { await model.stopGeneration() } }
+                else { Task { await model.stopReply() } }
             } label: {
                 if model.isStopping {
                     ProgressView().controlSize(.small).frame(width: 44, height: 44)
@@ -1019,6 +1029,12 @@ struct ChatView: View {
                 )
             }
         }
+        if selected.source == .official, let left = model.usedUpAllowance {
+            if left.until != nil { return ComposerNotice(message: L10n.text("额度已用完，今天的免费 DeepSeek 也已用到上限。")) }
+            return selected.model == left.model
+                ? ComposerNotice(message: L10n.text("额度已用完，已切换为不思考的 DeepSeek，不再消耗额度。"))
+                : ComposerNotice(message: L10n.text("额度已用完，可以改选 DeepSeek（不思考）继续聊天。"), actionTitle: L10n.text("选择模型"), action: .models)
+        }
         if let effort = model.reasoningEffort, !selected.efforts.contains(effort) {
             return ComposerNotice(message: nil, actionTitle: L10n.text("选择模型"), action: .models,
                                   failure: L10n.text("当前模型不支持已保存的思考强度，请重新选择模型。"))
@@ -1035,9 +1051,47 @@ struct ChatView: View {
 
     private func setComposerFocus(_ focused: Bool) { composerFocus = ChatTextFocus(focused: focused) }
 
+    /// A widget or a control was tapped. It starts a new chat, unless something is being written:
+    /// then the chat stays as it is and the photo or the spoken words join what is there.
+    private func begin(_ entry: QuickEntry) async {
+        guard model.canUseAccount, !model.isVoiceBusy, !submittingEdit, !isStartingConversation else { return }
+        if editingMessage != nil {
+            if entry == .ask { setComposerFocus(true) }
+            else { model.showError(L10n.text("正在修改一条消息"), L10n.text("请先完成或取消修改，再添加照片或使用语音。")) }
+            return
+        }
+        if entry != .ask, model.isGenerating {
+            model.showError(L10n.text("正在回答上一个问题"), L10n.text("回答完成后就可以添加照片或使用语音。"))
+            return
+        }
+        if !messages.isEmpty, !hasDraftContent, !model.isImportingAttachments {
+            isStartingConversation = true
+            readout.stop()
+            await model.newConversation()
+            isStartingConversation = false
+            // The person chose to stay in the temporary chat.
+            guard model.canUseAccount, model.conversation == nil else { return }
+        }
+        // Lets the page take in the new chat first; what belongs to the last one is put away with that change.
+        do { try await Task.sleep(for: .milliseconds(80)) } catch { return }
+        if entry == .ask { return setComposerFocus(true) }
+        // Right after start-up the models are still on their way. Their arrival would close a camera opened before it.
+        for _ in 0..<100 where model.selectedModel == nil || (entry == .voice && !model.canBeginVoiceInput) {
+            do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+            guard scenePhase != .background, model.canUseAccount, !model.isVoiceBusy else { return }
+        }
+        guard UIApplication.shared.applicationState != .background, model.sheet == nil, editingMessage == nil else { return }
+        switch entry {
+        case .ask: break
+        case .camera: cameraRequest = UUID()
+        case .voice:
+            if model.canBeginVoiceInput { startDictation() }
+            else { model.showError(L10n.text("语音输入还没有准备好"), L10n.text("请稍等片刻，再点输入框旁的麦克风。")) }
+        }
+    }
+
     private func startNewConversation() {
         guard !isStartingConversation else { return }
-        CoveyHaptics.tap()
         voice.cancel(model: model, leaveMode: true)
         readout.stop()
         isStartingConversation = true
@@ -1051,7 +1105,7 @@ struct ChatView: View {
 
     private func send() {
         guard canSubmit else { return }
-        CoveyHaptics.tap()
+        CoveyHaptics.play(.sent)
         if let message = editingMessage {
             submittingEdit = true
             let text = editedText
@@ -1092,17 +1146,17 @@ struct ChatView: View {
     private func beginEditing(_ message: ChatMessage) {
         guard model.canEditUserMessage(message.id) else { return }
         voice.cancel(model: model, leaveMode: true); readout.stop(); pauseFollowing()
-        editedText = message.text; editingMessage = message
+        editedText = message.text; editingMessage = message; model.isEditingMessage = true
         setComposerFocus(true)
     }
 
     private func cancelEditing() {
         editTask?.cancel(); editTask = nil
         editingMessage = nil; editedText = ""; submittingEdit = false
+        if model.isEditingMessage { model.isEditingMessage = false }
     }
 
     private func perform(_ action: ComposerNotice.Action) {
-        CoveyHaptics.tap()
         setComposerFocus(false)
         switch action {
         case .models: openModels()
@@ -1124,7 +1178,6 @@ struct ChatView: View {
             expandedReasoning.contains(id)
         } set: { expanded in
             if expanded != expandedReasoning.contains(id) {
-                CoveyHaptics.selection()
                 followsBottom = false
                 isJumpingToBottom = false
                 scrollController.stopMomentum()
@@ -1297,11 +1350,6 @@ private struct MessageRow: View, Equatable {
             }
         }
         .onChange(of: message.text) { _, _ in copied = false }
-        // Desktop opens the thinking while it runs and folds it when it ends, both at once and without a transition.
-        .onChange(of: thinkingActive) { _, active in
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) { setReasoningExpanded(active) }
-        }
-        .onAppear { if thinkingActive { setReasoningExpanded(true) } }
         .onChange(of: access.canUseAccount) { _, allowed in
             if !allowed { feedbackPresented = false; sourcesPresented = false; setSelectingText(false) }
         }
@@ -1323,7 +1371,7 @@ private struct MessageRow: View, Equatable {
     }
 
     private func beginTextSelection() {
-        CoveyHaptics.tap(); readout.stop()
+        readout.stop()
         selectedText = message.role == .user
             ? NSAttributedString(string: message.text, attributes: [.font: UIFont.preferredFont(forTextStyle: .body), .foregroundColor: UIColor.label])
             : MarkdownContent.selectionText(message.text)
@@ -1335,24 +1383,26 @@ private struct MessageRow: View, Equatable {
     }
 
     private var ownMessageMenuItems: [MessageMenuAction] {
-        [
+        let items = [
             menuAction("复制", "doc.on.doc") {
-                CoveyHaptics.tap(); UIPasteboard.general.string = message.text; model.banner = L10n.text("已复制")
+                UIPasteboard.general.string = message.text; model.banner = L10n.text("已复制")
             },
             menuAction("编辑", "square.and.pencil", enabled: access.edits) {
-                CoveyHaptics.tap(); readout.stop(); edit()
+                readout.stop(); edit()
             },
             menuAction("选择文本", "text.cursor", action: beginTextSelection),
-            menuAction("添加到记忆", "brain.head.profile") { CoveyHaptics.tap(); model.remember(message.text) },
+            menuAction("添加到记忆", "brain.head.profile") { model.remember(message.text) },
             menuAction("分享提示", "square.and.arrow.up") { sharePresented = true },
             deleteMenuItem,
         ]
+        // A temporary chat neither reads memory nor adds to it.
+        return model.isTemporaryChat ? items.filter { $0.symbol != "brain.head.profile" } : items
     }
 
     /// Deletes this message with the sand-away removal; the row's transition plays the effect.
     private var deleteMenuItem: MessageMenuAction {
         MessageMenuAction(title: L10n.text("删除"), symbol: "trash", enabled: access.deletes && message.status != .streaming, role: .destructive) {
-            CoveyHaptics.tap()
+            CoveyHaptics.play(.deleted)
             if readout.messageID == message.id { readout.stop() }
             withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .easeInOut(duration: 0.7)) {
                 _ = model.deleteMessage(message.id)
@@ -1362,15 +1412,18 @@ private struct MessageRow: View, Equatable {
 
     private var replyMenuItems: [MessageMenuAction] {
         var items = [
-            menuAction("复制", "doc.on.doc") { UIPasteboard.general.string = message.text; copied = true; CoveyHaptics.tap() },
+            menuAction("复制", "doc.on.doc") { UIPasteboard.general.string = message.text; copied = true },
             menuAction("选择文本", "text.cursor", action: beginTextSelection),
             menuAction("分享", "square.and.arrow.up") { sharePresented = true },
             menuAction("重新生成", "arrow.clockwise", enabled: canRetry && !feedbackBusy, action: retry)
         ]
         if message.status == .complete {
-            items.append(menuAction("举报内容", "exclamationmark.bubble") { CoveyHaptics.tap(); reporting = true; feedbackPresented = true })
-            items.append(menuAction("有帮助", "hand.thumbsup", enabled: !feedbackBusy && !access.isGenerating, action: submitHelpful))
-            items.append(menuAction("没帮助", "hand.thumbsdown", enabled: !feedbackBusy && !access.isGenerating) { CoveyHaptics.tap(); reporting = false; feedbackPresented = true })
+            items.append(menuAction("举报内容", "exclamationmark.bubble") { reporting = true; feedbackPresented = true })
+            // A rating is filed with the text of the reply.
+            if !model.isTemporaryChat {
+                items.append(menuAction("有帮助", "hand.thumbsup", enabled: !feedbackBusy && !access.isGenerating, action: submitHelpful))
+                items.append(menuAction("没帮助", "hand.thumbsdown", enabled: !feedbackBusy && !access.isGenerating) { reporting = false; feedbackPresented = true })
+            }
             if message.finishReason != "content_filter" {
                 items.append(menuAction("朗读回答", "speaker.wave.2", enabled: !access.isVoiceBusy && !access.isGenerating) { readout.toggle(message, model: model) })
             }
@@ -1397,7 +1450,6 @@ private struct MessageRow: View, Equatable {
             }
             if !message.reasoning.isEmpty {
                 Button {
-                    CoveyHaptics.tap()
                     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) { setReasoningExpanded(!reasoningExpanded) }
                 } label: {
                     HStack(spacing: 5) {
@@ -1419,6 +1471,10 @@ private struct MessageRow: View, Equatable {
                 activityRows
             }
 
+            if let search = message.imageSearch {
+                ReplyImagesView(search: search, streaming: message.status == .streaming).equatable()
+            }
+
             if !message.text.isEmpty, !isImageAnswer {
                 Group {
                     if selectingText, let selectedText {
@@ -1433,7 +1489,8 @@ private struct MessageRow: View, Equatable {
                 }
             }
             if let imageID = message.imageID { GeneratedChatImageView(id: imageID) }
-            ForEach(message.imageTasks ?? []) { task in
+            // A picture stopped inside a chat reply leaves nothing behind.
+            ForEach((message.imageTasks ?? []).filter { isImageAnswer || $0.phase != .cancelled }) { task in
                 ImageAnswerView(message: message.id, task: task, regenerates: isImageAnswer)
             }
 
@@ -1460,7 +1517,7 @@ private struct MessageRow: View, Equatable {
 
             if message.status == .streaming {
                 // Unlike on Desktop, the dots stay below the text until the reply is finished: the person asked to keep them.
-                if !thinkingActive, !webActivityActive, message.imageTasks?.contains(where: { $0.phase.isActive }) != true {
+                if !thinkingActive, !webActivityActive, message.imageSearch?.phase != .searching, message.imageTasks?.contains(where: { $0.phase.isActive }) != true {
                     ReplyWaitingDots().accessibilityLabel(isStopping ? L10n.text("正在停止…") : L10n.text("生成中…"))
                         .modifier(ReplySignArrival(since: message.createdAt))
                 }
@@ -1555,7 +1612,7 @@ private struct MessageRow: View, Equatable {
 
     private func showSources(_ subset: [ChatCitation]) {
         guard !subset.isEmpty else { return }
-        CoveyHaptics.tap(); selectedSources = subset; sourcesPresented = true
+        selectedSources = subset; sourcesPresented = true
     }
 
     private var sources: [ChatCitation] {
@@ -1568,7 +1625,7 @@ private struct MessageRow: View, Equatable {
             HStack(spacing: 0) {
                 replyVersions
                 replyActionButtons
-                stoppedLabel
+                continueButton
             }
             .fixedSize(horizontal: true, vertical: false)
 
@@ -1577,7 +1634,7 @@ private struct MessageRow: View, Equatable {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 44, maximum: 44), spacing: 0)], alignment: .leading, spacing: 2) {
                     replyActionButtons
                 }
-                stoppedLabel
+                continueButton
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1615,7 +1672,7 @@ private struct MessageRow: View, Equatable {
     private var replyActionButtons: some View {
         if !message.text.isEmpty {
             Button {
-                CoveyHaptics.tap(); UIPasteboard.general.string = message.text; copied = true
+                UIPasteboard.general.string = message.text; copied = true
             } label: { actionIcon(copied ? "checkmark" : "doc.on.doc", selected: copied)
                     .contentTransition(.symbolEffect(.replace))
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: copied)
@@ -1623,13 +1680,13 @@ private struct MessageRow: View, Equatable {
             .accessibilityLabel(copied ? L10n.text("已复制回答") : L10n.text("复制回答"))
             .modifier(MessageLongPressMenu(actions: { [menuAction("选择文本", "text.cursor", action: beginTextSelection)] }))
         }
-        if message.status == .complete && !message.text.isEmpty {
+        if message.status == .complete && !message.text.isEmpty && !model.isTemporaryChat {
             Button { submitHelpful() } label: {
                 actionIcon(message.feedback?.rating == 1 ? "hand.thumbsup.fill" : "hand.thumbsup", selected: message.feedback?.rating == 1)
             }
             .accessibilityLabel(L10n.text("有帮助"))
             .disabled(feedbackBusy || access.isGenerating)
-            Button { CoveyHaptics.tap(); reporting = false; feedbackPresented = true } label: {
+            Button { reporting = false; feedbackPresented = true } label: {
                 actionIcon(message.feedback?.rating == -1 ? "hand.thumbsdown.fill" : "hand.thumbsdown", selected: message.feedback?.rating == -1)
             }
             .accessibilityLabel(L10n.text("没帮助"))
@@ -1644,15 +1701,12 @@ private struct MessageRow: View, Equatable {
     }
 
     @ViewBuilder
-    private var stoppedLabel: some View {
-        if message.status == .stopped {
-            Text(L10n.text("已停止")).font(.caption).padding(.trailing, 4)
-            // What is there stays; the model writes on from its last word.
-            if canRetry, !feedbackBusy, model.canContinueReply(message.id) {
-                Button { CoveyHaptics.tap(); readout.stop(); model.continueReply(message.id) } label: {
-                    Text(L10n.text("继续生成")).font(.caption.weight(.medium)).foregroundStyle(CoveyColor.accentText)
-                        .padding(.horizontal, 8).frame(minHeight: 32).contentShape(Rectangle())
-                }
+    private var continueButton: some View {
+        // What is there stays; the model writes on from its last word.
+        if message.status == .stopped, canRetry, !feedbackBusy, model.canContinueReply(message.id) {
+            Button { readout.stop(); model.continueReply(message.id) } label: {
+                Text(L10n.text("继续生成")).font(.caption.weight(.medium)).foregroundStyle(CoveyColor.accentText)
+                    .padding(.horizontal, 8).frame(minHeight: 32).contentShape(Rectangle())
             }
         }
     }
@@ -1664,19 +1718,19 @@ private struct MessageRow: View, Equatable {
     }
 
     private func selectVersion(_ index: Int) {
-        CoveyHaptics.selection(); readout.stop()
+        readout.stop()
         Task { await model.selectReplyVersion(messageID: message.id, index: index) }
     }
 
     private func submitHelpful() {
         guard !feedbackBusy else { return }
-        CoveyHaptics.tap(); feedbackBusy = true
+        feedbackBusy = true
         let rating = message.feedback?.rating == 1 ? 0 : 1
         Task { @MainActor in
             defer { feedbackBusy = false }
             do {
                 try await model.submitReplyFeedback(messageID: message.id, rating: rating)
-                CoveyHaptics.success(); model.banner = L10n.text("反馈已提交")
+                model.banner = L10n.text("反馈已提交")
             } catch {
                 if !(error is CancellationError), (error as? URLError)?.code != .cancelled { model.show(error) }
             }
@@ -1741,14 +1795,15 @@ private struct MarkdownContent: View, Equatable {
             case .quote(let content): value = content; color = .secondaryLabel
             case .code(_, let content): value = content; style = .subheadline; code = true
             case .table(let table): value = table.plainText
+            case .formula(let formula): value = formula.source
             case .rule: value = "—"
             }
             let paragraph = NSMutableParagraphStyle()
             paragraph.lineSpacing = code ? 3 : 6
             paragraph.paragraphSpacing = index + 1 == blocks.count ? 0 : spacing(before: index + 1, in: blocks)
             let baseFont = UIFont.preferredFont(forTextStyle: style)
-            let inline = code ? AttributedString(value) : ((try? AttributedString(markdown: value,
-                options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(value))
+            // Selected and copied, a formula is its source.
+            let inline = code ? AttributedString(value) : MathMarkup.markdown(value) { AttributedString($0.source) }
             for run in inline.runs {
                 var font = baseFont
                 let intent = run.inlinePresentationIntent ?? []
@@ -1897,7 +1952,6 @@ private struct MarkdownBlockView: View, Equatable {
 
     private static let openLink = OpenURLAction { url in
         guard let scheme = url.scheme?.lowercased(), ["https", "http"].contains(scheme) else { return .discarded }
-        CoveyHaptics.tap()
         return .systemAction
     }
 
@@ -1907,7 +1961,7 @@ private struct MarkdownBlockView: View, Equatable {
             written(value, ink: ink)
                 .tint(CoveyColor.accentText)
         case .heading(let level, let value):
-            written(value, ink: ink)
+            written(value, ink: ink, style: level == 1 ? .title2 : level == 2 ? .title3 : .headline)
                 .font(level == 1 ? .title2.weight(.semibold) : level == 2 ? .title3.weight(.semibold) : .headline)
                 .accessibilityAddTraits(.isHeader)
         case .list(let marker, let value):
@@ -1942,9 +1996,11 @@ private struct MarkdownBlockView: View, Equatable {
                     ForEach(Array(tableRows(table).enumerated()), id: \.offset) { index, cells in
                         GridRow {
                             ForEach(Array(cells.enumerated()), id: \.offset) { _, cell in
-                                written(cell.text, ink: cell.ink).fontWeight(index == 0 ? .semibold : .regular)
+                                written(cell.text, ink: cell.ink, inTable: true).fontWeight(index == 0 ? .semibold : .regular)
                                     .frame(minWidth: 100, maxWidth: 300, alignment: .leading)
                                     .padding(.horizontal, 12).padding(.vertical, 10)
+                                    // A formula makes one cell higher than its neighbors; the row is filled all the same.
+                                    .frame(maxHeight: .infinity, alignment: .top)
                                     .background(index == 0 ? CoveyColor.chrome : CoveyColor.paper)
                                     .overlay(alignment: .bottom) { Rectangle().fill(CoveyColor.line).frame(height: 0.5) }
                                     .replyRowFade(cells.first?.ink)
@@ -1952,9 +2008,13 @@ private struct MarkdownBlockView: View, Equatable {
                         }
                     }
                 }
+                .fixedSize(horizontal: false, vertical: true)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .overlay { RoundedRectangle(cornerRadius: 12).stroke(CoveyColor.line, lineWidth: 0.5).replyRowFade(ink) }
             }.accessibilityIdentifier("markdown-table")
+        case .formula(let formula):
+            FormulaBlock(formula: formula, style: subdued ? .subheadline : .body, color: subdued ? CoveyColor.stone : CoveyColor.ink)
+                .replyRowFade(ink)
         case .rule:
             Divider().replyRowFade(ink)
         }
@@ -1962,9 +2022,13 @@ private struct MarkdownBlockView: View, Equatable {
 
     /// A text of the block. While it comes in it stops at the characters shown so far, and the newest are fainter.
     /// It is cut after styling, so a half-written `**` never shows as two stars.
-    @ViewBuilder private func written(_ value: String, ink: ReplyInkPlace?, inRow: Bool = false, quiet: Bool = false) -> some View {
+    @ViewBuilder private func written(_ value: String, ink: ReplyInkPlace?, inRow: Bool = false, quiet: Bool = false,
+                                      style: UIFont.TextStyle? = nil, inTable: Bool = false) -> some View {
         let styled = MarkdownRenderCache.inline(value)
-        if let ink {
+        if styled.hasFormulas {
+            FormulaText(text: styled.value, style: style ?? (subdued ? .subheadline : .body), color: subdued || quiet ? CoveyColor.stone : CoveyColor.ink,
+                        ink: ink, inRow: inRow, inTable: inTable)
+        } else if let ink {
             let count = min(styled.count, ink.reveal)
             ReplyFadingText(text: Text(Self.colored(count < styled.count
                 ? AttributedString(styled.value[..<styled.value.characters.index(styled.value.startIndex, offsetBy: count)]) : styled.value,
@@ -2018,7 +2082,6 @@ private struct CodeBlockView: View {
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 Button {
-                    CoveyHaptics.tap()
                     UIPasteboard.general.string = code
                     copied = true
                 } label: {
@@ -2076,9 +2139,10 @@ private enum MarkdownBlock: Equatable {
     case quote(String)
     case code(String, String)
     case table(MarkdownTable)
+    case formula(MathMarkup.Formula)
     case rule
 
-    static func parse(_ text: String) -> [MarkdownBlock] {
+    @MainActor static func parse(_ text: String) -> [MarkdownBlock] {
         var blocks: [MarkdownBlock] = []
         var paragraph: [String] = []
         var fence: Character?
@@ -2094,8 +2158,10 @@ private enum MarkdownBlock: Equatable {
             paragraph.removeAll(keepingCapacity: true)
         }
 
-        for line in text.components(separatedBy: "\n") {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
+        let mayHaveFormulas = MathMarkup.mayContain(text)
+        var lines = text.components(separatedBy: "\n")[...]
+        while var line = lines.popFirst() {
+            var trimmed = line.trimmingCharacters(in: .whitespaces)
             if let marker = fence {
                 let prefix = trimmed.prefix { $0 == marker }
                 if prefix.count >= fenceLength && trimmed.dropFirst(prefix.count).trimmingCharacters(in: .whitespaces).isEmpty {
@@ -2114,6 +2180,13 @@ private enum MarkdownBlock: Equatable {
                 language = String(trimmed.dropFirst(fenceLength).trimmingCharacters(in: .whitespaces).prefix(40))
                 continue
             }
+            var formula: MathMarkup.Formula?
+            if mayHaveFormulas, !trimmed.hasPrefix("|"), let found = MathMarkup.block(in: line, following: lines) {
+                lines = lines.dropFirst(found.following)
+                if !found.after.isEmpty { lines = [found.after] + lines }
+                formula = found.formula; line = found.line; trimmed = line.trimmingCharacters(in: .whitespaces)
+            }
+            defer { if let formula { flushParagraph(); blocks.append(formula.block) } }
             if trimmed.isEmpty {
                 flushParagraph()
                 continue
@@ -2150,10 +2223,20 @@ private enum MarkdownBlock: Equatable {
     }
 }
 
+private extension MathMarkup.Formula {
+    /// One that cannot be typeset is shown as it was written.
+    @MainActor var block: MarkdownBlock { TypesetFormula.of(self) == nil ? .paragraph(source) : .formula(self) }
+}
+
 /// The end of a reply often stops in the middle of a mark. It is read as if the mark were finished, so that no star, bracket
 /// or bar shows for a moment and then goes away. Only used while a reply is written; the finished text is read as it is.
 enum MarkdownDraft {
     static func complete(_ text: String) -> String {
+        guard let formula = MathMarkup.pending(text) else { return completeMarks(text) }
+        return completeMarks(String(text[..<formula]))
+    }
+
+    private static func completeMarks(_ text: String) -> String {
         var start = text.utf8.lastIndex(of: 10).map { text.index(after: $0) } ?? text.startIndex
         let line = text[start...], trimmed = line.trimmingCharacters(in: .whitespaces)
         let ticks = trimmed.prefix { $0 == "`" || $0 == "~" }
@@ -2190,7 +2273,9 @@ enum MarkdownDraft {
             // The heading row alone.
             if previous?.trimmingCharacters(in: .whitespaces).hasPrefix("|") != true { return String(text[..<before]) }
         }
-        return String(text[..<start]) + closed(String(line))
+        // Stars and brackets in a formula are not marks.
+        let shielded = MathMarkup.shield(String(line))
+        return String(text[..<start]) + MathMarkup.restore(closed(shielded.text), shielded.formulas)
     }
 
     private static func withoutLastBreak(_ text: Substring) -> String { String(text.last == "\n" ? text.dropLast() : text) }
@@ -2259,7 +2344,7 @@ private enum MarkdownRenderCache {
                 case .code(_, let value): total += max(1, value.count)
                 case .table(let table):
                     total += max(1, ([table.headers] + table.rows).joined().reduce(0) { $0 + MarkdownRenderCache.inline($1).count })
-                case .rule: total += 1
+                case .formula, .rule: total += 1
                 }
                 return total
             }
@@ -2276,7 +2361,7 @@ private enum MarkdownRenderCache {
             case .paragraph(let value), .heading(_, let value), .list(_, let value), .quote(let value):
                 text = String(MarkdownRenderCache.inline(value).value.characters)
             case .code(_, let value): text = value
-            case .table, .rule: return shown
+            case .table, .formula, .rule: return shown
             }
             func joins(_ character: Character) -> Bool { character.isASCII && (character.isLetter || character.isNumber) }
             let index = text.index(text.startIndex, offsetBy: place.reveal, limitedBy: text.endIndex) ?? text.endIndex
@@ -2298,7 +2383,11 @@ private enum MarkdownRenderCache {
     final class Inline: NSObject {
         let value: AttributedString
         let count: Int
-        init(_ value: AttributedString) { self.value = value; count = value.characters.count }
+        let hasFormulas: Bool
+        init(_ value: AttributedString) {
+            self.value = value; count = value.characters.count
+            hasFormulas = value.runs.contains { $0[MathFormulaAttribute.self] != nil }
+        }
     }
     private static let parsed: NSCache<NSString, Document> = {
         let cache = NSCache<NSString, Document>(); cache.countLimit = 32; cache.totalCostLimit = 2 * 1024 * 1024; return cache
@@ -2318,7 +2407,12 @@ private enum MarkdownRenderCache {
     static func inline(_ text: String) -> Inline {
         let key = text as NSString
         if let cached = styled.object(forKey: key) { return cached }
-        var result = (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
+        var result = MathMarkup.markdown(text) { formula in
+            guard TypesetFormula.of(formula) != nil else { return AttributedString(formula.source) }
+            var place = AttributedString("\u{FFFC}")
+            place[MathFormulaAttribute.self] = formula
+            return place
+        }
         for run in result.runs {
             if run.inlinePresentationIntent?.contains(.code) == true {
                 result[run.range].font = Font.system(.callout, design: .monospaced)
@@ -2332,7 +2426,7 @@ private enum MarkdownRenderCache {
         let value = Inline(result); styled.setObject(value, forKey: key, cost: text.utf8.count * 2)
         return value
     }
-    static func clear() { parsed.removeAllObjects(); styled.removeAllObjects() }
+    static func clear() { parsed.removeAllObjects(); styled.removeAllObjects(); TypesetFormula.clear() }
 }
 
 /// The page around the chat is rebuilt with every frame of the drawer. The chat is drawn again only when one of these

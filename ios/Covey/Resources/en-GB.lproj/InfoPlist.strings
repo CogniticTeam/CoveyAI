@@ -1,4 +1,4 @@
 /* Static app localization; edit via the localization manifest and translation data. */
-"NSCameraUsageDescription" = "Used to take photos and send them as chat attachments to the model you select.";
+"NSCameraUsageDescription" = "Used to take photos for chat attachments and image references, and to scan QR codes to sign in to Covey.";
 "NSMicrophoneUsageDescription" = "Used for voice input. Recordings are sent to DeepSeek by default to turn them into text; you can switch to on-device recognition in Voice settings.";
 "NSPhotoLibraryAddUsageDescription" = "Used to save the images you choose to your photo library.";

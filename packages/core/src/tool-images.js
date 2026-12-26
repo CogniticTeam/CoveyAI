@@ -8,9 +8,11 @@
 // 所以只在发请求时改写：工具消息里只留文字，截图挪进紧跟在这批工具结果后面的一条
 // 用户消息。历史本身不动。Anthropic 原生协议的 tool_result 能带图，不走这里。
 //
-// 截图很大，也会一直留在上下文里：只保留最近 keep 张，更早的换成一行说明。
+// 截图很大，也会一直留在上下文里：更早的换成一行说明。每去掉一张都会改动前面的消息，
+// 服务商的提示缓存从那里起失效，所以攒够一批才去掉一批：发出的始终是最近 3 到 6 张。
 
 export const RECENT_TOOL_IMAGES = 3;
+export const DROPPED_TOGETHER = 4;
 
 const isImage = part => part?.type === 'image_url';
 const OMITTED = '[An earlier screenshot was removed to save context.]';
@@ -35,7 +37,7 @@ function carrier(batch) {
 
 /**
  * @param {Array} messages 内部消息数组（不修改）
- * @param {{keep?: number}} [opts]
+ * @param {{keep?: number}} [opts] 去掉一批之后至少留下几张
  * @returns {Array} 新数组：tool 消息只含文字，截图在随后的 user 消息里
  */
 export function hoistToolImages(messages, { keep = RECENT_TOOL_IMAGES } = {}) {
@@ -43,6 +45,7 @@ export function hoistToolImages(messages, { keep = RECENT_TOOL_IMAGES } = {}) {
   let total = 0;
   for (const m of messages) if (m?.role === 'tool' && Array.isArray(m.content)) total += m.content.filter(isImage).length;
   if (!total) return messages;
+  const dropped = Math.floor(Math.max(0, total - keep) / DROPPED_TOGETHER) * DROPPED_TOGETHER;
 
   const out = [];
   let seen = 0;
@@ -55,7 +58,7 @@ export function hoistToolImages(messages, { keep = RECENT_TOOL_IMAGES } = {}) {
       for (const part of m.content) {
         if (!isImage(part)) { parts.push(part); continue; }
         seen++;
-        if (total - seen < keep) images.push(part);
+        if (seen > dropped) images.push(part);
         else parts.push({ type: 'text', text: OMITTED });
       }
       if (images.length) { parts.push({ type: 'text', text: MOVED }); batch.push({ id: m.tool_call_id, images }); }

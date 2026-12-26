@@ -57,7 +57,7 @@ export function CheckpointPanel({ checkpoints, loading, onRestore, onRefresh }: 
 		setNote(null);
 		try {
 			await onRestore(id);
-			setNote(zh ? '已回到该检查点，后续改动将形成新分支' : 'Restored this checkpoint. Further changes will create a new branch.');
+			setNote(zh ? '已回到该检查点。回滚前的状态也存了一份，可以再退回去。' : 'Restored. The state before the rollback was saved too, so you can go back to it.');
 			onRefresh();
 		} catch (e) {
 			setNote(`${zh ? '回滚失败' : 'Rollback failed'}: ${(e as Error)?.message ?? String(e)}`);
@@ -144,7 +144,7 @@ export function CheckpointPanel({ checkpoints, loading, onRestore, onRefresh }: 
 												{ago(cp.at, zh)}
 											</span>
 										</div>
-										{cp.label ? <div className="mt-0.5 text-xs text-muted-foreground">{cp.label}</div> : null}
+										{cp.label ? <div className="mt-0.5 text-xs text-muted-foreground">{cp.label === 'before-restore' ? (zh ? '回滚前的状态' : 'State before the rollback') : cp.label}</div> : null}
 										<div className="mt-1 flex items-center gap-x-2 border-t pt-1">
 											{confirming === cp.id ? (
 												<>
@@ -161,10 +161,10 @@ export function CheckpointPanel({ checkpoints, loading, onRestore, onRefresh }: 
 													size="sm"
 													className="ml-auto"
 													onClick={() => setConfirming(cp.id)}
-													disabled={busy || cp.current}
+													disabled={busy}
 												>
 													<RotateCcw />
-									{cp.current ? (zh ? '当前位置' : 'Current') : (zh ? '回滚到此' : 'Restore here')}
+									{zh ? '回滚到此' : 'Restore here'}
 												</Button>
 											)}
 										</div>

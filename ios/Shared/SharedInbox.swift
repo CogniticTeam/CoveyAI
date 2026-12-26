@@ -1,8 +1,8 @@
 import Foundation
 
 /// Hand-off between the share extension and the app, through the shared App Group container.
-/// The extension writes one folder per share (a manifest plus copied files); the app turns it into
-/// a draft in a new conversation and then deletes the folder. Nothing is sent until the person taps Send.
+/// The extension writes one folder per share (a manifest plus copied files); the app puts it into
+/// the composer and then deletes the folder. Nothing is sent until the person taps Send.
 struct SharedInboxItem: Codable, Equatable, Sendable {
     struct File: Codable, Equatable, Sendable {
         /// File name inside the item's folder.
@@ -20,6 +20,8 @@ struct SharedInboxItem: Codable, Equatable, Sendable {
     var texts: [String]
     var urls: [String]
     var files: [File]
+    /// Page titles by address, when the other app gave one.
+    var linkTitles: [String: String]? = nil
 
     /// The composer text: the person's request first, then what was shared.
     var draftText: String {
@@ -29,7 +31,10 @@ struct SharedInboxItem: Codable, Equatable, Sendable {
             let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
             if !value.isEmpty, !shared.contains(value) { shared.append(value) }
         }
-        for url in urls where !shared.contains(where: { $0.contains(url) }) { shared.append(url) }
+        for url in urls where !shared.contains(where: { $0.contains(url) }) {
+            if let title = linkTitles?[url], !title.isEmpty, !shared.contains(where: { $0.contains(title) }) { shared.append(title + "\n" + url) }
+            else { shared.append(url) }
+        }
         let body = shared.joined(separator: "\n\n")
         if prompt.isEmpty { return body }
         return body.isEmpty ? prompt : prompt + "\n\n" + body
@@ -38,11 +43,35 @@ struct SharedInboxItem: Codable, Equatable, Sendable {
 
 enum SharedInbox {
     static let appGroup = "group.com.cogniticteam.tora"
-    static let maximumFiles = 6
-    static let maximumFileBytes = 30 * 1024 * 1024
+    /// Pictures are made smaller when the app adds them, so the original may be larger than the plan's file size.
+    static let maximumImageBytes = 30 * 1024 * 1024
     static let maximumTextCharacters = 32_000
     /// Shares the person never opened in the app are dropped after a day.
     static let lifetime: TimeInterval = 86_400
+    /// A folder without a manifest may belong to a share sheet that is still open.
+    static let unfinishedLifetime: TimeInterval = 3_600
+    /// Documents the app can read with at least one model; the chosen model decides in the app.
+    static let documentExtensions: Set<String> = ["pdf", "txt", "md", "markdown", "csv", "json",
+                                                  "docx", "xlsx", "doc", "xls", "ppt", "pptx", "epub", "mobi"]
+
+    /// What the share sheet needs to know about the app. No account details and no credentials.
+    struct Status: Codable, Equatable, Sendable {
+        var signedIn: Bool
+        var maximumFiles: Int
+        var maximumFileBytes: Int
+    }
+
+    static func status(root: URL) -> Status? {
+        (try? Data(contentsOf: statusURL(root))).flatMap { try? JSONDecoder().decode(Status.self, from: $0) }
+    }
+
+    static func save(_ status: Status, root: URL) {
+        guard self.status(root: root) != status, let data = try? JSONEncoder().encode(status) else { return }
+        try? FileManager.default.createDirectory(at: root.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: statusURL(root), options: .atomic)
+    }
+
+    private static func statusURL(_ root: URL) -> URL { root.deletingLastPathComponent().appendingPathComponent("SharedInboxStatus.json") }
 
     static var defaultRoot: URL? {
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup)?
@@ -53,9 +82,24 @@ enum SharedInbox {
         root.appendingPathComponent(id.uuidString, isDirectory: true)
     }
 
+    /// Makes the folder for a new share: readable only while the device is unlocked, and never backed up.
+    static func prepare(_ id: UUID, root: URL) throws -> URL {
+        let folder = folder(for: id, root: root)
+        #if os(iOS)
+        let attributes: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.complete]
+        #else
+        let attributes: [FileAttributeKey: Any] = [:]
+        #endif
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: attributes)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        var base = root
+        try? base.setResourceValues(values)
+        return folder
+    }
+
     static func write(_ item: SharedInboxItem, root: URL) throws {
-        let folder = folder(for: item.id, root: root)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let folder = try prepare(item.id, root: root)
         let data = try JSONEncoder().encode(item)
         try data.write(to: folder.appendingPathComponent("manifest.json"), options: [.atomic, .completeFileProtection])
     }
@@ -68,11 +112,14 @@ enum SharedInbox {
         return item
     }
 
-    /// Unexpired shares, oldest first. Expired or unreadable folders are removed.
+    /// Unexpired shares, oldest first. Expired folders and those left unfinished are removed.
     static func pending(root: URL, now: Date = Date()) -> [SharedInboxItem] {
-        let folders = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+        let folders = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: [.creationDateKey])) ?? []
         var items: [SharedInboxItem] = []
         for folder in folders {
+            if !FileManager.default.fileExists(atPath: folder.appendingPathComponent("manifest.json").path),
+               let created = try? folder.resourceValues(forKeys: [.creationDateKey]).creationDate,
+               now.timeIntervalSince(created) < unfinishedLifetime { continue }
             guard let id = UUID(uuidString: folder.lastPathComponent), let item = read(id, root: root),
                   now.timeIntervalSince(item.createdAt) < lifetime, item.createdAt <= now.addingTimeInterval(60) else {
                 try? FileManager.default.removeItem(at: folder)

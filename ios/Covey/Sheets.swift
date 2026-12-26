@@ -55,7 +55,6 @@ struct SheetHost: View {
     }
 
     private func close() {
-        CoveyHaptics.tap()
         model.sheet = nil
     }
 
@@ -129,14 +128,12 @@ private struct ModelSelectionView: View {
                         .disabled(accountActionUnavailable || model.isRefreshingModels)
                     if model.hasManageableChatGPTAccount {
                         Button(L10n.text("管理 ChatGPT 账户"), systemImage: "person.crop.circle.badge.checkmark") {
-                            CoveyHaptics.tap()
                             showsChatGPTManagement = true
                         }
                         .disabled(!canManageModels)
                     }
                     if !canUseAccount {
                         Button(L10n.text("重新登录 Covey"), systemImage: "person.crop.circle") {
-                            CoveyHaptics.tap()
                             model.sheet = .login
                         }
                         .disabled(accountActionUnavailable)
@@ -146,7 +143,6 @@ private struct ModelSelectionView: View {
                         .foregroundStyle(CoveyColor.ink)
                         .frame(width: 44, height: 44)
                 }
-                .simultaneousGesture(TapGesture().onEnded { CoveyHaptics.tap() })
                 .accessibilityLabel(L10n.text("模型操作"))
             }
         }
@@ -197,7 +193,6 @@ private struct ModelSelectionView: View {
                         Toggle("", isOn: Binding(get: {
                             selected.supportsThinkingToggle ? model.thinkingEnabled : model.reasoningEffort != "none"
                         }, set: { value in
-                            CoveyHaptics.selection()
                             Task { if canUseAccount { await model.setThinkingEnabled(value) } }
                         }))
                         .labelsHidden()
@@ -217,7 +212,6 @@ private struct ModelSelectionView: View {
                         SettingsMenuPicker(selection: Binding(get: {
                             model.reasoningEffort ?? selected.efforts.first(where: { $0 != "none" }) ?? ""
                         }, set: { effort in
-                            CoveyHaptics.selection()
                             Task { if canUseAccount { await model.chooseEffort(effort) } }
                         }), accessibilityName: L10n.text("思考强度，\(model.reasoningEffort.map(effortTitle) ?? L10n.text("未选择"))")) {
                             ForEach(selected.efforts.filter { $0 != "none" }, id: \.self) { effort in
@@ -306,7 +300,6 @@ private struct ModelSelectionView: View {
         let request = UUID()
         choiceRequest = request
         choosingID = option.id
-        CoveyHaptics.selection()
         choosingTask = Task { @MainActor in
             defer {
                 if choiceRequest == request { choiceRequest = nil; choosingID = nil; choosingTask = nil }
@@ -318,7 +311,6 @@ private struct ModelSelectionView: View {
 
     private func refreshAccount() {
         guard !accountActionUnavailable, !model.isRefreshingModels else { return }
-        CoveyHaptics.tap()
         let owner = model.owner
         refreshTask?.cancel()
         refreshTask = Task { @MainActor in

@@ -3,6 +3,10 @@ import SQLite3
 
 actor ConversationStore {
     private let database: ConversationDatabase
+    /// Temporary conversations never reach the database, so no list, search or pin finds them.
+    private var temporary: [UUID: Conversation] = [:]
+    /// A save still on its way when one ended must not bring it back.
+    private var ended: Set<UUID> = []
 
     init(url: URL) throws {
         database = try ConversationDatabase.open(url: url)
@@ -107,7 +111,8 @@ actor ConversationStore {
     }
 
     func load(id: UUID, owner: String) throws -> Conversation? {
-        try database.statement(
+        if let value = temporary[id] { return value.owner == owner ? value : nil }
+        return try database.statement(
             "SELECT body FROM conversations WHERE owner = ? AND id = ? AND deleted = 0",
             [.text(owner), .text(id.uuidString)]
         ) { statement in
@@ -128,6 +133,11 @@ actor ConversationStore {
 
     func save(_ conversation: Conversation) throws {
         guard conversation.revision >= 0 else { throw ChatError.storage }
+        if conversation.isTemporary {
+            guard !ended.contains(conversation.id), conversation.revision > temporary[conversation.id]?.revision ?? -1 else { return }
+            temporary[conversation.id] = conversation
+            return
+        }
         let body: Data
         do {
             body = try JSONEncoder().encode(conversation)
@@ -176,7 +186,14 @@ actor ConversationStore {
         }
     }
 
+    /// Forgets temporary conversations for good; nothing about them is left to delete elsewhere.
+    func endTemporary(_ ids: [UUID]) {
+        ended.formUnion(ids)
+        for id in ids { temporary[id] = nil }
+    }
+
     func delete(id: UUID, owner: String) throws {
+        if temporary[id] != nil { return endTemporary([id]) }
         try database.execute(
             """
             INSERT INTO conversations

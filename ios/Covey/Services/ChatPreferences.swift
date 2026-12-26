@@ -16,6 +16,10 @@ final class ChatPreferences: AIDataConsentStorage, @unchecked Sendable {
     func setCloudSyncEnabled(_ enabled: Bool, owner: String) { defaults.set(enabled,forKey:"chat.cloud." + Self.scope(owner)) }
     func aiDataConsents(owner: String) -> Set<String> { Set(defaults.stringArray(forKey: key("aiDataConsent.v1", owner)) ?? []) }
     func setAIDataConsents(_ consents: Set<String>, owner: String) { defaults.set(consents.sorted(), forKey: key("aiDataConsent.v1", owner)) }
+    func aiDataConsentDates(owner: String) -> [String: Date] { defaults.dictionary(forKey: key("aiDataConsent.dates.v1", owner)) as? [String: Date] ?? [:] }
+    func setAIDataConsentDates(_ dates: [String: Date], owner: String) { defaults.set(dates, forKey: key("aiDataConsent.dates.v1", owner)) }
+    func aiDataConsentsAsked(owner: String) -> Set<String> { Set(defaults.stringArray(forKey: key("aiDataConsent.asked.v1", owner)) ?? []) }
+    func setAIDataConsentsAsked(_ asked: Set<String>, owner: String) { defaults.set(asked.sorted(), forKey: key("aiDataConsent.asked.v1", owner)) }
     var appearance: AppAppearance {
         get { AppAppearance(rawValue: defaults.string(forKey: "chat.appearance") ?? "") ?? .system }
         set { defaults.set(newValue.rawValue, forKey: "chat.appearance") }

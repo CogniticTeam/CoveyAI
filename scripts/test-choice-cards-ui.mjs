@@ -90,7 +90,7 @@ try {
 			return { running, transformed, durations: [...new Set(durations)], ink: el.querySelectorAll('[data-reply-fade]').length };
 		});
 		assert.deepEqual(motion, { running: 0, transformed: false, durations: ['0s'], ink: 0 }, '权限卡不应有任何动画');
-		assert.equal(await card.locator('[data-choice-option]').count(), 3);
+		assert.equal(await card.locator('[data-choice-option]').count(), 4);
 		const text = await card.innerText();
 		assert.ok(text.includes('rm -rf build && npm run build'), '命令应完整显示');
 		assert.ok(text.includes('仅允许一次') && text.includes('拒绝'), text);

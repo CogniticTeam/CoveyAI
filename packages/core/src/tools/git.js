@@ -49,8 +49,8 @@ export function gitIsWrite(cmd, args = []) {
   return argv.some((a) => WRITE_INTENT.has(a) || a.startsWith('--set'));
 }
 
-/** 执行一次 git，返回 { ok, code, stdout, stderr } */
-export function runGit(args, cwd, { timeout = GIT_TIMEOUT, maxBuffer = 400000, sandbox = {} } = {}) {
+/** 执行一次 git，返回 { ok, code, stdout, stderr }。env 只追加给这一次调用。 */
+export function runGit(args, cwd, { timeout = GIT_TIMEOUT, maxBuffer = 400000, sandbox = {}, env = {} } = {}) {
   return new Promise((resolve) => {
     let proc;
     let launch;
@@ -58,7 +58,7 @@ export function runGit(args, cwd, { timeout = GIT_TIMEOUT, maxBuffer = 400000, s
       launch = prepareShellSandbox(cwd, sandbox);
       proc = spawn(launch.executable || 'git', launch.executable ? [...launch.args, 'git', ...args] : args, {
         cwd,
-        env: { ...(sandbox.enabled ? buildChildEnv(process.env, launch.env) : process.env), GIT_PAGER: 'cat', GIT_TERMINAL_PROMPT: '0' }
+        env: { ...(sandbox.enabled ? buildChildEnv(process.env, launch.env) : process.env), GIT_PAGER: 'cat', GIT_TERMINAL_PROMPT: '0', ...env }
       });
     } catch (e) {
       launch?.cleanup();

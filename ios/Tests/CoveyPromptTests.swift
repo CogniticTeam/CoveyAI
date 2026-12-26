@@ -24,6 +24,10 @@ final class CoveyPromptTests: XCTestCase {
         XCTAssertTrue(enabled.contains("use " + language))
         XCTAssertTrue(enabled.contains("Answer in the user's language"))
         XCTAssertTrue(enabled.contains("Never send credentials or private user data"))
+        XCTAssertTrue(enabled.contains("think in " + language))
+        XCTAssertFalse(enabled.contains("思考过程"))
+        XCTAssertTrue(CoveyPrompt.render(language: .simplifiedChinese).contains("思考过程从第一句起就用中文书写"))
+        XCTAssertTrue(CoveyPrompt.render(language: .traditionalTaiwan).contains("思考過程從第一句起就用中文書寫"))
     }
 
     func testOfficialAndCustomChatRequestsHaveOneSystemPrefixAndKeepUserTextVerbatim() async throws {
@@ -91,5 +95,33 @@ final class CoveyPromptTests: XCTestCase {
         var message = WireMessage(role: .user, content: "hi")
         message.personalPrompt = block
         for try await _ in ChatService(client: TestURLProtocol.client()).stream(model: model, credential: "provider-fixture-key", messages: [message], effort: nil, officialBaseURL: fixtureServiceURL) {}
+    }
+
+    func testAMemoryWithAnOldAppNameReachesNoRequestAndStaysInTheList() async throws {
+        struct Samples: Decodable { let dated: [String]; let kept: [String] }
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../../packages/core/test/product-name.samples.json")
+        let samples = try JSONDecoder().decode(Samples.self, from: Data(contentsOf: file))
+        for text in samples.dated { XCTAssertTrue(PersonalMemory.namesAppByOldName(text), text) }
+        for text in samples.kept { XCTAssertFalse(PersonalMemory.namesAppByOldName(text), text) }
+
+        var memory = PersonalMemory()
+        memory.items = [.init(text: samples.dated[0], pinned: true, source: "distill"), .init(text: "默认用中文回复")]
+        let block = try XCTUnwrap(memory.prompt)
+        XCTAssertEqual(memory.items.count, 2)
+        let model = ChatModel(id: OfficialChatPolicy.selectionID, name: "Flash", model: OfficialChatPolicy.modelID, source: .official, baseURL: nil, efforts: [], allowed: true)
+        TestURLProtocol.install { request in
+            let rows = try XCTUnwrap(fixtureRequestBody(request)["messages"] as? [[String: Any]])
+            let system = try XCTUnwrap(rows.first?["content"] as? String)
+            XCTAssertFalse(system.contains("Tora"))
+            XCTAssertTrue(system.contains("默认用中文回复"))
+            XCTAssertTrue(system.contains("even if older messages or saved memories use another one"))
+            return .stream([try fixtureDelta(text: "ok", finish: "stop"), "[DONE]"])
+        }
+        var question = WireMessage(role: .user, content: "这个应用叫什么？")
+        question.personalPrompt = block
+        for try await _ in ChatService(client: TestURLProtocol.client()).stream(model: model, credential: "provider-fixture-key", messages: [question], effort: nil, officialBaseURL: fixtureServiceURL) {}
+
+        memory.items.removeLast()
+        XCTAssertNil(memory.prompt, "nothing else to say, nothing is sent")
     }
 }

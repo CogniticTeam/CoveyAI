@@ -18,6 +18,7 @@ import {
 	FileText,
 	FileVideo2,
 	ImageOff,
+	Telescope,
 	TriangleAlert,
 } from 'lucide-react';
 import { Sparkles } from 'lucide-react';
@@ -25,6 +26,8 @@ import * as mime from 'mime-types';
 import { createContext, lazy, memo, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
+import { ReportActions } from './research/ReportActions';
+import { ResearchPanel } from './research/ResearchPanel';
 import { SecretRevealButton, SecretText } from './SecretReveal';
 import { renderToolItems } from './tool-renderers';
 import {
@@ -49,10 +52,12 @@ import { resultMedia, ToolResultMedia } from './tool-renderers/ToolResultMedia';
 import type { TFunction, ToolCallWithResult } from './tool-renderers/types';
 import type { SkillView } from '@/api';
 import { ImageAttachmentTile, imageBlockSrc } from '@/components/chat/ImageAttachmentTile';
+import { LivePreviewCard } from '@/components/chat/LivePreviewCard';
 import { ReadAloudButton, ReplyFeedbackButtons } from '@/components/chat/ReplyActions';
 import {WebPreviewCard} from '@/components/chat/WebPreviewCard';
 import { InkText } from '@/components/markdown/InkText';
 import { useReplyOpening } from '@/components/markdown/useReplyFade';
+import { OfficeFileCard } from '@/components/office/OfficeFileCard';
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import {
 	Attachment,
@@ -74,10 +79,14 @@ import {
 import { Marker, MarkerContent } from '@/components/ui/marker';
 import { Message, MessageFooter, MessageContent } from '@/components/ui/message';
 import { useAudioBlock, useReplayController } from '@/context/AudioContext';
+import type { RunStatus, SteerBlock } from '@/hooks/useMessages';
 import i18n from '@/i18n';
 import { useTranslation } from '@/i18n/useI18n';
 import { attachmentSummary, type AttachmentBlock } from '@/lib/chatFileAttachments';
+import { canPreview, messagePreviews, NONE as NO_PREVIEWS } from '@/lib/livePreview';
 import { attachmentRuns, mergeToolRounds, orderedUserContent } from '@/lib/messageOrder';
+import { collectOfficeFiles } from '@/lib/officeFiles';
+import { canResearch, isResearchQuestion, reportTitle } from '@/lib/research';
 import { isMaskedUrl, SecretScopeContext, useMaskedCalls, useMaskedText, useSecretScope } from '@/lib/secretScope';
 import { cn } from '@/lib/utils';
 import { copyToClipboard, formatTime } from '@/utils/common';
@@ -532,7 +541,7 @@ function formatProcessDuration(seconds: number, t: TFunction) {
 }
 
 /** 秒表单独更新，避免长任务每秒重新渲染整段过程与 Markdown。 */
-function ProcessDurationLabel({ message, finished }: { message: Msg; finished: boolean }) {
+function ProcessDurationLabel({ message, finished, stage }: { message: Msg; finished: boolean; stage?: RunStage }) {
 	const { t } = useTranslation();
 	const [now, setNow] = useState(() => Date.now());
 	useEffect(() => {
@@ -549,14 +558,36 @@ function ProcessDurationLabel({ message, finished }: { message: Msg; finished: b
 	const title = duration
 		? t(finished ? 'messageBubble.taskProcess.finished' : 'messageBubble.taskProcess.running', { duration })
 		: t('messageBubble.taskProcess.title');
-	return <span>{title}</span>;
+	return <span>{title}{stage && !finished && <span data-run-stage={stage}> · {t(`messageBubble.taskProcess.stage.${stage}`)}</span>}</span>;
+}
+
+/** The message format has no such block of its own, so it is told apart here. */
+const steerOf = (block: ExtendedContentBlock) => ((block as { type: string }).type === 'steer' ? block as unknown as SteerBlock : null);
+
+/** What the user added while the task ran, at the point where the task took it up. */
+function SteerMessage({ block }: { block: SteerBlock }) {
+	return (
+		<div className="my-1 flex flex-col items-end gap-1.5" data-steer-message>
+			{block.files.length > 0 && <AttachmentGroup className="max-w-full">{block.files.map((file) => <ASBlock block={file} key={file.id} />)}</AttachmentGroup>}
+			{block.text && <Bubble variant="tinted" className="self-end"><BubbleContent><SecretText text={block.text} /></BubbleContent></Bubble>}
+		</div>
+	);
+}
+
+function ProcessSteps({ blocks, finished }: { blocks: ExtendedContentBlock[]; finished: boolean }) {
+	return <ToolReplyRunningContext.Provider value={!finished}>
+		{blocks.map((block, index) => steerOf(block) ? <SteerMessage key={index} block={steerOf(block)!} /> : <Bubble key={index} variant="ghost">
+			<BubbleContent><ASBlock block={block} inline /></BubbleContent>
+		</Bubble>)}
+	</ToolReplyRunningContext.Provider>;
 }
 
 /** 一轮任务的轨迹只折叠一次，结语与改动摘要始终留在外面。 */
-function AssistantTaskProcess({ message, blocks, finished }: {
+function AssistantTaskProcess({ message, blocks, finished, stage }: {
 	message: Msg;
 	blocks: ExtendedContentBlock[];
 	finished: boolean;
+	stage?: RunStage;
 }) {
 	const [open, setOpen] = useState(() => !finished);
 	const wasFinished = useRef(finished);
@@ -568,17 +599,15 @@ function AssistantTaskProcess({ message, blocks, finished }: {
 	return <Collapsible open={open} onOpenChange={setOpen} className="mb-2 w-full" data-task-process>
 		<CollapsibleTrigger asChild>
 			<button type="button" className="group/process flex min-h-8 w-full items-center gap-2 text-left text-sm font-normal text-muted-foreground transition-colors hover:text-foreground focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-				<ProcessDurationLabel message={message} finished={finished} />
+				<ProcessDurationLabel message={message} finished={finished} stage={stage} />
 				<ChevronRight className="size-4 shrink-0 transition-transform group-data-[state=open]/process:rotate-90" />
 			</button>
 		</CollapsibleTrigger>
 		<CollapsibleContent className="flex flex-col gap-1.5 pt-3" data-task-process-content>
-			<ToolReplyRunningContext.Provider value={!finished}>
-				{blocks.map((block, index) => <Bubble key={index} variant="ghost">
-					<BubbleContent><ASBlock block={block} inline /></BubbleContent>
-				</Bubble>)}
-			</ToolReplyRunningContext.Provider>
+			<ProcessSteps blocks={blocks} finished={finished} />
 		</CollapsibleContent>
+		{/* What the user said stays readable when the steps are folded. */}
+		{!open && blocks.flatMap((block) => steerOf(block) ?? []).map((block) => <SteerMessage key={block.id} block={block} />)}
 		{!open && <ToolResultMedia blocks={groupMedia(blocks.flatMap((block) => block.type === 'tool_call_group' ? block.calls : []))} />}
 	</Collapsible>;
 }
@@ -626,13 +655,33 @@ function SkillUseStrip({ calls, finished }: { calls: ToolCallWithResult[]; finis
 	);
 }
 
+export type RunStage = 'waiting' | 'pausing' | 'paused' | 'verifying';
+
+/** The states worth a word; while the task simply works, the running time says enough. */
+export function runStage(run: RunStatus | null | undefined): RunStage | undefined {
+	if (!run) return undefined;
+	if (run.state === 'waiting' || run.state === 'paused') return run.state;
+	if (run.pauseRequested) return 'pausing';
+	return run.state === 'verifying' ? 'verifying' : undefined;
+}
+
 interface MessageBubbleProps {
 	message: Msg;
 	deleteAction?: React.ReactNode;
+	/** Edit, ask again and branch, next to copy. */
+	extraActions?: React.ReactNode;
+	/** Shown at the end of the footer without hovering. */
+	answerSwitcher?: React.ReactNode;
+	/** Takes the place of the user's words while they are being rewritten. */
+	editor?: React.ReactNode;
 	/** Shown inside the error card, next to what went wrong. */
 	errorAction?: React.ReactNode;
+	/** Always visible below a reply the user stopped, before the actions that show on hover. */
+	resumeAction?: React.ReactNode;
 	/** 当前这条回复仍在生成；防止历史完成标记提前放行操作。 */
 	isGenerating?: boolean;
+	/** Shown next to the running time when the task is not simply working. */
+	stage?: RunStage;
 	/** 由消息列表统一读取，避免长对话中每个气泡各自订阅技能查询。 */
 	skillLibrary: SkillView[];
 	/** 首个 assistant 内容块到达前，在 AI 回复区域展示等待状态。 */
@@ -641,6 +690,8 @@ interface MessageBubbleProps {
 	showTimestamp?: boolean;
 	/** The user turn this reply answers; sent with feedback so a rating has context. */
 	question?: string;
+	/** Set when this reply is a deep research: what earlier replies to the same question already did. */
+	research?: readonly ContentBlock[];
 	onUserConfirm: (
 		toolCallBlock: ToolCallBlock,
 		confirm: boolean,
@@ -667,12 +718,18 @@ interface MessageBubbleProps {
 function ASMessageBubbleComponent({
 	message,
 	deleteAction,
+	extraActions,
+	answerSwitcher,
+	editor,
 	errorAction,
+	resumeAction,
 	isGenerating = false,
+	stage,
 	skillLibrary,
 	showThinking = false,
 	showTimestamp = false,
 	question = '',
+	research,
 }: MessageBubbleProps) {
 	const isUser = message.role === 'user';
 	const { t } = useTranslation();
@@ -703,6 +760,8 @@ function ASMessageBubbleComponent({
 			.map((id) => byId.get(id))
 			.filter((s): s is NonNullable<typeof s> => Boolean(s));
 	}, [isUser, skillLibrary, message]);
+
+	const researchContent = useMemo(() => research && !isUser ? [...research, ...message.content] : null, [research, isUser, message.content]);
 
 	// hooks 规则：system 分支提前 return，因此上方所有 hooks（含
 	// useTranslation/useMemo）必须无条件先执行完，此处返回
@@ -746,8 +805,11 @@ function ASMessageBubbleComponent({
 			: [];
 	const skillCalls = isUser ? [] : blocks.flatMap((b) => (b.type === 'tool_call_group' ? b.calls : []))
 		.filter((pair) => pair.call.name === 'Skill');
+	const officeFiles = !isUser && replyFinished ? collectOfficeFiles(blocks.flatMap((b) => (b.type === 'tool_call_group' ? b.calls : []))) : [];
 	const webPreview = message.metadata?.web_preview as {entry?:unknown} | undefined;
 	const htmlFile = changedFiles.find(file=>/\.html?$/i.test(file.path));
+	// Pages and charts that run beside the conversation; anything else opens in the built-in browser.
+	const previews = canPreview() ? messagePreviews(message, isGenerating) : NO_PREVIEWS;
 
 	// What the copy button hands over — the prose of the message, without
 	// the tool calls and attachments around it.
@@ -816,9 +878,24 @@ function ASMessageBubbleComponent({
 						))}
 					</div>
 				)}
+				{isResearchQuestion(message) && (
+					<span className="mb-1 flex items-center gap-1.5 self-end text-xs text-muted-foreground" data-research-question-mark>
+						<Telescope className="size-3.5" aria-hidden="true" />{t('research.title')}
+					</span>
+				)}
 				{!isUser && skillCalls.length > 0 && <SkillUseStrip calls={skillCalls} finished={replyFinished} />}
-				{!isUser && processBlocks.length > 0 && (
-					<AssistantTaskProcess message={message} blocks={processBlocks} finished={replyFinished} />
+				{researchContent ? (
+					<ResearchPanel
+						content={researchContent}
+						running={!replyFinished}
+						writing={!replyFinished && reportTitle(plainText) !== ''}
+						hasReport={reportTitle(plainText) !== ''}
+						duration={<ProcessDurationLabel message={message} finished={replyFinished} />}
+						steps={processBlocks.length > 0 ? <ProcessSteps blocks={processBlocks} finished={replyFinished} /> : undefined}
+						renderText={text => <LazyMarkdown block={{}} className="text-[13px] leading-[1.65]">{text}</LazyMarkdown>}
+					/>
+				) : !isUser && processBlocks.length > 0 && (
+					<AssistantTaskProcess message={message} blocks={processBlocks} finished={replyFinished} stage={stage} />
 				)}
 				{finalBlocks.map((block, index) => (
 					<Bubble key={index} variant="ghost">
@@ -827,20 +904,22 @@ function ASMessageBubbleComponent({
 						</BubbleContent>
 					</Bubble>
 				))}
+				{researchContent && replyFinished && canResearch() && reportTitle(plainText) !== '' && <ReportActions text={plainText} />}
 				{/* 用户消息：文字和附件按输入时的位置排列，相邻的附件排成一行。 */}
 				{isUser && attachmentRuns(orderedUserContent(message)).map((run, index) => run.attachments ? (
 					<AttachmentGroup key={index} className="max-w-full">
 						{run.blocks.map((block) => <ASBlock block={block} key={block.id} />)}
 					</AttachmentGroup>
-				) : run.blocks.map((block) => (
+				) : !editor && run.blocks.map((block) => (
 					<Bubble key={index} variant="tinted">
 						<BubbleContent>
 							<ASBlock block={block} />
 						</BubbleContent>
 					</Bubble>
 				)))}
-				{!isUser && processBlocks.length > 0 && finalBlocks.length === 0 && replyFinished &&
-					message.finished_reason !== ReplyFinishedReason.ERROR && (
+				{isUser && editor}
+				{!isUser && !researchContent && processBlocks.length > 0 && finalBlocks.length === 0 && replyFinished &&
+					message.finished_reason !== ReplyFinishedReason.ERROR && message.finished_reason !== ReplyFinishedReason.INTERRUPTED && (
 					<p className="py-2 text-sm text-muted-foreground" data-task-conclusion-missing>
 						{t('messageBubble.taskProcess.noConclusion')}
 					</p>
@@ -851,7 +930,9 @@ function ASMessageBubbleComponent({
 						verification={(message.metadata?.harness as { verification?: unknown } | undefined)?.verification}
 					/>
 				)}
-				{!isUser && replyFinished && (webPreview || htmlFile) && <WebPreviewCard replyId={message.id} entry={typeof webPreview?.entry === 'string' ? webPreview.entry : htmlFile?.path} />}
+				{officeFiles.length > 0 && <OfficeFileCard files={officeFiles} />}
+				{previews.length > 0 && <LivePreviewCard items={previews} />}
+				{!isUser && replyFinished && (webPreview || htmlFile) && !previews.some(item => item.kind === 'site') && <WebPreviewCard replyId={message.id} entry={typeof webPreview?.entry === 'string' ? webPreview.entry : htmlFile?.path} />}
 				{message.finished_reason === ReplyFinishedReason.ERROR && (
 					<Alert
 						variant="destructive"
@@ -871,22 +952,26 @@ function ASMessageBubbleComponent({
 						{errorAction && <AlertAction>{errorAction}</AlertAction>}
 					</Alert>
 				)}
-				{message.role === 'user' ? (
+				{message.role === 'user' ? !editor && (
 					// 时间和操作紧贴用户气泡，统一悬停显示。
 					<MessageFooter className="-mt-2 gap-1.5 py-0">
 						{timestamp}
-						{(plainText || deleteAction) && (
+						{(plainText || deleteAction || extraActions) && (
 							<span className="message-actions" data-visibility="hover" dir="ltr" onPointerDown={event=>event.stopPropagation()}>
 								{deleteAction}
 								{plainText && <CopyButton text={plainText} />}
+								{extraActions}
 							</span>
 						)}
+						{answerSwitcher}
 						{/* 常驻显示，放在最右，和气泡右缘对齐。 */}
 						{secrets.found && <SecretRevealButton revealed={secrets.revealed} onToggle={secrets.toggle} />}
 					</MessageFooter>
 				) : (
 					<MessageFooter className="gap-1.5 font-mono">
+						{resumeAction}
 						{secrets.found && <SecretRevealButton revealed={secrets.revealed} onToggle={secrets.toggle} className="-ms-2" />}
+						{answerSwitcher && <span className="-ms-1.5">{answerSwitcher}</span>}
 						{timestamp}
 						{/* 播放控件只在消息带音频块时出现。 */}
 						{audioBlocks.length > 0 && (
@@ -897,10 +982,11 @@ function ASMessageBubbleComponent({
 							</div>
 						)}
 						{/* 流式中的半截回复不可复制；旧会话只存 finished_at 时仍要显示。 */}
-						{replyFinished && (replyText || deleteAction || rateable) && (
+						{replyFinished && (replyText || deleteAction || extraActions || rateable) && (
 							<span className="message-actions" data-visibility="hover" dir="ltr" onPointerDown={event=>event.stopPropagation()}>
 								{deleteAction}
 								{replyText && <CopyButton text={replyText} />}
+								{extraActions}
 								{replyText && <ReadAloudButton id={message.id} text={replyText} />}
 								{rateable && (
 									<ReplyFeedbackButtons messageId={message.id} answer={replyText} question={question} model="covey-desktop" />

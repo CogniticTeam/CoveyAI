@@ -198,3 +198,17 @@ test('桌面 ASAPI 每轮召回，并把合格提炼关联到现有来源消息'
     await new Promise(resolve => srv.close(resolve));
   }
 });
+
+test('a memory with an end date is used until then, and recalled memories carry their date', async () => {
+  const { saveMemory, listMemories, isExpired, deleteMemory } = await import('../src/asapi/memory.js');
+  const { renderDesktopMemoryContext } = await import('../src/asapi/desktop-memory-recall.js');
+  const save = (content, expires_at) => saveMemory({ content, kind: 'preference', scope: 'global', source: 'manual', pinned: true, expires_at }, { desktop: true }).memory;
+  const past = save('临时约定：周五前只改文档', new Date(Date.now() - 1000).toISOString());
+  const kept = save('回答用简体中文', new Date(Date.now() + 86400000).toISOString());
+  const context = renderDesktopMemoryContext('文档', '');
+  assert.doesNotMatch(context, /周五前/);
+  assert.match(context, /"updated":"\d{4}-\d\d-\d\d","content":"回答用简体中文"/);
+  assert.ok(listMemories().some(m => m.id === past.id && isExpired(m)), 'still listed for the person to see');
+  assert.equal(save('临时约定：周五前只改文档').expires_at, undefined);
+  for (const { id } of [past, kept]) deleteMemory(id);
+});

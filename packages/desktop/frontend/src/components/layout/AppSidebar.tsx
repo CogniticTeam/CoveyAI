@@ -20,6 +20,7 @@ import { toast } from 'sonner';
 
 import { useAccountPresence } from '@/components/auth/AccountPresence';
 import { EditionBadge } from '@/components/auth/LoginAnimation';
+import { CoveyMark } from '@/components/brand/CoveyMark';
 import { NavHighlight } from '@/components/layout/NavHighlight';
 import { SessionListSection } from '@/components/layout/SessionListSection';
 import { SidebarQuota } from '@/components/layout/SidebarQuota';
@@ -240,7 +241,7 @@ export function AppSidebar() {
 		<Sidebar collapsible="none" className="w-72! border-r-0 bg-sidebar">
 			{!nativeTitlebar ? <SidebarHeader className="h-12 shrink-0 p-0">
 				<div data-testid="sidebar-brand" className={`app-drag flex h-12 items-center gap-2 pe-3 ${getWindowBridge()?.platform === 'darwin' && !fullscreen ? 'ps-24' : 'ps-4'}`}>
-					<img src="/icon.png" alt="" width={20} height={20} draggable={false} className="size-5 shrink-0 rounded-[7px]" />
+					<CoveyMark size={20} />
 					<span className="text-[15px] font-semibold tracking-[-0.01em] text-foreground">Covey</span>
 					<EditionBadge />
 					<WorkspaceModeSwitch className="ms-auto" value={workspaceMode} onChange={changeWorkspaceMode} />

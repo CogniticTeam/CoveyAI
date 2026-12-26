@@ -6,15 +6,18 @@ import PDFKit
 
 actor AttachmentStore {
     private let root: URL
+    /// Files of a temporary conversation, never written to disk.
+    private var held: [UUID: Data] = [:]
+    private var heldReferences: [String: DeepSeekFileReference] = [:]
     init(root: URL = URL.applicationSupportDirectory.appending(path: "Covey/uploads")) { self.root = root }
 
-    func importFile(_ url: URL, owner: String, capabilities: MediaCapabilities) async throws -> ChatAttachment {
+    func importFile(_ url: URL, named displayName: String? = nil, owner: String, capabilities: MediaCapabilities, inMemory: Bool = false) async throws -> ChatAttachment {
         guard url.isFileURL else { throw ChatError.invalidURL }
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
         let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
         guard size > 0, size <= 30 * 1024 * 1024 else { throw ChatError.invalidResponse(L10n.text("文件为空或过大，请选择较小的附件。")) }
-        var name = String(url.lastPathComponent.filter { !$0.isNewline && !$0.isASCIIControl }.prefix(120))
+        var name = String((displayName ?? url.lastPathComponent).filter { !$0.isNewline && !$0.isASCIIControl }.prefix(120))
         let kind: AttachmentKind
         let mime: String
         let data: Data
@@ -99,6 +102,7 @@ actor AttachmentStore {
         }
         let attachment = ChatAttachment(id: UUID(), kind: kind, mimeType: mime, name: name.isEmpty ? L10n.text("附件") : name, byteCount: data.count)
         try MediaInputPolicy.validate([attachment], capabilities: capabilities)
+        if inMemory { held[attachment.id] = data; return attachment }
         let directory = folder(owner)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let file = path(attachment.id, owner)
@@ -110,7 +114,17 @@ actor AttachmentStore {
         return attachment
     }
 
+    /// Moves files added before the conversation was made temporary off the disk, or back when it no longer is.
+    func hold(_ attachments: [ChatAttachment], _ inMemory: Bool, owner: String) throws {
+        for item in attachments where (held[item.id] != nil) != inMemory {
+            let data = try bytes(item, owner: owner)
+            if inMemory { remove([item.id], owner: owner); held[item.id] = data }
+            else { try restore(item, data: data, owner: owner); held[item.id] = nil }
+        }
+    }
+
     func bytes(_ attachment: ChatAttachment, owner: String) throws -> Data {
+        if let data = held[attachment.id] { return data }
         let file = path(attachment.id, owner)
         guard (try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? -1) == attachment.byteCount else { throw ChatError.invalidResponse(L10n.text("附件已丢失或改变，请重新添加。")) }
         return try Data(contentsOf: file)
@@ -132,12 +146,14 @@ actor AttachmentStore {
     }
 
     func documentReference(for id: UUID, owner: String, credentialScope: String) -> DeepSeekFileReference? {
+        if held[id] != nil { return heldReferences[id.uuidString + credentialScope].flatMap { $0.usable ? $0 : nil } }
         let url = folder(owner).appending(path: id.uuidString + ".deepseek." + ChatPreferences.scope(credentialScope) + ".json")
         guard let data = try? Data(contentsOf: url), let reference = try? JSONDecoder().decode(DeepSeekFileReference.self, from: data), reference.usable else { return nil }
         return reference
     }
 
     func saveDocumentReference(_ reference: DeepSeekFileReference, for id: UUID, owner: String, credentialScope: String) throws {
+        if held[id] != nil { heldReferences[id.uuidString + credentialScope] = reference; return }
         let directory = folder(owner)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let url = directory.appending(path: id.uuidString + ".deepseek." + ChatPreferences.scope(credentialScope) + ".json")
@@ -151,6 +167,7 @@ actor AttachmentStore {
     func duplicate(_ attachment: ChatAttachment, owner: String) throws -> ChatAttachment {
         _ = try bytes(attachment, owner: owner)
         let copy = ChatAttachment(id: UUID(), kind: attachment.kind, mimeType: attachment.mimeType, name: attachment.name, byteCount: attachment.byteCount)
+        if let data = held[attachment.id] { held[copy.id] = data; return copy }
         do {
             try FileManager.default.copyItem(at: path(attachment.id, owner), to: path(copy.id, owner))
             for source in try FileManager.default.contentsOfDirectory(at: folder(owner), includingPropertiesForKeys: nil) where source.lastPathComponent.hasPrefix(attachment.id.uuidString + ".deepseek.") {
@@ -162,6 +179,9 @@ actor AttachmentStore {
     }
 
     func remove(_ ids: [UUID], owner: String) {
+        for id in ids where held.removeValue(forKey: id) != nil {
+            heldReferences = heldReferences.filter { !$0.key.hasPrefix(id.uuidString) }
+        }
         let files = (try? FileManager.default.contentsOfDirectory(at: folder(owner), includingPropertiesForKeys: nil)) ?? []
         for file in files where ids.contains(where: { file.lastPathComponent.hasPrefix($0.uuidString + ".") }) {
             try? FileManager.default.removeItem(at: file)

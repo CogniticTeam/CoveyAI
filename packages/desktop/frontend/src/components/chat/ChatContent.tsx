@@ -15,6 +15,7 @@ import { toast } from 'sonner';
 
 
 import {DeletableMessage, type DeleteMessage} from './DeletableMessage';
+import { AnswerSwitcher, BranchMarker, MessageActionButtons, MessageEditor, RegenerateDialog, type MessageAction } from './MessageBranchActions';
 import {
 	type SlashItem,
 	commandsToSlashItems,
@@ -27,7 +28,7 @@ import { skillApi, type SkillView, type SkillRecord } from '@/api';
 import type { GitStatus } from '@/api';
 import type { KnowledgeBaseView, Skill, UserCommand } from '@/api';
 import { getDesktopPluginBridge, isDesktopPluginSkillId, useDesktopPluginContributions } from '@/api/desktopPlugins';
-import { ASMessageBubble, AssistantThinkingMessage } from '@/components/chat/ASMessageBubble.tsx';
+import { ASMessageBubble, AssistantThinkingMessage, runStage } from '@/components/chat/ASMessageBubble.tsx';
 import { ConfirmCard } from '@/components/chat/ConfirmCard.tsx';
 import { ContextRing } from '@/components/chat/ContextRing';
 import { TextInput } from '@/components/chat/TextInput.tsx';
@@ -43,10 +44,14 @@ import {
 } from '@/components/ui/message-scroller.tsx';
 import { Skeleton, SkeletonGroup } from '@/components/ui/skeleton';
 import { CHAT_WIDTH_MAX, useChatWidth } from '@/hooks/useChatWidth';
-import type { ReplyPhase } from '@/hooks/useMessages';
+import type { MessageBranches } from '@/hooks/useMessageBranches';
+import type { ReplyPhase, RunStatus } from '@/hooks/useMessages';
 import { useSkills } from '@/hooks/useSkills';
 import { useTranslation } from '@/i18n/useI18n';
 import { daySlot, GENERAL_LINE_KEY, greetingIds, greetingText, pickGreetingId, readLastGreeting, rememberGreeting, SALUTATION_ID, SLOT_LINE_KEYS, type DaySlot } from '@/lib/greetings';
+import { SEND_CHAT_TEXT_EVENT, type SendChatText } from '@/lib/insertChatText';
+import { changedAfter, lastUserIndex, withViewedAnswers } from '@/lib/messageTurns';
+import { isResearchQuestion } from '@/lib/research';
 import { suggestTurns, type SuggestMode, type SuggestModelRef } from '@/lib/smartInput';
 import {restoreUIScroll} from '@/lib/uiCheckpoint';
 import { cn } from '@/lib/utils';
@@ -111,10 +116,26 @@ function previousUserText(messages: Msg[], index: number): string {
 	return '';
 }
 
+const NOTHING_YET: readonly ContentBlock[] = [];
+/**
+ * For a reply to a deep research question: the blocks of earlier replies to the same question, which a continued
+ * research goes on from. Undefined for any other reply. The usual case returns one constant, so bubbles stay memoised.
+ */
+function researchSoFar(messages: Msg[], index: number): readonly ContentBlock[] | undefined {
+	const questionAt = lastUserIndex(messages, index);
+	if (!isResearchQuestion(messages[questionAt])) return undefined;
+	const earlier = messages.slice(questionAt + 1, index).filter(message => message.role === 'assistant');
+	return earlier.length ? earlier.flatMap(message => message.content) : NOTHING_YET;
+}
+
 interface ChatContentProps {
 	onDeleteMessage?: DeleteMessage;
+	/** Editing, asking again and branching; left out where they are not offered. */
+	branches?: MessageBranches;
 	/** Mode-specific content; the default work composer layout stays unchanged. */
 	greetingOverride?: string;
+	/** One line under the greeting. */
+	greetingNote?: string;
 	showWorkspace?: boolean;
 	composerVariant?: 'default' | 'capsule';
 	autoFocusInput?: boolean;
@@ -133,7 +154,13 @@ interface ChatContentProps {
 	phase: ReplyPhase;
 	disabled: boolean;
 	sendDisabled?: boolean;
-	onSend: (content: ContentBlock[], autoContext?: ContentBlock[], selectedSkills?: SlashItem[]) => void | Promise<void>;
+	onSend: (content: ContentBlock[], autoContext?: ContentBlock[], selectedSkills?: SlashItem[], options?: { research?: boolean }) => void | Promise<void>;
+	/** Set while a new message has to wait for the running reply; see TextInputProps.onQueue. */
+	onQueue?: (content: ContentBlock[], autoContext: ContentBlock[], selectedSkills: SlashItem[], options?: { research?: boolean }) => Promise<boolean>;
+	/** Offers deep research in the composer; left out where it is not available. */
+	research?: { note: string };
+	/** The waiting messages, shown right above the composer. */
+	queueSlot?: React.ReactNode;
 	onUserConfirm: (
 		toolCall: ToolCallBlock,
 		confirm: boolean,
@@ -148,6 +175,8 @@ interface ChatContentProps {
 	className?: string;
 	/** Called when the user clicks the stop button. */
 	onInterrupt?: () => void;
+	run?: RunStatus | null;
+	onPause?: (paused: boolean) => void;
 	onResume?: (replyId: string) => Promise<void>;
 	/**
 	 * Optional content pinned at the bottom of the chat — between the
@@ -197,22 +226,29 @@ interface ChatContentProps {
 
 const ChatContentComponent: React.FC<ChatContentProps> = ({
 	greetingOverride,
+	greetingNote,
 	showWorkspace = true,
 	composerVariant = 'capsule',
 	autoFocusInput = true,
 	msgs: allMessages,
 	onDeleteMessage,
+	branches,
 	loading = false,
 	phase,
 	disabled,
 	sendDisabled,
 	onSend,
+	onQueue,
+	queueSlot,
+	research,
 	onUserConfirm,
 	smartScope = 'default',
 	smartMode = 'work',
 	smartModel,
 	className,
 	onInterrupt,
+	run,
+	onPause,
 	onResume,
 	footerSlot,
 	footerSlotKey,
@@ -236,6 +272,8 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 	const msgs = useMemo(() => allMessages.filter(message => !(message.role === 'system' && message.metadata?.kind === 'model_switch')), [allMessages]);
 	const latestReply = msgs.at(-1);
 	const interrupted = latestReply?.finished_reason === ReplyFinishedReason.INTERRUPTED;
+	// A reply cut off by closing the app says so; one the user stopped was announced by a toast and only offers to go on.
+	const cutOff = interrupted && latestReply?.metadata?.interrupted_by === 'restart';
 	const limitReached = latestReply?.finished_reason === ReplyFinishedReason.EXCEED_MAX_ITERS;
 	// A task stopped by an error keeps its finished steps, so it can go on from there.
 	const failedMidway = latestReply?.finished_reason === ReplyFinishedReason.ERROR && String(latestReply.error?.type) !== 'blocked'
@@ -282,6 +320,14 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 	// affordance: the load is invisible by design. The one escape hatch
 	// we previously exposed lived on the premise the context was shown;
 	// that premise is gone.
+	const toolContext = useMemo(() => {
+		const lines: string[] = [];
+		const enabledSkills = (workspaceSkills ?? []).map((s) => s.name).filter(Boolean);
+		if (enabledSkills.length) lines.push(`- Skills: ${enabledSkills.join(', ')}`);
+		const enabledKBs = (workspaceKnowledgeBases ?? []).map((k) => k.name).filter(Boolean);
+		if (enabledKBs.length) lines.push(`- Knowledge bases: ${enabledKBs.join(', ')}`);
+		return lines.join('\n');
+	}, [workspaceSkills, workspaceKnowledgeBases]);
 	const contextBlocks = useMemo<ContentBlock[]>(() => {
 		// Ordinary Covey Chat already sends the role-preserving session history.
 		if (!showWorkspace) return [];
@@ -333,16 +379,7 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 		}
 
 		// Section 3 — what tools the workspace is wired with.
-		{
-			const lines: string[] = [];
-			const enabledSkills = (workspaceSkills ?? []).map((s) => s.name).filter(Boolean);
-			if (enabledSkills.length) lines.push(`- Skills: ${enabledSkills.join(', ')}`);
-			const enabledKBs = (workspaceKnowledgeBases ?? [])
-				.map((k) => k.name)
-				.filter(Boolean);
-			if (enabledKBs.length) lines.push(`- Knowledge bases: ${enabledKBs.join(', ')}`);
-			if (lines.length) sections.push(lines.join('\n'));
-		}
+		if (toolContext) sections.push(toolContext);
 
 		// Empty when there is nothing useful to add — sending an empty
 		// block would still cost a round-trip and a confusing "[Loaded
@@ -358,7 +395,7 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 				created_at: new Date().toISOString(),
 			} as TextBlock,
 		];
-	}, [showWorkspace, cwd, git, msgs, workspaceSkills, workspaceKnowledgeBases]);
+	}, [showWorkspace, cwd, git, msgs, toolContext]);
 
 	// ─────── Skill auto-context ───────
 	// The user's installed skills are the items the slash menu offers. We
@@ -457,7 +494,7 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 	// user-visible bubble only on the model side, never in the local Msg[] that
 	// drives ASMessageBubble.
 	const handleSend = useCallback(
-		async (blocks: ContentBlock[], pickedSkills?: SlashItem[]) => {
+		async (blocks: ContentBlock[], pickedSkills?: SlashItem[], deepResearch = false) => {
 			resumeAutoScroll();
 			// 本地状态先于 SSE 生命周期：技能上下文构建、创建首个会话以及
 			// 服务端接受 trigger 都可能造成短暂空窗，不能让“思考中”漏掉。
@@ -465,7 +502,7 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 			try {
 				const skillCtx = await buildSkillContext(pickedSkills);
 				const fullContext = [...contextBlocks, ...skillCtx];
-				await onSend(blocks, fullContext.length > 0 ? fullContext : undefined, pickedSkills);
+				await onSend(blocks, fullContext.length > 0 ? fullContext : undefined, pickedSkills, deepResearch ? { research: true } : undefined);
 			} catch (error) {
 				toast.error(error instanceof Error ? error.message : t('common.error'));
 			} finally {
@@ -475,6 +512,25 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 		},
 		[onSend, contextBlocks, buildSkillContext, resumeAutoScroll, t],
 	);
+	// A queued message leaves out what will be out of date by its turn (recent turns, git state);
+	// the local service adds the working directory when it sends it.
+	const handleQueue = useCallback(async (blocks: ContentBlock[], pickedSkills: SlashItem[], deepResearch = false) => {
+		if (!onQueue) return false;
+		const tools = toolContext ? [{ id: crypto.randomUUID(), type: 'text', text: toolContext, created_at: new Date().toISOString() } as TextBlock] : [];
+		return onQueue(blocks, [...tools, ...await buildSkillContext(pickedSkills)], pickedSkills, deepResearch ? { research: true } : undefined);
+	}, [onQueue, toolContext, buildSkillContext]);
+	// 审阅面板把整理好的意见交给同一条发送流程；能不能发由面板那边按输入框的条件判断。
+	useEffect(() => {
+		const onText = (event: Event) => {
+			const { detail } = event as CustomEvent<SendChatText>;
+			const now = new Date().toISOString();
+			const blocks = [{ id: crypto.randomUUID(), type: 'text', text: detail.text, created_at: now, finished_at: now } as TextBlock];
+			if (onQueue) detail.queued = handleQueue(blocks, []);
+			else void handleSend(blocks);
+		};
+		window.addEventListener(SEND_CHAT_TEXT_EVENT, onText);
+		return () => window.removeEventListener(SEND_CHAT_TEXT_EVENT, onText);
+	}, [handleSend, handleQueue, onQueue]);
 	// Only a session that finished loading with nothing in it is empty.
 	// Treating "no messages yet" as empty would flash the greeting over
 	// every session that does have history.
@@ -534,8 +590,9 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 	// On an empty session the prompt and the input centre together, so every box
 	// down to the message list shrinks to its content instead of filling.
 	const { width: chatWidth } = useChatWidth();
-	const resumeButton = (replyId: string) => (
+	const resumeButton = (replyId: string, variant: 'default' | 'outline' = 'default') => (
 		<Button
+			variant={variant}
 			size={'xs'}
 			data-testid="resume-task"
 			disabled={disabled || sendDisabled}
@@ -563,6 +620,65 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 		</Button>
 	);
 
+	// ─────── edit, ask again, branch ───────
+	const [editing, setEditing] = useState<string | null>(null);
+	const [confirming, setConfirming] = useState<{ id: string; elsewhere: boolean } | null>(null);
+	useEffect(() => { setEditing(null); setConfirming(null); }, [smartScope]);
+	const { msgs: shown, viewed } = useMemo(
+		() => branches ? withViewedAnswers(msgs, branches.versions, branches.viewing) : { msgs, viewed: new Set<string>() },
+		[msgs, branches],
+	);
+	const origin = branches?.origin;
+	const originAt = origin ? shown.findIndex(message => message.id === origin.message_id) + 1 : -1;
+	const cannotRun = phase !== 'idle' || disabled || !!sendDisabled || !!branches?.busy;
+	const lastQuestionAt = lastUserIndex(shown, shown.length - 1);
+	const closeEditor = (id: string) => {
+		setEditing(null);
+		// Keyboard users go on from where they were.
+		requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-message-delete="${CSS.escape(id)}"] [data-message-action="edit"]`)?.focus());
+	};
+	const messageControls = (message: Msg, index: number) => {
+		if (!branches || message.role === 'system') return { actions: [] as MessageAction[] };
+		const isUser = message.role === 'user';
+		const userAt = lastUserIndex(shown, index);
+		const user = shown[userAt];
+		const next = shown[index + 1];
+		const endsTurn = !next || next.role === 'user';
+		const isLastTurn = index >= lastQuestionAt;
+		const running = phase !== 'idle' && index === shown.length - 1;
+		const actions: MessageAction[] = [];
+		if (!viewed.has(message.id) && !(running && !isUser)) {
+			if (isUser && !branches.inPlaceOnly) actions.push({ key: 'edit', label: t('messageBubble.branch.edit'), disabled: cannotRun, run: () => setEditing(message.id) });
+			// A question left without an answer can be answered too.
+			if (user && (isUser ? !next : endsTurn) && (isLastTurn || !branches.inPlaceOnly)) actions.push({
+				key: 'regenerate', disabled: cannotRun,
+				label: t(isUser ? 'messageBubble.branch.answer' : isLastTurn ? 'messageBubble.branch.regenerate' : 'messageBubble.branch.regenerateElsewhere'),
+				run: () => {
+					if (changedAfter(shown, userAt)) setConfirming({ id: message.id, elsewhere: !isLastTurn });
+					else void branches.regenerate(message.id);
+				},
+			});
+			if (!branches.inPlaceOnly) actions.push({ key: 'branch', label: t('messageBubble.branch.branch'), disabled: branches.busy, run: () => void branches.branch(message.id) });
+		}
+		const versions = user && endsTurn && !running ? branches.versions[user.id] : undefined;
+		const looking = user ? branches.viewing[user.id] ?? versions?.active : undefined;
+		return {
+			actions,
+			answerSwitcher: versions && looking !== undefined ? (
+				<AnswerSwitcher index={looking} total={versions.items.length} continuedFrom={looking === versions.active ? undefined : versions.active}
+					disabled={branches.busy || (isLastTurn && phase !== 'idle')} onShow={to => branches.showVersion(user.id, to)} />
+			) : undefined,
+			editor: editing === message.id ? (
+				<MessageEditor key={message.id}
+					initial={message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n')}
+					hasAttachments={message.content.some(block => block.type === 'data')}
+					changed={changedAfter(shown, index)} disabled={cannotRun}
+					onCancel={() => closeEditor(message.id)}
+					onSend={text => branches.edit(message.id, text)} />
+			) : undefined,
+		};
+	};
+
 	return (
 		<div
 			data-chat-empty={isEmpty}
@@ -581,6 +697,7 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 				// 渐变标题错误绘制成整块白色矩形，因此不再依赖 background-clip。
 				<div className="relative flex w-full max-w-[46rem] flex-col items-center gap-3 px-4 text-center">
 					<Greeting key={greeting} text={greeting} />
+					{greetingNote && <p data-testid="greeting-note" className="max-w-[34rem] text-[13px] leading-5 text-pretty text-muted-foreground motion-safe:animate-fade-up">{greetingNote}</p>}
 				</div>
 			) : (
 				<MessageScrollerProvider autoScroll={false} defaultScrollPosition={'end'}>
@@ -594,46 +711,56 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 							onPointerDown={onPointerDown}
 						>
 							<MessageScrollerContent ref={contentRef} className="mx-auto w-full max-w-[calc(var(--chat-max)+var(--chat-gutter)*2)] pt-6 pb-2 px-[var(--chat-gutter)]">
-								{msgs.map((message, index) => {
+								{shown.map((message, index) => {
+									const { actions, answerSwitcher, editor } = messageControls(message, index);
 									return (
+										<React.Fragment key={message.id}>
+										{origin && originAt === index && <BranchMarker origin={origin} />}
 										<MessageScrollerItem
-											key={message.id}
 											messageId={message.id}
 										>
-											<DeletableMessage id={message.id} onDelete={onDeleteMessage} enabled={phase === 'idle' && !loading && message.role !== 'system'} hasNext={index < msgs.length - 1}>
+											<DeletableMessage id={message.id} onDelete={onDeleteMessage} enabled={phase === 'idle' && !loading && message.role !== 'system' && !viewed.has(message.id)} hasNext={index < shown.length - 1} actions={editor ? [] : actions}>
 											{deleteAction => <>
 										<ASMessageBubble
 											message={message}
 												deleteAction={deleteAction}
+												extraActions={actions.length ? <MessageActionButtons actions={actions} /> : undefined}
+												answerSwitcher={answerSwitcher}
+												editor={editor}
 												errorAction={failedMidway && onResume && phase === 'idle' && message === latestReply ? resumeButton(message.id) : undefined}
-												isGenerating={phase !== 'idle' && message.role === 'assistant' && index === msgs.length - 1}
+												resumeAction={interrupted && !cutOff && onResume && phase === 'idle' && message === latestReply ? resumeButton(message.id, 'outline') : undefined}
+												isGenerating={phase !== 'idle' && message.role === 'assistant' && index === shown.length - 1}
+											stage={phase !== 'idle' && index === shown.length - 1 && message.role === 'assistant' ? runStage(run) : undefined}
 											skillLibrary={allSkills}
 											onUserConfirm={onUserConfirm}
 											showThinking={message === waitingAssistantMessage}
 											showTimestamp
-											question={message.role === 'assistant' ? previousUserText(msgs, index) : undefined}
+											question={message.role === 'assistant' ? previousUserText(shown, index) : undefined}
+											research={message.role === 'assistant' ? researchSoFar(shown, index) : undefined}
 										/>
 									</>}
 										</DeletableMessage>
 										</MessageScrollerItem>
+										</React.Fragment>
 									);
 								})}
+								{origin && originAt === shown.length && <BranchMarker origin={origin} />}
 								{isWaitingForFirstResponse && !waitingAssistantMessage && (
 									<MessageScrollerItem messageId="pending-assistant">
 										<AssistantThinkingMessage />
 									</MessageScrollerItem>
 								)}
-								{latestReply && (limitReached || (interrupted && onResume)) && phase === 'idle' && (
+								{latestReply && (limitReached || (cutOff && onResume)) && phase === 'idle' && (
 										<Alert
 											variant={'default'}
 											className="border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-50"
 										>
 											<TriangleAlert />
 											<AlertTitle>
-												{t(interrupted ? 'chat.runInterrupted.title' : 'chat.maxItersExceeded.title')}
+												{t(cutOff ? 'chat.runInterrupted.title' : 'chat.maxItersExceeded.title')}
 											</AlertTitle>
 											<AlertDescription>
-												{t(interrupted ? 'chat.runInterrupted.description' : 'chat.maxItersExceeded.description')}
+												{t(cutOff ? 'chat.runInterrupted.description' : 'chat.maxItersExceeded.description')}
 											</AlertDescription>
 											<AlertAction>
 												{resumeButton(latestReply.id)}
@@ -655,6 +782,8 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 					</MessageScroller>
 				</MessageScrollerProvider>
 			)}
+			{branches && <RegenerateDialog open={!!confirming} elsewhere={!!confirming?.elsewhere} onClose={() => setConfirming(null)}
+				onConfirm={() => { if (confirming) void branches.regenerate(confirming.id); setConfirming(null); }} />}
 
 			{/* 输入区不随 loading 卸载：会话切换/恢复的加载窗口里，整块卸载会
 			    连带拆掉 WorkspacePicker 与模型选择器——打开一半的弹层被销毁、
@@ -686,12 +815,16 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 						)}
 					</div>
 					{/* 新聊天保留项目入口；已创建的会话直接显示输入卡片。 */}
+					{queueSlot}
 					<TextInput
 						autoFocus={autoFocusInput}
 						notice={composerNotice}
 						variant={composerVariant}
 						className="w-full"
 						onSend={handleSend}
+						onQueue={onQueue ? handleQueue : undefined}
+						research={research}
+						placeholder={onQueue ? t('messageQueue.placeholder') : undefined}
 						commandItems={slashItems}
 						skillCatalogReady={!library.loading && !library.error && (!getDesktopPluginBridge() || plugins !== undefined)}
 						disabled={disabled}
@@ -701,6 +834,7 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 						fileProcessor={fileProcessor}
 						phase={phase}
 						onInterrupt={onInterrupt}
+						pause={run && onPause ? { on: run.pauseRequested, set: onPause } : undefined}
 						footerLeft={contextUsage ? <>{permissionControl}<ContextRing {...contextUsage} /></> : permissionControl}
 						footerRight={modelControl}
 						metaLeft={isEmpty && showWorkspace ? (

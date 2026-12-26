@@ -11,14 +11,19 @@ struct NowView: View {
         VStack(spacing: 20) {
             VStack(spacing: 6) {
                 CoveyMark(size: 34).foregroundStyle(CoveyColor.ink).accessibilityHidden(true).padding(.bottom, 14)
-                Text(WelcomeLines.greeting(for: slot))
-                    .accessibilityIdentifier("chat-welcome-title")
-                    .font(.system(size: titleSize * 1.15, weight: .semibold))
-                    .foregroundStyle(CoveyColor.ink)
-                    .accessibilityAddTraits(.isHeader)
-                Text(WelcomeLines.text(for: welcomeID ?? WelcomeLines.classicID))
+                // The header already says that the chat is temporary.
+                if !model.isTemporaryChat {
+                    Text(WelcomeLines.greeting(for: slot))
+                        .accessibilityIdentifier("chat-welcome-title")
+                        .font(.system(size: titleSize * 1.15, weight: .semibold))
+                        .foregroundStyle(CoveyColor.ink)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                Text(model.isTemporaryChat ? L10n.text("不存入历史，不使用记忆，结束后删除。发给模型的内容和用量记录仍按隐私政策处理。")
+                     : WelcomeLines.text(for: welcomeID ?? WelcomeLines.classicID))
                     .accessibilityIdentifier("chat-welcome-line")
-                    .font(.system(size: titleSize * 0.9))
+                    .font(.system(size: titleSize * (model.isTemporaryChat ? 0.8 : 0.9)))
+                    .frame(maxWidth: 420)
                     .foregroundStyle(CoveyColor.stone)
             }
             .multilineTextAlignment(.center)

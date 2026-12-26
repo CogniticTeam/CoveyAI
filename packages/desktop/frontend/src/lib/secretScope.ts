@@ -8,7 +8,7 @@
 import type { ToolCallBlock, ToolResultBlock } from '@agentscope-ai/agentscope/message';
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 
-import { findSecrets, MASK, maskDeep, maskSecrets, maskStreaming } from '../../../../core/src/secret-text.js';
+import { findSecrets, MASK, maskDeep, maskSecrets, maskStreaming, maskValue } from '../../../../core/src/secret-text.js';
 
 interface SecretScope {
 	revealed: boolean;
@@ -87,6 +87,16 @@ export function useMaskedText(text: string, streaming = false): string {
 	const masked = useMemo(() => streaming ? maskStreaming(text) : maskSecrets(text), [text, streaming]);
 	const found = useMemo(() => masked !== text && masked.split(MASK).length > text.split(MASK).length, [masked, text]);
 	useReport(found);
+	return revealed ? text : masked;
+}
+
+/** Like useMaskedText, but a hidden block keeps its line breaks, so line N of the result is still line N. */
+export function useMaskedLines(text: string): string {
+	const { revealed } = useContext(SecretScopeContext);
+	const masked = useMemo(() => maskSecrets(text, {
+		mask: (value: string, kind: string) => value.includes('\n') ? value.split('\n').map(() => MASK).join('\n') : maskValue(value, kind),
+	}), [text]);
+	useReport(masked !== text);
 	return revealed ? text : masked;
 }
 

@@ -97,7 +97,6 @@ struct NotificationSettingsRow: View {
 
     var body: some View {
         Button {
-            CoveyHaptics.tap()
             if push.status == .notDetermined {
                 Task { await push.requestAuthorization() }
             } else if let url = URL(string: UIApplication.openNotificationSettingsURLString) {

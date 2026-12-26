@@ -19,7 +19,7 @@ struct GeneratedChatImageView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 16))
                     .modifier(ImageZoomSource(id: ChatImageReference.generated(id).id, radius: 16))
                     .accessibilityLabel(L10n.text("生成的图片"))
-                    .onTapGesture { CoveyHaptics.tap(); showsViewer = true }
+                    .onTapGesture { showsViewer = true }
                     .accessibilityAction { showsViewer = true }
             } else if !failed {
                 // The picture's own corners; its proportions are not known before it is read.

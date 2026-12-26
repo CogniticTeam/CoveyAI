@@ -168,7 +168,8 @@ export function buildSymbolIndex(cwd, { force = false } = {}) {
 // indexedSymbols：优先走缓存，没有就建
 let _indexCache = { root: null, at: 0, symbols: [] };
 function indexedSymbols(cwd) {
-  if (_indexCache.root === cwd && Date.now() - _indexCache.at < 20_000) return _indexCache.symbols;
+  // 只省掉同一次操作里的重复扫描；隔得再久，刚改过的文件就会给出旧行号。
+  if (_indexCache.root === cwd && Date.now() - _indexCache.at < 1000) return _indexCache.symbols;
   const r = buildSymbolIndex(cwd);
   _indexCache = { root: cwd, at: Date.now(), symbols: r.symbols || [] };
   return _indexCache.symbols;

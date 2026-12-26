@@ -6,6 +6,7 @@ import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSyn
 import { isAbsolute, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { TORA_DIR } from '../config.js';
+import { namesAppByOldName } from '../product-name.js';
 
 const ASAPI_DIR = join(TORA_DIR, 'asapi');
 const MEMORY_PATH = join(ASAPI_DIR, 'memories.json');
@@ -169,6 +170,9 @@ export function listMemories() {
   return readAll().sort((a, b) => (b.pinned - a.pinned) || byNew(a, b));
 }
 
+/** Past its date a memory is still listed in Settings, but no longer used. */
+export const isExpired = (memory, at = Date.now()) => Boolean(memory.expires_at) && Date.parse(memory.expires_at) <= at;
+
 export function isMemoryVisible(memory, projectKey) {
   return memory.scope === 'global' ||
     (memory.scope === 'project' && !!projectKey && memory.project_key === projectKey);
@@ -181,7 +185,7 @@ const desktopIdentity = (text) => text.trim().replace(/(?<=\p{Script=Han})。$/u
  * 保存一条记忆（写入路径统一入口，工具 / 提炼 / API 手动创建共用）。
  * 桌面端只合并内容等价的条目，优先保留用户编辑；其他调用方沿用相似度合并。
  */
-export function saveMemory({ content, kind = 'fact', scope, project_key = '', source = 'tool', pinned = false } = {}, { desktop = false, origin } = {}) {
+export function saveMemory({ content, kind = 'fact', scope, project_key = '', source = 'tool', pinned = false, expires_at } = {}, { desktop = false, origin } = {}) {
   const text = assertContent(content);
   if (!MEMORY_KINDS.includes(kind)) throw new MemoryValidationError(`kind 只能是 ${MEMORY_KINDS.join(' / ')} 之一`);
   if (!MEMORY_SOURCES.includes(source)) throw new MemoryValidationError(`source 只能是 ${MEMORY_SOURCES.join(' / ')} 之一`);
@@ -192,6 +196,7 @@ export function saveMemory({ content, kind = 'fact', scope, project_key = '', so
   }
   const key = scope === 'project' ? projectKeyOf(project_key) : '';
   if (desktop && scope === 'project' && !isAbsolute(key)) throw new MemoryValidationError('项目记忆需要指定绝对路径');
+  if (expires_at != null && !Number.isFinite(Date.parse(expires_at))) throw new MemoryValidationError('expires_at 不是有效的日期');
   const targetKey = scopeKeyOf({ scope, project_key: key });
 
   const list = readAll();
@@ -213,6 +218,8 @@ export function saveMemory({ content, kind = 'fact', scope, project_key = '', so
   if (best && bestScore >= DEDUP_THRESHOLD) {
     deduped = true;
     memory = { ...best, content: text, kind, updated_at: now() };
+    // Saying it again confirms it: the new period counts, and none means it no longer runs out.
+    if (expires_at) memory.expires_at = expires_at; else delete memory.expires_at;
     if (desktop) {
       if (sourcePriority[source] < (sourcePriority[best.source] ?? 0)) return { memory: best, deduped };
       memory.source = source;
@@ -235,6 +242,7 @@ export function saveMemory({ content, kind = 'fact', scope, project_key = '', so
       source,
       pinned: !!pinned,
       content: text,
+      ...(expires_at ? { expires_at } : {}),
       ...(desktop && origin ? { origin } : {}),
     };
     list.push(memory);
@@ -303,6 +311,7 @@ export function searchMemories(query, { limit = 10 } = {}) {
   if (!terms.length) return [];
   const max = Math.max(1, Math.min(Number(limit) || 10, 50));
   return readAll()
+    .filter((m) => !isExpired(m))
     .map((m) => ({ m, s: scoreOf(m, terms) }))
     .filter((x) => x.s > 0)
     .sort((a, b) => b.s - a.s || byNew(a.m, b.m))
@@ -339,7 +348,7 @@ export function saveMemoryConfig(patch = {}) {
  * 无记忆（或一条都放不下）返回空串，不浪费 token。
  */
 export function renderMemoryContext(cwd) {
-  const all = readAll();
+  const all = readAll().filter((m) => !namesAppByOldName(m.content) && !isExpired(m));
   if (!all.length) return '';
   const key = projectKeyOf(cwd);
   const pinned = all.filter((m) => m.pinned).sort(byNew);

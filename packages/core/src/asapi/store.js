@@ -1,6 +1,6 @@
 // ASAPI 存储：agents / credentials / sessions（~/.tora/asapi/）
 // sessions 双轨存储：internal（OpenAI 格式，供 runAgent/压缩治理）+ display（agentscope Msg[]，供前端）
-import { readFileSync, writeFileSync, readdirSync, unlinkSync, mkdirSync, existsSync, statSync, renameSync, copyFileSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, readdirSync, unlinkSync, mkdirSync, existsSync, statSync, renameSync, copyFileSync, rmSync, constants } from 'node:fs';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { gzipSync, gunzipSync } from 'node:zlib';
@@ -9,10 +9,15 @@ import { JOURNAL_VERSION, assertWritableSession, readSessionSnapshot, projectSes
 import { clearSessionToolOutputs, copySessionToolOutputs, deleteSessionToolOutputs } from './tool-outputs.js';
 import { LEGACY_AGENT_NAME, PREVIOUS_AGENT_NAME } from '../legacy-migration.js';
 import { listTeams } from './team-store.js';
+import { addTemporarySession, isTemporarySessionId, readTemporarySession, removeTemporarySession, temporaryPermissionMode, temporarySessionId, temporarySessionIds, temporarySnapshots, writeTemporarySession } from './temporary-sessions.js';
 // 规则里的工具名必须归一化到 PascalCase，否则 decidePermission 查表时
 // 对不上（用户从 UI 存 "bash"，agent 里问的是 "Bash"）。builtin.js 不反向
 // 依赖 asapi，不存在循环引用。
 import { canonicalToolName } from '../tools/builtin.js';
+import { CHECKPOINTS_DIR, clearCheckpoints } from '../tools/checkpoint.js';
+import { dropSessionCopies } from '../harness/isolated-workspace.js';
+import { clearRunLogs, deleteTrace } from '../harness/run-log.js';
+import { projectKeyOf } from './memory.js';
 import { matchSnippet, normalizeSearchText, searchTerms } from '../search-text.js';
 import { maskSecrets } from '../secret-text.js';
 
@@ -460,17 +465,22 @@ function forkSnapshotPath(sessionId, replyId) {
 
 /** 完成一轮后保存真实模型上下文与任务状态；压缩历史不再破坏旧轮次的分支边界。 */
 export function saveForkSnapshot(session, replyId) {
+  const data = gzipSync(JSON.stringify({ internal: session.internal, state: session.state, config: session.config }));
+  if (isTemporarySessionId(session.id)) { temporarySnapshots(session.id)?.set(replyId, data); return; }
   const target = forkSnapshotPath(session.id, replyId);
   mkdirSync(join(FORK_SNAPSHOTS_DIR, session.id), { recursive: true, mode: 0o700 });
   const temp = `${target}.${randomUUID()}.tmp`;
   try {
-    writeFileSync(temp, gzipSync(JSON.stringify({ internal: session.internal, state: session.state, config: session.config })), { mode: 0o600 });
+    writeFileSync(temp, data, { mode: 0o600 });
     renameSync(temp, target);
   } catch (error) { rmSync(temp, { force: true }); throw error; }
 }
 
-function loadForkSnapshot(sessionId, replyId) {
-  try { return JSON.parse(gunzipSync(readFileSync(forkSnapshotPath(sessionId, replyId))).toString('utf8')); }
+export function loadForkSnapshot(sessionId, replyId) {
+  try {
+    const data = isTemporarySessionId(sessionId) ? temporarySnapshots(sessionId)?.get(replyId) : readFileSync(forkSnapshotPath(sessionId, replyId));
+    return data ? JSON.parse(gunzipSync(data).toString('utf8')) : null;
+  }
   catch { return null; }
 }
 
@@ -483,7 +493,14 @@ export function defaultModelConfig(cfg) {
   };
 }
 
-export function createSessionRecord(options) {
+export function createSessionRecord({ temporary = false, ...options }) {
+  if (temporary) {
+    const record = buildSessionRecord({ ...options, id: temporarySessionId() });
+    record.config.temporary = true;
+    record.config.naming = { auto: false };
+    addTemporarySession(record);
+    return record;
+  }
   const record = buildSessionRecord(options);
   mkdirSync(SESSIONS_DIR, { recursive: true });
   writeJson(sessionPath(record.id), record);
@@ -545,6 +562,7 @@ function replayJournal(record) {
 }
 
 export function loadSessionRecord(id) {
+  if (isTemporarySessionId(id)) return readTemporarySession(id);
   const p = sessionPath(id);
   if (!existsSync(p)) return null;
   let record;
@@ -566,6 +584,7 @@ export function loadSessionRecord(id) {
 
 /** Permission updates write the JSON snapshot atomically. Transcript events do not change state. */
 export function createSessionPermissionReader(id) {
+  if (isTemporarySessionId(id)) return () => temporaryPermissionMode(id);
   const path = sessionPath(id);
   let revision = null;
   let mode = 'default';
@@ -588,6 +607,11 @@ export function createSessionPermissionReader(id) {
 }
 
 export function saveSessionRecord(record, { touch = true } = {}) {
+  if (isTemporarySessionId(record.id)) {
+    if (touch) record.updated_at = now();
+    writeTemporarySession(record);
+    return record;
+  }
   assertWritableSession(record.id, record);
   try {
     replayJournal(record);
@@ -609,6 +633,7 @@ export function saveSessionRecord(record, { touch = true } = {}) {
 }
 
 export function deleteSession(id) {
+  if (isTemporarySessionId(id)) { removeTemporarySession(id); return true; }
   const p = sessionPath(id);
   if (existsSync(p)) unlinkSync(p);
   for (const version of [1, JOURNAL_VERSION]) {
@@ -617,6 +642,10 @@ export function deleteSession(id) {
   }
   rmSync(join(FORK_SNAPSHOTS_DIR, id), { recursive: true, force: true });
   deleteSessionToolOutputs(id);
+  // 检查点里是用户文件的副本，不能比对话留得更久。
+  clearCheckpoints(id);
+  deleteTrace(id);
+  dropSessionCopies(id);
   // 旧议会记录生成的对话：原文件一并删除，否则下次启动又会生成。
   const council = id.startsWith(councilSessionId('')) && id.slice(councilSessionId('').length);
   if (council) rmSync(join(COUNCILS_DIR, `${council}.json`), { force: true });
@@ -636,7 +665,7 @@ export function deleteSession(id) {
 const searchIndex = new Map();
 
 const messageTextOf = (message) => (Array.isArray(message.content)
-  ? message.content.filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n')
+  ? message.content.filter((b) => (b?.type === 'text' || b?.type === 'steer') && typeof b.text === 'string').map((b) => b.text).join('\n')
   : String(message.content ?? ''));
 
 function sessionFileSignature(id) {
@@ -733,6 +762,8 @@ export function searchSessions(q, { agent_id, limit = 50 } = {}) {
 export function forkSession(id, { upto, name } = {}) {
   const src = loadSessionRecord(id);
   if (!src) return null;
+  // 分支会写进历史。
+  if (src.config?.temporary) return { error: '临时对话不能创建分支' };
   if (src.__journal_readonly) return { error: src.__journal_readonly.message };
   const display = Array.isArray(src.display) ? src.display : [];
   const internal = Array.isArray(src.internal) ? src.internal : [];
@@ -750,19 +781,41 @@ export function forkSession(id, { upto, name } = {}) {
     }
   }
 
-  const sourceConfig = snapshot?.config ?? src.config;
-  const record = createSessionRecord({
-    agent_id: src.agent_id,
-    chat_model_config: sourceConfig?.chat_model_config || null,
-    fallback_chat_model_config: sourceConfig?.fallback_chat_model_config || null,
-    coveyCfg: loadConfig(),
-    cwd: sourceConfig?.cwd || null,
+  return writeFork(src, {
+    display: display.slice(0, keep),
+    internal: snapshot?.internal ?? internal,
+    state: snapshot?.state ?? src.state,
+    cwd: (snapshot?.config ?? src.config)?.cwd,
+    name,
   });
-  record.config.name = name || `${src.config?.name || '会话'}（分支）`;
-  record.config.naming = { auto: false };
-  record.state = { ...(snapshot?.state ?? src.state ?? {}) };
-  record.display = display.slice(0, keep).map((m) => JSON.parse(JSON.stringify(m)));
-  record.internal = (snapshot?.internal ?? internal).map((m) => JSON.parse(JSON.stringify(m)));
+}
+
+/**
+ * 把一段历史写成新会话。会话设置（模式、模型、知识库等）沿用原会话当前的值；
+ * 权限也以原会话当前为准，历史快照里更宽的权限不会随分支复活。原会话只读不写。
+ */
+export function writeFork(src, { display, internal, state, cwd, name, branchFrom }) {
+  // 分支、编辑和从更早的提问重新生成都会写进历史。
+  if (isTemporarySessionId(src.id)) return { error: '临时对话不能创建分支' };
+  const record = createSessionRecord({ agent_id: src.agent_id, coveyCfg: loadConfig() });
+  // 「本次对话内都允许」只属于原来的对话
+  if (state) { const { permission_rules: _rules, ...rest } = state; state = rest; }
+  const { pinned_at: _pinned, brief: _brief, branch_from: _origin, ...config } = structuredClone(src.config ?? {});
+  record.config = {
+    ...record.config, ...config,
+    cwd: cwd || null,
+    name: name || `${src.config?.name || '会话'}（分支）`,
+    naming: { auto: false },
+    ...(branchFrom ? { branch_from: branchFrom } : {}),
+  };
+  record.state = { ...structuredClone(state ?? {}) };
+  for (const key of ['permission_mode', 'permission_context']) {
+    if (src.state?.[key] !== undefined) record.state[key] = structuredClone(src.state[key]);
+    else delete record.state[key];
+  }
+  record.state.permission_mode ??= 'default';
+  record.display = structuredClone(display);
+  record.internal = structuredClone(internal);
   try {
     saveSessionRecord(record);
     const references = new Set(record.internal.map(message => message.tool_metadata?.tool_output_id).filter(Boolean));
@@ -771,14 +824,15 @@ export function forkSession(id, { upto, name } = {}) {
         if (block.type === 'tool_result' && block.metadata?.tool_output_id) references.add(block.metadata.tool_output_id);
       }
     }
-    copySessionToolOutputs(id, record.id, references);
+    copySessionToolOutputs(src.id, record.id, references);
     for (const message of record.display) {
       if (message.role !== 'assistant' || !message.id) continue;
-      const source = forkSnapshotPath(id, message.id);
+      const source = forkSnapshotPath(src.id, message.id);
       if (!existsSync(source)) continue;
       const target = forkSnapshotPath(record.id, message.id);
       mkdirSync(join(FORK_SNAPSHOTS_DIR, record.id), { recursive: true, mode: 0o700 });
-      copyFileSync(source, target);
+      // 每轮一份完整上下文；写时复制让很长的对话分支时几乎不占新空间。
+      copyFileSync(source, target, constants.COPYFILE_FICLONE);
     }
   } catch (error) {
     deleteSession(record.id);
@@ -809,6 +863,7 @@ export function exportSession(id, format = 'md') {
     lines.push(who, '');
     for (const b of Array.isArray(m.content) ? m.content : []) {
       if (b.type === 'text') lines.push(b.text, '');
+      else if (b.type === 'steer') lines.push(`> 用户补充：${String(b.text).replace(/\n/g, '\n> ')}`, '');
       else if (b.type === 'tool_call') lines.push('```tool_call', `${b.name} ${b.input || ''}`.slice(0, 2000), '```', '');
       else if (b.type === 'tool_result') {
         const t = Array.isArray(b.output)
@@ -849,6 +904,37 @@ export function addPermissionRule(rule) {
   return clean;
 }
 
+const MAX_SESSION_RULES = 200;
+/**
+ * 记住用户在确认卡上选的「以后都允许」，范围以卡片上写的为准：
+ *  - session（默认）：只在这个对话里有效，随对话一起删除；
+ *  - project：在这个文件夹里的所有对话有效；
+ *  - always：处处有效。电脑控制的「始终允许某个应用」属于这一类。
+ * @returns {boolean} 是否改了全局规则
+ */
+export function rememberPermissionRule(rule, { sessionId, cwd = null }) {
+  const scope = ['session', 'project', 'always'].includes(rule.scope) ? rule.scope
+    : rule.tool_name === 'Computer' && String(rule.rule_content ?? '').startsWith('app:') ? 'always' : 'session';
+  const { scope: _scope, ...plain } = rule;
+  if (scope === 'session' || (scope === 'project' && !cwd)) {
+    const record = loadSessionRecord(sessionId);
+    if (!record) return false;
+    const kept = sessionPermissionRules(record);
+    if (kept.some((r) => sameRule(r, plain))) return false;
+    record.state = { ...(record.state ?? {}), permission_rules: [...kept, plain].slice(-MAX_SESSION_RULES) };
+    saveSessionRecord(record);
+    return false;
+  }
+  const next = scope === 'project' ? { ...plain, cwd: projectKeyOf(cwd) } : plain;
+  const list = listPermissionRules();
+  if (!list.some((r) => sameRule(r, next))) saveConfig({ permissionRules: [...list, next] });
+  return true;
+}
+
+const sameRule = (a, b) => a.tool_name === b.tool_name && (a.rule_content ?? null) === (b.rule_content ?? null) && a.behavior === b.behavior && (a.cwd ?? null) === (b.cwd ?? null);
+
+export const sessionPermissionRules = (record) => (Array.isArray(record?.state?.permission_rules) ? record.state.permission_rules : []);
+
 /** 按下标或精确匹配删除规则 */
 export function deletePermissionRule({ index, rule }) {
   const list = listPermissionRules();
@@ -877,13 +963,17 @@ export function clearPermissionRules() {
  * @returns {{sessions:number, credentials:number, agents:number}} 删除计数
  */export function resetAll() {
   const sessions = listSessionRecords().length;
+  for (const id of temporarySessionIds()) removeTemporarySession(id);
   if (existsSync(SESSIONS_DIR)) {
     for (const f of readdirSync(SESSIONS_DIR)) {
-      if (f.endsWith('.json')) { try { unlinkSync(join(SESSIONS_DIR, f)); } catch { /* 忽略单个失败 */ } }
+      // .jsonl 是同一批对话的事件日志，里面有完整内容
+      if (/\.jsonl?(?:\.corrupt-\d+)?$/.test(f)) { try { unlinkSync(join(SESSIONS_DIR, f)); } catch { /* 忽略单个失败 */ } }
     }
   }
   rmSync(FORK_SNAPSHOTS_DIR, { recursive: true, force: true });
   clearSessionToolOutputs();
+  clearRunLogs();
+  rmSync(CHECKPOINTS_DIR, { recursive: true, force: true });
   rmSync(COUNCILS_DIR, { recursive: true, force: true });
   const credentials = listCredentials().length;
   if (existsSync(CREDS_PATH)) { try { unlinkSync(CREDS_PATH); } catch { /* 忽略 */ } }

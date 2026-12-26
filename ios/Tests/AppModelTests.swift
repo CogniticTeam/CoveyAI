@@ -1371,8 +1371,8 @@ final class AppModelTests: XCTestCase {
         model.draft = "个人测试草稿"
         model.sendDraft()
         let first = try XCTUnwrap(model.aiDataDisclosure)
-        XCTAssertEqual(first.presentation, .action)
-        XCTAssertEqual(Set(first.recipients.map(\.id)), ["deepseek.moderation", "deepseek.chat"])
+        // Nothing was agreed to yet, so one answer covers every service.
+        XCTAssertTrue(Set(first.recipients.map(\.id)).isSuperset(of: ["deepseek.moderation", "deepseek.chat", "deepseek.speech-input", "images.maker.volcengine"]))
         XCTAssertNil(model.conversation)
         XCTAssertEqual(model.draft, "个人测试草稿")
         XCTAssertTrue(TestURLProtocol.inferenceRequests.isEmpty)
@@ -1389,15 +1389,12 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(reopened.canUseAccount)
         XCTAssertNil(reopened.aiDataDisclosure)
         XCTAssertNil(reopened.beginVoiceInput())
-        XCTAssertEqual(reopened.aiDataDisclosure?.recipients.map(\.id), ["deepseek.speech-input"])
+        XCTAssertEqual(reopened.aiDataDisclosure?.recipients.first?.id, "deepseek.speech-input")
         XCTAssertTrue(TestURLProtocol.inferenceRequests.isEmpty)
         XCTAssertFalse(TestURLProtocol.requests.contains { $0.url?.path == "/mobile/moderation" })
 
-        model.reviewAIDataSharingInSettings()
-        let review = try XCTUnwrap(model.aiDataDisclosure)
-        XCTAssertEqual(review.presentation, .settings)
-        model.resolveAIDataDisclosure(review.id, allowed: true)
-        XCTAssertEqual(fixture.preferences.aiDataConsents(owner: model.owner), Set(review.recipients.map(\.id)))
+        model.setAIDataSharing(true)
+        XCTAssertTrue(model.aiDataSharing.allSatisfy { $0.isAllowed && $0.date != nil })
         XCTAssertNotNil(model.beginVoiceInput())
         model.cancelVoiceInput()
         model.sendDraft()
@@ -1411,24 +1408,56 @@ final class AppModelTests: XCTestCase {
         model.draft = "新增服务的草稿"
         model.sendDraft()
         let newService = try XCTUnwrap(model.aiDataDisclosure)
-        XCTAssertEqual(newService.presentation, .action)
         XCTAssertEqual(newService.recipients.map(\.id), [AIDataDisclosure.Recipient.custom(custom.baseURL).id])
-        XCTAssertTrue(newService.message.contains("custom.fixture.invalid"))
+        XCTAssertEqual(newService.providers.map(\.title), ["custom.fixture.invalid"])
         XCTAssertEqual(model.draft, "新增服务的草稿")
         XCTAssertEqual(TestURLProtocol.inferenceRequests.count, 1)
 
         model.resolveAIDataDisclosure(newService.id, allowed: false)
-        model.reviewAIDataSharingInSettings()
-        let management = try XCTUnwrap(model.aiDataDisclosure)
         let revision = model.aiDataAuthorizationRevision
-        model.resolveAIDataDisclosure(management.id, allowed: false)
+        model.setAIDataSharing(false)
         XCTAssertNotEqual(model.aiDataAuthorizationRevision, revision)
         model.draft = "再次测试"
         model.sendDraft()
-        XCTAssertEqual(model.aiDataDisclosure?.presentation, .action)
+        XCTAssertNotNil(model.aiDataDisclosure)
         XCTAssertEqual(model.draft, "再次测试")
         XCTAssertTrue(fixture.preferences.aiDataConsents(owner: model.owner).isEmpty)
         XCTAssertEqual(TestURLProtocol.inferenceRequests.count, 1)
+    }
+
+    func testAnAnswerGivenBeforeSigningInCountsForOneAccountOnly() {
+        let ledger = AIConsentLedger(storage: ChatPreferences(defaults: UserDefaults(suiteName: UUID().uuidString)!))
+        ledger.record(["a", "b"], allowed: true, owner: AIConsentLedger.beforeSignIn)
+        ledger.markAnsweredOnDevice()
+        ledger.adoptAnswer(for: "first")
+        ledger.adoptAnswer(for: "second")
+        XCTAssertEqual(ledger.storage.aiDataConsents(owner: "first"), ["a", "b"])
+        XCTAssertEqual(Set(ledger.storage.aiDataConsentDates(owner: "first").keys), ["a", "b"])
+        XCTAssertTrue(ledger.storage.aiDataConsents(owner: "second").isEmpty)
+        XCTAssertTrue(ledger.storage.aiDataConsentsAsked(owner: "second").isEmpty)
+        XCTAssertTrue(ledger.answeredOnDevice)
+        ledger.withdraw(["a"], owner: "first")
+        XCTAssertEqual(ledger.storage.aiDataConsents(owner: "first"), ["b"])
+        XCTAssertEqual(ledger.storage.aiDataConsentsAsked(owner: "first"), ["a", "b"])
+    }
+
+    @MainActor
+    func testFirstRunAsksOnceAndOnlyForWhatIsMissing() async throws {
+        TestURLProtocol.installAccountResponses()
+        let fixture = try await makeModel(verifiedSession: true)
+        let owner = fixture.preferences.serviceURL + "|account:42"
+        fixture.preferences.setAIDataConsents(["deepseek.moderation", "deepseek.chat"], owner: owner)
+        let model = reopen(fixture, actualAIConsent: true)
+        model.asksForSetup = true
+        await model.bootstrap()
+        let setup = try XCTUnwrap(model.setupDisclosure)
+        XCTAssertFalse(setup.recipients.contains { ["deepseek.moderation", "deepseek.chat"].contains($0.id) })
+        model.resolveSetupDisclosure(setup.id, allowed: false)
+        XCTAssertEqual(fixture.preferences.aiDataConsents(owner: owner), ["deepseek.moderation", "deepseek.chat"])
+        let next = reopen(fixture, actualAIConsent: true)
+        next.asksForSetup = true
+        await next.bootstrap()
+        XCTAssertNil(next.setupDisclosure)
     }
 
     @MainActor
@@ -1466,17 +1495,15 @@ final class AppModelTests: XCTestCase {
             let model = reopen(fixture, regionalRouting: true, actualAIConsent: true)
             await model.bootstrap()
             XCTAssertNil(model.aiDataDisclosure)
-            model.reviewAIDataSharingInSettings()
-            let disclosure = try XCTUnwrap(model.aiDataDisclosure)
-            XCTAssertEqual(disclosure.presentation, .settings)
-            let recipients = disclosure.recipients.map(\.id)
-            XCTAssertEqual(recipients.contains("openai.official-api"), country == "SG")
+            let recipients = model.aiDataSharing.flatMap(\.recipients).map(\.id)
+            XCTAssertFalse(recipients.contains("openai.official-api"))
+            XCTAssertEqual(recipients.contains("anthropic.official-api"), country == "SG")
             XCTAssertFalse(recipients.contains("apple.private-cloud"))
             XCTAssertEqual(recipients.filter { $0 == customRecipient.id }.count, country == "SG" ? 1 : 0)
             XCTAssertTrue(recipients.contains("deepseek.speech-input"))
             XCTAssertTrue(recipients.contains("deepseek.speech-output"))
             XCTAssertFalse(recipients.contains { $0.hasSuffix(".live-voice") })
-            model.resolveAIDataDisclosure(disclosure.id, allowed: true)
+            model.setAIDataSharing(true)
 
             let restored = reopen(fixture, regionalRouting: true, actualAIConsent: true)
             await restored.bootstrap()

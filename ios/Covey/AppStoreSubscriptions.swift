@@ -242,6 +242,13 @@ final class AppStoreSubscriptions: ObservableObject {
             guard case .verified(let transaction) = result, SubscriptionOffer.productIDs.contains(transaction.productID) else { continue }
             _ = try? await submit(result, account: account, model: model)
         }
+        // currentEntitlements leaves refunded purchases out, so report them here in case Apple's notice to the server was lost.
+        for productID in SubscriptionOffer.productIDs {
+            guard !Task.isCancelled, account.matches(model) else { return }
+            guard let result = await StoreKit.Transaction.latest(for: productID), case .verified(let transaction) = result,
+                  transaction.revocationDate != nil, let expiration = transaction.expirationDate, expiration > Date() else { continue }
+            _ = try? await submit(result, account: account, model: model)
+        }
     }
 
     @discardableResult

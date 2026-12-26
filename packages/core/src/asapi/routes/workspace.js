@@ -4,6 +4,7 @@ import { listCheckpoints } from '../../tools/checkpoint.js';
 import { readGitInfo, runGit } from '../../tools/git.js';
 import { listBranches, createBranch, switchBranch, deleteBranch, listWorktrees, createWorktree, removeWorktree, stageFiles, unstageFiles, statusFiles, commit, log as gitLog } from '../../tools/tora-git.js';
 import { json, apiError, readBody } from './shared.js';
+import { reviewChanges, reviewFile } from '../review.js';
 import { recordedSessionDiff } from '../session-diff.js';
 import { loadSessionRecord } from '../store.js';
 import { listTeams as listTeamsStore, createTeam as createTeamStore, getTeam as getTeamStore, getTeamDocPath, updateTeam as updateTeamStore, disbandTeam as disbandTeamStore } from '../team-store.js';
@@ -94,6 +95,19 @@ export async function routeWorkspace({ req, res, uiResources, url, p, method, q,
     const MAX = 200000;
     if (diff.length > MAX) diff = diff.slice(0, MAX) + '\n…[diff 过长，已截断]';
     return json(res, 200, { diff, root });
+  }
+  // 改动审阅：先给文件清单（不含内容），点开哪个文件再取它的差异。只读，不暂存、不提交、不还原。
+  if (p === '/workspace/review' && method === 'GET') {
+    if (!q.session_id) return apiError(res, 422, '需要 session_id');
+    const rec = loadSessionRecord(q.session_id);
+    if (!rec) return apiError(res, 404, '会话不存在');
+    return json(res, 200, await reviewChanges(rec));
+  }
+  if (p === '/workspace/review/file' && method === 'GET') {
+    if (!q.session_id || !q.path) return apiError(res, 422, '需要 session_id 与 path');
+    const rec = loadSessionRecord(q.session_id);
+    if (!rec) return apiError(res, 404, '会话不存在');
+    return json(res, 200, await reviewFile(rec, String(q.path), q.old_path ? String(q.old_path) : undefined));
   }
   // ── Git 深度集成：分支 / 工作树 / 暂存 / 提交 / 日志 ──
   // 所有端点从 session_id（或 body.cwd）取工作目录，与 /workspace/* 同一套路。

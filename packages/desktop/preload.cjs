@@ -12,6 +12,8 @@ if (process.isMainFrame && window.location.protocol === 'http:' && window.locati
 contextBridge.exposeInMainWorld('toraWindow', {
 	platform: process.platform,
 	hasNativeTitlebar: process.platform !== 'darwin',
+	// 这个版本的本地服务支持深度研究，并能把报告存成 Word。界面可以单独更新，旧版应用没有这一项就不显示入口。
+	deepResearch: true,
 	// Electron 根据操作系统与应用语言设置解析的区域（如 zh-CN / en-US）。
 	getSystemLocale: () => ipcRenderer.sendSync('app:get-system-locale'),
 	quitApp: () => ipcRenderer.send('app:quit'),
@@ -122,6 +124,8 @@ contextBridge.exposeInMainWorld('toraWindow', {
 	},
 	// 导出单个对话（Markdown 或 PDF）：主进程弹保存框，返回 { status, name? }。
 	exportConversation: (payload) => ipcRenderer.invoke('conversation:export', payload),
+	// 对话里生成的 Office 文件：open / reveal / save-as，路径由主进程再次核对。
+	officeFile: (action, path) => ipcRenderer.invoke('office-file:act', String(action), String(path)),
 	onNotificationSound: (cb) => {
 		const handler = (_event, sound) => cb(sound);
 		ipcRenderer.on('notifications:play-sound', handler);
@@ -190,6 +194,17 @@ contextBridge.exposeInMainWorld('toraAuth', {
 contextBridge.exposeInMainWorld('toraBrowserHost', {
 	onPopup: (cb) => {
 		ipcRenderer.on('browser:popup', (_event, url) => cb(url));
+	},
+});
+
+// 实时预览桥：主进程登记一个版本的内容，返回只在预览专用会话里能打开的地址；
+// 页面里点了外部链接或要下载文件时回传通知，由用户决定。
+contextBridge.exposeInMainWorld('toraLivePreview', {
+	prepare: (input) => ipcRenderer.invoke('live-preview:prepare', input),
+	onNotice: (cb) => {
+		const listener = (_event, notice) => cb(notice);
+		ipcRenderer.on('live-preview:notice', listener);
+		return () => ipcRenderer.removeListener('live-preview:notice', listener);
 	},
 });
 

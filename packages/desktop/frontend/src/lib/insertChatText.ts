@@ -12,6 +12,24 @@ export function insertChatText(text: string) {
 	window.dispatchEvent(new CustomEvent(INSERT_CHAT_TEXT_EVENT, { detail: { text } }));
 }
 
+export const SEND_CHAT_TEXT_EVENT = 'covey:send-chat-text';
+
+export interface SendChatText {
+	text: string;
+	/** Set by the chat when the text joined the queue behind a running reply; false = it was refused. */
+	queued?: Promise<boolean>;
+}
+
+/**
+ * 以用户消息直接发出一段文本（审阅意见用），走输入框同一条发送流程，不动输入框里的草稿。
+ * 回答进行中则排队，返回排队是否成功；直接发出时没有返回值。
+ */
+export function sendChatText(text: string): Promise<boolean> | undefined {
+	const detail: SendChatText = { text };
+	window.dispatchEvent(new CustomEvent(SEND_CHAT_TEXT_EVENT, { detail }));
+	return detail.queued;
+}
+
 /** 从浏览器面板「选择元素」投递来的页面元素引用。 */
 export interface ElementRef {
 	/** CSS 选择器（id 优先，否则 body 起的位置路径）。 */

@@ -253,9 +253,23 @@ function splitPath(path: string): { name: string; dir: string } {
  * - 同一文件多次编辑按路径去重，增删行数累计，diff 保留最后一次的
  *   （最新 diff 的行号基线已包含此前编辑，和 git 的累计视图一致）。
  */
+export interface AppliedChange { path: string; added: number; removed: number; diff?: string }
+/** Files taken over from a sub-agent's copy (ApplyChanges). */
+export function appliedChanges(result?: ToolResultBlock): AppliedChange[] {
+	const changes = (result?.metadata as { changes?: unknown } | undefined)?.changes;
+	return result?.state === 'success' && Array.isArray(changes) ? changes.filter((change): change is AppliedChange => typeof change?.path === 'string') : [];
+}
+
 export function collectChangedFiles(calls: ToolCallWithResult[]): ChangedFileEntry[] {
 	const byPath = new Map<string, ChangedFileEntry>();
 	for (const { call, result } of calls) {
+		if (call.name === 'ApplyChanges') {
+			for (const { path, added, removed, diff } of appliedChanges(result)) {
+				const prev = byPath.get(path);
+				byPath.set(path, { path, ...splitPath(path), added: (prev?.added ?? 0) + (added || 0), removed: (prev?.removed ?? 0) + (removed || 0), diff: diff ?? '' });
+			}
+			continue;
+		}
 		if (call.name !== 'Write' && call.name !== 'Edit') continue;
 		if (!result || result.state !== 'success') continue;
 		const input = parseInput(call.input) as { path?: unknown; file_path?: unknown };

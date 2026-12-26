@@ -14,7 +14,7 @@ const PREVIOUS_CHARS = 3000;
  */
 export const BRIEF_DENIED_TOOLS = [
   'Read', 'Glob', 'Grep', 'RepoMap', 'Lsp', 'Search', 'WebPreview', 'Browser', 'Computer', 'Git', 'Bash',
-  'Write', 'Edit', 'Checkpoint', 'MemorySave', 'MemoryForget', 'MemorySearch', 'MemoryList',
+  'Write', 'Edit', 'Word', 'Excel', 'PowerPoint', 'Checkpoint', 'MemorySave', 'MemoryForget', 'MemorySearch', 'MemoryList',
 ];
 export const briefDenyRules = () => BRIEF_DENIED_TOOLS.map(tool_name => ({ behavior: 'deny', tool_name, rule_content: '' }));
 

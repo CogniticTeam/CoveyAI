@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, type CSSProperties } from 'react';
 import { Toaster } from 'sonner';
 
 import { AccountPresence } from '@/components/auth/AccountPresence';
@@ -33,7 +33,8 @@ export default function App() {
 					</AccountPresence>
 				</LoginGate>
 			</RequiredUpdate></HotUIErrorBoundary>
-			<Toaster richColors position="top-right" />
+			{/* Plain toasts take the app's colors, so they are dark in dark mode. */}
+			<Toaster richColors position="top-right" style={{ '--normal-bg': 'var(--popover)', '--normal-text': 'var(--popover-foreground)', '--normal-border': 'var(--border)' } as CSSProperties} />
 		</QueryClientProvider>
 	);
 }

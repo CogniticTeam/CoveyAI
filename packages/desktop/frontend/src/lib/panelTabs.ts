@@ -1,6 +1,6 @@
 import type {PanelKey} from '@/components/panel/PanelDock';
 
-const knownPanels = new Set<PanelKey>(['plan','mcp','skill','permission','knowledge','team','checkpoint','diff','hooks','browser','terminal']);
+const knownPanels = new Set<PanelKey>(['plan','mcp','skill','permission','knowledge','team','checkpoint','diff','preview','hooks','browser','terminal']);
 
 // 同一次运行内保留开关状态；新进程默认收起，不能把长期保存的标签误作打开指令。
 let dockVisible = false;

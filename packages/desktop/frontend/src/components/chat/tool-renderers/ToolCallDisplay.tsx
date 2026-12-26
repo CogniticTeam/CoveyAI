@@ -1,6 +1,7 @@
 import type { ToolResultBlock } from '@agentscope-ai/agentscope/message';
 import {
 	AppWindow,
+	Bot,
 	Brain,
 	Check,
 	Command,
@@ -8,6 +9,7 @@ import {
 	FileSearch,
 	FileText,
 	GitBranch,
+	GitMerge,
 	Globe,
 	Images,
 	ListTodo,
@@ -24,12 +26,14 @@ import {
 import { useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
-import { getResultDiff, getResultDiffStats, getResultText, parseInput } from './_shared';
+import { appliedChanges, getResultDiff, getResultDiffStats, getResultText, parseInput } from './_shared';
 import { DiffPreview } from './DiffPreview';
 import { ToolText } from './ToolText';
 import type { TFunction, ToolCallWithResult } from './types';
 import i18n from '@/i18n';
-import { isMaskedUrl } from '@/lib/secretScope';
+import { isMaskedUrl, useMaskedText } from '@/lib/secretScope';
+import { useSubagentStatus } from '@/lib/subagentStatus';
+import { getToolDisplayName } from '@/lib/toolDisplayName';
 import { cn } from '@/lib/utils';
 import { formatNumber } from '@/utils/common.ts';
 
@@ -42,6 +46,7 @@ import { formatNumber } from '@/utils/common.ts';
 export type ToolKind =
 	| 'shell'
 	| 'webSearch'
+	| 'imageSearch'
 	| 'webFetch'
 	| 'write'
 	| 'edit'
@@ -55,11 +60,14 @@ export type ToolKind =
 	| 'browser'
 	| 'memory'
 	| 'git'
+	| 'office'
+	| 'agent'
+	| 'changes'
 	| 'other';
 
 export type ToolStatus = 'running' | 'asking' | 'success' | 'error' | 'interrupted' | 'denied';
 
-const TODO_TOOLS = new Set(['TaskGet', 'TaskUpdate', 'TaskList', 'TaskCreate', 'TodoWrite']);
+const TODO_TOOLS = new Set(['TaskGet', 'TaskUpdate', 'TaskList', 'TaskCreate', 'TodoWrite', 'ResearchPlan', 'ResearchNote']);
 const MEMORY_TOOLS = new Set(['MemorySave', 'MemorySearch', 'MemoryList', 'MemoryForget']);
 
 export function hasImageResult(result?: ToolResultBlock): boolean {
@@ -70,7 +78,7 @@ export function hasImageResult(result?: ToolResultBlock): boolean {
 export function toolKind(pair: ToolCallWithResult): ToolKind {
 	const name = pair.call.name;
 	if (name === 'Bash') return 'shell';
-	if (name === 'WebSearch') return 'webSearch';
+	if (name === 'WebSearch') return ['images', 'by_image'].includes(String(parseInput(pair.call.input).type)) ? 'imageSearch' : 'webSearch';
 	if (name === 'WebFetch') return 'webFetch';
 	if (name === 'Write') return 'write';
 	if (name === 'Edit' || name === 'EditLines') return 'edit';
@@ -82,13 +90,17 @@ export function toolKind(pair: ToolCallWithResult): ToolKind {
 	if (name === 'Computer') return 'computer';
 	if (name === 'Browser' || name === 'WebPreview') return 'browser';
 	if (MEMORY_TOOLS.has(name)) return 'memory';
+	if (name === 'Word' || name === 'Excel' || name === 'PowerPoint') return 'office';
 	if (name === 'Git' || name === 'Checkpoint') return 'git';
+	if (name === 'Subagent') return 'agent';
+	if (name === 'ApplyChanges') return 'changes';
 	return 'other';
 }
 
 const KIND_ICONS: Record<ToolKind, LucideIcon> = {
 	shell: SquareTerminal,
 	webSearch: Search,
+	imageSearch: Images,
 	webFetch: Globe,
 	write: Pencil,
 	edit: Pencil,
@@ -102,6 +114,9 @@ const KIND_ICONS: Record<ToolKind, LucideIcon> = {
 	browser: AppWindow,
 	memory: Brain,
 	git: GitBranch,
+	office: FileText,
+	agent: Bot,
+	changes: GitMerge,
 	other: Wrench,
 };
 
@@ -212,8 +227,9 @@ export function describeAction(pair: ToolCallWithResult, kind: ToolKind, status:
 			const command = str(input.command);
 			return <>{lead(verb('shell'))}{subject(command?.replace(/\s+/g, ' '))}</>;
 		}
+		case 'imageSearch':
 		case 'webSearch': {
-			const label = verb('webSearch');
+			const label = verb(input.type === 'by_image' ? 'searchByImage' : kind);
 			// 中文全角冒号自带留白，不再叠加行内间距。
 			return <>{lead(label)}<span className={cn('flex min-w-0', label.endsWith('：') && '-ms-2')}>{subject(str(input.query))}</span></>;
 		}
@@ -232,6 +248,12 @@ export function describeAction(pair: ToolCallWithResult, kind: ToolKind, status:
 				{stats && (stats.insertions > 0 || stats.deletions > 0) && <LineStats insertions={stats.insertions} deletions={stats.deletions} />}
 			</>;
 		}
+		case 'office': {
+			const file = pair.result?.metadata?.office_file as { name?: unknown } | undefined;
+			const name = str(file?.name) ?? str(input.path);
+			const key = input.action === 'read' ? 'read' : input.action === 'edit' ? 'edit' : 'create';
+			return <>{lead(verb(key))}{subject(name ? baseName(name) : undefined)}</>;
+		}
 		case 'image': {
 			const path = filePathOf(pair);
 			return <>{lead(verb('image'))}{subject(path ? baseName(path) : undefined)}</>;
@@ -239,6 +261,20 @@ export function describeAction(pair: ToolCallWithResult, kind: ToolKind, status:
 		case 'read': {
 			const path = filePathOf(pair);
 			return <>{lead(verb('read'))}{subject(path ? baseName(path) : undefined)}</>;
+		}
+		case 'todo':
+			return pair.call.name === 'ResearchPlan' ? lead(t('research.tool.plan')) : pair.call.name === 'ResearchNote' ? lead(t('research.tool.note')) : undefined;
+		case 'agent':
+			return <SubagentHeader pair={pair} running={running} t={t} />;
+		case 'changes': {
+			const changes = appliedChanges(pair.result);
+			if (!changes.length) return lead(verb('changes'));
+			const total = (key: 'added' | 'removed') => changes.reduce((sum, change) => sum + change[key], 0);
+			return <>
+				{lead(verb('changes'))}
+				{subject(changes.length === 1 ? baseName(changes[0].path) : t('tool.display.changedFiles', { count: changes.length }))}
+				<LineStats insertions={total('added')} deletions={total('removed')} />
+			</>;
 		}
 		case 'mcp': {
 			const { server, tool } = mcpNameParts(pair.call.name);
@@ -250,6 +286,36 @@ export function describeAction(pair: ToolCallWithResult, kind: ToolKind, status:
 		default:
 			return undefined;
 	}
+}
+
+/** 分工和名字；进行中时接着显示它此刻在做什么。 */
+function SubagentHeader({ pair, running, t }: { pair: ToolCallWithResult; running: boolean; t: TFunction }) {
+	const input = parseInput(pair.call.input);
+	const status = useSubagentStatus(pair.call.id);
+	const role = str(input.role), name = str(input.name);
+	return <>
+		<span className="shrink-0 transition-colors group-hover:text-foreground">{t(role ? `tool.display.role.${role}` : 'tool.names.Subagent', { defaultValue: t('tool.names.Subagent') })}</span>
+		{name && <span className="min-w-0 shrink truncate transition-colors group-hover:text-foreground" title={name}><ToolText text={name} /></span>}
+		{running && status && (
+			<span className="min-w-0 flex-1 truncate text-xs text-muted-foreground/80" data-subagent-step>
+				{getToolDisplayName(status.tool, t)}{status.target && <> <ToolText text={status.target} /></>}
+			</span>
+		)}
+	</>;
+}
+
+export function ChangesBody({ pair }: { pair: ToolCallWithResult }) {
+	return <div className="flex flex-col gap-1.5">
+		{appliedChanges(pair.result).map((change) => (
+			<DetailCard key={change.path} title={<><span className="truncate" title={change.path}>{change.path}</span><LineStats insertions={change.added} deletions={change.removed} /></>}>
+				{change.diff && <div className="px-2 py-1.5"><MaskedDiff diff={change.diff} /></div>}
+			</DetailCard>
+		))}
+	</div>;
+}
+
+function MaskedDiff({ diff }: { diff: string }) {
+	return <DiffPreview unifiedDiff={useMaskedText(diff)} />;
 }
 
 /** `+12 -3`，与截图一致的紧凑写法。 */
@@ -356,6 +422,30 @@ export function parseWebSources(text: string): WebSource[] {
 		out.push({ title: match[1].trim(), url: match[2].trim() });
 	}
 	return out;
+}
+
+/** What the search service reported next to its text; absent in older chats. */
+export interface WebSearchDetails {
+	/** Results found. */
+	count?: number;
+	/** Why it failed; picks the wording. */
+	error?: string;
+	/** Pictures found; see WebImageGallery. */
+	images?: unknown;
+}
+
+const SEARCH_ERRORS = new Set(['signed-out', 'rate-limited', 'blocked', 'timeout', 'network', 'unavailable', 'no-image', 'image-invalid', 'image-too-large']);
+
+export function webSearchDetails(pair: ToolCallWithResult): WebSearchDetails {
+	const value = pair.result?.metadata?.web_search;
+	return value && typeof value === 'object' ? value as WebSearchDetails : {};
+}
+
+/** The sentence shown instead of results: why the search failed, or that nothing matched. */
+export function webSearchNote(pair: ToolCallWithResult, t: TFunction): string | undefined {
+	const { error, count } = webSearchDetails(pair);
+	if (error) return t(`tool.webSearch.errors.${SEARCH_ERRORS.has(error) ? error : 'unavailable'}`);
+	return count === 0 ? t('tool.webSearch.empty') : undefined;
 }
 
 function SourceFavicon({ url }: { url: string }) {

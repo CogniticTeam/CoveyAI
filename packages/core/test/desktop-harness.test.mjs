@@ -366,7 +366,7 @@ test('a refused website request returns to the desktop model as a denied tool ca
   assert.match(events.find(event => event.type === 'tool-result')?.result, /用户拒绝/);
 });
 
-test('only the current request gets changing workspace context; the system prefix stays stable', async () => {
+test('each request keeps the workspace context it was sent with; everything before a new one stays the same', async () => {
   const cwd = mkdtempSync(join(home, 'project-'));
   execFileSync('git', ['init', '-q', cwd]);
   writeFileSync(join(cwd, 'AGENTS.md'), 'Keep the project conventions.');
@@ -377,7 +377,9 @@ test('only the current request gets changing workspace context; the system prefi
   await run(record, '第二条任务');
   assert.equal(requests[0].messages[0].content, requests[1].messages[0].content);
   assert.match(requests[1].messages[0].content, /Keep the project conventions/);
-  assert.equal(requests[1].messages[1].content, '第一条任务');
+  assert.match(requests[0].messages.at(-1).content, /^第一条任务/);
+  assert.deepEqual(requests[1].messages.slice(0, requests[0].messages.length), requests[0].messages);
+  assert.doesNotMatch(requests[1].messages[1].content, /new-file\.js/);
   assert.match(requests[1].messages.at(-1).content, /第二条任务[\s\S]*new-file\.js/);
   assert.doesNotMatch(JSON.stringify(loadSessionRecord(record.id).internal), /本轮工作环境与召回资料/);
 });
@@ -1695,7 +1697,8 @@ test('finished desktop verification matches SSE and reopened history across actu
     const history=await (await fetch(base+'/sessions/'+record.id+'/messages')).json();
     assert.deepEqual(frame.value,history.messages.at(-1).metadata.harness);
     assert.deepEqual(frame.value,finished.metadata.harness);
-    assert.deepEqual(frame.value.verification,status ? {testStatus:status,projectChecksPassed:0} : undefined);
+    const { checks: _checks, ...verified } = frame.value.verification ?? {};
+    assert.deepEqual(frame.value.verification && verified,status ? {testStatus:status,projectChecksPassed:0} : undefined);
     if(status)assert.equal(frame.value.reply_id,finished.id);
     assert.ok(events.indexOf(frame)<events.findIndex(e=>e.type==='REPLY_END'));
   }

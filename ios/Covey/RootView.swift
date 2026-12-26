@@ -13,6 +13,8 @@ struct RootView: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ObservedObject private var openRouter = ConversationOpenRouter.shared
+    @ObservedObject private var quickEntries = QuickEntryRouter.shared
+    @StateObject private var permissions = SystemPermissions()
     @State private var presentation = AppPresentationState()
     @State private var sidebar = AppSidebarState()
     @State private var sidebarSearch: SidebarSearchOrigin?
@@ -21,6 +23,8 @@ struct RootView: View {
     @State private var pendingSearchItem: String?
     @State private var pendingConversationLink: UUID?
     @State private var pendingHome = false
+    /// Changes whenever something shared may have arrived.
+    @State private var shareCheck = UUID()
     @State private var receivingShare = false
     @State private var historyNavigationBusy = false
     @State private var windowGeometry: AppWindowGeometry?
@@ -43,10 +47,25 @@ struct RootView: View {
         nonmutating set { UserDefaults.standard.set(newValue, forKey: "covey.dockedHistoryCollapsed") }
     }
 
-    private var loginVisible: Bool {
+    private var signInVisible: Bool {
+        setupStep == nil && signInNeeded
+    }
+    private var signInNeeded: Bool {
         !model.isBootstrapping && model.regionConsentPage == nil && !model.networkRegionUnverified
             && (model.requiresAuthentication || model.sheet == .login)
     }
+    /// The first-run pages: the phone's permissions, then third-party services. They come before signing in and
+    /// before anything that was asked for from outside: a share, a widget, a notification.
+    private var setupStep: SetupStep? {
+        guard model.asksForSetup, !model.isBootstrapping, model.regionConsentPage == nil, !model.networkRegionUnverified else { return nil }
+        guard let missing = permissions.missing else { return .checking }
+        if !missing.isEmpty { return .permissions(missing) }
+        // For an account that signs in later, the page follows the sign-in instead of covering it.
+        if let disclosure = model.setupDisclosure, model.account == nil || !signInNeeded { return .services(disclosure) }
+        return nil
+    }
+    /// Something the person has to finish first covers the chat.
+    private var loginVisible: Bool { signInVisible || setupStep != nil }
     private var contentDirection: LayoutDirection { model.language.isRTL ? .rightToLeft : .leftToRight }
 
     private func directionalClearance(_ physical: AppHeaderClearance?) -> AppHeaderClearance {
@@ -93,11 +112,26 @@ struct RootView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .overlay {
-            if loginVisible { authenticationViewport }
+            if signInVisible { authenticationViewport }
         }
-        .ignoresSafeArea(.container, edges: loginVisible && duoLogin ? .all : [])
-        .statusBarHidden(loginVisible && duoLogin)
-        .persistentSystemOverlays(loginVisible && duoLogin ? .hidden : .automatic)
+        .overlay {
+            if let setupStep {
+                SetupView(step: setupStep, permissions: permissions)
+                    .environment(\.layoutDirection, contentDirection)
+                    .transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: setupStep)
+        .task { if model.asksForSetup { await permissions.check() } }
+        // iOS keeps a picture of the screen for the app switcher; a temporary chat is not left in it.
+        .overlay {
+            if scenePhase == .background, model.isTemporaryChat {
+                CoveyColor.paper.ignoresSafeArea().overlay { CoveyMark(size: 58).foregroundStyle(CoveyColor.ink) }.accessibilityHidden(true)
+            }
+        }
+        .ignoresSafeArea(.container, edges: signInVisible && duoLogin ? .all : [])
+        .statusBarHidden(signInVisible && duoLogin)
+        .persistentSystemOverlays(signInVisible && duoLogin ? .hidden : .automatic)
         .onContinueUserActivity(CSSearchableItemActionType) { activity in
             pendingSearchItem = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String
             openPendingSearchItem()
@@ -106,7 +140,7 @@ struct RootView: View {
             if AppLink.opensSubscription(url) { pendingSubscription = true; return }
             if let id = AppLink.conversation(url) { pendingConversationLink = id; openPendingSearchItem(); return }
             if AppLink.opensHome(url) { pendingHome = true; openPendingSearchItem(); return }
-            if SharedInbox.id(from: url) != nil { Task { await receiveSharedItems() }; return }
+            if SharedInbox.id(from: url) != nil { shareCheck = UUID(); return }
             guard url.absoluteString == "cognitic-tora://event/iphone-duo" else { return }
             pendingDuoEvent = true
         }
@@ -116,8 +150,11 @@ struct RootView: View {
             CoveyErrorAlertPresenter(model: model)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
+            TemporaryExitPresenter(model: model)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
-        .coveyAIConsentAlert(isActive: model.sheet?.isModalSheet != true)
+        .coveyAIConsentSheet(isActive: model.sheet?.isModalSheet != true)
         .coveyReviewPrompt(model: model)
         .background {
             KeyboardDismissRegion()
@@ -139,6 +176,7 @@ struct RootView: View {
             await devices
             while !Task.isCancelled, model.canUseAccount {
                 await model.refreshPromotionNotice()
+                await model.refreshAllowanceState()
                 await model.synchronizeCloud()
                 do { try await Task.sleep(for:.seconds(60)) } catch { return }
             }
@@ -165,7 +203,10 @@ struct RootView: View {
             await NativeSpeechAssets.shared.prepare(locale: model.speechLocale)
             model.localSpeechReady = NativeSpeechAssets.shared.readyLocale == model.speechLocale
         }
-        .onChange(of: loginVisible) { _, visible in
+        .onChange(of: setupStep == nil) { _, finished in
+            if finished { Task { await handleOpenRequest() } }
+        }
+        .onChange(of: signInVisible) { _, visible in
             if visible {
                 resetSidebar()
                 openRouter.request = nil
@@ -230,9 +271,9 @@ struct RootView: View {
         }
         .onChange(of: openRouter.request?.id) { _, _ in Task { await handleOpenRequest() } }
         .onChange(of: model.canUseAccount) { _, ready in
-            if ready { openPendingSearchItem(); Task { await handleOpenRequest(); await receiveSharedItems() } }
+            if ready { openPendingSearchItem(); Task { await handleOpenRequest() } }
         }
-        .onChange(of: model.isGenerating) { _, generating in if !generating { Task { await receiveSharedItems() } } }
+        .modifier(SharedInboxWatch(check: shareCheck, signInVisible: signInVisible))
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {
                 sidebar.cancelDrag()
@@ -241,7 +282,7 @@ struct RootView: View {
                 sidebarTransitioning = false; chatScroll.cancelWidthReflow()
                 model.cancelVoiceInput()
             } else if phase == .active {
-                Task { await receiveSharedItems() }
+                shareCheck = UUID()
                 if model.isBootstrapping { Task { await restoreLoginWhenAvailable() } }
                 else if model.account != nil && !model.isSigningOut { Task { await model.refreshAccount() } }
             }
@@ -509,6 +550,13 @@ struct RootView: View {
                 setHistoryOpen(true, in: layout)
                 pendingDuoEvent = false
             }
+            .task(id: QuickEntryTrigger(request: quickEntries.request?.id, ready: scenePhase == .active && model.canUseAccount
+                                        && !model.isBootstrapping && !loginVisible && updateGate.requirement == nil)) {
+                await openQuickEntry(in: layout)
+            }
+            .task(id: SharedInboxTrigger(check: shareCheck, ready: canReceiveShare, busy: composerIsBusy)) {
+                await receiveSharedItems(in: layout)
+            }
             .onAppear { applyDockedHistoryPreference(in: layout) }
             .onChange(of: model.canUseAccount && !loginVisible) { _, ready in
                 if ready { applyDockedHistoryPreference(in: layout) }
@@ -594,7 +642,6 @@ struct RootView: View {
 
     private func setHistoryOpen(_ open: Bool, in layout: AppWindowLayout, afterNavigation: Bool = false) {
         guard model.canUseAccount, afterNavigation || !sidebar.isOpen || !historyNavigationBusy else { return }
-        let changed = sidebar.isOpen != open
         guard sidebar.isOpen != open || sidebar.dragProgress != nil else { return }
         sidebarSettleRequest = UUID()
         beginSidebarMotion(in: layout)
@@ -602,7 +649,6 @@ struct RootView: View {
         if layout.usesDockedSidebar && !layout.requiresHistoryColumn { dockedHistoryCollapsed = !open }
         if layout.usesDockedSidebar || !open { clearTransientHistory() }
         else { model.sheet = .history }
-        if changed { CoveyHaptics.selection() }
     }
 
     /// Docked history follows the person's last choice; a book posture always keeps its own page.
@@ -635,6 +681,30 @@ struct RootView: View {
         clearTransientHistory()
     }
 
+    /// A widget or a control was tapped: whatever covers the chat closes, then the chat page takes over.
+    /// Runs again with every change of the trigger, so a request made during start-up or sign-in waits for its end.
+    private func openQuickEntry(in layout: AppWindowLayout) async {
+        guard let request = quickEntries.request, scenePhase == .active, model.canUseAccount, !model.isBootstrapping,
+              !loginVisible, updateGate.requirement == nil else { return }
+        // The camera is open already, or someone is speaking: that is what is being written, and it stays.
+        if model.isVoiceBusy || (request.entry == .camera && PresentedPages.cameraIsOpen) { return quickEntries.discard(request) }
+        uncoverChat(in: layout)
+        // A question on screen is answered first.
+        while !(await PresentedPages.close(unless: { model.aiDataDisclosure != nil })) {
+            guard !Task.isCancelled else { return }
+            guard request.isFresh else { return quickEntries.discard(request) }
+        }
+        guard !Task.isCancelled else { return }
+        if request.isFresh { quickEntries.deliver(request) } else { quickEntries.discard(request) }
+    }
+
+    private func uncoverChat(in layout: AppWindowLayout) {
+        sidebarSearch = nil
+        if model.sheet?.isModalSheet == true { model.sheet = nil }
+        if sidebar.isOpen, !layout.usesDockedSidebar { setHistoryOpen(false, in: layout, afterNavigation: true) }
+        homeTab = .home
+    }
+
     /// A system search result opens its conversation once start-up and sign-in are done,
     /// and only when it belongs to the person signed in now.
     private func openPendingSearchItem() {
@@ -655,23 +725,45 @@ struct RootView: View {
         openRouter.enqueue(id, owner: model.owner)
     }
 
-    /// Picks up what the share extension left in the App Group whenever Covey becomes active.
-    /// Only the newest share becomes a draft.
-    private func receiveSharedItems() async {
-        guard let root = SharedInbox.defaultRoot, !receivingShare, !model.isBootstrapping, model.canUseAccount,
-              !loginVisible, !model.isGenerating else { return }
-        let items = SharedInbox.pending(root: root)
-        guard let newest = items.last else { return }
+    private var canReceiveShare: Bool {
+        scenePhase == .active && model.canUseAccount && !model.isBootstrapping && !loginVisible && updateGate.requirement == nil
+    }
+    private var composerIsBusy: Bool {
+        model.isGenerating || model.isVoiceBusy || model.isEditingMessage || model.isImportingAttachments
+    }
+
+    /// Picks up what the share extension left in the App Group. Runs again with every change of the trigger,
+    /// so a share waits for the end of start-up, of sign-in, or of what the composer is busy with.
+    private func receiveSharedItems(in layout: AppWindowLayout) async {
+        guard canReceiveShare, !receivingShare, let root = SharedInbox.defaultRoot,
+              !SharedInbox.pending(root: root).isEmpty else { return }
+        if composerIsBusy {
+            // Files being added take a moment; the rest can last, so the person is told.
+            if model.isImportingAttachments { return }
+            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            model.banner = L10n.text("已收到分享的内容，当前操作完成后会放进输入框。")
+            return
+        }
+        uncoverChat(in: layout)
+        // A question on screen is answered first.
+        while !(await PresentedPages.close(unless: { model.aiDataDisclosure != nil })) { guard !Task.isCancelled else { return } }
+        guard !Task.isCancelled, !receivingShare else { return }
         receivingShare = true
-        defer { receivingShare = false }
-        for older in items.dropLast() { SharedInbox.remove(older.id, root: root) }
-        UNUserNotificationCenter.current().removeDeliveredNotifications(
-            withIdentifiers: items.map { SharedInbox.notificationIdentifier(for: $0.id) })
-        await SharedInboxReceiver.receive(newest, root: root, model: model)
+        // On its own: a change of the trigger must not stop files half-way.
+        Task {
+            var received = true
+            for item in SharedInbox.pending(root: root) where received {
+                received = await SharedInboxReceiver.receive(item, root: root, model: model)
+            }
+            receivingShare = false
+            if received { shareCheck = UUID() }
+        }
     }
 
     private func handleOpenRequest() async {
-        if loginVisible || (!model.isBootstrapping && model.requiresAuthentication) {
+        // Kept until the first-run pages are answered.
+        guard setupStep == nil else { return }
+        if signInVisible || (!model.isBootstrapping && model.requiresAuthentication) {
             openRouter.request = nil
             return
         }
@@ -704,6 +796,37 @@ private struct DrawerVeil: View {
         }
         .opacity(progress)
         .environment(\.layoutDirection, .leftToRight)
+    }
+}
+
+private struct QuickEntryTrigger: Equatable {
+    let request: UUID?
+    let ready: Bool
+}
+
+/// Pages that views deep in the chat opened themselves, such as the picture viewer or the photo picker.
+@MainActor
+private enum PresentedPages {
+    private static var root: UIViewController? {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive }?.keyWindow?.rootViewController
+    }
+    private static var open: [UIViewController] {
+        Array(sequence(first: root?.presentedViewController, next: { $0?.presentedViewController }).compactMap { $0 })
+    }
+    static var cameraIsOpen: Bool { open.contains { ($0 as? UIImagePickerController)?.sourceType == .camera } }
+
+    /// Closes them. False while something is still there; a question is never closed, it waits for its answer.
+    static func close(unless asking: @MainActor () -> Bool) async -> Bool {
+        // Time for the pages just closed through their own state.
+        for _ in 0..<12 {
+            do { try await Task.sleep(for: .milliseconds(60)) } catch { return false }
+            if open.isEmpty { return true }
+        }
+        if !asking(), !open.contains(where: { $0 is UIAlertController || $0.isBeingDismissed || $0.isBeingPresented }) {
+            root?.dismiss(animated: true)
+        }
+        return false
     }
 }
 

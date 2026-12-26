@@ -11,7 +11,6 @@ struct GeneralSettingsView: View {
         SettingsPage {
             SettingsGroup {
                 Button {
-                    CoveyHaptics.tap()
                     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                 } label: {
                     SettingsRow(icon: "globe", title: L10n.text("语言"), value: model.language.nativeName)

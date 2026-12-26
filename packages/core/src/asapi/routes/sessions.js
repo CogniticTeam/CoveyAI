@@ -1,15 +1,23 @@
+import { readFileSync, statSync } from 'node:fs';
 import { isBuiltinCredential } from '../../builtin-models.js';
 import { loadConfig } from '../../config.js';
 import { sessionHistoryKind } from '../../session-mode.js';
+import { MAX_OFFICE_BYTES, officeKind } from '../../office/files.js';
+import { OfficePackage } from '../../office/package.js';
+import { previewOffice } from '../../office/preview.js';
 import { normalizeTitleLanguage } from '../../title-rules.js';
 import { listCheckpoints, restore as restoreCheckpoint, clearCheckpoints } from '../../tools/checkpoint.js';
 import { openReplyPreview } from '../../web-preview.js';
-import { isRunning, isAwaitingConfirm, updateRunningPin, updateRunningPermissionMode, subscribe, interrupt, startChatRun } from '../bridge.js';
+import { isRunning, isAwaitingConfirm, updateRunningPin, updateRunningPermissionMode, runStateOf, setRunPaused, subscribe, interrupt, startChatRun, closeTemporarySession } from '../bridge.js';
+import { isTemporarySessionId } from '../temporary-sessions.js';
 import { sanitizeKnowledgeConfig } from '../knowledge.js';
 import { deleteDisplayedMessage } from '../message-delete.js';
+import { branchAt, editAndFork, prepareAnswer, pruneReplyVersions, replyVersionsView, selectReplyVersion } from '../message-branch.js';
 import { toSessionView } from '../protocol.js';
 import { isLoopbackHost, apiError, json, readBody } from './shared.js';
 import { markInterruptedReply } from '../session-events.js';
+import { clearQueued } from '../message-queue.js';
+import { readTrace } from '../../harness/run-log.js';
 import { discoverSessionImports, previewSessionImports, readSessionImportBody, commitSessionImports } from '../session-import.js';
 import { listSessionRecords, getAgent, createSessionRecord, saveSessionRecord, searchSessions, forkSession, exportSession, loadSessionRecord, addWorkspaceRecent, deleteSession } from '../store.js';
 import { NEXT } from './next.js';
@@ -49,6 +57,7 @@ export async function routeSessions({ req, res, uiResources, url, p, method, q, 
       fallback_chat_model_config: body.fallback_chat_model_config || null,
       coveyCfg: loadConfig(),
       cwd: body.cwd || null,
+      temporary: body.temporary === true,
     });
     record.config.application_mode=body.application_mode==='tochat'?'tochat':'tocode';
     record.config.task_mode=body.task_mode==='chat'?'chat':'work';
@@ -117,6 +126,20 @@ export async function routeSessions({ req, res, uiResources, url, p, method, q, 
     if(!message)return apiError(res,404,'找不到此网页回复');
     try{return json(res,200,await openReplyPreview(message,{cwd:record.config.cwd,allowedRoots:loadConfig().allowedRoots}));}
     catch(error){return apiError(res,400,error.message);}
+  }
+  // Office file made or changed by a tool call in this conversation. The path comes from the stored result, never
+  // from the request.
+  if ((m = p.match(/^\/sessions\/([\w-]+)\/office\/([^/]+)$/)) && method === 'GET') {
+    const file = loadSessionRecord(m[1])?.display.flatMap(message => (message.role === 'assistant' && Array.isArray(message.content) ? message.content : []))
+      .findLast(block => block.type === 'tool_result' && block.id === decodeURIComponent(m[2]))?.metadata?.office_file;
+    if (!file?.path || officeKind(file.path) !== file.kind) return apiError(res, 404, '找不到这个文件');
+    try {
+      const stat = statSync(file.path);
+      if (!stat.isFile() || stat.size > MAX_OFFICE_BYTES) return apiError(res, 422, '文件过大，无法预览');
+      return json(res, 200, previewOffice(new OfficePackage(readFileSync(file.path)), file.kind));
+    } catch (error) {
+      return error.code === 'ENOENT' ? apiError(res, 410, '文件已被移动或删除') : apiError(res, 422, '无法预览这个文件');
+    }
   }
   if ((m = p.match(/^\/sessions\/([\w-]+)\/checkpoints$/)) && method === 'GET') {
     return json(res, 200, { checkpoints: listCheckpoints(m[1]) });
@@ -188,8 +211,10 @@ export async function routeSessions({ req, res, uiResources, url, p, method, q, 
       return json(res, 200, toSessionView(saved, isRunning(id) ? 'running' : 'idle').session);
     }
     if (method === 'DELETE') {
+      if (isTemporarySessionId(id)) { closeTemporarySession(id); return json(res, 200, { status: 'ok' }); }
       if (isRunning(id)) return apiError(res, 409, '会话正在运行，无法删除');
       deleteSession(id);
+      clearQueued(id);
       return json(res, 200, { status: 'ok' });
     }
     if (method === 'GET') {
@@ -206,6 +231,50 @@ export async function routeSessions({ req, res, uiResources, url, p, method, q, 
     if (!record || (q.agent_id && record.agent_id !== q.agent_id)) return apiError(res, 404, '会话不存在');
     if (!deleteDisplayedMessage(record, m[2])) return apiError(res, 404, '消息不存在');
     return json(res, 200, {status:'ok'});
+  }
+  // 从某条消息分支 / 编辑后重问 / 重新生成。原对话的内容始终保留，规则见 message-branch.js。
+  if ((m = p.match(/^\/sessions\/([\w-]+)\/messages\/([\w-]+)\/(branch|edit|regenerate)$/)) && method === 'POST') {
+    const [, id, messageId, action] = m;
+    const body = (await readBody(req)) ?? {};
+    if (body.view_mode !== undefined && !['tocode', 'tochat'].includes(body.view_mode)) return apiError(res, 422, '无效的应用视图');
+    const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 80) : undefined;
+    const record = loadSessionRecord(id);
+    if (!record || (q.agent_id && record.agent_id !== q.agent_id)) return apiError(res, 404, '会话不存在');
+    // 分支只读原会话，生成中也可以从已完成的消息分支。
+    if (action !== 'branch' && isRunning(id)) return apiError(res, 409, '请等待回复完成后再操作');
+    if (record.__journal_readonly) return apiError(res, 409, record.__journal_readonly.message);
+    if (action === 'branch') {
+      const r = branchAt(record, messageId, { name });
+      return r.error ? apiError(res, r.status || 409, r.error) : json(res, 200, { session_id: r.id });
+    }
+    const agent = getAgent(record.agent_id);
+    if (!agent) return apiError(res, 404, 'agent 不存在');
+    const r = action === 'edit'
+      ? editAndFork(record, messageId, { text: body.text, name })
+      : prepareAnswer(record, messageId, { name });
+    if (r.error) return apiError(res, r.status || 409, r.error);
+    let run;
+    try {
+      run = startChatRun(r.id, agent, { viewMode: body.view_mode, selected_skill_ids: r.skillIds },
+        { desktopMemory, desktopPlugins, desktopHarness, answer: r.userId });
+    } catch (error) { r.undo(); throw error; }
+    if (run.error) { r.undo(); return apiError(res, 409, run.error); }
+    return json(res, 202, { session_id: r.id });
+  }
+  if ((m = p.match(/^\/sessions\/([\w-]+)\/reply-versions$/)) && method === 'GET') {
+    const record = loadSessionRecord(m[1]);
+    if (!record) return apiError(res, 404, '会话不存在');
+    if (!isRunning(m[1]) && !record.__journal_readonly && pruneReplyVersions(record)) saveSessionRecord(record, { touch: false });
+    return json(res, 200, { versions: replyVersionsView(record) });
+  }
+  if ((m = p.match(/^\/sessions\/([\w-]+)\/reply-versions\/([\w-]+)$/)) && method === 'POST') {
+    if (isRunning(m[1])) return apiError(res, 409, '请等待回复完成后再操作');
+    const { index } = (await readBody(req)) ?? {};
+    const record = loadSessionRecord(m[1]);
+    if (!record || (q.agent_id && record.agent_id !== q.agent_id)) return apiError(res, 404, '会话不存在');
+    if (record.__journal_readonly) return apiError(res, 409, record.__journal_readonly.message);
+    const r = selectReplyVersion(record, m[2], index);
+    return r.error ? apiError(res, 409, r.error) : json(res, 200, { status: 'ok' });
   }
   if ((m = p.match(/^\/sessions\/([\w-]+)\/messages$/)) && method === 'GET') {
     const s = loadSessionRecord(m[1]);
@@ -239,6 +308,13 @@ export async function routeSessions({ req, res, uiResources, url, p, method, q, 
     const interrupted = interrupt(m[1]);
     return json(res, 202, { session_id: m[1], interrupted });
   }
+  if ((m = p.match(/^\/sessions\/([\w-]+)\/pause$/)) && method === 'POST') {
+    const { paused } = (await readBody(req)) ?? {};
+    if (typeof paused !== 'boolean') return apiError(res, 422, '需要 paused');
+    return json(res, 200, { session_id: m[1], accepted: setRunPaused(m[1], paused), run: runStateOf(m[1]) });
+  }
+  if ((m = p.match(/^\/sessions\/([\w-]+)\/run$/)) && method === 'GET') return json(res, 200, { run: runStateOf(m[1]) });
+  if ((m = p.match(/^\/sessions\/([\w-]+)\/trace$/)) && method === 'GET') return json(res, 200, { events: readTrace(m[1]) });
   if ((m = p.match(/^\/sessions\/([\w-]+)\/resume$/)) && method === 'POST') {
     const { reply_id, view_mode } = (await readBody(req)) ?? {};
     if (typeof reply_id !== 'string' || !/^[\w-]{1,128}$/.test(reply_id)) return apiError(res, 422, '需要有效的回复 ID');

@@ -7,6 +7,7 @@ struct CoveyApp: App {
 
     init() {
         let model = AppModel(regionalRouting: true)
+        model.asksForSetup = true
         model.generationLifecycle = IOSGenerationLifecycle()
         model.conversationSync = CloudKitConversationSync.shared
         _model = StateObject(wrappedValue: model)

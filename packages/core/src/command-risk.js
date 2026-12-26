@@ -102,17 +102,47 @@ function roughSegments(command) {
   return segments;
 }
 
-/** 去掉前缀赋值和 sudo/env/command/nohup/time 等包装，返回真正执行的 argv */
+// 只是换个方式启动后面那条命令的包装，以及它们带值的选项（`nice -n 10 rm`、`xargs -I {} rm`）
+const WRAPPERS = new Map([
+  ['env', /^-[uCPS]$|^--(?:unset|chdir)$/], ['command', null], ['nohup', null], ['time', /^-[fo]$/], ['exec', /^-a$/], ['builtin', null],
+  ['nice', /^-n$|^--adjustment$/], ['caffeinate', /^-[tw]$/], ['xargs', /^-[aEILnPRSsd]$|^--(?:max-args|max-procs|replace|delimiter|arg-file)$/],
+  ['timeout', /^-[ks]$|^--(?:signal|kill-after)$/], ['gtimeout', /^-[ks]$/], ['stdbuf', /^-[ioe]$/], ['setsid', null], ['ionice', /^-[cnp]$/],
+  ['watch', /^-[n]$|^--interval$/], ['arch', null], ['noglob', null], ['nocorrect', null],
+]);
+const SHELL_KEYWORDS = new Set(['then', 'do', 'else', 'elif', 'if', 'while', 'until', '!', '{', '}', 'time', 'coproc']);
+
+/** 去掉前缀赋值、shell 关键字和 env/timeout/xargs 等包装，返回真正执行的 argv */
 function unwrap(argv) {
   let i = 0;
-  const wrappers = new Set(['env', 'command', 'nohup', 'time', 'exec', 'builtin', 'nice', 'caffeinate', 'xargs']);
   while (i < argv.length) {
-    const t = argv[i];
-    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(t)) { i++; continue; }
-    if (wrappers.has(t)) { i++; while (i < argv.length && argv[i].startsWith('-')) i++; continue; }
-    break;
+    const t = argv[i], name = t.replace(/^.*\//, '');
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(t) || SHELL_KEYWORDS.has(t)) { i++; continue; }
+    if (!WRAPPERS.has(name)) break;
+    const takesValue = WRAPPERS.get(name);
+    i++;
+    while (i < argv.length && argv[i].startsWith('-') && argv[i] !== '-') i += takesValue?.test(argv[i]) ? 2 : 1;
+    if (/timeout$/.test(name)) i++; // 时长
   }
   return argv.slice(i).map((t, idx) => (idx === 0 ? t.replace(/^.*\//, '') : t));
+}
+
+const SHELL_INTERPRETERS = new Set(['sh', 'bash', 'zsh', 'fish', 'dash', 'ksh']);
+const MAX_NESTING = 4;
+
+/** `bash -c "…"`、`eval "…"`、`env -S "…"` 里真正要执行的命令文本，逐层取出。 */
+export function nestedScripts(command, depth = 0) {
+  if (depth >= MAX_NESTING) return [];
+  const inner = [];
+  for (const raw of roughSegments(command)) {
+    const split = raw.findIndex((t) => t === '-S' || t === '--split-string');
+    if (split > 0 && raw.slice(0, split).some((t) => /(?:^|\/)env$/.test(t)) && raw[split + 1]) inner.push(raw[split + 1]);
+    const [head, ...args] = unwrap(raw);
+    if (SHELL_INTERPRETERS.has(head)) {
+      const at = args.findIndex((t) => /^-[A-Za-z]*c[A-Za-z]*$/.test(t));
+      if (at >= 0 && args[at + 1]) inner.push(args[at + 1]);
+    } else if (head === 'eval') inner.push(args.join(' '));
+  }
+  return inner.flatMap((text) => [text, ...nestedScripts(text, depth + 1)]);
 }
 
 // ---------------------------------------------------------------- git
@@ -192,6 +222,8 @@ export function gitArgvIsReadOnly(argv) {
 /** git 的破坏性写法：删除/强制改写分支、丢弃工作区、强推、删远端等。argv 以 'git' 开头。 */
 export function gitDangerReason(argv) {
   const [sub, ...args] = gitSub(argv);
+  const options = argv.slice(1, argv.length - args.length - 1);
+  if (options.some((a, i) => (options[i - 1] === '-c' || a.startsWith('--config-env')) && /^(?:alias\.[^=]+=!|core\.(?:sshcommand|pager|editor|hookspath|fsmonitor)=|[^=]*\.(?:command|cmd|textconv|clean|smudge|process|helper)=)/i.test(a))) return '通过 Git 配置执行命令';
   const has = (...flags) => args.some((a) => flags.includes(a) || flags.some((f) => f.startsWith('--') && a.startsWith(f + '=')));
   const shortHas = (letter) => args.some((a) => /^-[A-Za-z]+$/.test(a) && a.includes(letter));
   switch (sub) {
@@ -236,7 +268,12 @@ const ALWAYS_DANGEROUS = new Map([
   ['srm', '不可恢复地删除文件'], ['wipefs', '清除磁盘签名']
 ]);
 
-const SHELL_INTERPRETERS = new Set(['sh', 'bash', 'zsh', 'fish', 'dash', 'ksh']);
+const INLINE_CODE = new Map([
+  ['python', /^-c$/], ['python3', /^-c$/], ['node', /^(?:-e|-p|-pe|--eval|--print)$/], ['bun', /^(?:-e|--eval)$/], ['deno', /^eval$/],
+  ['perl', /^-[A-Za-z]*[eE]$/], ['ruby', /^-[A-Za-z]*e$/], ['php', /^-r$/],
+]);
+/** 内联脚本里删除文件或再启动命令的写法。脚本本身无法逐句判断，出现这些就先问。 */
+const INLINE_DANGER = /\brmtree\b|\bos\.(?:remove|unlink|rmdir|removedirs|system|popen|exec\w*|spawn\w*)\b|\bsubprocess\b|\.unlink\(|\b(?:rm|unlink|rmdir)(?:Sync)?\s*\(|\bchild_process\b|\bexecSync\b|\bunlink\b|\bFile\.delete\b|\bFileUtils\.rm|\bDir\.rmdir\b|\bDeno\.(?:remove|Command)\b|\bsystem\s*\(/;
 const NETWORK_FETCHERS = new Set(['curl', 'wget']);
 
 function genericDangerReason(argv, segmentIndex, segments) {
@@ -245,7 +282,13 @@ function genericDangerReason(argv, segmentIndex, segments) {
   if (/^mkfs(\.|$)/.test(head)) return '格式化磁盘';
   if (ALWAYS_DANGEROUS.has(head)) return ALWAYS_DANGEROUS.get(head);
   const shortFlag = (letter) => args.some((a) => /^-[A-Za-z]+$/.test(a) && a.includes(letter));
+  const inline = INLINE_CODE.get(head);
+  if (inline) {
+    const at = args.findIndex((a) => inline.test(a));
+    if (at >= 0 && INLINE_DANGER.test(args.slice(at + 1).join(' '))) return '内联脚本删除文件或执行命令';
+  }
   switch (head) {
+    case 'rsync': return args.some((a) => /^--(?:delete|remove-source-files)/.test(a)) ? '同步时删除文件' : '';
     case 'rm': case 'rmdir': case 'unlink': case 'trash':
       if (shortFlag('r') || shortFlag('R') || shortFlag('f') || args.includes('--recursive') || args.includes('--force')) return '递归或强制删除文件';
       return '删除文件';
@@ -269,6 +312,8 @@ function genericDangerReason(argv, segmentIndex, segments) {
   }
   // curl ... | sh：下载即执行
   if (SHELL_INTERPRETERS.has(head) && segmentIndex > 0 && NETWORK_FETCHERS.has(segments[segmentIndex - 1]?.[0])) return '下载后直接执行脚本';
+  // ... | sh：执行的内容不在命令里，看不出要做什么
+  if (SHELL_INTERPRETERS.has(head) && segmentIndex > 0 && args.every((a) => /^-[sxeul]+$/.test(a))) return '执行管道传入的命令';
   return '';
 }
 
@@ -284,6 +329,7 @@ export function bashRisk(command, opts = {}) {
   const segments = roughSegments(command).map(unwrap);
   const raw = String(command ?? '');
   if (/(^|[^0-9&])>\s*\/dev\/(r?disk|sd|nvme|hd)/.test(raw)) { dangerous = true; reasons.push('直接写入磁盘设备'); }
+  if (/(?:^|[\s;&|(])(?:(?:ba|z|da|k)?sh|source|\.)\s+<\(\s*(?:curl|wget)\b/.test(raw)) { dangerous = true; reasons.push('下载后直接执行脚本'); }
   if (/:\(\)\s*\{\s*:\|:&\s*\};:/.test(raw)) { dangerous = true; reasons.push('fork 炸弹'); }
   segments.forEach((argv, idx) => {
     const r = argv[0] === 'git' ? gitDangerReason(argv) : genericDangerReason(argv, idx, segments);
@@ -296,6 +342,12 @@ export function bashRisk(command, opts = {}) {
       }
     }
   });
+  // `bash -c "rm -rf x"` 与直接写 `rm -rf x` 是同一件事
+  if (!opts.nested) for (const text of nestedScripts(raw)) {
+    const inner = bashRisk(text, { ...opts, nested: true });
+    dangerous ||= inner.dangerous; sensitive ||= inner.sensitive;
+    for (const r of inner.reasons) if (!reasons.includes(r)) reasons.push(r);
+  }
   return { dangerous, sensitive, reasons };
 }
 

@@ -17,12 +17,18 @@ struct MarkdownTable: Equatable, Sendable {
     var plainText: String { ([headers] + rows).map { $0.joined(separator: "\t") }.joined(separator: "\n") }
     private static func cells(_ line: String) -> [String] {
         var line = line.trimmingCharacters(in: .whitespaces)
+        // The bars in a formula are not those of the table.
+        let shielded = MathMarkup.shield(line)
+        var formulas = shielded.formulas.makeIterator()
+        line = shielded.text
         if line.hasPrefix("|") { line.removeFirst() }
         if line.hasSuffix("|") && !line.hasSuffix("\\|") { line.removeLast() }
         var result: [String] = [], cell = "", escaping = false, code = false
         for character in line {
-            if escaping { cell.append(character); escaping = false; continue }
+            // Only the bar is escaped for the table's sake; every other backslash is for the text of the cell.
+            if escaping { if character != "|" { cell.append("\\") }; cell.append(character); escaping = false; continue }
             if character == "\\" { escaping = true; continue }
+            if character == MathMarkup.placeholder, let formula = formulas.next() { cell += formula.source.replacingOccurrences(of: "\\|", with: "|"); continue }
             if character == "`" { code.toggle() }
             if character == "|" && !code { result.append(cell.trimmingCharacters(in: .whitespaces)); cell = "" }
             else { cell.append(character) }

@@ -44,7 +44,7 @@ struct ImageWatermarkView: View {
                 VStack(spacing: 6) {
                     Text(failed ? L10n.text("无法读取水印设置") : L10n.text("水印设置暂未开放")).font(.subheadline).foregroundStyle(CoveyColor.settingsSecondary)
                     if failed {
-                        Button(L10n.text("重试")) { CoveyHaptics.tap(); Task { await read() } }
+                        Button(L10n.text("重试")) { Task { await read() } }
                             .font(.body.weight(.medium)).frame(minWidth: 88, minHeight: 44).contentShape(Rectangle())
                             .accessibilityIdentifier("watermark-retry")
                     }
@@ -78,7 +78,6 @@ struct ImageWatermarkView: View {
 
     private func change() {
         guard pending == nil, notice == nil, agreed == nil else { isOn = switchedOn; return }
-        CoveyHaptics.selection()
         if visible { ask(model.imageWatermark?.notice) } else { apply(agreeingTo: nil) }
     }
 
@@ -97,7 +96,7 @@ struct ImageWatermarkView: View {
                 pending = nil
                 if outcome == .noticeChanged, model.owner == requestedOwner {
                     ask(model.imageWatermark?.notice)
-                } else { CoveyHaptics.success() }
+                }
             } catch {
                 pending = nil
                 guard model.owner == requestedOwner else { return }
@@ -140,12 +139,12 @@ private struct WatermarkNoticeText: View {
         .contentMargins(.horizontal, 0, for: .scrollContent)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 10) {
-                Button { CoveyHaptics.tap(); agree() } label: {
+                Button { agree() } label: {
                     Text(L10n.text("确认去除")).font(.body.weight(.semibold)).foregroundStyle(CoveyColor.surface)
                         .frame(maxWidth: .infinity, minHeight: 50).background(CoveyColor.ink, in: Capsule()).contentShape(Capsule())
                 }
                 .accessibilityIdentifier("watermark-agree")
-                Button { CoveyHaptics.tap(); cancel() } label: {
+                Button { cancel() } label: {
                     Text(L10n.text("取消")).font(.body.weight(.medium)).foregroundStyle(CoveyColor.ink)
                         .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
                 }

@@ -27,7 +27,6 @@ final class ChatReadoutController: NSObject, ObservableObject, AVSpeechSynthesiz
     }()
 
     func toggle(_ message: ChatMessage, model: AppModel) {
-        CoveyHaptics.tap()
         if messageID == message.id { stop(); return }
         play(message, model: model)
     }
@@ -42,14 +41,15 @@ final class ChatReadoutController: NSObject, ObservableObject, AVSpeechSynthesiz
             let id = UUID(); request = id; messageID = message.id; loading = false
             // From here on the session is this controller's to switch off, also when it is stopped before it is on.
             ownsAudioSession = true
-            let text = message.text, voiceID = model.systemVoiceID, fallback = L10n.locale.identifier
+            let text = message.text, voiceID = model.systemVoiceID, locale = L10n.locale, fallback = locale.identifier
             work = Task { @MainActor [weak self, weak model] in
                 do {
                     // The session and the reading of the text take a few tenths of a second; on the main thread the page stood still.
                     let utterance = try await VoiceAudioSession.run { () -> AVSpeechUtterance in
                         let session = AVAudioSession.sharedInstance()
                         try session.setCategory(.playback, mode: .spokenAudio); try session.setActive(true)
-                        let plain = (try? AttributedString(markdown: text)).map { String($0.characters) } ?? text
+                        let readable = MathMarkup.speakable(text, locale: locale)
+                        let plain = (try? AttributedString(markdown: readable)).map { String($0.characters) } ?? readable
                         let utterance = AVSpeechUtterance(string: plain)
                         let recognizer = NLLanguageRecognizer(); recognizer.processString(plain)
                         let language = recognizer.dominantLanguage?.rawValue ?? fallback

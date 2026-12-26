@@ -62,6 +62,9 @@ export async function startHtmlPreview(entry,{cwd,allowedRoots=[]}={}) {
  return {kind:'html',entry,url:`http://127.0.0.1:${record.server.address().port}/${encodeURIComponent(basename(entry))}`};
 }
 
+/** Whether an origin is one of the file servers above, still running. */
+export const isPreviewServer=origin=>[...servers.values()].some(({server})=>server.listening&&origin===`http://127.0.0.1:${server.address()?.port}`);
+
 export function htmlEntryFromBlocks(blocks=[]) {
  const successful=new Set(blocks.filter(b=>b.type==='tool_result'&&b.state==='success').map(b=>b.id));
  const paths=blocks.filter(b=>b.type==='tool_call'&&successful.has(b.id)&&['Write','Edit'].includes(b.name)).flatMap(b=>{

@@ -14,6 +14,7 @@ import { loadEditableText, rememberText, savedSyntaxDiagnostic, textWriteFailure
 import { readTextPage, rememberDisplayedPage } from './text-read.js';
 import { acquireShell, installShellExitHook, runOnce, releaseShell } from './shell.js';
 import { toolFailure } from './registry.js';
+import { runSlices } from './cooperative.js';
 import { sandboxOptionsForContext } from './shell-sandbox.js';
 import { gitIsWrite } from './git.js';
 import { gitTools } from './git.js';
@@ -27,6 +28,7 @@ import { memoryTools } from './memory.js';
 import { lspTools } from './lsp.js';
 import { semanticTools } from './semantic.js';
 import {webPreviewTool} from './web-preview.js';
+import { officeIsWrite, officeTools } from './office.js';
 
 installShellExitHook();
 
@@ -51,6 +53,7 @@ const ALIASES = {
   find_references: 'Lsp', references: 'Lsp', diagnostics: 'Lsp', hover: 'Lsp',
   browser: 'Browser', browse: 'Browser', web_browser: 'Browser', webbrowser: 'Browser',
   webpreview: 'WebPreview', web_preview: 'WebPreview',
+  word: 'Word', docx: 'Word', excel: 'Excel', xlsx: 'Excel', powerpoint: 'PowerPoint', pptx: 'PowerPoint', ppt: 'PowerPoint',
   computer: 'Computer', desktop: 'Computer', screen: 'Computer', mouse: 'Computer', keyboard: 'Computer',
   toolsearch: 'ToolSearch', tool_search: 'ToolSearch', tooloutput: 'ToolOutput', tool_output: 'ToolOutput'
 };
@@ -70,8 +73,12 @@ export function toolCategory(name, args = {}) {
     case 'Read': case 'Glob': case 'Grep': case 'WebFetch': case 'WebSearch': case 'RepoMap':
     case 'Lsp': case 'Search': case 'WebPreview':
     case 'ToolSearch': case 'ToolOutput': case 'Skill':
+    // 深度研究的计划与结论只记在回复里，不写任何文件（见 research/index.js）。
+    case 'ResearchPlan': case 'ResearchNote':
       return 'read';
     case 'Write': case 'Edit':
+    // 合入子代理的改动：逐个文件按 Write 的规则判断，见 agent.js 的 gate
+    case 'ApplyChanges':
       return 'write';
     case 'Git':
       // git 子命令决定读还是写：status/diff/log 是读，commit/checkout 是写
@@ -82,6 +89,9 @@ export function toolCategory(name, args = {}) {
     case 'Computer':
       // 看屏幕算读；点/输/拖/滚/按键/动窗口都算写（见 computerIsWrite）
       return computerIsWrite(String(args.action ?? ''), args) ? 'write' : 'read';
+    case 'Word': case 'Excel': case 'PowerPoint':
+      // 读取是读；新建和修改会保存文件，与 Write 同级
+      return officeIsWrite(String(args.action ?? '')) ? 'write' : 'read';
     case 'Checkpoint':
       return args.action === 'restore' ? 'write' : 'read';
     case 'TaskCreate': case 'TaskUpdate':
@@ -416,6 +426,8 @@ export const readTool = {
       return toolFailure(options, 'read-failed', `读取失败: ${e.message}`);
     }
     if (!page) {
+      const office = { '.docx': 'Word', '.xlsx': 'Excel', '.pptx': 'PowerPoint' }[extOf(abs)];
+      if (office) return `${rel(ctx, abs)} 是 Office 文件。用 ${office} 工具读取：action=read、path 相同（没有这个工具时先用 ToolSearch 查找 ${office}）。`;
       return `${rel(ctx, abs)} 是二进制文件（${(st.size / 1024).toFixed(1)}KB），无法按文本读取。`;
     }
     let raw = `${rel(ctx, abs)}（共 ${page.total} 行）`;
@@ -670,38 +682,58 @@ export const globTool = {
     if (!r.ok) return toolFailure(options, 'outside-workspace', r.reason);
     const root = r.path;
     const re = globToRegex(pattern.startsWith('/') ? pattern.slice(1) : pattern);
+    try {
+      if (statSync(root).isFile()) return rel(ctx, root) || root;
+    } catch (e) { return toolFailure(options, 'not-found', `搜索失败: ${e.message}`); }
     const results = [];
-    const walk = (dir, depth) => {
-      if (depth > 12 || results.length > 500) return;
-      let entries;
-      try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
-      for (const e of entries) {
-        if (e.name.startsWith('.') || e.name === 'node_modules' || e.name === '.git') continue;
-        const full = `${dir}/${e.name}`;
-        if (e.isDirectory()) walk(full, depth + 1);
-        else if (re.test(relative(root, full).split(sep).join('/'))) {
-          try {
-            if (e.isSymbolicLink() && !safePath(full, ctx).ok) continue;
-            const stat = statSync(full);
-            if (stat.isFile()) results.push({ p: full, m: stat.mtimeMs });
-          } catch { /* skip */ }
-        }
-      }
-    };
-    let rootIsFile = false;
-    try { rootIsFile = statSync(root).isFile(); }
-    catch (e) { return toolFailure(options, 'not-found', `搜索失败: ${e.message}`); }
-    if (rootIsFile) {
-      results.push({ p: root, m: statSync(root).mtimeMs });
-    } else {
-      walk(root, 0);
-    }
+    const { skipped } = await runSlices(walkFiles(root, ctx, {
+      full: () => results.length > 500, found: () => results.length > 0, named: pattern,
+      visit(full, name) {
+        if (!re.test(name)) return;
+        const stat = statSync(full);
+        if (stat.isFile()) results.push({ p: full, m: stat.mtimeMs });
+      },
+    }), { signal: ctx.signal });
     results.sort((a, b) => b.m - a.m);
     if (!results.length) return `无匹配: ${pattern}`;
     return results.slice(0, 200).map((x) => rel(ctx, x.p) || x.p).join('\n') +
-      (results.length > 200 ? `\n…共 ${results.length} 个匹配，仅显示前 200` : '');
+      (results.length > 200 ? `\n…共 ${results.length} 个匹配，仅显示前 200` : '') + skippedNote(ctx, skipped);
   }
 };
+
+/** 构建产物和依赖：里面的匹配几乎都是源码的副本，先不看。源码里什么都没有时才进去找。 */
+const GENERATED_DIRS = new Set(['dist', 'build', 'out', 'coverage', 'target', 'vendor', 'Pods', 'DerivedData', '__pycache__', 'venv', 'storybook-static']);
+
+function* walkFiles(root, ctx, { full, found, named = '', visit }) {
+  const later = [];
+  function* walk(dir, depth, inside) {
+    if (depth > 12 || full()) return;
+    let entries;
+    try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      if (full()) return;
+      if (e.name.startsWith('.') || e.name === 'node_modules') continue;
+      const path = `${dir}/${e.name}`;
+      if (e.isDirectory()) {
+        if (!inside && GENERATED_DIRS.has(e.name) && !named.split('/').includes(e.name)) later.push(path);
+        else yield* walk(path, depth + 1, inside);
+        continue;
+      }
+      try {
+        if (e.isSymbolicLink() && !safePath(path, ctx).ok) continue;
+        visit(path, relative(root, path).split(sep).join('/'), e.name);
+      } catch (error) { if (error?.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT') throw error; }
+      yield;
+    }
+  }
+  yield* walk(root, 0, false);
+  if (found()) return { skipped: later };
+  for (const dir of later) yield* walk(dir, 1, true);
+  return { skipped: [] };
+}
+
+const skippedNote = (ctx, skipped) => skipped.length
+  ? `\n（没有搜索生成目录 ${skipped.slice(0, 5).map((dir) => rel(ctx, dir)).join('、')}${skipped.length > 5 ? ` 等 ${skipped.length} 个` : ''}；需要时用 path 指定）` : '';
 
 // ---------------------------------------------------------------- Grep
 
@@ -732,9 +764,10 @@ export const grepTool = {
     const results = [];
     const MAX = 200;
     const matchesFile = (name, filePath) => !gRe || gRe.test(glob.includes('/') ? filePath : name);
+    let current = '';
     function scan(file, content) {
       if (content.includes('\u0000')) return;
-      const displayPath = rel(ctx, file) || file;
+      const displayPath = current = rel(ctx, file) || file;
       let start = 0;
       for (let number = 1; results.length < MAX; number++) {
         const end = content.indexOf('\n', start);
@@ -744,35 +777,27 @@ export const grepTool = {
         start = end + 1;
       }
     }
-    const walk = (dir, depth) => {
-      if (depth > 12 || results.length >= MAX) return;
-      let entries;
-      try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
-      for (const e of entries) {
-        if (results.length >= MAX) return;
-        if (e.name.startsWith('.') || e.name === 'node_modules' || e.name === '.git') continue;
-        const full = `${dir}/${e.name}`;
-        if (e.isDirectory()) walk(full, depth + 1);
-        else {
-          if (!matchesFile(e.name, relative(root, full).split(sep).join('/'))) continue;
-          try {
-            if (e.isSymbolicLink() && !safePath(full, ctx).ok) continue;
-            const st = statSync(full);
-            if (!st.isFile() || st.size > 2 * 1024 * 1024) continue;
-            scan(full, readFileSync(full, 'utf8'));
-          } catch { continue; }
-        }
-      }
-    };
+    let skipped = [];
     try {
-      if (statSync(root).isFile()) {
-        scan(root, readFileSync(root, 'utf8'));
-      } else walk(root, 0);
+      function* work() {
+        if (statSync(root).isFile()) { scan(root, readFileSync(root, 'utf8')); return { skipped }; }
+        return yield* walkFiles(root, ctx, {
+          full: () => results.length >= MAX, found: () => results.length > 0, named: glob,
+          visit(full, name, base) {
+            if (!matchesFile(base, name)) return;
+            const st = statSync(full);
+            if (st.isFile() && st.size <= 2 * 1024 * 1024) scan(full, readFileSync(full, 'utf8'));
+          },
+        });
+      }
+      ({ skipped } = await runSlices(work(), { signal: ctx.signal, guard: true }));
     } catch (e) {
+      if (e.code === 'ABORTED') throw e;
+      if (e.code === 'TOOK_TOO_LONG') return toolFailure(options, 'timeout', `这个正则在 ${current || path} 上耗时过长，已停止。请避免嵌套的重复（如 (a+)+），或缩小 path、改用更具体的文字。`);
       return toolFailure(options, e.code === 'ENOENT' ? 'not-found' : 'read-failed', `搜索失败: ${e.message}`);
     }
     if (!results.length) return `无匹配: ${pattern}`;
-    return redact(results.join('\n') + (results.length >= MAX ? `\n…结果已达 ${MAX} 条上限` : ''));
+    return redact(results.join('\n') + (results.length >= MAX ? `\n…结果已达 ${MAX} 条上限` : '') + skippedNote(ctx, skipped));
   }
 };
 
@@ -868,6 +893,7 @@ export const builtinTools = [
   ...semanticTools,
   ...browserTools,
   webPreviewTool,
+  ...officeTools,
   ...computerTools,
   ...taskTools,
   ...memoryTools,

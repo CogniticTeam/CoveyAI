@@ -115,6 +115,17 @@ export interface SessionConfig {
 	cwd: string | null;
 	/** When the user pinned this conversation to the top of the sidebar; absent when not pinned. */
 	pinned_at?: string | null;
+	/** Set when this conversation was made from a message of another one. */
+	branch_from?: BranchOrigin | null;
+}
+
+export interface BranchOrigin {
+	session_id: string;
+	kind: 'branch' | 'edit' | 'regenerate';
+	/** Last message shared with the original; null when the first one was rewritten. */
+	message_id: string | null;
+	/** The part left behind had already changed files or used other apps. */
+	kept_changes: boolean;
 }
 
 // TODO: update when Python side is finalised
@@ -141,6 +152,8 @@ export interface CreateSessionRequest {
 	application_mode?: 'tochat' | 'tocode';
 	task_mode?: 'chat' | 'work';
 	workspace_mode?: 'covey';
+	/** Kept in memory only and never listed; deleted when it ends. */
+	temporary?: boolean;
 	model_source?: 'official' | 'custom';
 	web_search?: boolean;
 	agent_id: string;
@@ -469,6 +482,8 @@ export interface ChatRequest {
 	 * be omitted. Both routes are kept for flexibility.
 	 */
 	selected_skill_ids?: string[];
+	/** Answer this message with a deep research (core/src/research). */
+	research?: boolean;
 }
 
 // ─── MCP ──────────────────────────────────────────────────────────────────────

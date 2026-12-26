@@ -2,12 +2,14 @@ import { cjk } from '@streamdown/cjk';
 import { code } from '@streamdown/code';
 import { math } from '@streamdown/math';
 import { mermaid } from '@streamdown/mermaid';
+import 'katex/dist/katex.min.css';
 import * as React from 'react';
 import { Block, parseMarkdownIntoBlocks, Streamdown, type BlockProps } from 'streamdown';
 
 import { fadeCode, rehypeReplyFade, type Piece } from '@/components/markdown/replyFade';
 import { type PacedReply, usePacedReply, usePlayReplyFades, useReplyFadeEnabled } from '@/components/markdown/useReplyFade';
 import { useTranslation } from '@/i18n/useI18n';
+import { normalizeMath, withoutPendingMath } from '@/lib/mathMarkup';
 import { cn } from '@/lib/utils';
 
 const DEFAULT_PLUGINS = { code, math, cjk, mermaid };
@@ -62,7 +64,9 @@ function Markdown({
 	const { t } = useTranslation();
 	// 系统“减少动态效果”或设置里关闭动效时：文字按到达原样上屏。
 	const fading = useReplyFadeEnabled(animated === true) && typeof children === 'string';
-	const source = typeof children === 'string' ? children : '';
+	// 公式统一写成渲染库认识的 $$；正在写的公式先不上屏，写完整再出现，不会闪出源码。
+	const written = typeof children === 'string' ? children : '';
+	const source = React.useMemo(() => normalizeMath(isAnimating ? withoutPendingMath(written) : written), [written, isAnimating]);
 	const root = React.useRef<HTMLDivElement>(null);
 	const paced = usePacedReply(source, !!isAnimating, fading, opening);
 	usePlayReplyFades(root, fading && paced.pieces.length > 0);
@@ -81,6 +85,8 @@ function Markdown({
 		() => fading && plugins.code ? { ...plugins, code: fadeCode(plugins.code, () => current.value) } : plugins,
 		[fading, plugins, current],
 	);
+	// 按节奏放出的文字可能正好停在一段公式中间。
+	const shown = paced.text.length < source.length ? withoutPendingMath(paced.text) : paced.text;
 	const live = !!(fading ? isAnimating || paced.text !== source || paced.pieces.length > 0 : isAnimating);
 	const translations = React.useMemo(() => ({
 		openExternalLink: t('markdown.openExternalLink'),
@@ -107,7 +113,7 @@ function Markdown({
 				className={cn('cn-markdown w-full min-w-0 overflow-hidden', live && 'cn-markdown-live', className)}
 				{...props}
 			>
-				{fading ? paced.text : children}
+				{fading ? shown : typeof children === 'string' ? source : children}
 			</Streamdown>
 			</div>
 		</FadeContext.Provider>

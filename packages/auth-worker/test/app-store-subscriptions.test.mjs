@@ -26,6 +26,8 @@ function setup(t) {
   for (const file of ['0003_subscriptions.sql','0004_quota_resets.sql','0017_app_store_subscriptions.sql','0019_subscription_promotions.sql']) {
     sql.exec(readFileSync(new URL('../migrations/' + file, import.meta.url), 'utf8'));
   }
+  // The holiday promotion is on from 2026-12-25 to 2027-01-01 and would lift every account to Pro while these tests run.
+  sql.exec('DELETE FROM subscription_promotions');
   const DB = {
     prepare(statement) {
       return { bind(...params) {

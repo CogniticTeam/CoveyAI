@@ -14,6 +14,17 @@
 
 协议依据：[思考模式](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/)、[搜索 API](https://api-docs.deepseek.com/zh-cn/guides/search/)、[联网工具](https://api-docs.deepseek.com/zh-cn/guides/web_tools/)、[内容安全](https://api-docs.deepseek.com/zh-cn/guides/safety/)、[元信息](https://api-docs.deepseek.com/zh-cn/guides/latest_reminder/)、[标题](https://api-docs.deepseek.com/zh-cn/guides/conversation_title/)。
 
+## 图片搜索
+
+用户明确要求找图时，App 先搜好图片再请求模型，所有模型来源都可用（`Services/ImageSearch.swift`）。地址是现有转发口 `POST /tochat/deepseek/proxy/v1/tools/search`，与 Desktop 相同：以文搜图发送 `type: text_to_image`，以图搜图发送 `type: image_to_image` 和 `image.base64`。
+
+- 判断在本机完成，只认“找几张……的照片”“搜图：……”“以图搜图”“找同款”这类明确说法；生成、修改或分析图片不会触发，“不要搜索”优先。以图搜图使用本条消息的第一张图片，没有时使用对话里最近一张。只有支持图片输入的模型能附上图片，纯文本模型在导入时只保留识别出的文字，不能以图搜图。
+- 图片在本机缩到长边 2048 像素、8 MiB 以内并去掉拍摄信息。以图搜图单独征求一次授权（`deepseek.image-search`）。
+- 对话只保存标题、来源和链接，图片只在内存中。临时对话连这些也不写入硬盘。App 只访问 DeepSeek 提供的图片链接，不访问原网站；打开来源网页由用户点按触发。链接 7 天后失效，显示过期提示。
+- 搜索失败或没有结果不会中断回答，模型会得知实际情况。登录失效仍按登录失效处理。
+
+协议依据：[搜索 API](https://api-docs.deepseek.com/zh-cn/guides/search/)。
+
 ## 语音
 
 原生麦克风保留 16 kHz、16 位单声道 WAV，最长 28 秒。松手后上传文件并发送转写内容，上滑取消。移动端改用 DeepSeek ASR，不再提交 GLM 的 model 字段。

@@ -61,7 +61,7 @@ struct DesktopQRScannerView: View {
                 .accessibilityAddTraits(.isHeader)
             HStack {
                 if camera.hasTorch && phase == .scanning {
-                    Button { CoveyHaptics.tap(); camera.setTorch(!camera.torchOn) } label: {
+                    Button { camera.setTorch(!camera.torchOn) } label: {
                         Image(systemName: camera.torchOn ? "flashlight.on.fill" : "flashlight.off.fill")
                     }
                     .buttonStyle(ChromeButtonStyle())
@@ -70,7 +70,7 @@ struct DesktopQRScannerView: View {
                     .accessibilityIdentifier("desktop-qr-torch")
                 }
                 Spacer()
-                Button { CoveyHaptics.tap(); dismiss() } label: { CoveyGlyph(name: .close) }
+                Button { dismiss() } label: { CoveyGlyph(name: .close) }
                     .buttonStyle(ChromeButtonStyle())
                     .accessibilityLabel(L10n.text("关闭"))
                     .accessibilityIdentifier("panel-close")
@@ -141,7 +141,7 @@ struct DesktopQRScannerView: View {
             Text(title).font(.title3.weight(.semibold))
             if let detail { Text(detail).font(.subheadline).foregroundStyle(.white.opacity(0.7)) }
             if let action {
-                Button(action) { CoveyHaptics.tap(); perform() }
+                Button(action) { perform() }
                     .buttonStyle(InkButtonStyle()).fixedSize().padding(.top, 14)
                     .accessibilityIdentifier("desktop-qr-notice-action")
             }
@@ -208,7 +208,7 @@ struct DesktopQRScannerView: View {
                     .disabled(!model.canUseAccount)
                     .accessibilityIdentifier("desktop-qr-approve")
                 }
-                Button(missing == nil ? L10n.text("取消") : L10n.text("关闭")) { CoveyHaptics.tap(); dismiss() }
+                Button(missing == nil ? L10n.text("取消") : L10n.text("关闭")) { dismiss() }
                     .buttonStyle(MistButtonStyle())
                     .accessibilityIdentifier("desktop-qr-cancel")
             }
@@ -223,7 +223,7 @@ struct DesktopQRScannerView: View {
             Image(systemName: symbol).font(.system(size: 30)).padding(.bottom, 4).accessibilityHidden(true)
             Text(title).font(.title3.weight(.semibold))
             if let detail { Text(detail).font(.subheadline).foregroundStyle(CoveyColor.stone) }
-            Button(L10n.text("重新扫描")) { CoveyHaptics.tap(); rescan() }
+            Button(L10n.text("重新扫描")) { rescan() }
                 .buttonStyle(InkButtonStyle()).padding(.top, 16)
                 .accessibilityIdentifier("desktop-qr-rescan")
         }
@@ -247,13 +247,13 @@ struct DesktopQRScannerView: View {
         guard let token = DesktopQRCode.token(from: payload) else {
             if !showsWrongCode {
                 showsWrongCode = true
-                CoveyHaptics.warning()
+                CoveyHaptics.play(.failed)
                 UIAccessibility.post(notification: .announcement, argument: L10n.text("这不是 Covey 的登录二维码"))
             }
             return false
         }
         guard !spent.contains(token) else { return false }
-        CoveyHaptics.success()
+        CoveyHaptics.play(.scanned)
         showsWrongCode = false
         phase = .checking
         scanToken = token
@@ -286,7 +286,6 @@ struct DesktopQRScannerView: View {
         do {
             try await model.accountDataService().approveDesktopQR(scanToken)
             guard model.identityGeneration == identity else { return }
-            CoveyHaptics.success()
             phase = .allowed
             UIAccessibility.post(notification: .announcement, argument: L10n.text("已允许 Desktop 登录"))
             try? await Task.sleep(for: .seconds(1.4))
@@ -301,7 +300,7 @@ struct DesktopQRScannerView: View {
         if case let ChatError.http(status, _, _) = error, status == 410 || status == 409 {
             if let scanToken { spent.insert(scanToken) }
             phase = status == 410 ? .expired : .used
-            CoveyHaptics.warning()
+            CoveyHaptics.play(.failed)
             return
         }
         phase = back ?? .unreadable

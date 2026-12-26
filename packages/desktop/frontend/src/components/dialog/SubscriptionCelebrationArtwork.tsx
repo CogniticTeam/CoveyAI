@@ -1,11 +1,11 @@
 import { useIsPresent } from 'framer-motion';
 import { useEffect, useRef } from 'react';
 
-import artwork from '../../../../../../ios/Covey/Resources/CoveySubscriptionStrokes.json';
+import artwork from './subscriptionCelebrationStrokes.json';
 import type { MotionMode } from '@/hooks/useMotionSettings';
 
 type EffectiveMotion = Exclude<MotionMode, 'system'>;
-type Track = typeof artwork.mark;
+type Track = Pick<typeof artwork.mark, 'startAt' | 'endAt' | 'width' | 'strokes'>;
 type Point = { x: number; y: number };
 type Sample = Point & { distance: number };
 
@@ -43,6 +43,13 @@ function prepare(track: Track) {
 
 const writing = artwork.writing.map(prepare);
 const mark = prepare(artwork.mark);
+/** What the pen leaves of the mark: it fills the disc, and the gaps between the waves stay empty. */
+const markOutline = new Path2D();
+for (const { start: [x, y], curves } of artwork.mark.outline) {
+	markOutline.moveTo(x, y);
+	for (const [ax, ay, bx, by, endX, endY] of curves) markOutline.bezierCurveTo(ax, ay, bx, by, endX, endY);
+	markOutline.closePath();
+}
 
 function drawTrack(ctx: CanvasRenderingContext2D, track: ReturnType<typeof prepare>, time: number) {
 	const amount = progress(time, track.startAt, track.endAt);
@@ -95,6 +102,7 @@ function paint(ctx: CanvasRenderingContext2D, width: number, height: number, tim
 	if (!arriving) {
 		for (const track of writing) drawTrack(ctx, track, time);
 	}
+	ctx.clip(markOutline);
 	drawTrack(ctx, mark, time);
 	ctx.restore();
 

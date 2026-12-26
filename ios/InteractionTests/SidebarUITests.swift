@@ -2114,23 +2114,23 @@ final class SidebarUITests: XCTestCase {
 
         let input = app.textViews["chat-message-field"].firstMatch
         XCTAssertTrue(waitForHittable(input))
-        XCTAssertFalse(app.staticTexts["ai-data-sharing-title"].exists)
+        XCTAssertFalse(app.buttons["ai-data-sharing-allow"].exists)
         input.tap()
         input.typeText("Keep this draft")
         let send = app.buttons["发送消息"]
         send.tap()
-        let alert = app.alerts["允许与第三方 AI 共享数据？"]
-        XCTAssertTrue(alert.waitForExistence(timeout: 6))
-        alert.buttons["不授权"].tap()
-        XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
+        let agree = app.buttons["ai-data-sharing-allow"], decline = app.buttons["ai-data-sharing-decline"]
+        XCTAssertTrue(decline.waitForExistence(timeout: 6))
+        decline.tap()
+        XCTAssertTrue(decline.waitForNonExistence(timeout: 5))
         XCTAssertEqual(input.value as? String, "Keep this draft")
         XCTAssertFalse(app.staticTexts["附件测试回答"].exists)
 
         XCTAssertTrue(waitForHittable(send))
         send.tap()
-        XCTAssertTrue(alert.waitForExistence(timeout: 6))
-        alert.buttons["允许共享"].tap()
-        XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(agree.waitForExistence(timeout: 6))
+        agree.tap()
+        XCTAssertTrue(agree.waitForNonExistence(timeout: 5))
         XCTAssertEqual(input.value as? String, "Keep this draft")
         send.tap()
         XCTAssertTrue(app.staticTexts["附件测试回答"].waitForExistence(timeout: 6))
@@ -2148,21 +2148,18 @@ final class SidebarUITests: XCTestCase {
         let settings = app.scrollViews.containing(.button, identifier: "settings-ai-data-sharing").firstMatch
         for _ in 0..<4 where !sharing.isHittable { settings.swipeUp() }
         XCTAssertTrue(waitForHittable(sharing))
-        XCTAssertFalse(app.buttons["撤回第三方 AI 授权"].exists)
         sharing.tap()
 
-        let title = app.staticTexts["ai-data-sharing-title"]
+        let title = app.navigationBars["第三方 AI 数据授权"], agree = app.buttons["ai-data-sharing-allow"], withdraw = app.buttons["ai-data-sharing-decline"]
         XCTAssertTrue(title.waitForExistence(timeout: 5))
-        XCTAssertFalse(sharing.isHittable)
-        XCTAssertTrue(app.staticTexts["DeepSeek"].exists)
         capture("settings-fullscreen-ai-consent")
-        app.buttons["ai-data-sharing-allow"].tap()
-        XCTAssertTrue(title.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(waitForHittable(sharing))
-        sharing.tap()
-        XCTAssertTrue(title.waitForExistence(timeout: 5))
-        app.buttons["ai-data-sharing-decline"].tap()
-        XCTAssertTrue(title.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(withdraw.exists)
+        agree.tap()
+        XCTAssertTrue(agree.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(withdraw.exists)
+        withdraw.tap()
+        XCTAssertTrue(agree.waitForExistence(timeout: 5))
+        title.buttons.firstMatch.tap()
         XCTAssertTrue(waitForHittable(sharing))
         app.navigationBars["数据与隐私"].buttons.firstMatch.tap()
         let closeSettings = app.buttons["panel-close"]
@@ -3003,20 +3000,26 @@ final class SidebarUITests: XCTestCase {
         capture("image-quota-exhausted-keeps-prompt")
     }
 
-    func testThinkingAutoExpandsThenCollapsesAndSearchProgressIsVisible() {
+    func testThinkingStaysFoldedUntilOpenedByHand() {
         app.terminate(); XCUIDevice.shared.orientation = .portrait
         app.launchArguments = ["--empty-history", "--thinking-search-progress-fixture"]; app.launch()
         let editor = app.textViews["chat-message-field"]
         XCTAssertTrue(editor.waitForExistence(timeout: 5)); editor.tap()
         if !app.keyboards.firstMatch.waitForExistence(timeout: 2) { editor.tap() }
         editor.typeText("请核查资料"); app.buttons["发送消息"].tap()
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "正在检查这个问题")).firstMatch.waitForExistence(timeout: 5))
-        capture("thinking-auto-expanded")
-        XCTAssertTrue(app.descendants(matching: .any)["search-progress"].firstMatch.waitForExistence(timeout: 10))
-        capture("live-search-progress")
+        let disclosure = app.buttons["reasoning-disclosure"].firstMatch
+        let thinking = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "正在检查这个问题")).firstMatch
+        XCTAssertTrue(disclosure.waitForExistence(timeout: 5))
+        XCTAssertFalse(thinking.waitForExistence(timeout: 1))
+        capture("thinking-folded-while-running")
+        disclosure.tap()
+        XCTAssertTrue(thinking.waitForExistence(timeout: 3))
+        capture("thinking-opened-by-hand")
         XCTAssertTrue(app.staticTexts["核查完成。"].waitForExistence(timeout: 18))
-        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "正在检查这个问题")).firstMatch.exists)
-        capture("thinking-auto-collapsed")
+        XCTAssertTrue(thinking.exists)
+        disclosure.tap()
+        XCTAssertTrue(thinking.waitForNonExistence(timeout: 3))
+        capture("thinking-folded-by-hand")
     }
 
     func testThinkingTimelineIncludesSearchesBrowsingAndPerStepSources() {
@@ -3025,6 +3028,8 @@ final class SidebarUITests: XCTestCase {
         let editor = app.textViews["chat-message-field"]
         XCTAssertTrue(editor.waitForExistence(timeout: 5)); editor.tap(); editor.typeText("请核查资料")
         app.buttons["发送消息"].tap()
+        let disclosure = app.buttons["reasoning-disclosure"].firstMatch
+        XCTAssertTrue(disclosure.waitForExistence(timeout: 5)); disclosure.tap()
         let firstSearch = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "搜索到 2 ")).firstMatch
         XCTAssertTrue(firstSearch.waitForExistence(timeout: 8))
         let browse = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "已浏览 2 ")).firstMatch

@@ -46,7 +46,7 @@ export function createToolDiscovery({ tools, registry, loadIntegrations, context
   const search = {
     name: 'ToolSearch',
     requiresWorkspace: false,
-    description: '按能力名称查找额外工具，如 Browser、Task、Git。已知文件路径直接用 Read；搜索文件名用 Glob，搜索源码用 Grep。MCP 或自定义工具使用 scope=integrations。',
+    description: '按能力名称查找额外工具，如 Word、Excel、PowerPoint、Browser、Task、Git。已知文件路径直接用 Read；搜索文件名用 Glob，搜索源码用 Grep。MCP 或自定义工具使用 scope=integrations。',
     parameters: {
       type: 'object',
       properties: {
@@ -100,5 +100,11 @@ export function createToolDiscovery({ tools, registry, loadIntegrations, context
   }
   const initialNames = definitions.map(definition => definition.function.name);
 
-  return { definitions, initialNames, revealLineEdit };
+  /** A result that names a tool as the next step also makes it available. */
+  function revealNamed(name) {
+    const entry = local.find(item => item.tool.name === name);
+    if (entry && available(entry.tool)) reveal(entry);
+  }
+
+  return { definitions, initialNames, revealLineEdit, revealNamed };
 }

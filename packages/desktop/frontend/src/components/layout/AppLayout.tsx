@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 
 import { hasFreshlyCreated } from '@/api/session';
+import { TemporaryChatGuard } from '@/components/chat/TemporaryChatGuard';
 import { SubscriptionCelebrationNotice } from '@/components/dialog/SubscriptionCelebrationNotice';
 import { TokenMilestoneDialog } from '@/components/dialog/TokenMilestoneDialog';
 import { AppSidebar } from '@/components/layout/AppSidebar';
@@ -61,6 +62,7 @@ export function AppLayout() {
 							<Outlet />
 						</motion.div>
 					</SidebarInset>
+					<TemporaryChatGuard />
 					<TokenMilestoneDialog />
 					<SubscriptionCelebrationNotice />
 				</SidebarProvider>

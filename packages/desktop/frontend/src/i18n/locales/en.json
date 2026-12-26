@@ -139,6 +139,53 @@
     "tools": "Tools",
     "addTool": "Add tool"
   },
+  "livePreview": {
+    "title": "Live preview",
+    "open": "Open preview",
+    "browser": "Open in built-in browser",
+    "writing": "Writing…",
+    "loading": "Loading…",
+    "emptyTitle": "Nothing to preview yet",
+    "emptyDescription": "Ask the AI for a web page or a chart and it runs right here.",
+    "kind": {
+      "html": "Web page",
+      "svg": "Drawing",
+      "mermaid": "Diagram",
+      "site": "Web page file"
+    },
+    "previous": "Previous",
+    "next": "Next",
+    "computerWidth": "Show at computer width",
+    "panelWidth": "Show at panel width",
+    "actualSize": "Actual size",
+    "fit": "Fit to panel",
+    "reload": "Run again",
+    "more": "More",
+    "copy": "Copy code",
+    "copied": "Code copied",
+    "save": "Save as file",
+    "link": "The page wants to open {{host}}",
+    "openLink": "Open in browser",
+    "askFix": "Ask AI to fix",
+    "problem": {
+      "script": "The page ran into an error",
+      "resource": "Some outside content did not load, so the page may look incomplete",
+      "chart": "The diagram code has a mistake and cannot be drawn",
+      "site": "This page cannot be previewed. The file may have moved, or the project needs its development server running",
+      "failed": "The page could not be opened. Run it again",
+      "gone": "The page used too many resources and was stopped",
+      "slow": "The page is still loading. It may be waiting for outside content, or a script may not be stopping",
+      "large": "This is too large to preview",
+      "cut": "The reply stopped before the code was finished",
+      "download": "Files cannot be downloaded from a preview"
+    },
+    "fix": {
+      "error": "\"{{name}}\" ran into an error:\n{{error}}\nPlease fix it and give me the complete code again.",
+      "resource": "Some outside content did not load in \"{{name}}\":\n{{error}}\nPlease make it work without outside resources and give me the complete code again.",
+      "slow": "\"{{name}}\" never finishes loading. Please check the script for a loop that does not stop, remove outside resources, and give me the complete code again.",
+      "cut": "The code for \"{{name}}\" was not finished. Please give me the complete code again."
+    }
+  },
   "webPreview": {
     "title": "Website preview",
     "open": "Open in built-in browser",
@@ -385,7 +432,11 @@
       "TeamDocRead": "Read team document",
       "TeamDelete": "Delete team",
       "TodoWrite": "Update to-dos",
-      "Skill": "Use skill"
+      "Skill": "Use skill",
+      "Word": "Word document",
+      "Excel": "Excel workbook",
+      "PowerPoint": "PowerPoint deck",
+      "ApplyChanges": "Apply changes"
     },
     "input": "Input",
     "output": "Output",
@@ -418,6 +469,24 @@
       "fallback": "{{count}} tool calls",
       "skill": "{{count}} skills"
     },
+    "webSearch": {
+      "imageExpired": "Image expired",
+      "openPage": "Open page",
+      "previousImage": "Previous image",
+      "nextImage": "Next image",
+      "empty": "No results found.",
+      "errors": {
+        "no-image": "No attached image found. Attach the image to your message.",
+        "image-invalid": "This image can’t be used for search. Try another one.",
+        "image-too-large": "This image is too large. Try a smaller one.",
+        "signed-out": "Sign in to Covey to search the web.",
+        "rate-limited": "Too many searches. Try again later.",
+        "blocked": "This search didn’t pass the content check. Try different wording.",
+        "timeout": "The search timed out. Try again later.",
+        "network": "Couldn’t reach the search service. Check your connection.",
+        "unavailable": "Search is unavailable right now. Try again later."
+      }
+    },
     "media": {
       "image": "Image",
       "enlarge": "Enlarge {{name}}",
@@ -438,6 +507,14 @@
         "webSearch": {
           "done": "Searched the web:",
           "running": "Searching the web:"
+        },
+        "imageSearch": {
+          "done": "Searched for images:",
+          "running": "Searching for images:"
+        },
+        "searchByImage": {
+          "done": "Searched by image",
+          "running": "Searching by image"
         },
         "webFetch": {
           "done": "Read",
@@ -462,6 +539,10 @@
         "image": {
           "done": "Viewed image",
           "running": "Viewing image"
+        },
+        "changes": {
+          "done": "Applied",
+          "running": "Applying"
         }
       },
       "status": {
@@ -489,6 +570,8 @@
         "edit_other": "edited {{count}} files",
         "webSearch_one": "searched the web",
         "webSearch_other": "searched the web {{count}} times",
+        "imageSearch_one": "searched for images",
+        "imageSearch_other": "searched for images {{count}} times",
         "webFetch_one": "read {{count}} webpage",
         "webFetch_other": "read {{count}} webpages",
         "image_one": "viewed {{count}} image",
@@ -517,6 +600,7 @@
         "active": {
           "shell": "running a command",
           "webSearch": "searching the web",
+          "imageSearch": "searching for images",
           "webFetch": "reading a webpage",
           "write": "writing a file",
           "edit": "editing a file",
@@ -530,9 +614,32 @@
           "browser": "using the browser",
           "memory": "working with memory",
           "git": "running Git",
-          "other": "calling a tool"
-        }
-      }
+          "other": "calling a tool",
+          "office": "working on a document",
+          "agent": "Working with subagents",
+          "changes": "Applying changes"
+        },
+        "office_one": "worked on {{count}} document",
+        "office_other": "worked on {{count}} documents",
+        "agent_one": "used {{count}} subagent",
+        "agent_other": "used {{count}} subagents",
+        "changes_one": "applied {{count}} set of changes",
+        "changes_other": "applied {{count}} sets of changes"
+      },
+      "role": {
+        "explorer": "Code explorer",
+        "architect": "Architecture",
+        "reviewer": "Code review",
+        "security": "Security audit",
+        "researcher": "Research",
+        "developer": "Developer",
+        "debugger": "Debugger",
+        "tester": "Tester",
+        "ui": "UI engineer",
+        "performance": "Performance"
+      },
+      "changedFiles_one": "{{count}} file",
+      "changedFiles_other": "{{count}} files"
     }
   },
   "textInput": {
@@ -571,7 +678,33 @@
     "optimizeApply": "Apply",
     "optimizeRetry": "Retry",
     "optimizeDiscard": "Discard",
-    "optimizeBy": "Optimized by DeepSeek"
+    "optimizeBy": "Optimized by DeepSeek",
+    "pauseRun": "Pause",
+    "continueRun": "Continue"
+  },
+  "messageQueue": {
+    "add": "Add to queue",
+    "placeholder": "Keep typing. It sends when this finishes.",
+    "next": "Up next · {{count}}",
+    "paused": "Paused · {{reason}}",
+    "reason": {
+      "interrupted": "the last reply was stopped",
+      "failed": "the last reply didn't finish",
+      "restart": "Covey was restarted"
+    },
+    "continueAll": "Resume",
+    "sendNow": "Send now",
+    "sendNext": "Resume and send next",
+    "edit": "Edit",
+    "save": "Save",
+    "move": "Reorder",
+    "moveHint": "Drag, or use the up and down arrow keys",
+    "attachmentsOnly": "Attachments only",
+    "full": "Up to 20 messages can wait. Clear some first.",
+    "gone": "This message was already sent or deleted.",
+    "failed": "Couldn't update the queue. Try again.",
+    "steer": "Tell the running task",
+    "steerRefused": "The running task can’t take this now. The message is still queued."
   },
   "browserPanel": {
     "redesign": {
@@ -634,7 +767,8 @@
     "allowOnce": "Allow once",
     "deny": "Deny",
     "replyPlaceholder": "Or tell Covey what to do instead",
-    "denyAndReply": "Deny and reply"
+    "denyAndReply": "Deny and reply",
+    "alwaysInFolder": "Always allow in this folder"
   },
   "messageBubble": {
     "image": "Image",
@@ -648,7 +782,13 @@
       "hour": "h ",
       "minute": "m ",
       "second": "s",
-      "noConclusion": "This turn ended without a conclusion. Expand the task process for details."
+      "noConclusion": "This turn ended without a conclusion. Expand the task process for details.",
+      "stage": {
+        "waiting": "waiting for you",
+        "pausing": "pausing after this step",
+        "paused": "paused",
+        "verifying": "checking"
+      }
     },
     "audioGenerating": "Generating audio…",
     "playAudio": "Play audio",
@@ -702,6 +842,27 @@
     "actions": "Message actions",
     "deleteFailed": "Could not delete message",
     "deleteWait": "Wait for the reply to finish before deleting",
+    "branch": {
+      "edit": "Edit",
+      "editLabel": "Edit message",
+      "editNote": "Asks again in a new conversation. This one is kept. ",
+      "changesKept": "Files already changed stay changed.",
+      "send": "Send",
+      "regenerate": "Regenerate",
+      "regenerateElsewhere": "Regenerate in a new conversation",
+      "answer": "Answer",
+      "branch": "Branch from here",
+      "name": "{{name}} (branch)",
+      "confirmTitle": "Regenerate this answer?",
+      "confirmHere": "Files already changed and actions already taken are not undone. This answer is kept, and you can switch back to it.",
+      "confirmElsewhere": "Files already changed and actions already taken are not undone. The new answer is written in a new conversation, and this one is kept.",
+      "previous": "Previous answer",
+      "next": "Next answer",
+      "position": "Answer {{index}} of {{total}}",
+      "continuedFrom": "The conversation continued from answer {{index}}",
+      "from": "Branched from “{{name}}”",
+      "fromDeleted": "Branched from a deleted conversation"
+    },
     "readAloud": {
       "start": "Read aloud",
       "stop": "Stop reading",
@@ -729,6 +890,16 @@
   "questionPanel": {
     "prev": "Back",
     "next": "Next"
+  },
+  "temporaryChat": {
+    "title": "Temporary chat",
+    "start": "Start a temporary chat",
+    "leave": "Leave temporary chat",
+    "end": "End temporary chat",
+    "note": "Not saved to history, doesn’t use memory, and is deleted when it ends. What is sent to the model and usage records still follow the Privacy Policy.",
+    "confirmTitle": "End this temporary chat?",
+    "confirmDescription": "The conversation will be deleted and can’t be restored. Files saved to a folder are kept.",
+    "confirm": "End and delete"
   },
   "chat": {
     "inputPlaceholder": "Ask anything",
@@ -799,6 +970,7 @@
       "description": "Send a new message to keep going, or continue the current task.",
       "continue": "Continue"
     },
+    "replyStopped": "Stopped",
     "runInterrupted": {
       "title": "Task interrupted",
       "description": "Continue with the original request and saved progress."
@@ -1302,7 +1474,17 @@
       "deleteRule": "Delete this rule",
       "loadFailed": "Failed to load rules: {{detail}}",
       "emptyTitle": "No rules configured",
-      "emptyDescription": "Allow / deny / ask rules will appear here as they are added."
+      "emptyDescription": "Allow / deny / ask rules will appear here as they are added.",
+      "everywhere": "Everywhere",
+      "recentActions": "Recent actions",
+      "noRecentActions": "No actions yet",
+      "wasDenied": "Denied",
+      "allowedBy": {
+        "mode": "Automatic",
+        "rule": "By rule",
+        "user": "By you",
+        "hook": "By hook"
+      }
     },
     "search": {
       "emptyTitle": "No results",
@@ -1717,7 +1899,7 @@
         "upToDate": "You're up to date.",
         "available": "Covey {{version}} is available. Follow the update prompt to continue.",
         "downloading": "Covey {{version}} is available and downloading in the background.",
-        "deferred": "Covey {{version}} is available. You can update when the current task finishes.",
+        "deferred": "Covey {{version}} is available. You can update when you are not in the middle of something.",
         "ready": "Covey {{version}} has downloaded and is ready to install.",
         "development": "Updates are unavailable in development builds.",
         "unavailable": "Automatic updates are not available on this platform.",
@@ -2255,7 +2437,8 @@
     "allowance": {
       "base": "Basic allowance",
       "times": "{{times}}× the {{base}} allowance",
-      "atLeast": "At least {{times}}× the {{base}} allowance"
+      "atLeast": "At least {{times}}× the {{base}} allowance",
+      "noFiveHour": "No 5-hour limit"
     },
     "appStoreNote": "Sign in with the same Covey account. US prices shown; see the App Store for your region."
   },
@@ -2293,7 +2476,12 @@
     "busy": "Finish the active built-in model task before resetting",
     "resetSuccess": "Allowance reset",
     "sharedPool": "Shared by DeepSeek and Claude, synced across devices",
-    "usedUp": "Allowance used up. It starts to come back on {{time}}. Upgrade your plan, or use a custom model."
+    "usedUp": "Allowance used up. It starts to come back on {{time}}. Upgrade your plan, or use a custom model.",
+    "usedUpNoThinking": "Allowance used up. DeepSeek now answers without thinking, at no charge.",
+    "usedUpNoThinkingUntil": "Allowance used up. DeepSeek now answers without thinking, at no charge. The allowance starts to come back on {{time}}.",
+    "usedUpSwitch": "Allowance used up. Choose DeepSeek (no thinking) to go on.",
+    "usedUpSwitchUntil": "Allowance used up until {{time}}. Choose DeepSeek (no thinking) to go on.",
+    "usedUpFree": "Allowance used up, and today's limit for free DeepSeek is reached. It comes back on {{time}}."
   },
   "enforcement": {
     "title": "Account status and appeals",
@@ -2935,5 +3123,178 @@
       "A travel scrapbook page",
       "A clock frozen in ice"
     ]
+  },
+  "review": {
+    "files": "Changed files",
+    "fileCount_one": "{{count}} file",
+    "fileCount_other": "{{count}} files",
+    "commentsUnit": "comments",
+    "refresh": "Refresh",
+    "retry": "Try again",
+    "back": "Back",
+    "backToFiles": "Back to files",
+    "previous": "Previous file",
+    "next": "Next file",
+    "line": "Line {{line}}",
+    "lineRemoved": "Line {{line}} (removed)",
+    "outdated": "Outdated",
+    "renamedFrom": "was {{path}}",
+    "unchanged_one": "{{count}} unchanged line",
+    "unchanged_other": "{{count}} unchanged lines",
+    "outdatedHint": "The code these comments refer to has changed. This is what it was:",
+    "listCut": "Too many files. Showing the first {{count}}.",
+    "incomplete": "Too many new files to list them all.",
+    "fileCut": "This file is too long to show in full.",
+    "fileFailed": "Couldn’t read the changes in this file",
+    "pending_one": "{{count}} comment to send",
+    "pending_other": "{{count}} comments to send",
+    "pendingOutdated": "{{count}} outdated",
+    "check": "Check and send",
+    "queued": "Sends when the current reply is done",
+    "waitForReply": "You can send when the current reply is done",
+    "status": {
+      "added": "New",
+      "deleted": "Deleted",
+      "renamed": "Renamed",
+      "conflicted": "Conflict"
+    },
+    "kind": {
+      "binary": "Binary",
+      "large": "Too large",
+      "repository": "Git repository"
+    },
+    "source": {
+      "git": "Not committed yet",
+      "checkpoint": "Compared with the snapshot from {{time}}",
+      "session": "Latest edit to each file in this conversation"
+    },
+    "focus": {
+      "reply": "Only files changed in this reply",
+      "past": "Committed or undone since. Showing the last recorded edit to each file",
+      "all": "Show all"
+    },
+    "empty": {
+      "clean": "No changes",
+      "cleanHint": "Files appear here after they are changed.",
+      "noFolder": "No folder selected",
+      "noFolderHint": "Choose a folder for this conversation to see changes to its files.",
+      "noHistory": "No changes to show yet",
+      "noHistoryHint": "Files appear here after Covey changes them.",
+      "missing": "Folder not found",
+      "missingHint": "It may have been moved or deleted.",
+      "failed": "Couldn’t read the changes",
+      "failedHint": "Please try again."
+    },
+    "nothing": {
+      "binary": "This is a binary file and can’t be shown line by line.",
+      "large": "This file is too large to show line by line.",
+      "repository": "This is a separate Git repository. Its changes aren’t shown here.",
+      "renamed": "Renamed only. The contents are the same.",
+      "mode": "Only the file permissions changed.",
+      "empty": "Nothing to show.",
+      "missing": "This file no longer has changes.",
+      "office": "This {{app}} can’t be compared line by line. Open it to see what’s in it."
+    },
+    "comment": {
+      "label": "Review comment",
+      "placeholder": "What should change here?",
+      "add": "Add comment",
+      "addAt": "Add a comment on line {{line}}",
+      "edit": "Edit comment",
+      "delete": "Delete comment"
+    },
+    "summary": {
+      "title_one": "{{count}} comment",
+      "title_other": "{{count}} comments",
+      "clear": "Delete all",
+      "outdated_one": "The code behind {{count}} comment has changed. The original code will be sent along.",
+      "outdated_other": "The code behind {{count}} comments has changed. The original code will be sent along.",
+      "open": "Show this line",
+      "note": "Anything else (optional)",
+      "send_one": "Send {{count}} comment",
+      "send_other": "Send {{count}} comments"
+    },
+    "message": {
+      "intro": "Please revise the files based on these review comments:",
+      "line": "{{path}} line {{line}}",
+      "removed": "{{path}} line {{line}} (numbered as before the change; this line was removed)",
+      "outdated": "{{path}} formerly line {{line}} (the code has changed since; this is what it was when I commented)"
+    }
+  },
+  "officeFile": {
+    "preview": "Preview",
+    "open": "Open",
+    "more": "More actions",
+    "revealMac": "Show in Finder",
+    "reveal": "Show in folder",
+    "saveAs": "Save as…",
+    "saved": "Saved “{{name}}”",
+    "copied": "Saved as a copy, original unchanged",
+    "missing": "The file was moved or deleted",
+    "openFailed": "Couldn’t open it. Check that an app for this file is installed",
+    "revealFailed": "Couldn’t show the file’s location",
+    "saveFailed": "Couldn’t save. Try another location",
+    "previewFailed": "No preview right now. You can open the file instead",
+    "retry": "Try again",
+    "approximate": "Office may show small differences",
+    "truncated": "Only the first part is shown here",
+    "moreRows": "Showing the first {{rows}} of {{total}} rows",
+    "edits_one": "{{count}} change",
+    "edits_other": "{{count}} changes",
+    "kind": {
+      "docx": "Word document",
+      "xlsx": "Excel workbook",
+      "pptx": "PowerPoint deck"
+    },
+    "count": {
+      "xlsx_one": "{{count}} sheet",
+      "xlsx_other": "{{count}} sheets",
+      "pptx_one": "{{count}} slide",
+      "pptx_other": "{{count}} slides"
+    },
+    "action": {
+      "create": "Create {{app}}",
+      "read": "Read {{app}}",
+      "edit": "Change {{app}}"
+    }
+  },
+  "research": {
+    "title": "Deep research",
+    "on": "Start deep research",
+    "off": "Turn off deep research",
+    "placeholder": "What do you want to research?",
+    "note": "Searches and reads many pages, then writes a report with its sources. It usually takes a few minutes and uses much more of your allowance than a normal question. You can stop at any time.",
+    "low": "Your remaining allowance may not be enough to finish. If it runs out, the research stops and what it found is kept.",
+    "plan": "Research plan",
+    "planning": "Planning the research",
+    "thinking": "Going through the material",
+    "writing": "Writing the report",
+    "searching": "Searching: {{text}}",
+    "reading": "Reading: {{text}}",
+    "searches_one": "{{count}} search",
+    "searches_other": "{{count}} searches",
+    "pages_one": "{{count}} page read",
+    "pages_other": "{{count}} pages read",
+    "sources_one": "{{count}} source read",
+    "sources_other": "{{count}} sources read",
+    "unreadable_one": "{{count}} page could not be opened",
+    "unreadable_other": "{{count}} pages could not be opened",
+    "steps": "Show every step",
+    "unresolved": "Not settled",
+    "unfinished": "The report is not finished. The conclusions reached so far are above, and the sources are kept.",
+    "nothingRead": "No usable page was read this time.",
+    "saveWord": "Save as Word",
+    "saved": "Saved {{name}}",
+    "saveFailed": "The report could not be saved. Please try again.",
+    "fallbackName": "Research report",
+    "status": {
+      "open": "Not started",
+      "working": "In progress",
+      "done": "Settled"
+    },
+    "tool": {
+      "plan": "Research plan",
+      "note": "Conclusion noted"
+    }
   }
 }

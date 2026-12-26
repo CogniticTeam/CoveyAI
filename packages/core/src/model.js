@@ -173,6 +173,7 @@ export function createClient(cfg) {
     appMode: cfg.appMode,
     coveyMode: cfg.coveyMode === true,
     tochatMessageId: cfg.tochatMessageId,
+    ...(cfg.backgroundReplies === false ? { backgroundReplies: false } : {}),
     temperature: cfg.temperature,
     maxTurns: cfg.maxTurns ?? 40,
     // 能力位：tool_calls 由探测结果决定；vision 由模型名/配置推断
