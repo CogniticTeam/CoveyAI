@@ -66,11 +66,11 @@ before(() => {
 after(() => { if (base) rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }); });
 
 const environment = (own = {}) => ({ ...process.env, HOME: home, USERPROFILE: home, MSYS_NO_PATHCONV: '1', PSModulePath: `${process.env.SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\Modules`, ...own }); // the runner's own has PowerShell 7's modules in it, which stop Windows PowerShell, and hundreds more
-const start = (cwd = repo, extra = {}) => {
+const start = (cwd = repo, extra = {}, more = () => ({})) => {
   const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), 'covey-scratch-')));
   const roots = extra.roots ?? [cwd];
   const launch = prepareWindowsSandbox({ cwd, home, roots, scratch, credentials, personal, guarded: roots.flatMap((root) => (extra.allowGit ? ['.tora'] : ['.git', '.tora']).map((name) => join(root, name))), env: { TMP: scratch, TMPDIR: scratch }, ...extra });
-  return { ...launch, env: launch.childEnv(environment(launch.env)), cleanup: () => { launch.cleanup(); rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } };
+  return { ...launch, env: launch.childEnv(environment({ ...launch.env, ...more(launch.env) })), cleanup: () => { launch.cleanup(); rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } };
 };
 const answer = (out) => ({ status: out.status, text: `${out.stdout}${out.stderr}` });
 const run = (command, cwd = repo, extra = {}) => {
@@ -126,12 +126,16 @@ test('PowerShell commands load in the sandbox, so that a refusal is one', real, 
 });
 
 test('what Windows PowerShell finds by itself', { ...real, todo: 'diagnosis' }, async (t) => {
-  const ask = encoded(`$w=[Diagnostics.Stopwatch]::StartNew(); "path $env:PSModulePath"; "home $PSHOME local $env:LOCALAPPDATA"; foreach($m in 'Management','Utility','Security'){ try { Import-Module "$PSHOME\\Modules\\Microsoft.PowerShell.$m" -ErrorAction Stop; "$m ok $($w.ElapsedMilliseconds)" } catch { "$m $($_.Exception.Message)" } }`);
-  const natural = encoded(`$w=[Diagnostics.Stopwatch]::StartNew(); try { 1..3 | Measure-Object -Sum | % Sum } catch { $_.Exception.ToString() }; "took $($w.ElapsedMilliseconds)"; $Error | % { $_.Exception.GetType().Name + ' ' + $_.Exception.Message }`);
-  const beside = async (executable, args, env) => { const child = spawn(executable, args, { cwd: repo, env, timeout: 90_000 }); let text = ''; for (const out of [child.stdout, child.stderr]) out.on('data', (d) => { text += d; }); const [code] = await once(child, 'close'); return `${code} ${JSON.stringify(text.slice(0, 1500))}`; };
-  const box = start(); t.after(box.cleanup);
-  const answers = await Promise.all([ask, natural].flatMap((command) => [beside(bash, ['-c', command], environment()), beside(box.executable, [...box.args, bash, '-c', command], box.env)]));
-  ['named, outside', 'named, inside', 'by itself, outside', 'by itself, inside'].forEach((name, i) => t.diagnostic(`${name}: ${answers[i]}`));
+  const natural = encoded(`$w=[Diagnostics.Stopwatch]::StartNew(); try { 1..3 | Measure-Object -Sum | % Sum } catch { 'NOT FOUND' }; "took $($w.ElapsedMilliseconds)"`);
+  const look = encoded(`foreach($d in "$PSHOME\\Modules","$env:ProgramFiles\\WindowsPowerShell\\Modules"){ Get-ChildItem2 }`.replace('Get-ChildItem2', `foreach($m in [IO.Directory]::GetDirectories($d)){ try { [void][IO.Directory]::GetFileSystemEntries($m,'*',1) } catch { "$m $($_.Exception.InnerException.GetType().Name)" } }`));
+  const windows = process.env.SystemRoot, powershell = `${windows}\\System32\\WindowsPowerShell`, programs = `${process.env.ProgramFiles}\\WindowsPowerShell`;
+  const cases = [['as it is', natural, {}], ['folders it cannot list', look, {}], ['PowerShell readable', natural, { readable: [powershell, programs] }], ['Windows readable', natural, { readable: [windows, programs] }],
+    ['network', natural, { networkAccess: true }], ['PowerShell 7', `pwsh.exe -NoProfile -NonInteractive -Command "1..3 | Measure-Object -Sum | % Sum"`, {}], ['cache in the scratch folder', natural, {}, (env) => ({ PSModuleAnalysisCachePath: join(env.TEMP, 'modules') })]];
+  await Promise.all(cases.map(async ([name, command, extra, more = () => ({})]) => {
+    const box = start(repo, extra, more); const child = spawn(box.executable, [...box.args, bash, '-c', command], { cwd: repo, env: box.env, timeout: 150_000 }); let text = '';
+    for (const out of [child.stdout, child.stderr]) out.on('data', (d) => { text += d; });
+    const [code] = await once(child, 'close'); box.cleanup(); t.diagnostic(`${name}: ${code} ${JSON.stringify(text.slice(0, 900))}`);
+  }));
 });
 
 test('nor through a link', real, () => {
@@ -182,7 +186,7 @@ test('no connection to a program on this computer, and no name lookups', real, a
   assert.doesNotMatch(await inside({}), /HELLO/); assert.equal(reached, 0);
   assert.match(await inside({ networkAccess: true }), /HELLO/, 'and it is the network rule that stops it');
   const lookup = `node -e "require('dns').lookup('example.com',(e,a)=>console.log(e?e.code:'RESOLVED '+a))"`, service = shell("Import-Module \"$PSHOME\\Modules\\DnsClient\"; (Resolve-DnsName example.com -Type A).IPAddress | % { 'RESOLVED ' + $_ }");
-  for (const way of [lookup, service]) { assert.match(outside(way).text, /RESOLVED/, 'control'); assert.doesNotMatch(run(way).text, /RESOLVED/); }
+  for (const way of [lookup, service]) { assert.match(outside(way).text, /RESOLVED \d/, 'control'); assert.doesNotMatch(run(way).text, /RESOLVED \d/); }
 });
 
 // microsoft/mxc issue 1991. Measured, so that it is known before the sandbox is switched on.
