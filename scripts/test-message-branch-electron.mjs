@@ -79,7 +79,9 @@ try {
 	const idle = async () => { await page.waitForFunction(() => !document.querySelector('button[aria-label^="停止生成"], button[aria-label^="停止中"]') && !document.querySelector('[data-reply-fade]')); await page.waitForTimeout(250); };
 	const answered = async total => { await page.waitForFunction(n => document.querySelectorAll('[data-message-delete]').length === n, total); await idle(); };
 	const say = async words => { await page.waitForTimeout(500); await input.fill(words); await input.press('Enter'); await page.waitForFunction(() => document.querySelector('#tour-chat-textarea').value === ''); };
-	const act = async (at, action) => { const row = messages.nth(at); await row.hover(); await row.locator(`[data-message-action="${action}"]`).click(); };
+	const openMore = async at => { const row = messages.nth(at); await row.hover(); await row.getByRole('button', { name: '更多操作' }).click(); };
+	// A question has its actions beside it; a reply has them in the menu at the end of its row.
+	const act = async (at, action) => { const row = messages.nth(at), own = row.locator(`[data-message-action="${action}"]`); await row.hover(); if (await own.count()) return own.click(); await openMore(at); await page.locator(`[role="menu"] [data-message-action="${action}"]`).click(); };
 	const textAt = at => messages.nth(at).innerText();
 	const api = (method, path, body) => page.evaluate(async ([method, path, body]) => { const r = await fetch(path, { method, headers: { 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }); return r.json(); }, [method, path, body]);
 	const asked = () => app.evaluate(() => JSON.stringify(globalThis.__asked.at(-1)));
@@ -116,7 +118,7 @@ try {
 
 	// While an answer is being written: finished messages can be branched, nothing else.
 	await page.goto(original); await answered(6); await app.evaluate(() => { globalThis.__slow = 700; }); await say('慢慢写'); await page.waitForFunction(() => document.querySelector('button[aria-label^="停止生成"], button[aria-label^="停止中"]'));
-	assert.ok(await messages.nth(0).locator('[data-message-action="edit"]').isDisabled()); assert.ok(await messages.nth(1).locator('[data-message-action="regenerate"]').isDisabled());
+	assert.ok(await messages.nth(0).locator('[data-message-action="edit"]').isDisabled()); await openMore(1); assert.equal(await page.locator('[role="menu"] [data-message-action="regenerate"]').getAttribute('aria-disabled'), 'true'); await page.keyboard.press('Escape');
 	const live = page.url(); await act(1, 'branch'); await moved(live); await answered(2); await app.evaluate(() => { globalThis.__slow = 0; }); await page.goto(original); await answered(8);
 
 	// A turn that wrote a file: say plainly that it stays.

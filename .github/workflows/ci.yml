@@ -95,7 +95,11 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: packages/desktop/frontend/package-lock.json
+          cache-dependency-path: |
+            package-lock.json
+            packages/desktop/frontend/package-lock.json
+      # The build lists the license of every package the app ships, Electron included.
+      - run: npm ci
       - run: npm ci --prefix packages/desktop/frontend
       - name: Lint desktop frontend
         run: npm --prefix packages/desktop/frontend run lint

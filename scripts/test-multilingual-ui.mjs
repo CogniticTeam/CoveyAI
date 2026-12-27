@@ -41,7 +41,7 @@ try {
       await page.locator('.tora-auth-form [data-auth-step="entry"]').waitFor({ state: 'visible', timeout: 15000 });
       assert.equal(await page.evaluate(() => document.documentElement.lang), language);
       assert.equal(await page.evaluate(() => document.documentElement.dir), 'ltr');
-      await page.locator('.tora-auth-form h1').waitFor({ state: 'visible' });
+      await page.getByRole('heading', { name: expected.authFlow.headline }).waitFor({ state: 'visible' });
       await page.getByRole('button', { name: expected.settings.general.language.title }).click();
       const dialog = page.getByRole('dialog', { name: expected.languageDialog.title });
       await dialog.waitFor({ state: 'visible' });
@@ -81,7 +81,7 @@ try {
       await dialog.getByRole('button', { name: /中國香港/ }).click();
       await dialog.waitFor({ state: 'hidden' });
       await page.waitForFunction(() => document.documentElement.lang === 'zh-HK');
-      await page.locator('.tora-auth-form h1').waitFor();
+      await page.getByRole('heading', { name: locale('zh-HK').authFlow.headline }).waitFor();
       assert.equal(await page.evaluate(() => localStorage.getItem('tora_language_preference')), 'zh-HK');
       await page.reload({ waitUntil: 'domcontentloaded' });
       await page.waitForFunction(() => document.documentElement.lang === 'zh-HK');

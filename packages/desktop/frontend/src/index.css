@@ -119,6 +119,7 @@ svg.lucide {
 	--secondary-foreground: #1f2329;
 	--muted: #f2f3f5;
 	--muted-foreground: #646a73;
+	--reply-action: #8d8f90;
 	--accent-foreground: #1f2329;
 	--destructive: #d92d20;
 	--input: #d0d3d9;
@@ -213,6 +214,7 @@ svg.lucide {
 	--color-accent-foreground: var(--accent-foreground);
 	--color-accent: var(--accent);
 	--color-muted-foreground: var(--muted-foreground);
+	--color-reply-action: var(--reply-action);
 	--color-muted: var(--muted);
 	--color-secondary-foreground: var(--secondary-foreground);
 	--color-secondary: var(--secondary);
@@ -260,6 +262,7 @@ svg.lucide {
 	--secondary-foreground: #ebecee;
 	--muted: #2a2b2f;
 	--muted-foreground: #9a9fa7;
+	--reply-action: #7f8184;
 	--accent: #2a2b2f;
 	--accent-foreground: #ebecee;
 	--destructive: #f97066;
@@ -985,7 +988,10 @@ body {
 [data-slot='message']:focus-within .message-actions,
 [data-slot='message']:focus-within .message-timestamp,
 .message-actions:hover,
-.message-actions:focus-within { opacity: 1; }
+.message-actions:focus-within,
+.message-actions:has([data-state='open'], [data-reading]) { opacity: 1; }
+/* The first icon lines up with the text above it, not with the edge of its button; its middle is 30 px below the middle of the last line. */
+.reply-actions { gap: 0; margin: -3px 0 0 -4px; }
 @media (prefers-reduced-motion: reduce) { .message-actions, .message-timestamp { transition: none; } }
 
 /* The official picker is a lightweight chooser: preserve placement, avoid

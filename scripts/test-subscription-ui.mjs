@@ -174,6 +174,8 @@ try {
   await freePlan.getByText('当前套餐').waitFor();
   const chatPlus = plan('Chat+');
   const proPlan = plan('Pro');
+  // Prices stand still until it is known whether Afdian is offered as well.
+  await chatPlus.getByText('$8', { exact: true }).waitFor();
   assert.match(await chatPlus.innerText(), /\$8\b/);
   assert.match(await chatPlus.innerText(), /\$79.99/);
   assert.match(await chatPlus.innerText(), /额度为 Free 的 5 倍/);

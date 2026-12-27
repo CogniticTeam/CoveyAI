@@ -66,7 +66,9 @@ try {
 	const go = async path => { await page.goto(base + path); await page.waitForTimeout(900); await page.waitForFunction(() => { const b = document.querySelector('#tour-llm-select'); return b && !b.disabled; });
 		const trigger = page.locator('#tour-llm-select'); if ((await trigger.innerText()).includes('model-one')) return;
 		await trigger.click(); await page.getByTestId('model-picker').getByRole('button', { name: 'model-one', exact: true }).click(); await page.keyboard.press('Escape'); };
-	const act = async (at, action) => { const row = messages.nth(at); await row.hover(); await row.locator(`[data-message-action="${action}"]`).click(); };
+	const openMore = async at => { const row = messages.nth(at); await row.hover(); await row.getByRole('button', { name: '更多操作' }).click(); };
+	// A question has its actions beside it; a reply has them in the menu at the end of its row.
+	const act = async (at, action) => { const row = messages.nth(at), own = row.locator(`[data-message-action="${action}"]`); await row.hover(); if (await own.count()) return own.click(); await openMore(at); await page.locator(`[role="menu"] [data-message-action="${action}"]`).click(); };
 
 	// 1. Branching leaves the queue where it is; asking again does not wake what was paused.
 	await go('/chat?new=1'); await type('#快一 先列个提纲'); await started(); await done('一'); await idle();
@@ -85,7 +87,7 @@ try {
 	await go(`/chat/${agent}?temporary=1`); await type('#慢四 临时问题'); await page.waitForURL(/\/temp-/); await type('#快五 临时排队'); await waiting(1); await shot('2-temporary.png');
 	assert.deepEqual([...onDisk('临时排队'), ...onDisk('临时问题')], []);
 	await done('四'); await done('五'); await idle(); await messages.nth(1).hover();
-	assert.equal(await page.locator('[data-message-action="branch"], [data-message-action="edit"]').count(), 0, 'no branch or edit');
+	await openMore(1); assert.equal(await page.locator('[data-message-action="branch"], [data-message-action="edit"]').count(), 0, 'no branch or edit'); await page.keyboard.press('Escape');
 	await act(3, 'regenerate'); await page.locator('[data-answer-switcher]').waitFor(); await idle();
 	assert.deepEqual([...onDisk('临时排队'), ...onDisk('临时问题')], []);
 	await page.getByTestId('temporary-chat-toggle').click(); await page.getByRole('button', { name: '结束并删除' }).click(); await page.waitForURL(url => !url.href.includes('temp-'));

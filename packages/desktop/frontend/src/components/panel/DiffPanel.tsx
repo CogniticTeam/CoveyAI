@@ -106,7 +106,7 @@ function Review({ sessionId, cwd, running, focus, onClearFocus, blocked = '', on
 		return changed.filter(file => wanted.has(file.path) || wanted.has(`${data.root}/${file.path}`));
 	}, [focus, data, changed, cwd]);
 	// Committed or undone since: the lines are gone from the folder's changes, so what was recorded is shown.
-	const recorded = useMemo(() => (focus && !focused?.length && !list.isPending ? splitRecorded(focus.diff) : []), [focus, focused, list.isPending]);
+	const recorded = useMemo(() => (focus && !focused?.length && !list.isLoading ? splitRecorded(focus.diff) : []), [focus, focused, list.isLoading]);
 	const history = recorded.length > 0;
 	const files = useMemo<ReviewFile[]>(() => (history
 		? recorded.map(file => ({ path: file.path, status: file.created ? 'added' : 'modified', added: file.added, removed: file.removed }))

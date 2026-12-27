@@ -4,13 +4,14 @@ import {useEffect, useRef, useState, type ReactNode} from 'react';
 import {toast} from 'sonner';
 
 import {ActionIcon, type MessageAction} from './MessageBranchActions';
+import type {ReplyDelete} from './ReplyActions';
 import {Button} from '@/components/ui/button';
 import {useTranslation} from '@/i18n/useI18n';
 import {dissolveMessage, messageMotionEnabled} from '@/lib/messageSand';
 
 export type DeleteMessage = (id: string, beforeRemove: () => Promise<void>) => Promise<void>;
 
-export function DeletableMessage({id, enabled, onDelete, children, hasNext, actions = []}: {id:string; enabled:boolean; actions?:MessageAction[]; onDelete?:DeleteMessage; children:ReactNode | ((deleteAction:ReactNode)=>ReactNode); hasNext:boolean}) {
+export function DeletableMessage({id, enabled, onDelete, children, hasNext, actions = []}: {id:string; enabled:boolean; actions?:MessageAction[]; onDelete?:DeleteMessage; children:ReactNode | ((deleteAction:ReactNode, remove?:ReplyDelete)=>ReactNode); hasNext:boolean}) {
  const {t} = useTranslation();
  const row = useRef<HTMLDivElement>(null), controller = useRef<AbortController | null>(null);
  const press = useRef<{timer:ReturnType<typeof setTimeout>; x:number; y:number} | null>(null);
@@ -55,7 +56,8 @@ export function DeletableMessage({id, enabled, onDelete, children, hasNext, acti
   }}
   onPointerMove={event => {if (press.current && Math.hypot(event.clientX-press.current.x,event.clientY-press.current.y)>8) clearPress();}}
   onPointerUp={clearPress} onPointerCancel={clearPress} onPointerLeave={clearPress} onWheel={clearPress} onTouchMove={clearPress}>
-  {typeof children==='function'?children(deleteAction):children}
+  {/* eslint-disable-next-line react-hooks/refs -- remove() reads its refs when it is run, not here */}
+  {typeof children==='function'?children(deleteAction,onDelete && !deleting?{run:()=>void remove(),disabled:!available}:undefined):children}
  </div></ContextMenu.Trigger>
   {onDelete && !deleting && <ContextMenu.Portal><ContextMenu.Content aria-label={t('messageBubble.actions')} className="z-50 min-w-32 rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-border">
    {actions.map(action => <ContextMenu.Item key={action.key} disabled={action.disabled} className="flex cursor-default items-center gap-1.5 rounded-md px-2 py-1 text-sm outline-none focus:bg-accent data-[disabled]:opacity-50" onSelect={action.run}>

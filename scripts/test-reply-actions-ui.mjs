@@ -1,4 +1,4 @@
-// 独立临时 ASAPI：核对每种回答下方的复制、朗读、点赞/点踩按钮，并确认点赞真的发出请求。
+// 独立临时 ASAPI：核对每种回答下方的复制、评价、朗读、分享和更多按钮，并确认点赞真的发出请求。
 // 不弹窗口：headless Chrome。可选 REPLY_ACTIONS_SHOTS=目录 输出截图（中英文、浅深色）。
 import { createRequire } from 'node:module';
 import { strict as assert } from 'node:assert';
@@ -122,14 +122,14 @@ try {
 		await page.goto(`${base}/chat/${agentId}/${sessionId}`, { waitUntil: 'domcontentloaded' });
 		await page.locator('[data-role="assistant"]').filter({ hasText: '出错前的文字' }).first().waitFor({ state: 'visible' });
 		const zh = locale === 'zh-CN';
-		const label = { c: zh ? '复制' : 'Copy', r: zh ? '朗读' : 'Read aloud', f: zh ? '有帮助' : 'Good response' };
+		const label = { c: zh ? '复制' : 'Copy', r: zh ? '朗读' : 'Read aloud', f: zh ? '评价回答' : 'Rate reply' };
 		const rendered = await actionsOf(page);
 		assert.equal(rendered.length, CASES.length, `应渲染 ${CASES.length} 条回答，实际 ${rendered.length}`);
 		CASES.forEach(([name, , expected], index) => {
 			const labels = rendered[index].labels;
 			for (const kind of 'crf') {
 				const has = labels.includes(label[kind]);
-				if (has !== expected.includes(kind)) failures.push(`${locale}/${scheme} ${name}: ${kind === 'c' ? '复制' : kind === 'r' ? '朗读' : '点赞'} ${has ? '不应出现' : '缺失'}（按钮：${labels.join(',') || '无'}）`);
+				if (has !== expected.includes(kind)) failures.push(`${locale}/${scheme} ${name}: ${kind === 'c' ? '复制' : kind === 'r' ? '朗读' : '评价'} ${has ? '不应出现' : '缺失'}（按钮：${labels.join(',') || '无'}）`);
 			}
 		});
 		if (failures.length) console.error(failures.join('\n'));
@@ -138,7 +138,8 @@ try {
 		const first = page.locator('[data-role="assistant"]').first();
 		await first.locator('[data-slot="bubble"]').first().hover();
 		await first.getByRole('button', { name: label.f, exact: true }).click();
-		await page.waitForFunction(() => document.querySelector('[data-role="assistant"] button[aria-pressed="true"]'));
+		await page.getByRole('menuitemcheckbox', { name: zh ? '有帮助' : 'Good response', exact: true }).click();
+		await page.waitForFunction(() => document.querySelector('[data-role="assistant"] button[data-rating="1"]'));
 		assert.equal(feedback.length, 1, '点赞应发出一次反馈请求');
 		assert.equal(feedback[0].rating, 1);
 		assert.match(feedback[0].conversation_id, /^[0-9a-f-]{36}$/);
@@ -162,7 +163,7 @@ try {
 		const first = page.locator('[data-role="assistant"]').first();
 		await first.waitFor({ state: 'visible' });
 		await first.locator('[data-slot="bubble"]').first().hover();
-		for (const name of ['复制', '朗读', '有帮助', '没有帮助']) {
+		for (const name of ['复制', '评价回答', '朗读', '分享对话', '更多操作']) {
 			const box = await first.getByRole('button', { name, exact: true }).boundingBox();
 			if (!box || box.x < 0 || box.x + box.width > 560) failures.push(`窄窗口：${name} 不在可视范围内`);
 		}

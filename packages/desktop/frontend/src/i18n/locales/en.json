@@ -840,6 +840,9 @@
       "unknown": "The reply failed with an unknown error."
     },
     "copy": "Copy",
+    "share": "Share conversation",
+    "more": "More actions",
+    "rate": "Rate reply",
     "actions": "Message actions",
     "deleteFailed": "Could not delete message",
     "deleteWait": "Wait for the reply to finish before deleting",

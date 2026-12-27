@@ -1,22 +1,27 @@
 /**
- * Read-aloud and feedback buttons for a finished assistant reply.
+ * The row under a finished assistant reply: copy, rate, read aloud, share, and a menu with the rest.
  *
  * Read aloud uses the account's speech service (the same one as iOS) and falls
  * back to the system voice when it is unavailable. Feedback is sent to the
  * account service's `/tochat/feedback`, which expects UUIDs: desktop ids are
  * mapped to stable name-based UUIDs so a later change updates the same record.
  */
-import { Loader2, Square, ThumbsDown, ThumbsUp, Volume2 } from 'lucide-react';
-import { useContext, useEffect, useState, useSyncExternalStore } from 'react';
+import { Loader2, ThumbsDown, ThumbsUp, Trash2 } from 'lucide-react';
+import { useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 
+import { ActionIcon, type MessageAction } from './MessageBranchActions';
+import { CopiedIcon, CopyIcon, MoreIcon, RatingIcon, ReadAloudIcon, ShareIcon, StopReadingIcon } from './ReplyIcons';
 import { MASK, maskSecrets } from '../../../../../core/src/secret-text.js';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useTranslation } from '@/i18n/useI18n';
 import { ReplyFeedbackScope } from '@/lib/replyFeedbackScope';
+import { useMaskedText } from '@/lib/secretScope';
 import { cn } from '@/lib/utils';
+import { copyToClipboard } from '@/utils/common';
 import { cloudFetch } from '@/utils/modelSync';
 
 // ---------- Read aloud ----------
@@ -87,20 +92,51 @@ async function startReadAloud(id: string, markdown: string) {
 	}
 }
 
-export function ReadAloudButton({ id, text }: { id: string; text: string }) {
+/** One place in the row. Its size is the step from icon to icon. */
+function ReplyButton({ label, className, ...props }: { label: string } & React.ComponentProps<typeof Button>) {
+	return <Button variant="ghost" size="icon-sm" className={cn('text-reply-action', className)} tooltip={label} aria-label={label} {...props} />;
+}
+
+/** A menu of the row. After a click the button is not focused again: that would show its focus ring and tooltip. */
+function ReplyMenu({ className, children }: { className: string; children: React.ReactNode }) {
+	const pointer = useRef(false);
+	return (
+		<DropdownMenuContent className={cn('w-auto', className)} onPointerDownCapture={() => { pointer.current = true; }} onPointerDownOutside={() => { pointer.current = true; }}
+			onCloseAutoFocus={event => { if (pointer.current) event.preventDefault(); pointer.current = false; }}>
+			{children}
+		</DropdownMenuContent>
+	);
+}
+
+function CopyReplyButton({ text }: { text: string }) {
+	const { t } = useTranslation();
+	const [copied, setCopied] = useState(0);
+	useEffect(() => {
+		if (!copied) return;
+		const timer = window.setTimeout(() => setCopied(0), 1600);
+		return () => window.clearTimeout(timer);
+	}, [copied]);
+	return (
+		<ReplyButton label={t('messageBubble.copy')} onClick={async () => { if (await copyToClipboard(text)) setCopied(value => value + 1); }}>
+			{copied ? <CopiedIcon key={copied} className="motion-safe:animate-[tora-copy-confirm_180ms_ease-out_both]" /> : <CopyIcon />}
+		</ReplyButton>
+	);
+}
+
+function ReadAloudButton({ id, text }: { id: string; text: string }) {
 	const { t } = useTranslation();
 	const current = useSyncExternalStore(subscribe, () => playback);
 	const mine = current?.id === id ? current.state : null;
 	useEffect(() => () => { if (playback?.id === id) stopReadAloud(); }, [id]);
 	const label = mine ? t('messageBubble.readAloud.stop') : t('messageBubble.readAloud.start');
 	return (
-		<Button variant="ghost" size="icon-xs" className={cn('text-muted-foreground', mine && 'text-foreground')} tooltip={label} aria-label={label} aria-pressed={!!mine}
+		<ReplyButton label={label} className={cn(mine && 'text-foreground')} aria-pressed={!!mine} data-reading={mine ?? undefined}
 			onClick={() => {
 				if (mine) { stopReadAloud(); return; }
 				startReadAloud(id, text).catch(() => toast.error(t('messageBubble.readAloud.failed')));
 			}}>
-			{mine === 'loading' ? <Loader2 className="animate-spin" /> : mine === 'playing' ? <Square className="fill-current" /> : <Volume2 />}
-		</Button>
+			{mine === 'loading' ? <Loader2 className="animate-spin" /> : mine === 'playing' ? <StopReadingIcon /> : <ReadAloudIcon />}
+		</ReplyButton>
 	);
 }
 
@@ -152,7 +188,7 @@ async function sendFeedback(input: { sessionId: string; messageId: string; answe
 	return version;
 }
 
-export function ReplyFeedbackButtons({ messageId, answer, question, model: defaultModel }: { messageId: string; answer: string; question: string; model: string }) {
+function RatingButton({ messageId, answer, question, model: defaultModel }: { messageId: string; answer: string; question: string; model: string }) {
 	const { t } = useTranslation();
 	const scope = useContext(ReplyFeedbackScope);
 	const { sessionId: routeSession = '' } = useParams();
@@ -185,14 +221,22 @@ export function ReplyFeedbackButtons({ messageId, answer, question, model: defau
 	const downLabel = t('messageBubble.feedback.bad');
 	return (
 		<>
-			<Button variant="ghost" size="icon-xs" className={cn('text-muted-foreground', rating === 1 && 'text-foreground')} tooltip={upLabel} aria-label={upLabel} aria-pressed={rating === 1}
-				disabled={busy} onClick={() => void submit(rating === 1 ? 0 : 1)}>
-				<ThumbsUp className={cn(rating === 1 && 'fill-current')} />
-			</Button>
-			<Button variant="ghost" size="icon-xs" className={cn('text-muted-foreground', rating === -1 && 'text-foreground')} tooltip={downLabel} aria-label={downLabel} aria-pressed={rating === -1}
-				disabled={busy} onClick={() => { if (rating === -1) void submit(0); else { setReasons([]); setComment(''); setDialog(true); } }}>
-				<ThumbsDown className={cn(rating === -1 && 'fill-current')} />
-			</Button>
+			<DropdownMenu>
+				<DropdownMenuTrigger asChild>
+					<ReplyButton label={rating ? `${t('messageBubble.rate')} · ${rating === 1 ? upLabel : downLabel}` : t('messageBubble.rate')} disabled={busy} data-rating={rating || undefined}>
+						<RatingIcon rating={rating} />
+					</ReplyButton>
+				</DropdownMenuTrigger>
+				<ReplyMenu className="min-w-36">
+					<DropdownMenuCheckboxItem checked={rating === 1} onSelect={() => void submit(rating === 1 ? 0 : 1)}>
+						<ThumbsUp strokeWidth={1.5} />{upLabel}
+					</DropdownMenuCheckboxItem>
+					<DropdownMenuCheckboxItem checked={rating === -1}
+						onSelect={() => { if (rating === -1) void submit(0); else { setReasons([]); setComment(''); setDialog(true); } }}>
+						<ThumbsDown strokeWidth={1.5} />{downLabel}
+					</DropdownMenuCheckboxItem>
+				</ReplyMenu>
+			</DropdownMenu>
 			<Dialog open={dialog} onOpenChange={open => { if (!busy) setDialog(open); }}>
 				<DialogContent className="sm:max-w-md" data-testid="reply-feedback-dialog">
 					<DialogHeader>
@@ -229,5 +273,58 @@ export function ReplyFeedbackButtons({ messageId, answer, question, model: defau
 				</DialogContent>
 			</Dialog>
 		</>
+	);
+}
+
+// ---------- Row ----------
+
+export interface ReplyDelete { run: () => void; disabled: boolean }
+
+function MoreMenu({ time, actions, remove }: { time?: string; actions: MessageAction[]; remove?: ReplyDelete }) {
+	const { t, i18n } = useTranslation();
+	const date = time ? new Date(time) : null;
+	const shown = date && !Number.isNaN(date.getTime()) ? date : null;
+	if (!actions.length && !remove && !shown) return null;
+	return (
+		<DropdownMenu>
+			<DropdownMenuTrigger asChild>
+				<ReplyButton label={t('messageBubble.more')}><MoreIcon /></ReplyButton>
+			</DropdownMenuTrigger>
+			<ReplyMenu className="min-w-40">
+				{shown && <DropdownMenuLabel className="font-normal"><time dateTime={time}>{new Intl.DateTimeFormat(i18n.language, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(shown)}</time></DropdownMenuLabel>}
+				{actions.map(action => (
+					<DropdownMenuItem key={action.key} data-message-action={action.key} disabled={action.disabled} onSelect={action.run}>
+						<ActionIcon action={action.key} />{action.label}
+					</DropdownMenuItem>
+				))}
+				{remove && <>
+					{actions.length > 0 && <DropdownMenuSeparator />}
+					<DropdownMenuItem variant="destructive" disabled={remove.disabled} onSelect={remove.run}><Trash2 />{t('common.delete')}</DropdownMenuItem>
+				</>}
+			</ReplyMenu>
+		</DropdownMenu>
+	);
+}
+
+export function ReplyActionBar({ messageId, text, question, rateable, time, actions = [], remove, onShare }: {
+	messageId: string; text: string; question: string; rateable: boolean; time?: string; actions?: MessageAction[]; remove?: ReplyDelete;
+	/** Shares the whole conversation. Left out where there is nothing to share, such as a temporary chat. */
+	onShare?: () => void;
+}) {
+	const { t } = useTranslation();
+	// Copied as shown: masked, unless the person chose to see the secrets.
+	const visible = useMaskedText(text);
+	return (
+		<span className="message-actions reply-actions" data-visibility="hover" dir="ltr" onPointerDown={event => event.stopPropagation()}>
+			{text && <CopyReplyButton text={visible} />}
+			{rateable && <RatingButton messageId={messageId} answer={text} question={question} model="covey-desktop" />}
+			{text && <ReadAloudButton id={messageId} text={text} />}
+			{onShare && (
+				<ReplyButton label={t('messageBubble.share')} onClick={onShare}>
+					<ShareIcon />
+				</ReplyButton>
+			)}
+			<MoreMenu time={time} actions={actions} remove={remove} />
+		</span>
 	);
 }

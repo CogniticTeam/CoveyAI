@@ -79,7 +79,7 @@ function harness(mocks = {}, globals = {}) {
   // Logic without I/O that the components rely on runs for real; a no-op would hide what they do with it.
   const realModules = new Map([['@/lib/messageOrder', 'lib/messageOrder.ts'], ['@/lib/secretScope', 'lib/secretScope.ts'], ['@/lib/secretDraft', 'lib/secretDraft.ts'], ['@/hooks/useSecretDraft', 'hooks/useSecretDraft.ts'],
     ['@/lib/officeFiles', 'lib/officeFiles.ts'], ['@/lib/livePreview', 'lib/livePreview.ts'], ['@/lib/research', 'lib/research.ts'],
-    ['@/lib/workspaceMode', 'lib/workspaceMode.ts'], ['@/lib/runtime', 'lib/runtime.ts'], ['@/lib/smartCompletion', 'lib/smartCompletion.ts'], ['@/lib/smartInput', 'lib/smartInput.ts'],
+    ['@/lib/workspaceMode', 'lib/workspaceMode.ts'], ['@/lib/runtime', 'lib/runtime.ts'], ['@/lib/browserHandoff', 'lib/browserHandoff.ts'], ['@/lib/smartCompletion', 'lib/smartCompletion.ts'], ['@/lib/smartInput', 'lib/smartInput.ts'],
     ['./tool-renderers/ToolResultMedia', 'components/chat/tool-renderers/ToolResultMedia.tsx'], ['./WebImageGallery', 'components/chat/tool-renderers/WebImageGallery.tsx']]);
   const realModule = name => realModules.has(name) ? load(realModules.get(name)) : undefined;
   function loadSharedModelRule(name) {
@@ -1196,34 +1196,59 @@ test('Closing the last web/tool tab collapses the dock, preserves siblings and n
 });
 
 
-test('Auth flow uses the reference entry, then password, signup or OTP screens; no third-party buttons',async()=>{
- let registered=true;const calls=[],profiles=[],suggested=[];
- // Passkeys run through the OS or a browser page; the flow only offers one after another sign-in method.
- const passkeys={RETURN_CODE:/^[A-Z0-9]{4}-[A-Z0-9]{4}$/,formatReturnCode:value=>value,nativePasskeysAvailable:()=>false,reopenPasskeyPage(){},runPasskeyFlow:async()=>{throw Error('unexpected passkey flow');},suggestPasskeyAfterSignIn:email=>suggested.push(email)};
- const lib=harness().load('lib/authFlow.ts');
- const h=harness({'@/utils/authStore':{getToken:()=>null},'@/lib/passkeys':passkeys,'@/lib/authFlow':{...lib,authRequest:async(path,body)=>{calls.push({path,body});if(path==='/auth/check')return{registered};if(path==='/auth/email-code')return{ok:true};if(path==='/auth/reset-verify')return{resetToken:'proof'};if(path==='/auth/reset-password')return{ok:true};return{token:'fixture-session',email:'user@fixture.invalid'};}}});
- const{AuthFlow}=h.load('components/auth/AuthFlow.tsx');const render=()=>h.render(()=>AuthFlow({onAuthenticated:profile=>profiles.push(profile)}));
- const action=label=>find(render(),node=>typeof node.type==='function'&&node.type.name==='AuthAction'&&node.props.label===`authFlow.${label}`);
- const field=label=>find(render(),node=>typeof node.type==='function'&&node.type.name==='AuthField'&&node.props.label===`authFlow.${label}`);
- let tree=render();assert.ok(find(tree,node=>node.type==='h1'&&node.props.children==='authFlow.loginTitle'));assert.ok(action('otherMethods'));assert.equal(calls.length,0);assert.equal(find(tree,node=>/Google|Apple|Microsoft/.test(String(node.props?.children??''))),null);
- action('continueLogin').props.onClick();field('email').props.onChange('user@fixture.invalid');action('continue').props.onClick();await tick();assert.ok(field('password'));
- // Email OTP is a separate purpose. The password is never sent with the OTP login.
- action('codeLogin').props.onClick();await tick();
- assert.equal(calls.at(-1).path,'/auth/email-code');assert.equal(calls.at(-1).body.purpose,'login');field('code').props.onChange('123456');action('continue').props.onClick();await tick();assert.equal(calls.at(-1).path,'/auth/email-login');assert.equal('password' in calls.at(-1).body,false);assert.equal(profiles.length,1);assert.deepEqual(suggested,['user@fixture.invalid']);h.dispose();
- // New accounts verify the mailbox and submit their chosen username.
- registered=false;const signup=harness({'@/utils/authStore':{getToken:()=>null},'@/lib/passkeys':passkeys,'@/lib/avatarImage':{fileToAvatar:async()=>'data:image/png;base64,fixture-avatar'},'@/lib/authFlow':{...lib,authRequest:async(path,body)=>{calls.push({path,body});if(path==='/auth/check')return{registered:false};if(path==='/auth/signup')return{token:'fixture-session',email:body.email,username:body.username};return{ok:true};}}});
- const{AuthFlow:Signup}=signup.load('components/auth/AuthFlow.tsx');const sr=()=>signup.render(()=>Signup({onAuthenticated(){}}));
- find(sr(),node=>node.type==='button'&&node.props.children==='authFlow.signUp').props.onClick();find(sr(),node=>typeof node.type==='function'&&node.type.name==='AuthField').props.onChange('new@fixture.invalid');find(sr(),node=>typeof node.type==='function'&&node.type.name==='AuthAction'&&!node.props.secondary).props.onClick();await tick();assert.ok(find(sr(),node=>node.type==='h1'&&node.props.children==='authFlow.createPasswordTitle'));
- const password=find(sr(),node=>typeof node.type==='function'&&node.type.name==='AuthField'&&node.props.password);password.props.onChange('valid-password');find(sr(),node=>typeof node.type==='function'&&node.type.name==='AuthAction'&&!node.props.secondary).props.onClick();await tick();assert.equal(calls.at(-1).path,'/auth/email-code');assert.equal(calls.at(-1).body.purpose,'signup');
- const signupField=label=>find(sr(),node=>typeof node.type==='function'&&node.type.name==='AuthField'&&node.props.label===`authFlow.${label}`);
- const submitSignup=()=>find(sr(),node=>typeof node.type==='function'&&node.type.name==='AuthAction');
- signupField('code').props.onChange('123456');assert.equal(submitSignup().props.disabled,true);
- signupField('username').props.onChange('  chosen-user  ');assert.equal(submitSignup().props.disabled,true,'a profile photo is required to sign up');
- find(sr(),node=>node.type==='input'&&node.props.type==='file').props.onChange({currentTarget:{files:[{type:'image/png'}],value:'chosen'}});await tick();
- assert.equal(submitSignup().props.disabled,false);
- submitSignup().props.onClick();await tick();
- assert.equal(calls.at(-1).path,'/auth/signup');assert.equal(calls.at(-1).body.username,'chosen-user');assert.equal(calls.at(-1).body.avatar,'data:image/png;base64,fixture-avatar');
- signup.dispose();
+// The sign-in screen with its neighbours that reach the browser or the network replaced; its own steps run for real.
+function authScreen(answer,{onAuthenticated=()=>{},token=()=>null}={}){
+ const calls=[],suggested=[],lib=harness().load('lib/authFlow.ts'),names={google:'Google',apple:'Apple',github:'GitHub',qq:'QQ'};
+ const h=harness({
+  '@/utils/authStore':{getToken:token},
+  // Passkeys run through the OS or a browser page; the flow only offers one after another sign-in method.
+  '@/lib/passkeys':{nativePasskeysAvailable:()=>false,runPasskeyFlow:async()=>{throw Error('unexpected passkey flow');},suggestPasskeyAfterSignIn:email=>suggested.push(email)},
+  '@/lib/providerSignIn':{knownProviders:()=>({google:true,apple:true,github:true}),providersInBrowser:()=>new Promise(()=>{}),returningSignIn:()=>null,signInInBrowser:async()=>{throw Error('unexpected provider flow');},leaveForProvider:async()=>{throw Error('unexpected provider flow');}},
+  './DesktopQRLogin':{DesktopQRLogin:'DesktopQRLogin',providers:Object.fromEntries(Object.entries(names).map(([id,name])=>[id,{name,icon:id+'.svg'}]))},
+  '@/lib/avatarImage':{fileToAvatar:async()=>'data:image/png;base64,fixture-avatar'},
+  '@/lib/authFlow':{...lib,authRequest:async(path,body)=>{calls.push({path,body});return answer(path,body);}},
+ });
+ const{AuthFlow}=h.load('components/auth/AuthFlow.tsx'),render=()=>h.render(()=>AuthFlow({onAuthenticated}));
+ const component=(name,test=()=>true)=>find(render(),node=>typeof node.type==='function'&&node.type.name===name&&test(node.props));
+ return{h,calls,suggested,render,component,
+  title:()=>find(render(),node=>node.type==='h2')?.props.children,
+  field:label=>component('Field',props=>props.label===`authFlow.${label}`),
+  choice:label=>component('Choice',props=>props.label===label),
+  link:label=>find(render(),node=>node.type==='button'&&node.props.children===`authFlow.${label}`),
+  error:()=>find(render(),node=>node.props?.role==='alert')?.props.children[0],
+  submit:async()=>{find(render(),node=>node.type==='form').props.onSubmit({preventDefault(){}});await tick();}};
+}
+
+test('Auth flow starts with every sign-in method, then password, code or signup; a code login never sends the password',async()=>{
+ const profiles=[],session={token:'fixture-session',email:'user@fixture.invalid'};
+ const login=authScreen(path=>path==='/auth/check'?{registered:true}:path==='/auth/email-code'?{ok:true}:session,{onAuthenticated:profile=>profiles.push(profile)});
+ // Nothing is asked before the person does something, and all methods are on the first screen.
+ login.render();assert.equal(login.calls.length,0);
+ for(const label of ['authFlow.providerLogin','GitHub','QQ','authFlow.passkey.short','authFlow.qrLogin'])assert.ok(login.choice(label),label);
+ await login.submit();assert.equal(login.error(),'authFlow.errors.invalid_email');assert.equal(login.calls.length,0,'an empty address is not sent');
+ login.field('email').props.onChange('user@fixture.invalid');await login.submit();
+ assert.equal(login.title(),'authFlow.passwordTitle');assert.ok(login.field('password'));
+ login.field('password').props.onChange('typed-password');
+ login.link('codeLogin').props.onClick();await tick();
+ assert.equal(login.calls.at(-1).path,'/auth/email-code');assert.equal(login.calls.at(-1).body.purpose,'login');
+ assert.equal(login.title(),'authFlow.codeTitle');
+ await login.submit();assert.equal(login.error(),'authFlow.errors.code_missing');assert.equal(login.calls.at(-1).path,'/auth/email-code','an incomplete code is not sent');
+ login.field('code').props.onChange('12a3456');await login.submit();
+ assert.equal(login.calls.at(-1).path,'/auth/email-login');assert.equal(login.calls.at(-1).body.code,'123456');assert.equal('password' in login.calls.at(-1).body,false);
+ assert.equal(profiles.length,1);assert.deepEqual(login.suggested,['user@fixture.invalid']);login.h.dispose();
+ // New accounts verify the mailbox and submit their chosen username and photo.
+ const signup=authScreen((path,body)=>path==='/auth/check'?{registered:false}:path==='/auth/signup'?{token:'fixture-session',email:body.email,username:body.username}:{ok:true});
+ signup.field('email').props.onChange('new@fixture.invalid');await signup.submit();assert.equal(signup.title(),'authFlow.createPasswordTitle');
+ signup.field('password').props.onChange('short');await signup.submit();assert.equal(signup.error(),'authFlow.errors.invalid_password');assert.equal(signup.calls.length,1);
+ signup.field('password').props.onChange('valid-password');await signup.submit();
+ assert.equal(signup.calls.at(-1).path,'/auth/email-code');assert.equal(signup.calls.at(-1).body.purpose,'signup');
+ signup.field('code').props.onChange('123456');const profile=()=>signup.component('ProfileFields').props;
+ profile().onUsername('  chosen-user  ');await signup.submit();assert.equal(signup.error(),'authFlow.errors.avatar_required','a profile photo is required to sign up');
+ profile().onAvatar('data:image/png;base64,fixture-avatar');profile().onUsername('x');await signup.submit();assert.equal(signup.error(),'authFlow.errors.invalid_username');
+ assert.equal(signup.calls.some(call=>call.path==='/auth/signup'),false);
+ profile().onUsername('  chosen-user  ');await signup.submit();
+ assert.equal(signup.calls.at(-1).path,'/auth/signup');assert.equal(signup.calls.at(-1).body.username,'chosen-user');assert.equal(signup.calls.at(-1).body.avatar,'data:image/png;base64,fixture-avatar');
+ signup.h.dispose();
 });
 
 test('Auth mode never renders a cached settings profile; every installed locale includes the new login and passkey copy',()=>{
@@ -1233,18 +1258,22 @@ test('Auth mode never renders a cached settings profile; every installed locale 
  const values=obj=>Object.values(obj).flatMap(value=>typeof value==='object'?values(value):[value]);
  for(const lang of [...SUPPORTED_LANGUAGES,'en','zh-Hant']){
   const pack=readLocale(lang).authFlow;
-  assert.ok(pack.otherMethods&&pack.passkeyLogin&&pack.passkeyManagerTitle&&pack.browser?.confirm&&pack.username&&pack.errors.username_taken,lang);assert.ok(values(pack).every(value=>typeof value==='string'&&value.trim()),lang);
+  assert.ok(pack.headline&&pack.providerLogin&&pack.continueEmail&&pack.passkey?.loginTitle&&pack.passkeyManagerTitle&&pack.browser?.confirm&&pack.username&&pack.errors.username_taken,lang);assert.ok(values(pack).every(value=>typeof value==='string'&&value.trim()),lang);
   for(const key of ['{{email}}','{{seconds}}','{{count}}'])assert.ok(values(pack).some(value=>value.includes(key)),`${lang} ${key}`);
  }
  localeHarness.dispose();
 });
 
 test('A late auth response cannot overwrite a new identity or persist a session after the form unmounts',async()=>{
- const lib=harness().load('lib/authFlow.ts'),login=deferred();let token=null,authenticated=0;
- const h=harness({'@/utils/authStore':{getToken:()=>token},'@/lib/authFlow':{...lib,authRequest:async path=>path==='/auth/check'?{registered:true}:login.promise}});
- const{AuthFlow}=h.load('components/auth/AuthFlow.tsx');const render=()=>h.render(()=>AuthFlow({onAuthenticated:()=>authenticated++}));
- const action=()=>find(render(),node=>typeof node.type==='function'&&node.type.name==='AuthAction'&&!node.props.secondary);
- action().props.onClick();find(render(),node=>typeof node.type==='function'&&node.type.name==='AuthField').props.onChange('user@fixture.invalid');action().props.onClick();await tick();find(render(),node=>typeof node.type==='function'&&node.type.name==='AuthField').props.onChange('password');action().props.onClick();await tick();token='different-user';h.dispose();login.resolve({token:'old-result',email:'user@fixture.invalid'});await tick();assert.equal(authenticated,0);
+ for(const leave of ['identity','unmount']){
+  const login=deferred();let token=null,authenticated=0;
+  const screen=authScreen(path=>path==='/auth/check'?{registered:true}:login.promise,{token:()=>token,onAuthenticated:()=>authenticated++});
+  screen.field('email').props.onChange('user@fixture.invalid');await screen.submit();
+  screen.field('password').props.onChange('password');await screen.submit();assert.equal(screen.calls.at(-1).path,'/auth/login');
+  if(leave==='identity')token='different-user';else screen.h.dispose();
+  login.resolve({token:'old-result',email:'user@fixture.invalid'});await tick();
+  assert.equal(authenticated,0,leave);assert.deepEqual(screen.suggested,[]);if(leave==='identity')screen.h.dispose();
+ }
 });
 
 
@@ -1426,18 +1455,17 @@ test('思考等待状态属于 AI：首事件前独立占位，空回复承接�
  const placeholder=b.render(()=>AssistantThinkingMessage());assert.equal(placeholder.props.align,'start');assert.equal(placeholder.props['data-role'],'assistant');b.dispose();
 });
 
-test('消息操作：生成中隐藏，完成后与用户消息统一悬停显示，删除在复制左侧',()=>{
+test('消息操作：生成中隐藏，完成后显示操作栏，时间和删除在“更多”里；用户消息的删除在复制左侧',()=>{
  const h=harness({'@agentscope-ai/agentscope/event':{ReplyFinishedReason:{ERROR:'error'}},'./tool-renderers/_shared':{collectChangedFiles:()=>[]}});const {ASMessageBubble}=h.load('components/chat/ASMessageBubble.tsx');
- const remove={type:'delete-button',props:{}};
+ const remove={type:'delete-button',props:{}},replyDelete={run(){},disabled:false};
  const base={id:'reply',name:'Covey',metadata:{},role:'assistant',created_at:'2026-10-13T12:00:00Z',content:[{id:'text',type:'text',text:'complete answer'}]};
- const render=(message,isGenerating=false)=>h.render(()=>ASMessageBubble({message,deleteAction:remove,isGenerating,showTimestamp:true,skillLibrary:[],onUserConfirm(){}}));
- const actions=tree=>find(tree,node=>node.props?.className==='message-actions');
+ const render=(message,isGenerating=false)=>h.render(()=>ASMessageBubble({message,deleteAction:remove,replyDelete,isGenerating,showTimestamp:true,skillLibrary:[],onUserConfirm(){}}));
+ const actions=tree=>find(tree,node=>node.props?.className==='message-actions'||node.type==='ReplyActionBar');
  assert.equal(actions(render(base)),null,'No partial reply actions');
  const finished={...base,finished_at:'2026-10-13T12:00:01Z'};
  assert.equal(actions(render(finished,true)),null,'An active continuation must not reuse a stale completion marker');
- let toolbar=actions(render(finished));assert.equal(toolbar.props['data-visibility'],'hover');assert.equal(toolbar.props.dir,'ltr');assert.equal(toolbar.props.children[0],remove);assert.equal(toolbar.props.children[1].props.text,'complete answer');
- assert.equal(find(render(finished,true),node=>node.props?.className==='message-timestamp pointer-events-none'),null);
- assert.equal(find(render(finished),node=>node.props?.className==='message-timestamp pointer-events-none').props['data-visibility'],'hover');
+ let toolbar=actions(render(finished));assert.equal(toolbar.props.text,'complete answer');assert.equal(toolbar.props.remove,replyDelete);assert.equal(toolbar.props.time,finished.created_at);
+ assert.equal(find(render(finished),node=>node.props?.className==='message-timestamp pointer-events-none'),null);
  assert.equal(find(render({...base,role:'user'}),node=>node.props?.className==='message-timestamp pointer-events-none').props['data-visibility'],'hover');
  toolbar=actions(render({...base,role:'user'}));assert.equal(toolbar.props['data-visibility'],'hover');assert.equal(toolbar.props.children[0],remove);
  h.dispose();

@@ -34,6 +34,7 @@ import { MessageQueue } from '@/components/chat/MessageQueue';
 import { QuestionPanel } from '@/components/chat/QuestionPanel';
 import type { SlashItem } from '@/components/chat/SlashCommandMenu';
 import { SubagentHitlCard } from '@/components/chat/SubagentHitlCard';
+import { ShareLinkDialog } from '@/components/dialog/ShareLinkDialog';
 import { OpenSidebar } from '@/components/layout/OpenSidebar';
 import { WindowDragRegion } from '@/components/layout/WindowDragRegion';
 import { PanelDock, type PanelDescriptor, type PanelKey } from '@/components/panel/PanelDock.tsx';
@@ -484,6 +485,7 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 		if (created) { await refetchSessions(); onSessionsChanged?.(); }
 		navigate(`/chat/${agentId}/${id}`);
 	}, [agentId, navigate, refetchSessions, onSessionsChanged]);
+	const [shareTarget, setShareTarget] = useState<{ sessionId: string; agentId: string; title: string } | null>(null);
 	const branchOrigin = view?.session.config.branch_from;
 	const originSession = branchOrigin && sessions.find(item => item.session.id === branchOrigin.session_id);
 	const branches = useMessageBranches({
@@ -1176,6 +1178,7 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 								<ChatContent
 									{...(temporary ? { greetingOverride: t('temporaryChat.title'), greetingNote: t('temporaryChat.note') } : {})}
 									onDeleteMessage={deleteMessage}
+									onShare={agentId && sessionId && !temporary ? () => setShareTarget({ sessionId, agentId, title: view?.session.config.name || t('chat.newConversation') }) : undefined}
 									branches={sessionId ? branches : undefined}
 									className="w-full"
 									msgs={msgs}
@@ -1297,6 +1300,7 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 									fileProcessor={(file, name) => processChatAttachment(file, { name, acceptsImages })}
 								/>
 								</ReplyFeedbackScope.Provider>
+								<ShareLinkDialog target={shareTarget} onOpenChange={open => { if (!open) setShareTarget(null); }} />
 							</div>
 						</div>
 					</ResizablePanel>

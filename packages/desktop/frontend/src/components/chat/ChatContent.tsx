@@ -130,6 +130,8 @@ function researchSoFar(messages: Msg[], index: number): readonly ContentBlock[] 
 
 interface ChatContentProps {
 	onDeleteMessage?: DeleteMessage;
+	/** Shares the conversation on screen, from the row under a reply. */
+	onShare?: () => void;
 	/** Editing, asking again and branching; left out where they are not offered. */
 	branches?: MessageBranches;
 	/** Mode-specific content; the default work composer layout stays unchanged. */
@@ -232,6 +234,7 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 	autoFocusInput = true,
 	msgs: allMessages,
 	onDeleteMessage,
+	onShare,
 	branches,
 	loading = false,
 	phase,
@@ -720,11 +723,12 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 											messageId={message.id}
 										>
 											<DeletableMessage id={message.id} onDelete={onDeleteMessage} enabled={phase === 'idle' && !loading && message.role !== 'system' && !viewed.has(message.id)} hasNext={index < shown.length - 1} actions={editor ? [] : actions}>
-											{deleteAction => <>
+											{(deleteAction, replyDelete) => <>
 										<ASMessageBubble
 											message={message}
-												deleteAction={deleteAction}
-												extraActions={actions.length ? <MessageActionButtons actions={actions} /> : undefined}
+												{...(message.role === 'user'
+													? { deleteAction, extraActions: actions.length ? <MessageActionButtons actions={actions} /> : undefined }
+													: { replyActions: actions, replyDelete, onShare })}
 												answerSwitcher={answerSwitcher}
 												editor={editor}
 												errorAction={failedMidway && onResume && phase === 'idle' && message === latestReply ? resumeButton(message.id) : undefined}

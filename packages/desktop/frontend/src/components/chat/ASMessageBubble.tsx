@@ -26,6 +26,7 @@ import * as mime from 'mime-types';
 import { createContext, lazy, memo, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
+import type { MessageAction } from './MessageBranchActions';
 import { ReportActions } from './research/ReportActions';
 import { ResearchPanel } from './research/ResearchPanel';
 import { SecretRevealButton, SecretText } from './SecretReveal';
@@ -53,7 +54,7 @@ import type { TFunction, ToolCallWithResult } from './tool-renderers/types';
 import type { SkillView } from '@/api';
 import { ImageAttachmentTile, imageBlockSrc } from '@/components/chat/ImageAttachmentTile';
 import { LivePreviewCard } from '@/components/chat/LivePreviewCard';
-import { ReadAloudButton, ReplyFeedbackButtons } from '@/components/chat/ReplyActions';
+import { ReplyActionBar, type ReplyDelete } from '@/components/chat/ReplyActions';
 import {WebPreviewCard} from '@/components/chat/WebPreviewCard';
 import { InkText } from '@/components/markdown/InkText';
 import { useReplyOpening } from '@/components/markdown/useReplyFade';
@@ -668,8 +669,13 @@ export function runStage(run: RunStatus | null | undefined): RunStage | undefine
 interface MessageBubbleProps {
 	message: Msg;
 	deleteAction?: React.ReactNode;
-	/** Edit, ask again and branch, next to copy. */
+	/** Edit, ask again and branch, next to copy. Of the user's messages only. */
 	extraActions?: React.ReactNode;
+	/** The same for a reply, in the menu at the end of its row. */
+	replyActions?: MessageAction[];
+	replyDelete?: ReplyDelete;
+	/** Opens the sharing of the whole conversation. */
+	onShare?: () => void;
 	/** Shown at the end of the footer without hovering. */
 	answerSwitcher?: React.ReactNode;
 	/** Takes the place of the user's words while they are being rewritten. */
@@ -719,6 +725,9 @@ function ASMessageBubbleComponent({
 	message,
 	deleteAction,
 	extraActions,
+	replyActions,
+	replyDelete,
+	onShare,
 	answerSwitcher,
 	editor,
 	errorAction,
@@ -829,7 +838,8 @@ function ASMessageBubbleComponent({
 	const rateable = !isUser && replyFinished && message.finished_reason !== ReplyFinishedReason.ERROR &&
 		message.content.length > 0;
 
-	const timestamp = showTimestamp && (isUser || replyFinished) ? (
+	// A reply shows its time in the menu at the end of its row.
+	const timestamp = showTimestamp && isUser ? (
 		<span className="message-timestamp pointer-events-none" data-visibility="hover">
 			<MessageTimestamp value={message.created_at} />
 		</span>
@@ -972,7 +982,6 @@ function ASMessageBubbleComponent({
 						{resumeAction}
 						{secrets.found && <SecretRevealButton revealed={secrets.revealed} onToggle={secrets.toggle} className="-ms-2" />}
 						{answerSwitcher && <span className="-ms-1.5">{answerSwitcher}</span>}
-						{timestamp}
 						{/* 播放控件只在消息带音频块时出现。 */}
 						{audioBlocks.length > 0 && (
 							<div className="flex items-center gap-1.5">
@@ -982,16 +991,9 @@ function ASMessageBubbleComponent({
 							</div>
 						)}
 						{/* 流式中的半截回复不可复制；旧会话只存 finished_at 时仍要显示。 */}
-						{replyFinished && (replyText || deleteAction || extraActions || rateable) && (
-							<span className="message-actions" data-visibility="hover" dir="ltr" onPointerDown={event=>event.stopPropagation()}>
-								{deleteAction}
-								{replyText && <CopyButton text={replyText} />}
-								{extraActions}
-								{replyText && <ReadAloudButton id={message.id} text={replyText} />}
-								{rateable && (
-									<ReplyFeedbackButtons messageId={message.id} answer={replyText} question={question} model="covey-desktop" />
-								)}
-							</span>
+						{replyFinished && (replyText || replyDelete || replyActions?.length || rateable) && (
+							<ReplyActionBar messageId={message.id} text={replyText} question={question} rateable={rateable}
+								time={showTimestamp ? message.created_at : undefined} actions={replyActions} remove={replyDelete} onShare={onShare} />
 						)}
 					</MessageFooter>
 				)}

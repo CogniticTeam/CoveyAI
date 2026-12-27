@@ -840,6 +840,9 @@
       "unknown": "回复因未知错误失败。"
     },
     "copy": "复制",
+    "share": "分享对话",
+    "more": "更多操作",
+    "rate": "评价回答",
     "actions": "消息操作",
     "deleteFailed": "删除消息失败",
     "deleteWait": "请等待回复完成后删除消息",
