@@ -114,6 +114,9 @@ export function removeFolder(folder, attempts = 5) {
   catch { if (attempts > 1) setTimeout(() => removeFolder(folder, attempts - 1), 1000).unref(); }
 }
 
+// Now and then Bash crashes in the sandbox before it runs anything (microsoft/mxc issue 1991).
+export const CRASHED = 0xC0000005;
+
 const TOO_OLD = '命令沙箱需要 Windows 11 24H2 或更新的版本，并安装最新的 Windows 更新';
 const OLD_GIT = '命令沙箱需要 Git for Windows 2.98 或更新的版本，请更新 Git';
 
@@ -137,7 +140,8 @@ export function checkWindowsSandbox(env = process.env) {
     launch = box({ cwd: inside, writable: [inside], readable: toolFolders({ env }) });
     const childEnv = launch.childEnv({ ...env, TMP: inside, TEMP: inside, TMPDIR: inside });
     const script = 'echo made > here; (echo covey-ready) | cat; cat "$1"; echo x > "$2"';
-    const out = spawnSync(launch.executable, [...launch.args, bash, '--noprofile', '--norc', '-c', script, 'check', secret, mark], { ...options, cwd: inside, env: childEnv });
+    let out;
+    for (let tries = 0; tries < 3 && (!out || out.status === CRASHED); tries++) out = spawnSync(launch.executable, [...launch.args, bash, '--noprofile', '--norc', '-c', script, 'check', secret, mark], { ...options, cwd: inside, env: childEnv });
     const text = `${out.stdout}${out.stderr}`;
     if (text.includes('covey-outside') || existsSync(mark)) return '命令沙箱在这台电脑上没有生效';
     if (!text.includes('covey-ready') || !existsSync(join(inside, 'here'))) return `${OLD_GIT}（${(out.error?.message ?? text.trim().slice(-400)) || '没有输出'}，退出码 ${out.status}）`;

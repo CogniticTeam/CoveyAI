@@ -10,7 +10,7 @@ import { release, tmpdir, userInfo } from 'node:os';
 import { dirname, join, win32 } from 'node:path';
 import test, { after, before } from 'node:test';
 
-import { checkWindowsSandbox, deniable, forwardPath, forwardPaths, gitBash, prepareWindowsSandbox, toolFolders, WINDOWS_CREDENTIAL_PATHS, WINDOWS_SANDBOX_VERIFIED, windowsPersonalPaths, windowsPolicy, windowsSandboxEnabled } from '../src/tools/windows-sandbox.js';
+import { checkWindowsSandbox, CRASHED, deniable, forwardPath, forwardPaths, gitBash, prepareWindowsSandbox, toolFolders, WINDOWS_CREDENTIAL_PATHS, WINDOWS_SANDBOX_VERIFIED, windowsPersonalPaths, windowsPolicy, windowsSandboxEnabled } from '../src/tools/windows-sandbox.js';
 
 // ---------------------------------------------------------------- the rules, on any system
 
@@ -65,7 +65,7 @@ before(() => {
 });
 after(() => { if (base) rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }); });
 
-const environment = (own = {}) => ({ ...process.env, HOME: home, USERPROFILE: home, MSYS_NO_PATHCONV: '1', PSModulePath: undefined, ...own }); // PowerShell 7's module folder stops Windows PowerShell
+const environment = (own = {}) => ({ ...process.env, HOME: home, USERPROFILE: home, MSYS_NO_PATHCONV: '1', PSModulePath: `${process.env.SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\Modules`, ...own }); // the runner's own has PowerShell 7's modules in it, which stop Windows PowerShell, and hundreds more
 const start = (cwd = repo, extra = {}) => {
   const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), 'covey-scratch-')));
   const roots = extra.roots ?? [cwd];
@@ -76,7 +76,9 @@ const answer = (out) => ({ status: out.status, text: `${out.stdout}${out.stderr}
 const run = (command, cwd = repo, extra = {}) => {
   const box = start(cwd, extra);
   try {
-    const out = spawnSync(box.executable, [...box.args, bash, '-c', command], { cwd, env: box.env, encoding: 'utf8', timeout: 45_000 });
+    let out;
+    for (let tries = 0; tries < 4 && (!out || out.status === CRASHED); tries++) out = spawnSync(box.executable, [...box.args, bash, '-c', command], { cwd, env: box.env, encoding: 'utf8', timeout: 45_000 });
+    assert.notEqual(out.status, CRASHED, 'a program that crashed proves nothing');
     assert.equal(out.error, undefined, `a command that never ended proves nothing: ${command}`);
     assert.doesNotMatch(out.stderr, /"backend_error"/, 'nor does one that never started');
     return answer(out);
@@ -166,6 +168,18 @@ test('no connection to a program on this computer, and no name lookups', real, a
   assert.match(await inside({ networkAccess: true }), /HELLO/, 'and it is the network rule that stops it');
   const lookup = `node -e "require('dns').lookup('example.com',(e,a)=>console.log(e?e.code:'RESOLVED '+a))"`, service = shell("(Resolve-DnsName example.com -Type A).IPAddress | % { 'RESOLVED ' + $_ }");
   for (const way of [lookup, service]) { assert.match(outside(way).text, /RESOLVED/, 'control'); assert.doesNotMatch(run(way).text, /RESOLVED/); }
+});
+
+// microsoft/mxc issue 1991. Measured, so that it is known before the sandbox is switched on.
+test('how often a program crashes on its start', real, (t) => {
+  const box = start(), count = 150;
+  try {
+    const bad = (executable, args, env) => { let crashed = 0; for (let i = 0; i < count; i++) if (spawnSync(executable, args, { cwd: repo, env, encoding: 'utf8', timeout: 20_000 }).stdout !== 'hi\n') crashed++; return crashed; };
+    const within = (command) => spawnSync(box.executable, [...box.args, ...command], { cwd: repo, env: box.env, encoding: 'utf8', timeout: 60_000 });
+    t.diagnostic(`starts of Bash that failed, of ${count}: outside ${bad(bash, ['-c', 'echo hi'], environment())}, in the sandbox ${bad(box.executable, [...box.args, bash, '-c', 'echo hi'], box.env)}`);
+    const many = (program) => `bad=0; for i in $(seq ${count}); do ${program} >/dev/null 2>&1 || bad=$((bad+1)); done; echo "failed $bad"`;
+    for (const program of ['/usr/bin/true', 'git --version', 'cmd.exe /d /c exit 0']) { const out = within([bash, '-c', many(program)]); t.diagnostic(`${program} from one Bash in the sandbox, of ${count}: ${out.stdout.trim() || `exit ${out.status}`}`); }
+  } finally { box.cleanup(); }
 });
 
 // Known at Microsoft (microsoft/mxc issues 1930 and 1666): a system service may make the request for the program. Reported, not required.
