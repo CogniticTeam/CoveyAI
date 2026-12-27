@@ -277,6 +277,8 @@ test('aborting while reconnecting cannot send tools/call after the handshake', {
   const controller = new AbortController();
   const before = children.length;
   const pending = f.invoke({ op: 'result' }, { signal: controller.signal });
+  // The registry asks the host first, so the tool starts a moment later; the handshake itself takes 60 ms.
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(children.length, before + 1, 'the shared handshake has started');
   controller.abort();
   assertFailure(await settles(pending), 'aborted', false);

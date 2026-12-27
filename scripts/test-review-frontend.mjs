@@ -31,7 +31,7 @@ function harness(mocks = {}, globals = {}) {
     lazy: () => 'Lazy', memo: fn => fn, forwardRef: fn => fn, createContext: value => ({ Provider: 'Provider', value }), useContext: ctx => ctx.value,
   };
   const jsx = (type, props, key) => ({ type, props, ...(key === undefined ? {} : { key }) });
-  const window = { addEventListener() {}, removeEventListener() {}, dispatchEvent() {}, setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {} };
+  const window = { matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }), addEventListener() {}, removeEventListener() {}, dispatchEvent() {}, setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {} };
   const audio = { disposeAll() {} };
   const imports = {
     '@/lib/uiCheckpoint':{restoreUIState:(_key,fallback)=>fallback,useUICheckpoint(){},restoreUIScroll:()=>()=>{},reportUIFailure(){}},
@@ -50,6 +50,7 @@ function harness(mocks = {}, globals = {}) {
     // Hooks that talk to the local service: nothing queued, no branches, no allowance read yet.
     '@/hooks/useMessageQueue': {useMessageQueue:()=>({items:[],paused:false,refresh:async()=>{},enqueue:async()=>false})},
     '@/hooks/useMessageBranches': {useMessageBranches:()=>({versions:{},busy:false})},
+    '@/components/ui/sidebar': new Proxy({useSidebar:()=>({isMobile:false,openMobile:false,setOpenMobile(){},open:true})}, {get:(own,key)=>key in own?own[key]:key==='__esModule'?true:String(key)}),
     '@/hooks/useAccountQuota': {useAccountQuota:()=>({data:null,loading:false,refetch(){}})},
     '@/lib/utils': { cn: (...values) => values.filter(Boolean).join(' ') },
     '@/lib/coveyService': { authBaseURL: () => 'https://fixture.invalid' },
@@ -78,7 +79,7 @@ function harness(mocks = {}, globals = {}) {
   // Logic without I/O that the components rely on runs for real; a no-op would hide what they do with it.
   const realModules = new Map([['@/lib/messageOrder', 'lib/messageOrder.ts'], ['@/lib/secretScope', 'lib/secretScope.ts'], ['@/lib/secretDraft', 'lib/secretDraft.ts'], ['@/hooks/useSecretDraft', 'hooks/useSecretDraft.ts'],
     ['@/lib/officeFiles', 'lib/officeFiles.ts'], ['@/lib/livePreview', 'lib/livePreview.ts'], ['@/lib/research', 'lib/research.ts'],
-    ['@/lib/workspaceMode', 'lib/workspaceMode.ts'], ['@/lib/smartCompletion', 'lib/smartCompletion.ts'], ['@/lib/smartInput', 'lib/smartInput.ts'],
+    ['@/lib/workspaceMode', 'lib/workspaceMode.ts'], ['@/lib/runtime', 'lib/runtime.ts'], ['@/lib/smartCompletion', 'lib/smartCompletion.ts'], ['@/lib/smartInput', 'lib/smartInput.ts'],
     ['./tool-renderers/ToolResultMedia', 'components/chat/tool-renderers/ToolResultMedia.tsx'], ['./WebImageGallery', 'components/chat/tool-renderers/WebImageGallery.tsx']]);
   const realModule = name => realModules.has(name) ? load(realModules.get(name)) : undefined;
   function loadSharedModelRule(name) {
