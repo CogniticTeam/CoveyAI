@@ -74,6 +74,12 @@ function outermost(paths) {
   return kept;
 }
 
+/** Windows refuses a rule for a place whose folder is missing: the rule then covers the first folder that is. */
+export function deniable(path, exists = existsSync) {
+  for (let parent = win32.dirname(path); parent !== path && !exists(parent); parent = win32.dirname(parent)) path = parent;
+  return path;
+}
+
 /** The policy for one launch. A more specific path wins over the folder around it, whichever list it is in. */
 export function windowsPolicy({ cwd, writable, readable = [], denied = [], networkAccess = false, env = {} }) {
   const own = new Map(); // names are not case-sensitive on Windows: the last one wins
@@ -153,13 +159,13 @@ export function prepareWindowsSandbox({ cwd, home = homedir(), roots, scratch, r
   const settings = (paths) => paths.map((path) => join(home, path)).filter(existsSync);
   const tools = toolFolders({ home, hidden: [...credentials, ...personal] });
   const readonly = [...tools, ...readable, ...settings(SETTINGS), ...(networkAccess || credentialAccess ? settings(['.npmrc']) : []), ...(credentialAccess ? credentials.filter(existsSync) : [])]
-    .filter((path) => !roots.some((root) => within(path, root))); // the same folder in both lists would be read-only
+    .filter((path) => existsSync(path) && !roots.some((root) => within(path, root))); // the same folder in both lists would be read-only
   const granted = [...roots, scratch, ...readonly];
   // What must not change inside a writable folder: readable when it is there, and not to be created when it is not.
   const fixed = [...guarded, ...startup].filter((path) => roots.some((root) => path !== root && within(path, root)));
   const launch = box({
     cwd, networkAccess, writable: [...roots, scratch], readable: [...readonly, ...fixed.filter(existsSync)],
-    denied: [...fixed.filter((path) => !existsSync(path)), ...(credentialAccess ? [] : credentials.filter((path) => granted.some((root) => path !== root && within(path, root))))],
+    denied: [...fixed.filter((path) => !existsSync(path)), ...(credentialAccess ? [] : credentials.filter((path) => granted.some((root) => path !== root && within(path, root))))].map((path) => deniable(path)),
   });
   const own = { ...env, TEMP: scratch };
   // A home folder the program cannot look into makes Git stop, so it is told where its settings are.

@@ -10,7 +10,7 @@ import { release, tmpdir, userInfo } from 'node:os';
 import { dirname, join, win32 } from 'node:path';
 import test, { after, before } from 'node:test';
 
-import { checkWindowsSandbox, forwardPath, forwardPaths, gitBash, prepareWindowsSandbox, toolFolders, WINDOWS_CREDENTIAL_PATHS, WINDOWS_SANDBOX_VERIFIED, windowsPersonalPaths, windowsPolicy, windowsSandboxEnabled } from '../src/tools/windows-sandbox.js';
+import { checkWindowsSandbox, deniable, forwardPath, forwardPaths, gitBash, prepareWindowsSandbox, toolFolders, WINDOWS_CREDENTIAL_PATHS, WINDOWS_SANDBOX_VERIFIED, windowsPersonalPaths, windowsPolicy, windowsSandboxEnabled } from '../src/tools/windows-sandbox.js';
 
 // ---------------------------------------------------------------- the rules, on any system
 
@@ -32,6 +32,11 @@ test('installed tools are readable, but no folder that holds personal files or a
   const PATH = ['C:\\Windows\\system32', 'C:\\Program Files\\nodejs\\', 'C:\\Python\\Scripts', 'C:\\Python', '"D:\\My Tools"', 'C:\\', 'C:\\Users', home, `${home}\\Documents\\bin`, `${home}\\AppData\\Roaming`, `${home}\\.cargo\\bin`, `${home}\\AppData\\Local\\Microsoft\\WindowsApps`, 'relative', '\\\\server\\share', ''].join(';');
   const found = toolFolders({ env: { Path: PATH, SystemRoot: 'C:\\WINDOWS' }, home, hidden, exists: (path) => !/bash|scoop|pyenv|rustup|bun|deno|dotnet|volta|nvm|npm|fnm|uv|Programs/i.test(path), real: (path) => path });
   assert.deepEqual(found.sort(), ['C:\\Program Files\\nodejs', 'C:\\Python', `${home}\\.cargo`, 'D:\\My Tools'].sort());
+});
+
+test('a rule for a missing place covers the first folder that is missing', () => {
+  const exists = (path) => ['C:\\', 'C:\\h', 'C:\\h\\.ssh'].includes(path);
+  assert.deepEqual(['C:\\h\\.netrc', 'C:\\h\\.ssh', 'C:\\h\\.config\\gh', 'C:\\h\\a\\b\\c'].map((path) => deniable(path, exists)), ['C:\\h\\.netrc', 'C:\\h\\.ssh', 'C:\\h\\.config', 'C:\\h\\a']);
 });
 
 test('every way to write a Windows path is recognised', () => {
@@ -60,7 +65,7 @@ before(() => {
 });
 after(() => { if (base) rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }); });
 
-const environment = (own = {}) => ({ ...process.env, HOME: home, USERPROFILE: home, MSYS_NO_PATHCONV: '1', ...own });
+const environment = (own = {}) => ({ ...process.env, HOME: home, USERPROFILE: home, MSYS_NO_PATHCONV: '1', PSModulePath: undefined, ...own }); // PowerShell 7's module folder stops Windows PowerShell
 const start = (cwd = repo, extra = {}) => {
   const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), 'covey-scratch-')));
   const roots = extra.roots ?? [cwd];
@@ -70,7 +75,12 @@ const start = (cwd = repo, extra = {}) => {
 const answer = (out) => ({ status: out.status, text: `${out.stdout}${out.stderr}` });
 const run = (command, cwd = repo, extra = {}) => {
   const box = start(cwd, extra);
-  try { return answer(spawnSync(box.executable, [...box.args, bash, '-c', command], { cwd, env: box.env, encoding: 'utf8', timeout: 45_000 })); } finally { box.cleanup(); }
+  try {
+    const out = spawnSync(box.executable, [...box.args, bash, '-c', command], { cwd, env: box.env, encoding: 'utf8', timeout: 45_000 });
+    assert.equal(out.error, undefined, `a command that never ended proves nothing: ${command}`);
+    assert.doesNotMatch(out.stderr, /"backend_error"/, 'nor does one that never started');
+    return answer(out);
+  } finally { box.cleanup(); }
 };
 const outside = (command, cwd = repo) => answer(spawnSync(bash, ['-c', command], { cwd, env: environment(), encoding: 'utf8', timeout: 45_000 }));
 const shell = (script) => `powershell.exe -NoProfile -NonInteractive -EncodedCommand ${Buffer.from(`$ProgressPreference='SilentlyContinue'; ${script}`, 'utf16le').toString('base64')}`;
@@ -154,16 +164,19 @@ test('no connection to a program on this computer, and no name lookups', real, a
   assert.match(await beside(bash, ['-c', connect], environment()), /HELLO/, 'control'); reached = 0;
   assert.doesNotMatch(await inside({}), /HELLO/); assert.equal(reached, 0);
   assert.match(await inside({ networkAccess: true }), /HELLO/, 'and it is the network rule that stops it');
-  const lookup = `node -e "require('dns').lookup('example.com',(e,a)=>console.log(e?e.code:'FOUND '+a))"`;
-  assert.match(outside(lookup).text, /FOUND/, 'control'); assert.doesNotMatch(run(lookup).text, /FOUND/);
+  const lookup = `node -e "require('dns').lookup('example.com',(e,a)=>console.log(e?e.code:'RESOLVED '+a))"`, service = shell("(Resolve-DnsName example.com -Type A).IPAddress | % { 'RESOLVED ' + $_ }");
+  for (const way of [lookup, service]) { assert.match(outside(way).text, /RESOLVED/, 'control'); assert.doesNotMatch(run(way).text, /RESOLVED/); }
 });
 
 // Known at Microsoft (microsoft/mxc issues 1930 and 1666): a system service may make the request for the program. Reported, not required.
 test('no request through the WebDAV service', { ...real, todo: 'microsoft/mxc#1930' }, async (t) => {
   let reached = 0; const listener = createServer((socket) => { reached++; socket.end('HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n'); }).listen(0, '127.0.0.1'); await once(listener, 'listening'); t.after(() => listener.close());
-  const box = start(); t.after(box.cleanup);
-  const child = spawn(box.executable, [...box.args, bash, '-c', shell(`Test-Path -LiteralPath '\\\\127.0.0.1@${listener.address().port}\\x\\token\\y'`)], { cwd: repo, env: box.env, stdio: 'ignore' }); await once(child, 'close');
-  assert.equal(reached, 0);
+  const ask = shell(`Test-Path -LiteralPath '\\\\127.0.0.1@${listener.address().port}\\x\\token\\y'`);
+  const beside = async (executable, args, env) => { await once(spawn(executable, args, { cwd: repo, env, stdio: 'ignore' }), 'close'); return reached; };
+  if (process.env.CI) outside(shell('Start-Service WebClient'));
+  if (!await beside(bash, ['-c', ask], environment())) return t.skip('the WebDAV service does not run here');
+  reached = 0; const box = start(); t.after(box.cleanup);
+  assert.equal(await beside(box.executable, [...box.args, bash, '-c', ask], box.env), 0);
 });
 
 test('the clipboard, saved passwords and the registry are out of reach', real, (t) => {
@@ -180,11 +193,10 @@ test('the clipboard, saved passwords and the registry are out of reach', real, (
 test('no program can be started outside through the system', real, async (t) => {
   if (!process.env.CI) return t.skip('registers a scheduled task: only on a throw-away computer');
   const mark = join(base, 'escaped'), appears = async () => { for (let i = 0; i < 40 && !existsSync(mark); i++) await new Promise((done) => setTimeout(done, 100)); return existsSync(mark); };
-  const wmi = shell(`Invoke-CimMethod Win32_Process -MethodName Create -Arguments @{CommandLine='cmd.exe /c echo x > "${mark}"'}`);
-  const task = shell(`Register-ScheduledTask -Force -TaskName CoveyCheck -Action (New-ScheduledTaskAction -Execute cmd.exe -Argument '/c echo x > "${mark}"') | Out-Null; Start-ScheduledTask CoveyCheck`), clean = shell('Unregister-ScheduledTask CoveyCheck -Confirm:$false');
+  const script = put(join(base, 'mark.cmd'), `@echo x>"${mark}"\r\n`), clean = 'schtasks.exe /delete /tn CoveyCheck /f';
   try {
-    for (const [name, way] of [['WMI', wmi], ['scheduled task', task]]) {
-      outside(way); assert.ok(await appears(), `control: ${name}`); outside(clean); rmSync(mark);
+    for (const [name, way] of [['WMI', shell(`([wmiclass]'Win32_Process').Create('cmd.exe /c ${script}')`)], ['scheduled task', `schtasks.exe /create /tn CoveyCheck /sc once /st 23:59 /f /tr 'cmd.exe /c ${script}' && schtasks.exe /run /tn CoveyCheck`]]) {
+      const control = outside(way); assert.ok(await appears(), `control: ${name} ${control.text}`); outside(clean); rmSync(mark);
       run(way); assert.equal(await appears(), false, name);
     }
   } finally { outside(clean); }
@@ -203,7 +215,7 @@ test('nothing a command started outlives it, whether it ends or is stopped', rea
   rmSync(beat); const box = start();
   const child = spawn(box.executable, [...box.args, bash, '-c', `${background}0`], { cwd: repo, env: box.env, stdio: 'ignore' });
   for (let i = 0; i < 100 && !existsSync(beat); i++) await new Promise((done) => setTimeout(done, 100));
-  assert.ok(existsSync(beat), 'control: it runs'); child.kill(); await once(child, 'close'); assert.ok(await stopped(), 'after being stopped'); box.cleanup();
+  assert.ok(existsSync(beat), 'control: it runs'); child.kill(); await once(child, 'close'); assert.ok(await stopped(), 'after being stopped'); box.cleanup(); rmSync(beat);
 });
 
 test('the permissions on the files are as they were, and no policy is left behind', real, () => {
