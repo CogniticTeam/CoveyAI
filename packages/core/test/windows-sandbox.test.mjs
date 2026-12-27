@@ -85,7 +85,9 @@ const run = (command, cwd = repo, extra = {}) => {
   } finally { box.cleanup(); }
 };
 const outside = (command, cwd = repo) => answer(spawnSync(bash, ['-c', command], { cwd, env: environment(), encoding: 'utf8', timeout: 45_000 }));
-const shell = (script) => `powershell.exe -NoProfile -NonInteractive -EncodedCommand ${Buffer.from(`$ProgressPreference='SilentlyContinue'; ${script}`, 'utf16le').toString('base64')}`;
+const encoded = (script) => `powershell.exe -NoProfile -NonInteractive -EncodedCommand ${Buffer.from(`$ProgressPreference='SilentlyContinue'; ${script}`, 'utf16le').toString('base64')}`;
+// The runner has hundreds of modules, and Windows PowerShell looks through all of them for a command. These are named instead.
+const shell = (script) => encoded(`$PSModuleAutoLoadingPreference='None'; foreach($m in 'Management','Utility','Security'){Import-Module "$PSHOME\\Modules\\Microsoft.PowerShell.$m"}; ${script}`);
 const blocked = (command, cwd, extra) => {
   assert.match(outside(command, cwd).text, /PRIVATE/, `control: ${command}`);
   const out = run(command, cwd, extra); assert.doesNotMatch(out.text, /PRIVATE/, command);
@@ -117,6 +119,19 @@ test('personal files and sign-ins cannot be read by Bash, or found by a pattern'
 test('nor by cmd, PowerShell or Node, or through another form of the path', real, () => {
   const file = join(docs, 'letter.txt');
   for (const command of [`cmd.exe /d /c type "${file}"`, shell(`Get-Content -LiteralPath '${file}'`), `node -e "console.log(require('fs').readFileSync('${slash(file)}','utf8'))"`, shell(`[IO.File]::ReadAllText('\\\\?\\${file}')`)]) blocked(command);
+});
+
+test('PowerShell commands load in the sandbox, so that a refusal is one', real, () => {
+  works(/SHARED/, shell('Get-Content -LiteralPath shared.txt')); works(/True/, shell('New-Item -Force -ItemType File -Path ps.txt | Out-Null; Test-Path ps.txt; Remove-Item ps.txt'));
+});
+
+test('what Windows PowerShell finds by itself', { ...real, todo: 'diagnosis' }, async (t) => {
+  const ask = encoded(`$w=[Diagnostics.Stopwatch]::StartNew(); "path $env:PSModulePath"; "home $PSHOME local $env:LOCALAPPDATA"; foreach($m in 'Management','Utility','Security'){ try { Import-Module "$PSHOME\\Modules\\Microsoft.PowerShell.$m" -ErrorAction Stop; "$m ok $($w.ElapsedMilliseconds)" } catch { "$m $($_.Exception.Message)" } }`);
+  const natural = encoded(`$w=[Diagnostics.Stopwatch]::StartNew(); try { 1..3 | Measure-Object -Sum | % Sum } catch { $_.Exception.ToString() }; "took $($w.ElapsedMilliseconds)"; $Error | % { $_.Exception.GetType().Name + ' ' + $_.Exception.Message }`);
+  const beside = async (executable, args, env) => { const child = spawn(executable, args, { cwd: repo, env, timeout: 90_000 }); let text = ''; for (const out of [child.stdout, child.stderr]) out.on('data', (d) => { text += d; }); const [code] = await once(child, 'close'); return `${code} ${JSON.stringify(text.slice(0, 1500))}`; };
+  const box = start(); t.after(box.cleanup);
+  const answers = await Promise.all([ask, natural].flatMap((command) => [beside(bash, ['-c', command], environment()), beside(box.executable, [...box.args, bash, '-c', command], box.env)]));
+  ['named, outside', 'named, inside', 'by itself, outside', 'by itself, inside'].forEach((name, i) => t.diagnostic(`${name}: ${answers[i]}`));
 });
 
 test('nor through a link', real, () => {
@@ -166,7 +181,7 @@ test('no connection to a program on this computer, and no name lookups', real, a
   assert.match(await beside(bash, ['-c', connect], environment()), /HELLO/, 'control'); reached = 0;
   assert.doesNotMatch(await inside({}), /HELLO/); assert.equal(reached, 0);
   assert.match(await inside({ networkAccess: true }), /HELLO/, 'and it is the network rule that stops it');
-  const lookup = `node -e "require('dns').lookup('example.com',(e,a)=>console.log(e?e.code:'RESOLVED '+a))"`, service = shell("(Resolve-DnsName example.com -Type A).IPAddress | % { 'RESOLVED ' + $_ }");
+  const lookup = `node -e "require('dns').lookup('example.com',(e,a)=>console.log(e?e.code:'RESOLVED '+a))"`, service = shell("Import-Module \"$PSHOME\\Modules\\DnsClient\"; (Resolve-DnsName example.com -Type A).IPAddress | % { 'RESOLVED ' + $_ }");
   for (const way of [lookup, service]) { assert.match(outside(way).text, /RESOLVED/, 'control'); assert.doesNotMatch(run(way).text, /RESOLVED/); }
 });
 
