@@ -1,4 +1,5 @@
 /** Signed-in devices of the account, shared with the iOS app (`/mobile/devices`). */
+import { IN_BROWSER } from '@/lib/runtime';
 import { cloudFetch } from '@/utils/modelSync';
 
 export interface AccountDevice {
@@ -41,6 +42,7 @@ async function expectOk(response: Response) {
 
 /** Records this install against the current session; ties "sign out this device" to its token. */
 export async function registerDesktopDevice(signal?: AbortSignal): Promise<void> {
+	if (IN_BROWSER) return; // The list is about installed apps.
 	const response = await cloudFetch('/mobile/devices', {
 		method: 'POST', signal,
 		body: JSON.stringify({ id: desktopDeviceId(), name: deviceName(), platform: platform() }),

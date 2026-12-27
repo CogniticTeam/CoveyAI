@@ -242,6 +242,16 @@ struct ComposerControlsLayout: Layout {
         }
     }
 
+    /// Whether text needs more than the one line it has beside the buttons. `width` is the resting composer's,
+    /// so the answer does not change with the composer's own size.
+    static func wraps(_ text: String, width: CGFloat) -> Bool {
+        guard width > 0, !text.isEmpty else { return false }
+        // Enough to fill the widest line; a long text is not measured whole on every update.
+        let start = text.prefix(600)
+        if start.contains(where: \.isNewline) { return true }
+        return (String(start) as NSString).size(withAttributes: [.font: UIFont.preferredFont(forTextStyle: .body)]).width > width - 146
+    }
+
     static func compactHeight(editorHeight: CGFloat) -> CGFloat { max(restingHeight, editorHeight + 12) }
 
     private func metrics(width: CGFloat, editor: LayoutSubview?) -> (x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat) {

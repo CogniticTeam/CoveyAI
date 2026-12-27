@@ -36,6 +36,19 @@ final class ComposerTextView: UITextView {
         return (super.keyCommands ?? []) + [lineBreak]
     }
 
+    /// Text that was not typed here, such as spoken words, shows its end, where typing would go on.
+    /// Until the person takes over, the end stays in view while the field grows.
+    var showsEnd = false { didSet { if showsEnd { settledSize = .zero; setNeedsLayout() } } }
+    private var settledSize = CGSize.zero
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard showsEnd, bounds.width > 0, bounds.size != settledSize else { return }
+        settledSize = bounds.size
+        let end = max(0, sizeThatFits(CGSize(width: bounds.width, height: .greatestFiniteMagnitude)).height - bounds.height)
+        if abs(contentOffset.y - end) > 0.5 { contentOffset.y = end }
+    }
+
     private(set) var insertingLineBreak = false
 
     @objc private func insertComposerLineBreak() {
@@ -106,6 +119,8 @@ struct ChatTextInput: UIViewRepresentable {
         // Pinyin still being composed is left alone, unless the field was emptied by sending: it would come back on commit.
         if view.markedTextRange == nil || text.isEmpty, view.text != text, !context.coordinator.superseded.contains(text) {
             view.text = text
+            view.selectedRange = NSRange(location: (text as NSString).length, length: 0)
+            (view as? ComposerTextView)?.showsEnd = !text.isEmpty && !view.isFirstResponder
             view.invalidateIntrinsicContentSize()
         }
         if !context.coordinator.restoredSelection {
@@ -202,6 +217,7 @@ struct ChatTextInput: UIViewRepresentable {
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool { true }
         func textViewShouldBeginEditing(_ textView: UITextView) -> Bool { !parent.isRecording && parent.canEdit }
         func textViewDidBeginEditing(_ textView: UITextView) {
+            (textView as? ComposerTextView)?.showsEnd = false
             editingScreen = textView.window?.windowScene?.screen
             reportFocus(true, view: textView)
         }
@@ -236,7 +252,9 @@ struct ChatTextInput: UIViewRepresentable {
             guard restoredSelection, view.markedTextRange == nil else { return }
             ComposerSelectionMemory.remember(text: view.text ?? "", range: view.selectedRange)
         }
+        func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { (scrollView as? ComposerTextView)?.showsEnd = false }
         func textViewDidChange(_ view: UITextView) {
+            (view as? ComposerTextView)?.showsEnd = false
             updatePlaceholder(in: view)
             // Publishing the edit can lay the composer out once more with the value from before it.
             // Writing that back would drop the character just typed.

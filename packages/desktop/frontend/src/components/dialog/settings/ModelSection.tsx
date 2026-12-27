@@ -18,6 +18,7 @@ import { AVAILABLE_MODELS_KEY } from '@/hooks/useAvailableModels';
 import { useTranslation } from '@/i18n/useI18n';
 import { checkModelConnection, type ConnectionFailure } from '@/lib/modelConnection';
 import { queryClient } from '@/lib/query-client';
+import { IN_BROWSER, offersProvider } from '@/lib/runtime';
 import { getToken } from '@/utils/authStore';
 import { cloudFetch, syncLocalModelMirror } from '@/utils/modelSync';
 
@@ -58,7 +59,7 @@ async function readDeviceModels(): Promise<ModelItem[]> {
 
 export function ModelSection() {
 	const { t } = useTranslation();
-	const providers = useMemo(() => buildProviders(t), [t]);
+	const providers = useMemo(() => buildProviders(t).flatMap(provider => offersProvider(provider)), [t]);
 	const codexProvider: ProviderDef = { key: 'openai', label: 'ChatGPT', baseURL: '', defaultModel: '', protocol: 'openai_chat', icon: Box, color: 'bg-foreground text-background' };
 	const providerOf = (item: ModelItem) => item.provider === CODEX_PROVIDER ? codexProvider : providers.find((provider) => provider.key === item.provider) ?? unlistedProvider(item);
 
@@ -218,7 +219,7 @@ export function ModelSection() {
 				problem ? null : (
 					<div data-model-empty className="flex flex-col items-center px-6 py-16 text-center">
 						<div className="text-sm font-medium">{t('modelSection.empty')}</div>
-						<p className="mt-1 max-w-96 text-balance text-[13px] leading-5 text-muted-foreground">{t('modelSection.emptyHint')}</p>
+						<p className="mt-1 max-w-96 text-balance text-[13px] leading-5 text-muted-foreground">{t(IN_BROWSER ? 'modelSection.emptyHintWeb' : 'modelSection.emptyHint')}</p>
 						<Button type="button" className="mt-4" onClick={() => setView({ name: 'picker' })}><Plus />{t('modelSection.addModel')}</Button>
 					</div>
 				)

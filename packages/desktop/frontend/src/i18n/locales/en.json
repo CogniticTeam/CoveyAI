@@ -410,6 +410,7 @@
       "WebSearch": "Search web",
       "Browser": "Use browser",
       "WebPreview": "Preview webpage",
+      "PageView": "Look at webpage",
       "Git": "Manage Git",
       "RepoMap": "View code map",
       "Checkpoint": "Manage checkpoints",
@@ -1303,6 +1304,7 @@
   },
   "schedule": {
     "subtitle": "Let Covey run tasks on a schedule",
+    "subtitleWeb": "Let Covey run tasks on a schedule. On the web, keep this page open",
     "calendar": "Calendar",
     "createSchedule": {
       "description": "Set up a recurring or one-time automation task for an agent.",
@@ -1558,35 +1560,37 @@
       "media-automation": "Media Automation",
       "Personal AI": "Personal AI",
       "research": "Research",
-      "web-automation": "Web Automation"
+      "web-automation": "Web Automation",
+      "integrations": "Integrations",
+      "communication": "Communication",
+      "creative": "Creative",
+      "knowledge": "Knowledge",
+      "agents": "Agents",
+      "operations": "Operations",
+      "lifestyle": "Lifestyle",
+      "other": "Other",
+      "developer-tools": "Developer Tools",
+      "frontend-development": "Frontend",
+      "mobile-development": "Mobile",
+      "cloud-devops": "Cloud & DevOps",
+      "code-quality-testing": "Code Quality & Testing",
+      "ai-media": "AI Media",
+      "marketing-seo": "Marketing & SEO",
+      "skill-management": "Skill Management"
     },
     "allCategories": "All",
-    "matchButton": "Match a task",
-    "matchHint": "Describe the task in the search box first",
-    "matchRecommends": "Recommended for this task",
-    "matchAlternatives": "Alternatives",
-    "matchScore": "Match {{score}}",
-    "matchSearched": "Searched {{count}} skills",
-    "matchFailed": "Could not match a skill",
-    "matchDismiss": "Dismiss",
-    "matchPolicy": "Source policy: {{policy}}",
-    "subtitle": "Browse and install skills",
-    "hubsLabel": "Hubs",
-    "searchPlaceholder": "Search this hub",
     "mineSearchPlaceholder": "Search your skills",
     "noHubsTitle": "No hubs available",
-    "noHubsDescription": "Ask your administrator to add one.",
     "noCardsTitle": "Nothing found",
-    "noCardsDescription": "Try a different keyword.",
-    "mineDescription": "The skills you have installed",
+    "noCardsDescription": "Try another keyword, or look in another source.",
     "mineEmptyTitle": "No skills yet",
-    "mineEmptyDescription": "Install one from a hub on the left.",
+    "mineEmptyDescription": "Install one from Discover, or import a local folder.",
     "install": "Install",
     "installed": "Installed",
     "versionLabel": "Version",
-    "hubLabel": "Hub",
+    "hubLabel": "Source",
     "updatedLabel": "Updated",
-    "updatedAgo": "Updated {{ago}} ago",
+    "updatedAgo": "Updated {{ago}}",
     "updatedRecently": "Just updated",
     "installsLabel": "Installs",
     "downloadsLabel": "Downloads",
@@ -1598,7 +1602,74 @@
     "retry": "Retry",
     "invokeLabel": "Use in chat:",
     "autoUseOn": "Covey uses this skill automatically when a request matches its description.",
-    "autoUseOff": "Turned off: Covey won’t use this skill, and it isn’t offered in the / menu."
+    "autoUseOff": "Turned off: Covey won’t use this skill, and it isn’t offered in the / menu.",
+    "hub": {
+      "skillhub_cn": "A public skill marketplace",
+      "clawhub_ai": "OpenClaw’s public skill directory, with security scan results",
+      "anthropic": "Skills Anthropic publishes on GitHub",
+      "modelscope_cn": "Skills from the ModelScope community"
+    },
+    "licenseLabel": "License",
+    "safetyLabel": "Security check",
+    "otherFiles_one": "This skill comes with {{count}} more file. Covey installs only the instructions, not scripts or other files.",
+    "otherFiles_other": "This skill comes with {{count}} more files. Covey installs only the instructions, not scripts or other files.",
+    "safety": {
+      "clean": "Passed the source’s check",
+      "suspicious": "Flagged as suspicious",
+      "blocked": "Marked as malicious",
+      "unchecked": "No result yet"
+    },
+    "detailFailed": "This skill’s content can’t be loaded right now. Try again later.",
+    "error": {
+      "offline": {
+        "title": "Can’t connect to {{name}}",
+        "description": "Check your network, then retry. Other sources aren’t affected."
+      },
+      "timeout": {
+        "title": "{{name}} is responding slowly",
+        "description": "Try again in a moment. Other sources aren’t affected."
+      },
+      "limited": {
+        "title": "Too many requests to {{name}}",
+        "description": "It’s limiting access for now. Try again in a few minutes."
+      },
+      "unavailable": {
+        "title": "{{name}} isn’t available right now",
+        "description": "Try again later. Other sources aren’t affected."
+      },
+      "blocked": {
+        "title": "Installation blocked",
+        "description": "{{name}} marks this skill as malicious."
+      },
+      "missing": {
+        "title": "Skill not found",
+        "description": "It may have been removed from {{name}}."
+      },
+      "incomplete": {
+        "title": "Couldn’t install this skill",
+        "description": "What {{name}} sent is incomplete or can’t be verified."
+      }
+    },
+    "confirm": {
+      "title": "Install “{{name}}” anyway?",
+      "suspicious": "{{name}}’s security check flags this skill as suspicious. A skill’s instructions affect what Covey does, so install only what you trust.",
+      "unchecked": "{{name}} has no security check result for this skill yet. A skill’s instructions affect what Covey does, so install only what you trust.",
+      "install": "Install anyway"
+    },
+    "discover": "Discover",
+    "searchIn": "Search {{name}}",
+    "clearSearch": "Clear search",
+    "everyCategory": "All categories",
+    "categoryLabel": "Category",
+    "downloads": "{{value}} downloads",
+    "viewOn": "View on {{name}}",
+    "browse": "Discover skills",
+    "useThis": "Let Covey use {{name}}",
+    "remove": {
+      "title": "Remove “{{name}}”?",
+      "description": "Covey will stop using this skill. You can install it again at any time.",
+      "action": "Remove"
+    }
   },
   "workdir": {
     "title": "Working directory",
@@ -1917,7 +1988,8 @@
         "error": "Couldn’t load the licenses",
         "retry": "Try again",
         "source": "Source code"
-      }
+      },
+      "web": "Web version"
     },
     "errors": {
       "backend": "Backend returned {{status}}",
@@ -2251,6 +2323,7 @@
       "ollama": "Ollama (Local)"
     },
     "emptyHint": "Connect with your own API key or ChatGPT subscription. Covey credits are not used.",
+    "emptyHintWeb": "Connect with your own DeepSeek API key. It does not use your Covey allowance",
     "default": "Default",
     "keyMissing": "Key missing",
     "manage": "Manage",
@@ -2422,25 +2495,101 @@
     "planultra": "Build larger projects",
     "planultrax": "Capacity for major projects",
     "included": {
-      "title": "Included with Chat+ and above",
-      "context": "1M context",
-      "attachments": "20 attachments per message, 30 MB each",
-      "memories": "Unlimited memories",
-      "free": "Free: 128K context, 5 attachments per message (10 MB each), 20 memories."
+      "free": {
+        "context": "128K context",
+        "attachments": "5 × 10 MB files per message",
+        "memories": "20 memories"
+      },
+      "paid": {
+        "context": "1M context",
+        "attachments": "20 × 30 MB files per message",
+        "memories": "Unlimited memories"
+      }
     },
     "orYearly": "or {{price}}/year",
     "models": {
       "basic": "DeepSeek, Claude Haiku",
       "pro": "Plus Claude Sonnet and Opus",
-      "all": "All official models, incl. Claude Fable"
+      "max5": "Same models as Pro",
+      "max20": "Plus Claude Fable",
+      "coveyOnly": "Claude models are for Covey mode only, not Corvo."
     },
     "allowance": {
       "base": "Basic allowance",
       "times": "{{times}}× the {{base}} allowance",
-      "atLeast": "At least {{times}}× the {{base}} allowance",
+      "atLeast": "{{times}}×+ the {{base}} allowance",
       "noFiveHour": "No 5-hour limit"
     },
-    "appStoreNote": "Sign in with the same Covey account. US prices shown; see the App Store for your region."
+    "appStoreNote": "Sign in with the same Covey account. US prices shown; see the App Store for your region.",
+    "afdian": {
+      "purchase": "Buy on Afdian",
+      "purchaseAria": "Buy on Afdian: {{plan}}, {{price}} yuan a month",
+      "signIn": "Sign in to buy",
+      "renewVia": "Extend",
+      "haveOrder": "Already paid on Afdian?",
+      "haveOrderNote": "If your plan has not started, use the order number.",
+      "enterOrder": "Enter order number",
+      "note": "Payments in yuan go through Afdian. Each purchase lasts 30 days or more and never renews by itself.",
+      "pay": {
+        "title": "Buy {{plan}}",
+        "waiting": "Waiting for payment",
+        "waitingNote": "Pay with Alipay or WeChat on the payment page. You are brought back here once the payment arrives.",
+        "unopenedNote": "The payment page did not open. Choose “Open payment page”, then pay with Alipay or WeChat.",
+        "open": "Open payment page",
+        "reopen": "Open payment page again",
+        "active": "{{plan}} is active",
+        "activeUntil": "Until {{time}}",
+        "activeFrom": "Starts after your current plan: {{from}} to {{until}}",
+        "review": "Payment received, being checked",
+        "reviewNote": "The order does not match a plan and needs a manual check. Send the order number to support@cogniticteam.com.",
+        "revoked": "This order was refunded",
+        "revokedNote": "Its plan time has been taken back.",
+        "offline": "Cannot check the payment right now. Trying again; a payment is never lost.",
+        "claimTitle": "Use an order number",
+        "claimNote": "Copy the full order number from your orders on Afdian.",
+        "orderNo": "Afdian order number",
+        "check": "Check",
+        "checking": "Checking…",
+        "done": "Done",
+        "errors": {
+          "higher_plan": "You have a higher plan. This one can be bought after it ends.",
+          "price_changed": "The price has changed. Check it and try again.",
+          "too_many_orders": "Too many tries. Wait a moment and try again.",
+          "invalid_order": "The order number is incomplete. Copy it again.",
+          "not_found": "No paid order with this number. Check it, or wait a minute if you have just paid.",
+          "other_account": "This order belongs to another Covey account.",
+          "too_many_attempts": "Too many attempts. Try again in an hour.",
+          "unavailable": "Cannot reach Afdian right now. Try again later.",
+          "app_store": "You are subscribed through the App Store. Manage your subscription there, and please do not buy on Afdian in the meantime."
+        },
+        "held": "Payment received, starts later",
+        "heldNote": "You still have an App Store subscription. This order starts by itself once that ends. If you would rather not wait, send the order number to support@cogniticteam.com.",
+        "notYet": "No payment has arrived yet. If you have just paid, check again in a minute, or",
+        "closePage": "The payment page may still be open. You can close it now.",
+        "trouble": "Page does not open, or sign-in fails?",
+        "inBrowser": "Pay in your browser"
+      },
+      "appStore": "You are subscribed through the App Store. Manage your subscription there, and please do not buy on Afdian in the meantime.",
+      "appStoreUnused": "You have a plan bought through Afdian, so your App Store {{plan}} subscription is not in use. In Covey on your iPhone, open the plans page to request a refund and turn off auto-renewal.",
+      "appStorePlan": "App Store · {{plan}}, ends {{time}}",
+      "renewAria": "Extend {{plan}}, {{price}} yuan a month, paid on Afdian",
+      "unread": "Afdian prices cannot be read right now",
+      "unreadNote": "A plan you already have is not affected.",
+      "checkStatus": "Check payment status"
+    },
+    "more": {
+      "title": "Higher allowance",
+      "note": "Everything in Pro"
+    },
+    "appStorePrice": "App Store {{price}}/month",
+    "appStorePriceYear": "App Store {{price}}/mo, {{year}}/yr",
+    "status": {
+      "until": "Until {{time}}",
+      "signIn": "Sign in to Covey to see your plan.",
+      "signInAction": "Sign in",
+      "loadFailed": "Your plan cannot be read right now.",
+      "retry": "Try again"
+    }
   },
   "quotaSettings": {
     "viewAll": "View all",
@@ -2509,27 +2658,19 @@
   },
   "authFlow": {
     "providerLogin": "Continue with {{provider}}",
-    "providerQrInstructions": "Sign in to Covey with {{provider}} on your phone, then scan this code to approve.",
-    "qrLogin": "Sign in with a QR code",
+    "qrLogin": "Phone QR",
     "qrInstructions": "Open the Covey sidebar on your phone and scan this code.",
     "qrMatch": "Confirm the matching code on your phone.",
     "qrExpired": "This QR code has expired.",
     "qrRefresh": "Refresh QR code",
-    "otherMethods": "Use another sign-in method",
-    "loginTitle": "Log in to Covey",
-    "emailTitle": "Log in or sign up",
     "signupTitle": "Create an account",
     "passwordTitle": "Enter your password",
     "createPasswordTitle": "Create a password",
     "resetTitle": "Set a new password",
     "codeTitle": "Check your inbox",
-    "emailDescription": "Continue your conversations, upload images and files, and work with Covey.",
     "passwordDescription": "Use this password to sign in to Covey.",
-    "continueLogin": "Continue to log in",
-    "signUp": "Sign up",
-    "logIn": "Log in",
     "continue": "Continue",
-    "email": "Email address or username",
+    "email": "Email or username",
     "username": "Username",
     "password": "Password",
     "edit": "Edit",
@@ -2542,8 +2683,6 @@
     "resend": "Resend email",
     "resendIn": "Resend in {{seconds}}s",
     "back": "Back",
-    "haveAccount": "Already have an account?",
-    "newAccount": "New to Covey?",
     "legal": "By continuing, you agree to Covey’s",
     "terms": "Terms of use",
     "and": "and",
@@ -2588,7 +2727,24 @@
       "passkey_not_found": "This passkey no longer exists.",
       "session_expired": "Your session expired. Log in again.",
       "invalid_avatar": "That image can’t be used. Choose a smaller PNG, JPEG or WebP image.",
-      "avatar_required": "A profile photo is required to sign up."
+      "avatar_required": "A profile photo is required to sign up.",
+      "offline": "You’re offline. Connect to the internet and try again.",
+      "account_not_found": "We couldn’t find that username. To sign up, enter your email.",
+      "account_unavailable": "This account can’t be used right now.",
+      "signin_canceled": "Sign-in was canceled. Try again or use another method.",
+      "signin_expired": "The sign-in request expired. Try again.",
+      "signin_failed": "Sign-in wasn’t completed. Try again.",
+      "provider_unavailable": "This sign-in method isn’t available right now. Try later or use another one.",
+      "provider_not_configured": "This sign-in method isn’t open yet. Use another one.",
+      "google_email_required": "Use a Google account with a verified email.",
+      "apple_email_required": "Allow Apple to share an email address, then try again.",
+      "github_email_required": "Verify your email on GitHub first.",
+      "registration_expired": "The authorization expired. Start again.",
+      "identity_registered": "This account already exists. Start again to sign in.",
+      "email_dispatch_busy": "Many emails are being sent right now. Try again shortly.",
+      "passkey_unsupported": "This browser doesn’t support passkeys. Use another method.",
+      "password_missing": "Enter your password.",
+      "code_missing": "Enter the six-digit code from the email."
     },
     "browser": {
       "loading": "Preparing verification…",
@@ -2604,7 +2760,6 @@
     "avatar": "Profile photo",
     "avatarChoose": "Choose photo",
     "avatarChange": "Change photo",
-    "avatarRequired": "A profile photo is required to sign up.",
     "passkey": {
       "login": "Sign in with a passkey",
       "loginTitle": "Sign in with a passkey",
@@ -2646,10 +2801,35 @@
       "errorLoad": "Couldn't load your passkeys.",
       "nativeDescription": "Use Touch ID, your face or your device password in the system window to continue.",
       "nativeWaiting": "Waiting for the system window…",
-      "nativeWaitingDescription": "Create your passkey in the system window. It's saved to your iCloud Keychain."
+      "nativeWaitingDescription": "Create your passkey in the system window. It's saved to your iCloud Keychain.",
+      "short": "Passkey"
     },
     "listSeparator": ", ",
-    "crossBorder": "Cross-border data notice"
+    "crossBorder": "Cross-border data notice",
+    "headline": "Think it. Get it done.",
+    "subline": "The AI that talks it through and does the work",
+    "lastUsed": "Last used",
+    "continueEmail": "Continue with email",
+    "browserDescription": "We opened {{provider}} in your browser. Sign in there and you’ll come back to Covey.",
+    "signingIn": "Signing in…",
+    "profileDescription": "Pick a photo and a username, and you’re ready to start.",
+    "createAccount": "Create account",
+    "startAgain": "Start again",
+    "downloadDesktop": "Get the desktop app",
+    "appeal": "Request a review",
+    "keepChatsTitle": "Keep your guest chats?",
+    "keepChatsDescription": "This browser has guest chats from before you signed in: {{count}}. Move them to this account, or leave them here for now. Nothing is deleted.",
+    "keepChats": "Move to my account",
+    "keepChatsLater": "Not now",
+    "keepChatsFailed": "Couldn’t move the chats. They are still in this browser. Try again.",
+    "resetEmailTitle": "Reset your password",
+    "resetEmailDescription": "Enter the email you signed up with and we’ll send a code.",
+    "resetEmail": "Email",
+    "sendCode": "Send code",
+    "resetSubmit": "Reset password",
+    "qqStepSignIn": "First sign in to Covey on your iPhone with QQ",
+    "qqStepScan": "Then tap the scan button in the Covey sidebar and scan this code",
+    "qqNotWithQQ": "Scan it with Covey, not with QQ."
   },
   "conversationSearch": {
     "nav": "Search",
@@ -2888,7 +3068,9 @@
   },
   "nav": {
     "more": "More",
-    "moreGroup": "More features"
+    "moreGroup": "More features",
+    "hideSidebar": "Hide sidebar",
+    "showSidebar": "Show sidebar"
   },
   "workspaceMode": {
     "label": "Mode",
@@ -2896,6 +3078,7 @@
     "coveyDesc": "Chat and work",
     "corvo": "Corvo",
     "corvoDesc": "Build and code",
+    "claudeCoveyOnly": "Official Claude models work only in Covey mode. Choose another model.",
     "chatOnly": "This month's Covey allowance is used up. You can keep chatting; tools and actions come back on {{date}}",
     "quotaTitle": "Covey allowance",
     "quotaResets": "Resets {{time}}",
@@ -3256,7 +3439,8 @@
       "create": "Create {{app}}",
       "read": "Read {{app}}",
       "edit": "Change {{app}}"
-    }
+    },
+    "download": "Download"
   },
   "research": {
     "title": "Deep research",

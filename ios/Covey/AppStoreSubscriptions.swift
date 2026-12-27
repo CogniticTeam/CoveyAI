@@ -214,6 +214,16 @@ final class AppStoreSubscriptions: ObservableObject {
         return restored
     }
 
+    /// The newest subscription on this Apple account, for a refund request.
+    func refundableTransaction() async -> UInt64? {
+        var latest: StoreKit.Transaction?
+        for await result in StoreKit.Transaction.currentEntitlements {
+            guard case .verified(let transaction) = result, SubscriptionOffer.productIDs.contains(transaction.productID) else { continue }
+            if latest.map({ $0.purchaseDate < transaction.purchaseDate }) ?? true { latest = transaction }
+        }
+        return latest?.id
+    }
+
     func observeTransactions(model: AppModel) async {
         guard !observing else { return }
         observing = true

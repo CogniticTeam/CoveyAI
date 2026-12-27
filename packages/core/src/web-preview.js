@@ -42,6 +42,8 @@ export async function startHtmlPreview(entry,{cwd,allowedRoots=[]}={}) {
    const send=(status,text)=>{res.writeHead(status,{'content-type':'text/plain; charset=utf-8','x-content-type-options':'nosniff'});res.end(text);};
    if(req.headers.host!==`127.0.0.1:${server.address()?.port}`)return send(403,'Forbidden');
    if(!['GET','HEAD'].includes(req.method))return send(405,'Method not allowed');
+   // Every browser asks for it; a 404 would look like a fault of the page.
+   if(req.url==='/favicon.ico'){res.writeHead(204);return res.end();}
    try {
     const path=decodeURIComponent(new URL(req.url,'http://127.0.0.1').pathname).replace(/^\/+/,''),requested=path||'index.html';
     if(!safeParts(requested))return send(403,'Forbidden');

@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { ProviderIcon, type ProviderDef } from './modelProviders';
 import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/i18n/useI18n';
+import { offers } from '@/lib/runtime';
 
 interface Props {
 	providers: ProviderDef[];
@@ -31,14 +32,14 @@ export function ModelPicker({ providers, codex, onBack, onCodex, onPick }: Props
 			</div>
 
 			<div className="border-t border-border">
-				<button type="button" data-testid="add-codex-subscription" className={source} onClick={onCodex}>
+				{offers('codex') && <button type="button" data-testid="add-codex-subscription" className={source} onClick={onCodex}>
 					<ProviderIcon p={codex} />
 					<span className="min-w-0 flex-1">
 						<span className="block text-sm">{t('codex.title')}</span>
 						<span className="block text-xs text-muted-foreground">{t('codex.subtitle')}</span>
 					</span>
 					<ChevronRight className="size-4 shrink-0 text-muted-foreground" />
-				</button>
+				</button>}
 				{custom && (
 					<button type="button" data-provider="custom" className={source} onClick={() => onPick('custom')}>
 						<ProviderIcon p={custom} />

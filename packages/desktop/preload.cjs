@@ -16,6 +16,12 @@ contextBridge.exposeInMainWorld('toraWindow', {
 	deepResearch: true,
 	// Electron 根据操作系统与应用语言设置解析的区域（如 zh-CN / en-US）。
 	getSystemLocale: () => ipcRenderer.sendSync('app:get-system-locale'),
+	// 付款页：在独立窗口或系统浏览器中打开；确认到账后收起并回到 Covey。
+	payment: {
+		open: (url) => ipcRenderer.invoke('payment:open', url),
+		openInBrowser: (url) => ipcRenderer.invoke('payment:browser', url),
+		finish: () => ipcRenderer.invoke('payment:finish'),
+	},
 	quitApp: () => ipcRenderer.send('app:quit'),
 	// 同步查询当前是否最大化
 	isMaximized: () => ipcRenderer.sendSync('win:is-maximized'),

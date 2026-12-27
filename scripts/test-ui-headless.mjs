@@ -112,6 +112,8 @@ await page.route(url => url.origin + url.pathname === 'https://api.cogniticteam.
     });
     await page.evaluate((serverUrl) => {
       localStorage.setItem('server_url', serverUrl);
+      // The browser dock belongs to Corvo; a fresh profile starts in Covey.
+      localStorage.setItem('covey:workspace-mode:v1', 'corvo');
       localStorage.setItem('username', 'ui-smoke');
       localStorage.setItem('tora_auth_token', 'ui-smoke-token');
       localStorage.removeItem('tora_language_preference');

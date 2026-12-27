@@ -1,9 +1,11 @@
 import { lazy, Suspense } from 'react';
-import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom';
+import { createBrowserRouter, createHashRouter, Navigate, RouterProvider } from 'react-router-dom';
 
 import { RouteError } from '@/components/error/RouteError';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { UploadProvider } from '@/context/UploadContext';
+import i18n from '@/i18n';
+import { HASH_ROUTES } from '@/lib/runtime';
 import { ChatPage } from '@/pages/chat';
 
 // 聊天是首屏，保留同步加载；其余独立工作台按路由再取，避免账号页、知识库、
@@ -17,10 +19,10 @@ const MCPHubPage = lazy(async () => ({ default: (await import('./pages/mcp')).MC
 const SkillHubPage = lazy(async () => ({ default: (await import('./pages/skill')).SkillHubPage }));
 
 function PageLoading() {
-	return <div className="grid h-full min-h-40 place-items-center text-sm text-muted-foreground" role="status">正在加载工作台…</div>;
+	return <div className="grid h-full min-h-40 place-items-center text-sm text-muted-foreground" role="status">{i18n.t('common.loading')}</div>;
 }
 
-const router = createBrowserRouter([
+const router = (HASH_ROUTES ? createHashRouter : createBrowserRouter)([
 	{
 		element: <AppLayout />,
 		errorElement: <RouteError />,

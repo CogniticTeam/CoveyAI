@@ -1,5 +1,5 @@
 import { MotionConfig, motion } from 'framer-motion';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 
 import { hasFreshlyCreated } from '@/api/session';
@@ -7,8 +7,10 @@ import { TemporaryChatGuard } from '@/components/chat/TemporaryChatGuard';
 import { SubscriptionCelebrationNotice } from '@/components/dialog/SubscriptionCelebrationNotice';
 import { TokenMilestoneDialog } from '@/components/dialog/TokenMilestoneDialog';
 import { AppSidebar } from '@/components/layout/AppSidebar';
+import { OpenSidebar } from '@/components/layout/OpenSidebar';
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import { useMotionSettings } from '@/hooks/useMotionSettings';
+import { IN_BROWSER } from '@/lib/runtime';
 
 const ROUTE_MOTION = {
 	off: { initial: { opacity: 1, y: 0 }, duration: 0 },
@@ -44,9 +46,12 @@ export function AppLayout() {
 	return (
 		<div className="app-wallpaper h-screen flex">
 			<MotionConfig reducedMotion={effective === 'off' ? 'always' : 'user'}>
-				<SidebarProvider>
+				{/* The web chat's sidebar can close, so the page beside it needs its exact width. */}
+				<SidebarProvider style={IN_BROWSER ? { '--sidebar-width': '18rem' } as CSSProperties : undefined}>
 					<AppSidebar />
 					<SidebarInset className="flex-1 overflow-hidden bg-transparent p-0">
+						{/* The conversation has its own in the title row. */}
+						{!location.pathname.startsWith('/chat') && <OpenSidebar className="ms-3 mt-2 shrink-0 self-start" />}
 						{/* 始终只挂载一个 Outlet。退出页也会读取新路由，保留它会造成
 						   标题、输入框和订阅重复。首次建会话只接管地址，保留消息；其它切换与导航高亮同步轻淡入。 */}
 						<motion.div

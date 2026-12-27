@@ -3,9 +3,11 @@
  *
  * 状态机：
  *   checking —— 启动时校验本地 token（logo 呼吸 + 环形 spinner）
- *   login    —— 未登录 / token 失效 → 全屏登录/注册（复用 AccountSection）
+ *   login    —— 未登录 / token 失效 → 全屏登录/注册（SignIn → AuthFlow）
  *   success  —— 登录成功过渡（圆圈对勾描边，约 0.8s）
  *   ok       —— 放行渲染主应用
+ *
+ * 网页版也用这个组件（website/tochat/src/LoginGate.tsx）。
  *
  * 网络异常时保留凭据，显示独立的重试状态；不渲染账户设置或放行工作区。
  */
@@ -26,9 +28,7 @@ import { syncModelsFromCloud } from '@/utils/modelSync';
 
 // 已登录用户不应为了几乎不会打开的账户表单下载验证、头像、套餐等依赖。
 // 未登录时仍以同一个启动动画作为短暂 fallback，避免出现空白认证页。
-const AccountSection = lazy(async () => ({
-  default: (await import('@/components/dialog/AccountSection')).AccountSection,
-}));
+const SignIn = lazy(async () => ({ default: (await import('./SignIn')).SignIn }));
 
 
 type Phase = 'checking' | 'unavailable' | 'blocked' | 'login' | 'success' | 'ok';
@@ -173,6 +173,7 @@ export function LoginGate({ children, preload }: {
             <p className="mt-3 text-sm text-muted-foreground">{t('inbox.blockedReason')}</p>
             <div className="mt-6 flex flex-wrap justify-center gap-2">
               <Button onClick={retry}>{t('error.retry')}</Button>
+              <Button variant="outline" asChild><a href="https://cogniticteam.com/appeal/" target="_blank" rel="noopener noreferrer">{t('authFlow.appeal')}</a></Button>
               <Button variant="outline" onClick={() => void signOutAccount()}>{t('inbox.signOut')}</Button>
             </div>
           </div>
@@ -194,7 +195,7 @@ export function LoginGate({ children, preload }: {
       {phase === 'login' && (
         <GateScreen key={phase} level={level} patience={280} className="h-full w-full">
           <Suspense fallback={<div className="flex h-full items-center justify-center"><LogoLoader /></div>}>
-            <AccountSection mode="auth" onAuthenticated={() => {
+            <SignIn onAuthenticated={() => {
               if (desktopAccount()?.refreshAccount) {
                 interactiveToken.current = getToken();
                 retry();

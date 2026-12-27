@@ -279,7 +279,7 @@ export async function routeWorkspace({ req, res, uiResources, url, p, method, q,
     const rec = loadSessionRecord(q.session_id);
     const cwd = rec?.config?.cwd || null;
     if (!cwd) return apiError(res, 422, '该会话还没有工作目录');
-    const { resolveInRoots } = await import('../security.js');
+    const { resolveInRoots } = await import('../../security.js');
     const hit = resolveInRoots(q.path, [realpathAllowMissing(cwd)]);
     if (!hit.ok) return apiError(res, 403, hit.reason);
     try {

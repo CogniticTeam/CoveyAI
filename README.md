@@ -9,7 +9,7 @@
 
 An AI assistant that chats, works in your files, and shows you every step.
 
-[**Download for macOS and Windows**](https://cogniticteam.com/products/tora/#download) · [iPhone and iPad](https://apps.apple.com/app/id6835101484) · [Web](https://cogniticteam.com/tochat/) · [Changelog](https://cogniticteam.com/changelog/)
+[**Download for macOS and Windows**](https://cogniticteam.com/products/tora/#download) · [iPhone and iPad](https://apps.apple.com/app/id6835101484) · [Web](https://cogniticteam.com/chat/) · [Changelog](https://cogniticteam.com/changelog/)
 
 **English** · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 

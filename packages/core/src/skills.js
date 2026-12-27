@@ -23,6 +23,15 @@ export function stripFrontmatter(markdown) {
   return match ? text.slice(match[0].length).trimStart() : text;
 }
 
+/**
+ * 市场技能只装了 SKILL.md。正文常提到随附的脚本或参考资料，告诉模型它们不在这台电脑上，免得反复去找。
+ */
+export function withMissingFiles(markdown, skill) {
+  const names = (Array.isArray(skill?.other_files) ? skill.other_files : []).filter((name) => /^[\w][\w ./@+-]{0,160}$/.test(name)).slice(0, 30);
+  if (!markdown || !names.length) return markdown;
+  return `${markdown}\n\n---\nNote from Covey: only this file of the skill is installed. These files that came with it are not on this computer: ${names.join(', ')}. Do not look for them; do the work with your own tools instead.`;
+}
+
 /** The tools a skill says it uses (`allowed-tools: Read, Bash(git:*)`), or null when it says nothing. */
 export function declaredTools(markdown) {
   const head = /^---\r?\n([\s\S]*?)\r?\n---/.exec(String(markdown || ''))?.[1];

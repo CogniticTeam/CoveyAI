@@ -1,100 +1,70 @@
-// Settled pictures of every sign-in screen, for comparing two builds pixel by pixel.
+// Settled pictures of every sign-in screen. Desktop and the web chat share the screen, so one walk covers both and the
+// two sets can be compared picture by picture.
 // Usage: node scripts/lib/login-stills.mjs desktop|web <dist> <output folder>
+//   THEME=light,dark  LANG_LIST=zh,zh-TW,en  SIZE=1440x900,960x600,393x852  ONLY=entry,password  SCALE=1
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { launch, openDesktop, openWeb, wait } from './login-ui.mjs';
 
-const [, , target, dist, out] = process.argv;
+const [, , target, dist, out] = process.argv, list = (name, fallback) => (process.env[name] || fallback).split(',');
 mkdirSync(out, { recursive: true });
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
-const only = process.env.ONLY;
-const browser = await launch();
-const settle = async (page, name) => {
-	await wait(1100);
-	await page.evaluate(() => document.fonts.ready);
-	await page.screenshot({ path: join(out, name + '.png'), animations: 'disabled' });
+const flow = 'a'.repeat(64), started = provider => ({ id: flow, secret: 'b'.repeat(64), provider });
+const back = async ({ page }) => page.locator('.tora-auth-back').click();
+const submit = async ({ page }) => page.locator('.tora-auth-primary').last().click();
+const type = async ({ page }, value) => page.locator('input:not(.sr-only):not([type=file])').first().fill(value);
+const at = ({ page }, step) => page.locator(`[data-auth-step=${step}]`).waitFor();
+const signIn = async (s, value = 'mia@example.com') => { await type(s, value); await submit(s); };
+const profile = async s => { await s.page.locator('input[type=file]').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: PNG }); await s.page.locator('.tora-auth-avatar img').waitFor(); };
+const provider = (name, answer) => async s => {
+	s.api.next['/auth/web/finish'] = answer;
+	if (target === 'desktop') await s.page.locator('.tora-auth-secondary', { hasText: name }).click();
+};
+const returned = answer => ({ web: { hash: `#signin?flow=${flow}&code=ABCD-EFGH`, started: started('google') }, go: provider('Google', answer) });
+
+/** Every screen: how to open the page and what to do there. */
+const screens = {
+	entry: { go: async () => {} },
+	used: { last: 'email', go: async () => {} },
+	busy: { go: async s => { s.api.next['/auth/check'] = { delay: 20000 }; await signIn(s); await s.page.locator('.tora-auth-cancel').waitFor(); } },
+	offline: { go: async s => { s.api.next['/auth/check'] = { offline: true }; await signIn(s); await s.page.locator('.tora-auth-error').waitFor(); } },
+	password: { go: async s => { await signIn(s); await at(s, 'password'); } },
+	'wrong-password': { go: async s => { await signIn(s); await at(s, 'password'); s.api.next['/auth/login'] = { status: 401, json: {} }; await signIn(s, 'fixture-password'); await s.page.locator('.tora-auth-error').waitFor(); } },
+	'reset-email': { go: async s => { await signIn(s, 'mia'); await at(s, 'password'); await s.page.locator('.tora-auth-forgot').click(); await at(s, 'resetEmail'); } },
+	reset: { go: async s => { await signIn(s); await at(s, 'password'); await s.page.locator('.tora-auth-forgot').click(); await at(s, 'code'); await signIn(s, '123456'); await at(s, 'resetPassword'); await signIn(s, 'short'); await s.page.locator('.tora-auth-error').waitFor(); } },
+	'reset-done': { go: async s => { await screens.reset.go(s); await signIn(s, 'long-password'); await s.page.locator('.tora-auth-notice').waitFor(); } },
+	'wrong-code': { go: async s => { await signIn(s); await at(s, 'password'); await s.page.locator('[data-auth-step=password] .tora-auth-secondary').click(); await at(s, 'code'); s.api.next['/auth/email-login'] = { status: 400, json: { code: 'invalid_code' } }; await signIn(s, '123456'); await s.page.locator('.tora-auth-error').waitFor(); } },
+	'sign-up': { go: async s => { await signIn(s, 'new@example.com'); await at(s, 'signupPassword'); await signIn(s, 'long-password'); await at(s, 'code'); await profile(s); } },
+	qr: { phone: false, go: async s => { await s.page.locator('.tora-auth-more .tora-auth-secondary').last().click(); await s.page.locator('output').waitFor(); } },
+	passkey: { go: async s => { await s.page.locator('.tora-auth-more .tora-auth-secondary').filter({ hasText: /通行|Passkey/ }).click(); await at(s, 'browser'); } },
+	provider: { desktop: true, go: async s => { await s.page.locator('.tora-auth-secondary').first().click(); await at(s, 'browser'); } },
+	'provider-code': { desktop: true, go: async s => { s.api.provider = 'awaiting_code'; await s.page.locator('.tora-auth-secondary').first().click(); await s.page.locator('.tora-auth-return-code').waitFor(); } },
+	profile: { ...returned({ status: 202, json: { registration_token: 'c'.repeat(64) } }), wait: 'profile' },
+	canceled: { ...returned({ status: 409, json: { code: 'signin_canceled' } }), wait: 'error' },
+	banned: { ...returned({ status: 403, json: { code: 'account_unavailable' } }), wait: 'error' },
+	'not-set-up': { providers: { github: true }, go: async s => { await s.page.locator('.tora-auth-secondary', { hasText: 'Google' }).waitFor({ state: 'detached' }); } },
+	qq: { phone: false, go: async s => { await s.page.locator('.tora-auth-secondary', { hasText: 'QQ' }).click(); await s.page.locator('output').waitFor(); } },
 };
 
-async function desktop(theme, lang, viewport) {
-	const tag = `${theme}-${lang}${viewport ? `-${viewport.width}x${viewport.height}` : ''}-`;
-	const open = options => openDesktop(browser, { dist, theme, lang, viewport, ...options });
-	const primary = page => page.locator('.tora-auth-primary').last();
-	const back = async page => { await page.locator('.tora-auth-back').click(); };
-	let s = await open(), { page } = s;
-	await page.locator('[data-auth-step=entry]').waitFor();
-	await settle(page, tag + '01-entry');
-	await page.locator('.tora-auth-secondary').nth(2).click(); await settle(page, tag + '02-methods');
-	await back(page);
-	s.api.next['/auth/desktop-qr/start'] = { status: 500, json: {} };
-	await page.locator('.tora-auth-secondary').nth(0).click(); await settle(page, tag + '03-qr-error');
-	await page.locator('.tora-auth-secondary').last().click(); await page.locator('output').waitFor(); await settle(page, tag + '04-qr');
-	await back(page);
-	await page.locator('.tora-auth-secondary').nth(1).click(); await settle(page, tag + '05-passkey-waiting');
-	s.api.passkey = 'awaiting_code'; await page.locator('.tora-auth-passkey-code').waitFor(); await settle(page, tag + '06-passkey-code');
-	await page.locator('.tora-auth-form>.tora-auth-link, .tora-auth-form fieldset~.tora-auth-link').last().click();
-	await page.locator('[data-auth-step=entry]').waitFor();
-	await primary(page).click(); await settle(page, tag + '07-email');
-	await page.locator('input').first().fill('not an address'); s.api.next['/auth/check'] = { status: 200, json: { registered: false } };
-	await primary(page).click(); await page.locator('.tora-auth-error').waitFor(); await settle(page, tag + '08-email-error');
-	await page.locator('input').first().fill('mia@example.com'); await primary(page).click();
-	await page.locator('[data-auth-step=password]').waitFor(); await settle(page, tag + '09-password');
-	await page.locator('input').first().fill('fixture-password'); s.api.next['/auth/login'] = { delay: 2500, status: 401, json: { code: 'wrong_password' } };
-	await primary(page).click(); await settle(page, tag + '10-password-busy');
-	await page.locator('.tora-auth-error').waitFor(); await settle(page, tag + '11-password-error');
-	await page.locator('.tora-auth-forgot').click(); await page.locator('[data-auth-step=code]').waitFor();
-	await page.evaluate(() => { const button = document.querySelector('.tora-auth-resend'); button.textContent = '60'; }); await settle(page, tag + '12-code');
+const browser = await launch();
+const wanted = list('ONLY', Object.keys(screens).join(','));
+for (const theme of list('THEME', 'light')) for (const lang of list('LANG_LIST', 'zh')) for (const size of list('SIZE', '1440x900')) for (const name of wanted) {
+	const screen = screens[name], [width, height] = size.split('x').map(Number);
+	if (screen.desktop && target !== 'desktop' || screen.phone === false && width < 500) continue;
+	const { accountApi } = await import('./login-ui.mjs'), api = accountApi();
+	if (screen.providers) api.providers = screen.providers;
+	if (target === 'web' && screen.web) await screen.go({ api });
+	const s = await (target === 'web' ? openWeb : openDesktop)(browser, { dist, theme, lang, api, viewport: { width, height }, phone: target === 'web' && width < 500, scale: Number(process.env.SCALE || 1), ...(target === 'web' ? screen.web : {}) });
+	try {
+		await s.page.locator('.tora-auth-form').waitFor();
+		if (screen.last) { await s.page.evaluate(value => localStorage.setItem('covey-last-sign-in', value), screen.last); await s.page.reload(); await s.page.locator('.tora-auth-form').waitFor(); }
+		if (target === 'desktop' || !screen.web) await screen.go(s);
+		if (screen.wait) await s.page.locator(screen.wait === 'error' ? '.tora-auth-error' : `[data-auth-step=${screen.wait}]`).waitFor();
+		await wait(700);
+		await s.page.screenshot({ path: join(out, `${name}-${theme}-${lang}-${size}.png`), animations: 'disabled' });
+		if (s.errors.length) console.log(name, 'page errors:', s.errors.slice(0, 2));
+	} catch (error) { console.log('MISSED', name, theme, lang, size, String(error.message).split('\n')[0]); await s.page.screenshot({ path: join(out, `missed-${name}.png`) }).catch(() => {}); }
 	await s.close();
-	s = await open(); page = s.page;
-	await page.locator('.tora-auth-link').first().click(); await page.locator('input').first().fill('new@example.com'); await primary(page).click();
-	await page.locator('[data-auth-step=signupPassword]').waitFor(); await page.locator('input').first().fill('long-password'); await settle(page, tag + '13-signup-password');
-	await primary(page).click(); await page.locator('[data-auth-step=code]').waitFor();
-	await page.locator('input[type=file]').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: PNG });
-	await page.locator('.tora-auth-avatar img').waitFor();
-	await page.evaluate(() => { document.querySelector('.tora-auth-resend').textContent = '60'; }); await settle(page, tag + '14-signup-code');
-	await s.close();
-	for (const [name, status] of [['15-offline', 'unavailable'], ['16-blocked', 'banned']]) { s = await open({ signedIn: true, refresh: [{ status }] }); await s.page.locator('[role=alert]').waitFor(); await settle(s.page, tag + name); await s.close(); }
-	s = await open({ signedIn: true, refresh: [{ status: 'ok', delay: 60000 }] }); await s.page.locator('.tora-auth-gate .startup-loading-mark').waitFor(); await settle(s.page, tag + '17-checking'); await s.close();
-}
-
-async function web(theme, lang, options = {}) {
-	const tag = `${theme}-${lang}${options.phone ? '-phone' : ''}${options.gate === false ? '-dialog' : ''}-`;
-	const open = async extra => {
-		const s = await openWeb(browser, { dist, theme, lang, ...options, ...extra });
-		if (options.gate === false && !extra?.signedIn) {
-			await s.page.locator('textarea').waitFor();
-			if (!await s.page.locator('[data-testid=web-account-menu]').isVisible().catch(() => false)) await s.page.locator('.web-open-sidebar').click();
-			await s.page.locator('[data-testid=web-account-menu]').click(); await s.page.locator('[data-testid=guest-sign-in]').click();
-		}
-		return s;
-	};
-	const card = '.web-auth-card ';
-	let s = await open(), { page } = s;
-	await page.locator(card + 'input').waitFor(); await settle(page, tag + '01-home');
-	await page.locator(card + 'input').fill('mia@example.com'); await settle(page, tag + '02-home-filled');
-	s.api.next['/auth/check'] = { status: 400, json: { detail: '邮箱格式不正确' } };
-	await page.locator(card + '.btn-brand').first().click(); await page.locator(card + 'p.text-destructive').waitFor(); await settle(page, tag + '03-home-error');
-	await page.locator(card + '.btn-brand').first().click(); await page.locator(card + '[type=password]').waitFor(); await settle(page, tag + '04-password');
-	await page.locator(card + '[type=password]').fill('fixture-password'); s.api.next['/auth/login'] = { delay: 2500, status: 401, json: { detail: '账号或密码错误' } };
-	await page.locator(card + '.btn-brand').first().click(); await settle(page, tag + '05-password-busy');
-	await page.locator(card + 'p.text-destructive').waitFor(); await settle(page, tag + '06-password-error');
-	await page.locator(card + 'button').first().click(); await page.locator(card + '[autocomplete=username]').fill('new@example.com'); await page.locator(card + '.btn-brand').first().click();
-	await page.locator(card + 'input[type=email]').waitFor(); await settle(page, tag + '07-register');
-	await s.close();
-	if (options.gate === false) return;
-	s = await openWeb(browser, { dist, theme, lang, ...options, signedIn: true, api: Object.assign((await import('./login-ui.mjs')).accountApi(), { next: { '/auth/me': { status: 500, json: {} } } }) });
-	await s.page.locator('[role=alert]').waitFor(); await settle(s.page, tag + '08-offline'); await s.close();
-}
-
-const run = async (name, job) => { if (only && name !== only) return; try { await job(); console.log('ok', name); } catch (error) { console.log('FAILED', name, error.message.split('\n')[0]); process.exitCode = 1; } };
-if (target === 'desktop') {
-	for (const [theme, lang] of [['light', 'zh'], ['dark', 'zh'], ['light', 'zh-TW'], ['light', 'en'], ['dark', 'en']]) await run(`${theme} ${lang}`, () => desktop(theme, lang));
-	await run('small light zh', () => desktop('light', 'zh', { width: 460, height: 640 }));
-} else {
-	for (const [theme, lang] of [['light', 'zh'], ['dark', 'zh'], ['light', 'zh-TW'], ['dark', 'en']]) await run(`${theme} ${lang}`, () => web(theme, lang));
-	await run('phone light zh', () => web('light', 'zh', { phone: true }));
-	await run('phone dark en', () => web('dark', 'en', { phone: true }));
-	await run('dialog light zh', () => web('light', 'zh', { gate: false }));
-	await run('dialog phone light zh', () => web('light', 'zh', { gate: false, phone: true }));
 }
 await Promise.race([browser.close(), wait(2000)]);
-process.exit();
+process.exit(0);

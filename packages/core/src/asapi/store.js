@@ -301,7 +301,7 @@ function requireUniqueSkillName(db, name) {
  *
  * @returns {{ created: boolean, skill: SkillView & { markdown?: string|null } }}
  */
-export async function installSkill({ hub_id, card_id, name, display_name, description, description_zh, tags, author, icon_url, url, version, fetchMarkdown }) {
+export async function installSkill({ hub_id, card_id, name, display_name, description, description_zh, tags, author, icon_url, url, version, license, origin, other_files, fetchMarkdown }) {
   const desiredName = name || card_id || 'skill';
   requireUniqueSkillName(readSkillsDb(), desiredName);
 
@@ -327,6 +327,11 @@ export async function installSkill({ hub_id, card_id, name, display_name, descri
     hub_id,
     card_id,
     version: version || null,
+    license: license || null,
+    // 同一份技能可能出现在两个来源里；origin 相同就是同一份。
+    origin: origin || null,
+    // 只装 SKILL.md；这里记下没有装的附带文件（脚本、参考资料）的名称。
+    other_files: Array.isArray(other_files) ? other_files.slice(0, 100) : [],
     installed_at: now(),
     markdown,
   };

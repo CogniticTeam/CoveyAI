@@ -1,108 +1,180 @@
-import { AlignLeft, Brain, Check, Clock, Gauge, Paperclip, Sparkles } from 'lucide-react';
+import { Check } from 'lucide-react';
+import { useState } from 'react';
 
-import { PageHeader, Row } from './settings/shared';
+import { AfdianPurchase, AppStoreNotice, ClaimDialog, PaymentDialog } from './AfdianPurchase';
+import { Group, PageHeader, Row } from './settings/shared';
+import { Button } from '@/components/ui/button';
+import { Skeleton, SkeletonGroup } from '@/components/ui/skeleton';
 import { useAccountQuota } from '@/hooks/useAccountQuota';
+import { useAfdianOffers } from '@/hooks/useAfdianOffers';
 import { useTranslation } from '@/i18n/useI18n';
-import { planAllowance, subscriptionTiers } from '@/lib/coveySubscriptions';
+import { readPendingPayment } from '@/lib/afdian';
+import { planAllowance, subscriptionName, subscriptionTiers } from '@/lib/coveySubscriptions';
 import { cn } from '@/lib/utils';
 
 // Pro is the first plan with Claude Sonnet and Opus, so it is the suggested step up.
 const recommendedTier = 'pro';
+const tierRank = (id: string | null) => subscriptionTiers.findIndex(tier => tier.id === id);
+const recommendedRank = tierRank(recommendedTier);
+type Tier = (typeof subscriptionTiers)[number];
 
-export function SubscriptionSection() {
+/** Everything up to Pro differs in kind; the plans above it are Pro with a larger allowance. */
+const mainTiers = subscriptionTiers.slice(0, recommendedRank + 1);
+const largerTiers = subscriptionTiers.slice(recommendedRank + 1);
+const modelsKey = (id: string) => id === 'free' || id === 'plus' ? 'basic' : id === 'ultra' ? 'max20' : id;
+
+/** `onSignIn` is for a page that can be read without an account; `note` says what differs where it is shown. */
+export function SubscriptionSection({ onViewQuota, onSignIn, note }: { onViewQuota?: () => void; onSignIn?: () => void; note?: string }) {
 	const { t, i18n } = useTranslation();
-	const { data } = useAccountQuota();
-	const price = (value: number) => new Intl.NumberFormat(i18n.language, {
-		style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol',
+	const account = useAccountQuota();
+	const { data } = account;
+	const currentId = data ? data.subscription?.planId ?? 'free' : null;
+	const currentRank = tierRank(currentId);
+	// Without a connection the request waits instead of failing; to the reader that is the same.
+	const unread = !data && (account.isError || account.isPaused);
+	const guest = !account.signedIn && !!onSignIn;
+	const { offers, pending, failed, retry } = useAfdianOffers(currentId, !!data || unread || guest);
+	const appStore = offers?.appStore ?? null;
+	const loading = account.signedIn && !data && !unread;
+	const settling = loading || pending;
+	const [claiming, setClaiming] = useState(false);
+	const [payment, setPayment] = useState(readPendingPayment), [checking, setChecking] = useState(false);
+	const refreshPayment = () => setPayment(readPendingPayment());
+
+	const money = (value: number, currency: 'USD' | 'CNY') => new Intl.NumberFormat(i18n.language, {
+		style: 'currency', currency, currencyDisplay: 'narrowSymbol',
 		minimumFractionDigits: Number.isInteger(value) ? 0 : 2,
 	}).format(value);
+	const day = (time: number | string) => new Intl.DateTimeFormat(i18n.language, { year: 'numeric', month: 'long', day: 'numeric' }).format(new Date(time));
 	const number = new Intl.NumberFormat(i18n.language);
-	const currentId = data ? data.subscription?.planId ?? 'free' : null;
-	const currentRank = subscriptionTiers.findIndex(tier => tier.id === currentId);
-	const recommendedRank = subscriptionTiers.findIndex(tier => tier.id === recommendedTier);
-	const allowanceText = (id: string) => {
-		const allowance = planAllowance(id);
-		return allowance
-			? t(allowance.atLeast ? 'subscription.allowance.atLeast' : 'subscription.allowance.times', { base: allowance.base, times: number.format(allowance.times) })
-			: t('subscription.allowance.base');
+
+	const features = (tier: Tier) => {
+		const allowance = planAllowance(tier.id);
+		const list = [
+			allowance
+				? t(allowance.atLeast ? 'subscription.allowance.atLeast' : 'subscription.allowance.times', { base: allowance.base, times: number.format(allowance.times) })
+				: t('subscription.allowance.base'),
+			t(`subscription.models.${modelsKey(tier.id)}`),
+		];
+		if (tier.credits && !tier.credits.fiveHour) list.push(t('subscription.allowance.noFiveHour'));
+		if (tierRank(tier.id) <= recommendedRank) {
+			const level = tier.id === 'free' ? 'free' : 'paid';
+			list.push(...['context', 'attachments', 'memories'].map(key => t(`subscription.included.${level}.${key}`)));
+		}
+		return list;
 	};
 
+	const card = (tier: Tier) => {
+		const rank = tierRank(tier.id);
+		const current = tier.id === currentId;
+		const recommended = !loading && tier.id === recommendedTier && currentRank < recommendedRank;
+		// The large price is the one the button charges. With an App Store subscription that is the App Store's.
+		const offer = offers?.plans.find(plan => plan.id === tier.id);
+		const yuan = offer && !appStore ? offer : null;
+		const dollars = money(tier.monthlyUSD, 'USD');
+		const year = tier.yearlyUSD ? money(tier.yearlyUSD, 'USD') : null;
+		const priceNote = yuan
+			? t(year ? 'subscription.appStorePriceYear' : 'subscription.appStorePrice', { price: dollars, year })
+			: year && t('subscription.orYearly', { price: year });
+		return (
+			<li key={tier.id} className="flex">
+				<article
+					aria-labelledby={`plan-${tier.id}`}
+					aria-current={current ? 'true' : undefined}
+					data-plan={tier.id}
+					className={cn('flex w-full min-w-0 flex-col rounded-xl border bg-card p-4', current ? 'border-primary shadow-[0_0_0_1px_var(--primary)]' : 'border-border')}
+				>
+					<div className="flex min-h-6 items-center justify-between gap-2">
+						<h4 id={`plan-${tier.id}`} className="text-sm font-semibold leading-6">{tier.name}</h4>
+						{(current || recommended) && (
+							<span className={cn('shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium leading-4', current ? 'bg-primary text-primary-foreground' : 'bg-foreground/8 text-foreground')}>
+								{t(current ? 'subscription.current' : 'subscription.recommended')}
+							</span>
+						)}
+					</div>
+					{settling ? <Skeleton className="mb-5 mt-3 h-6 w-20" /> : <>
+						<p className="mt-1 flex items-baseline gap-1">
+							<span className="text-2xl font-semibold leading-8 tracking-tight tabular-nums">{yuan ? money(Number(yuan.price), 'CNY') : tier.monthlyUSD === 0 && offers && !appStore ? money(0, 'CNY') : dollars}</span>
+							{tier.monthlyUSD > 0 && <span className="text-xs text-muted-foreground">{t('subscription.perMonth')}</span>}
+						</p>
+						{/* The main row keeps the line, so its three lists start level. */}
+						{(priceNote || rank <= recommendedRank) && <p className="min-h-5 text-xs leading-5 text-muted-foreground tabular-nums @max-xl:empty:hidden">{priceNote}</p>}
+					</>}
+					<ul className="mt-3 grid gap-x-4 gap-y-1.5 text-xs leading-5 @max-xl:grid-cols-2">
+						{features(tier).map((text, index) => (
+							<li key={text} data-plan-allowance={index === 0 || undefined} className={cn('flex items-start gap-1.5', index === 0 ? 'font-medium' : 'text-muted-foreground')}>
+								<Check className="mt-[3px] size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+								<span className="min-w-0">{text}</span>
+							</li>
+						))}
+					</ul>
+					<div className="mt-auto pt-4 empty:hidden">
+						{settling && tier.monthlyUSD > 0 && <Skeleton className="h-8 w-full rounded-lg" />}
+						<AfdianPurchase plan={offer} current={current} primary={recommended} onSignIn={guest ? onSignIn : undefined} onChange={refreshPayment} />
+					</div>
+				</article>
+			</li>
+		);
+	};
+
+	const buyable = !!offers?.plans.some(plan => !plan.blocked);
+	const grid = 'grid grid-cols-1 gap-3 @xl:grid-cols-3';
+	const statusNote = !data ? null
+		: appStore && !appStore.inactive ? t('subscription.afdian.appStorePlan', { plan: appStore.plan, time: day(appStore.expiresAt) })
+			: data.subscription ? t('subscription.status.until', { time: day(data.subscription.expiresAt) })
+				: t('subscription.none');
+
 	return (
-		<section data-testid="subscription-page">
+		<section data-testid="subscription-page" className="@container">
 			<PageHeader title={t('subscription.pageTitle')} />
 
-			<ul className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,13rem),1fr))]" aria-label={t('subscription.plan')}>
-				{subscriptionTiers.map((tier, rank) => {
-					const current = tier.id === currentId;
-					const recommended = !current && tier.id === recommendedTier && currentRank < recommendedRank;
-					return (
-						<li key={tier.id} className="flex">
-							<article
-								aria-labelledby={`plan-${tier.id}`}
-								aria-current={current ? 'true' : undefined}
-								data-plan={tier.id}
-								className={cn(
-									'relative flex w-full flex-col rounded-2xl border bg-card p-4 transition-colors',
-									current ? 'border-primary shadow-[0_0_0_1px_var(--primary)]' : 'border-border',
-									!current && rank < currentRank && 'opacity-70',
-								)}
-							>
-								<div className="flex min-h-6 items-center justify-between gap-2">
-									<h4 id={`plan-${tier.id}`} className="text-[15px] font-semibold leading-6">{tier.name}</h4>
-									{current && (
-										<span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary px-2 py-0.5 text-[11px] font-medium leading-4 text-primary-foreground">
-											<Check className="size-3" aria-hidden />{t('subscription.current')}
-										</span>
-									)}
-									{recommended && (
-										<span className="shrink-0 rounded-full border border-border px-2 py-0.5 text-[11px] font-medium leading-4 text-muted-foreground">{t('subscription.recommended')}</span>
-									)}
-								</div>
-
-								<div className="mt-2 flex items-baseline gap-1">
-									<span className="text-2xl font-semibold leading-8 tracking-tight tabular-nums">{price(tier.monthlyUSD)}</span>
-									{tier.monthlyUSD > 0 && <span className="text-xs text-muted-foreground">{t('subscription.perMonth')}</span>}
-								</div>
-								<p className="min-h-5 text-xs leading-5 text-muted-foreground tabular-nums">
-									{tier.yearlyUSD ? t('subscription.orYearly', { price: price(tier.yearlyUSD) }) : null}
-								</p>
-
-								<ul className="mt-2 space-y-1.5 border-t border-border pt-3 text-xs leading-5">
-									<li className="flex items-start gap-1.5" data-plan-allowance>
-										<Gauge className="mt-[3px] size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-										{allowanceText(tier.id)}
-									</li>
-									{tier.credits && !tier.credits.fiveHour && (
-										<li className="flex items-start gap-1.5" data-plan-no-short-window>
-											<Clock className="mt-[3px] size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-											{t('subscription.allowance.noFiveHour')}
-										</li>
-									)}
-									<li className="flex items-start gap-1.5 text-muted-foreground">
-										<Sparkles className="mt-[3px] size-3.5 shrink-0" aria-hidden />
-										{t(`subscription.models.${tier.id === 'free' || tier.id === 'plus' ? 'basic' : tier.id === 'pro' || tier.id === 'max5' ? 'pro' : 'all'}`)}
-									</li>
-								</ul>
-							</article>
-						</li>
-					);
-				})}
-			</ul>
-
-			<section aria-labelledby="subscription-included" className="settings-group mt-7">
-				<h3 id="subscription-included" className="settings-group-title">{t('subscription.included.title')}</h3>
-				<div className="settings-group-body py-3">
-					<ul className="grid gap-x-6 gap-y-1.5 text-[13px] leading-5 sm:grid-cols-2">
-						<li className="flex items-center gap-2"><AlignLeft className="size-3.5 text-muted-foreground" aria-hidden />{t('subscription.included.context')}</li>
-						<li className="flex items-center gap-2"><Paperclip className="size-3.5 text-muted-foreground" aria-hidden />{t('subscription.included.attachments')}</li>
-						<li className="flex items-center gap-2"><Brain className="size-3.5 text-muted-foreground" aria-hidden />{t('subscription.included.memories')}</li>
-					</ul>
-					<p className="mt-2 text-xs leading-5 text-muted-foreground">{t('subscription.included.free')}</p>
+			<div data-testid="subscription-status" className="mb-6 rounded-xl bg-muted/60">
+				<div className="flex min-h-16 items-center justify-between gap-4 px-4 py-3">
+					{data ? <>
+						<div className="min-w-0">
+							<p className="text-[15px] font-semibold leading-[22px]">{subscriptionName(data.subscription)}</p>
+							<p className="text-xs leading-[18px] text-muted-foreground">{statusNote}</p>
+						</div>
+						{onViewQuota && <Button variant="outline" size="sm" onClick={onViewQuota}>{t('quotaSettings.viewQuota')}</Button>}
+					</> : unread ? <>
+						<p role="alert" className="text-[13px] leading-5">{t('subscription.status.loadFailed')}</p>
+						<Button variant="outline" size="sm" disabled={account.isFetching} onClick={() => { void account.refetch(); if (failed) retry(); }}>{t('subscription.status.retry')}</Button>
+					</> : account.signedIn ? (
+						<SkeletonGroup className="space-y-2"><Skeleton className="h-4 w-16" /><Skeleton className="h-3 w-36" /></SkeletonGroup>
+					) : <>
+						<p role="status" className="text-[13px] leading-5 text-muted-foreground">{t('subscription.status.signIn')}</p>
+						{onSignIn && <Button variant="outline" size="sm" onClick={onSignIn}>{t('subscription.status.signInAction')}</Button>}
+					</>}
 				</div>
-				<div className="border-t border-border">
-					<Row title={<h3>{t('subscription.appStoreOnly')}</h3>} description={t('subscription.appStoreNote')} />
-				</div>
-			</section>
+				{appStore && <AppStoreNotice plan={appStore} showPlan={appStore.inactive || !data} />}
+			</div>
+
+			<ul className={grid} aria-label={t('subscription.plan')}>{mainTiers.map(card)}</ul>
+
+			<div className="mb-2.5 mt-6 flex flex-wrap items-baseline gap-x-2">
+				<h3 id="subscription-more" className="text-[13px] font-medium leading-5">{t('subscription.more.title')}</h3>
+				<p className="text-xs leading-5 text-muted-foreground">{t('subscription.more.note')}</p>
+			</div>
+			<ul className={grid} aria-labelledby="subscription-more">{largerTiers.map(card)}</ul>
+
+			<p className="mt-3 text-xs leading-5 text-muted-foreground">{t('subscription.models.coveyOnly')}{note && <><br />{note}</>}{buyable && <><br />{t('subscription.afdian.note')}</>}</p>
+
+			<Group className="mt-6">
+				{offers && !guest && (
+					<Row title={<h3>{t('subscription.afdian.haveOrder')}</h3>} description={t('subscription.afdian.haveOrderNote')}>
+						{payment && <Button variant="outline" size="sm" onClick={() => setChecking(true)}>{t('subscription.afdian.checkStatus')}</Button>}
+						<Button variant="outline" size="sm" onClick={() => setClaiming(true)}>{t('subscription.afdian.enterOrder')}</Button>
+					</Row>
+				)}
+				{failed && !unread && (
+					<Row role="alert" title={t('subscription.afdian.unread')} description={t('subscription.afdian.unreadNote')}>
+						<Button variant="outline" size="sm" onClick={retry}>{t('subscription.status.retry')}</Button>
+					</Row>
+				)}
+				<Row title={<h3>{t('subscription.appStoreOnly')}</h3>} description={t('subscription.appStoreNote')} />
+			</Group>
+			{checking && payment && <PaymentDialog checkout={payment} onClose={() => { setChecking(false); refreshPayment(); }} onOrderNumber={() => { setChecking(false); refreshPayment(); setClaiming(true); }} />}
+			{claiming && <ClaimDialog onClose={() => setClaiming(false)} />}
 		</section>
 	);
 }

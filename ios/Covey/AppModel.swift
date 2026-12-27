@@ -1679,6 +1679,12 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Writing to support or copying the address closes the system alert, so the suspension is shown again.
+    func keepAccountSuspension(_ id: UUID, addressCopied: Bool) {
+        guard let notice = errorNotice, notice.id == id, notice.isAccountSuspension else { return }
+        errorNotice = .accountSuspension(addressCopied: addressCopied, onDismiss: notice.onDismiss)
+    }
+
     private func leaveSuspendedAccount() async {
         await signOut()
         sheet = .login
@@ -1686,7 +1692,8 @@ final class AppModel: ObservableObject {
 
     nonisolated static func isAccountBanned(_ error: Error) -> Bool {
         guard case ChatError.http(403, let code?, _) = error else { return false }
-        return ["account_banned", "account_disabled", "account_suspended"].contains(code.lowercased())
+        // Signing in with Apple, Google, GitHub or QQ answers a banned account with account_unavailable.
+        return ["account_banned", "account_disabled", "account_suspended", "account_unavailable"].contains(code.lowercased())
     }
 
     /// Keeps the account events connection open while signed in, so a ban from the admin console
@@ -2817,7 +2824,7 @@ extension AppModel {
             publishGenerationConversation(current)
         }
         if decision.bannedUntil != nil, let current = account {
-            account = AccountProfile(id: current.id, email: current.email, username: current.username, banned: true, banReason: L10n.text("账号已被限制三天，可在帮助中申诉。"))
+            account = AccountProfile(id: current.id, email: current.email, username: current.username, banned: true, banReason: nil)
             presentAccountSuspension()
         }
         guard decision.allowed else {

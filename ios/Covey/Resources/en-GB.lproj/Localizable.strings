@@ -433,7 +433,6 @@
 "请选择模型，或填写有效的模型 ID。" = "Please select a model or enter a valid model ID.";
 "读取模型目录失败，请检查网络后重试，或手填准确的模型 ID。" = "Failed to load the model catalogue. Please check your network and try again, or enter the exact model ID manually.";
 "账号信息无效，请更新登录服务。" = "Invalid account information. Please update the sign-in service.";
-"账号已被停用，请查看账号状态或联系支持。" = "This account has been disabled. Please check the account status or contact support.";
 "账号目前不可用。" = "The account is currently unavailable.";
 "账号管理" = "Account management";
 "账户" = "Account";
@@ -820,7 +819,6 @@
 "请先在系统设置中登录 iCloud。" = "Please sign in to iCloud in system settings first.";
 "请先结束正在运行的官方模型任务。" = "Please finish the running official model task first.";
 "请检查网络连接，然后重新打开 Covey。" = "Please check your network connection, then reopen Covey.";
-"账号已被限制三天，可在帮助中申诉。" = "Your account has been restricted for three days. You can appeal in Help.";
 "购买等待 Apple 确认" = "Purchase awaiting Apple confirmation";
 "退出所有设备" = "Sign out of all devices";
 "退出所有设备？" = "Sign out of all devices?";
@@ -867,7 +865,12 @@
 "免费 Pro 将在 24 小时后结束" = "Free Pro ends in 24 hours";
 "节日 Pro 权益将于 1 月 1 日 0:00（纽约时间）结束，订阅后可继续使用 Pro。" = "Holiday Pro ends 1 January, 00:00 New York time. Subscribe to keep using Pro.";
 "您的账户已被暂停" = "Your account has been suspended";
-"我们对您的账户进行了检测，结果表明您可能违反了《AI 模型使用准则》。因此，我们已撤销您对 Covey 的访问权限。\n\n如果您需对我们的决定提出申诉，请将您的申诉邮件发送至 %1$@，我们将对您的账户信息进行重新审核。\n\n（注意，这是您唯一的一次申诉机会，若您后续再次违反我们的使用准则，我们的团队将不再对您的账户进行恢复）" = "We reviewed your account and found that you may have violated the AI Model Usage Policy. As a result, we have revoked your access to Covey.\n\nIf you'd like to appeal this decision, email your appeal to %1$@ and we'll review your account again.\n\n(Note: this is your only chance to appeal. If you violate our usage policy again later, our team won't restore your account.)";
+"您的账户可能违反了《AI 模型使用准则》，我们已暂停您对 Covey 的访问权限。\n\n如需申诉，请打开我们发送至您注册邮箱的封禁通知邮件，点击其中的按钮提交申诉；也可以发邮件至 %1$@。" = "Your account may have violated the AI Model Usage Policy, so we've suspended your access to Covey.\n\nTo appeal, open the suspension email we sent to your sign-up address and use the button in it, or write to %1$@.";
+"发送申诉邮件" = "Email support";
+"复制支持邮箱" = "Copy support email";
+"已复制支持邮箱" = "Support email copied";
+"Covey 账户申诉" = "Covey account appeal";
+"账户：%1$@（ID %2$@）" = "Account: %1$@ (ID %2$@)";
 "头像" = "Profile photo";
 "选择头像" = "Choose photo";
 "更换头像" = "Change photo";
@@ -1468,3 +1471,13 @@
 "要朗读的回答，用于生成语音" = "Answers you have read aloud, to create speech";
 "使用你添加的模型时的对话内容和附件，用于回答" = "Conversations and attachments when you use a model you added, to answer";
 "火山引擎（豆包）" = "Volcano Engine (Doubao)";
+"您已经在 Desktop 端订阅了套餐" = "You already have a plan from Desktop";
+"请在它到期后再从 App Store 订阅。" = "Subscribe in the App Store after it ends.";
+"当前套餐为 %1$@。请在 %2$@（到期日期）后再从 App Store 订阅。" = "Your plan is %1$@. You can subscribe in the App Store after it ends on %2$@.";
+"App Store 的 %1$@ 订阅暂未生效" = "Your App Store %1$@ subscription is not in use";
+"Desktop 端套餐到期前，这笔购买不会生效。请向 Apple 申请退款，并关闭自动续订。" = "It does not count until your Desktop plan ends. Request a refund from Apple and turn off auto-renewal.";
+"退款申请已提交，由 Apple 审核。" = "Refund requested. Apple will review it.";
+"申请退款" = "Request a Refund";
+"关闭自动续订" = "Turn Off Auto-Renewal";
+"这台设备上没有这笔购买" = "This purchase is not on this device";
+"请用购买时的 Apple 账户登录 App Store，或在 reportaproblem.apple.com 申请退款。" = "Sign in to the App Store with the Apple Account you bought it with, or request a refund at reportaproblem.apple.com.";

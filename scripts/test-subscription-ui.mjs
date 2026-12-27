@@ -22,6 +22,10 @@ let remaining = 77;
 let cardUsed = false;
 let activeWork = true;
 let overviewUnavailable = false;
+let afdianOffers = null; // null: the service has no Afdian part yet
+let afdianOrder = null;
+let afdianReachable = true;
+const afdianRequests = [];
 const billingWrites = [];
 const resetAttempts = [];
 const cardID = 'f'.repeat(32);
@@ -92,6 +96,17 @@ const cloud = createServer(async (req, res) => {
     res.writeHead(503, { 'content-type': 'application/json' });
     return res.end('{}');
   }
+  if (path.startsWith('/billing/afdian/')) {
+    assert.equal(req.headers.authorization, 'Bearer subscription-fixture-token');
+    if (!afdianOffers) return json({ detail: 'Not Found' }, 404);
+    if (path === '/billing/afdian/plans') return json(afdianOffers);
+    let body = '';
+    for await (const part of req) body += part;
+    afdianRequests.push([path, body && JSON.parse(body)]);
+    if (path === '/billing/afdian/checkout') return json({ id: 'cva' + '0'.repeat(32), planId: 'pro', url: 'https://afdian.com/order/create?custom_order_id=fixture' });
+    if (path === '/billing/afdian/claim') return JSON.parse(body).orderNo === '202612270000000000000001' ? json({ order: afdianOrder }) : json({ code: 'not_found' }, 404);
+    return afdianReachable ? json({ checked: true, order: afdianOrder }) : json({ checked: false, order: null });
+  }
   if (path.startsWith('/billing/') && req.method !== 'GET') billingWrites.push(path);
   json({});
 });
@@ -115,7 +130,9 @@ try {
       'tora:first-run:intro:v1': '1', 'tora:first-run:tour:v1': '1',
       'tora:first-use-consent:v1': JSON.stringify({ terms: true, privacy: true, crossBorder: true }),
     })) localStorage.setItem(key, value);
+    window.paymentCalls = [];
     window.toraWindow = {
+      payment: { open: async url => { window.paymentCalls.push(['open', url]); return true; }, openInBrowser: async url => { window.paymentCalls.push(['browser', url]); return true; }, finish: async () => { window.paymentCalls.push(['finish']); return 'closed'; } },
       isMaximized: () => false, onMaximizeChange: () => () => {}, reportLanguage: () => {},
       reportTheme: () => {}, getSystemLocale: () => 'zh-CN', getRequiredUpdate: () => null, onRequiredUpdate: () => () => {},
     };
@@ -160,8 +177,9 @@ try {
   assert.match(await chatPlus.innerText(), /\$8\b/);
   assert.match(await chatPlus.innerText(), /\$79.99/);
   assert.match(await chatPlus.innerText(), /额度为 Free 的 5 倍/);
-  assert.match(await plans.innerText(), /Chat\+ 及以上都包含/);
-  assert.match(await plans.innerText(), /1M 上下文/);
+  assert.match(await chatPlus.innerText(), /1M 上下文[\s\S]*每条 20 个附件，单个 30 MB[\s\S]*记忆不限条数/);
+  assert.match(await freePlan.innerText(), /128K 上下文[\s\S]*每条 5 个附件，单个 10 MB[\s\S]*20 条记忆/);
+  await page.getByTestId('subscription-status').getByText('未订阅').waitFor();
   assert.match(await chatPlus.innerText(), /DeepSeek、Claude Haiku/);
   assert.match(await proPlan.innerText(), /额度为 Free 的 10 倍以上[\s\S]*Claude Sonnet、Opus/);
   assert.match(await freePlan.innerText(), /基础额度/);
@@ -175,7 +193,102 @@ try {
   assert.equal(await plans.getByRole('button', { name: '通过爱发电订阅' }).count(), 0);
   assert.match(await plan('Max+').innerText(), /额度为 Pro 的 10 倍/);
   assert.match(await plan('Ultra').innerText(), /额度为 Pro 的 25 倍/);
+
+  // Afdian: hidden while the service does not offer it, then one button per plan that can be bought.
+  assert.equal(await plans.getByText('爱发电').count(), 0);
+  const offer = (id, name, price, blocked = null) => ({ id, name, price, blocked });
+  afdianOffers = { enabled: true, appStore: null, plans: [offer('plus', 'Chat+', '70.00'), offer('pro', 'Pro', '140.00'), offer('max5', 'Max', '700.00'), offer('max20', 'Max+', '1400.00'), offer('ultra', 'Ultra', '3500.00')] };
+  await page.evaluate(() => { window.opened = []; window.open = url => { window.opened.push(url); return null; }; });
+  const shot = async name => { if (process.env.TORA_SCREENSHOT_DIR) { await page.waitForTimeout(350); await page.screenshot({ path: `${process.env.TORA_SCREENSHOT_DIR}/${name}.png` }); } };
+  const reopen = async () => { await page.locator('[data-settings-nav=quota]').click(); await panel.waitFor(); await page.locator('[data-settings-nav=subscription]').click(); await plans.waitFor(); };
+  await page.reload();
+  await page.getByTestId('account-menu-trigger').click();
+  await page.getByTestId('open-quota').click();
+  await page.evaluate(() => { window.opened = []; window.open = url => { window.opened.push(url); return null; }; });
+  await page.locator('[data-settings-nav=subscription]').click();
+  await proPlan.getByRole('button', { name: '通过爱发电购买 Pro，每月 140 元' }).waitFor();
+  assert.equal(await plans.getByRole('button', { name: /通过爱发电购买/ }).count(), 5);
+  // The large price is the one the button charges; the App Store price stands under it.
+  assert.match(await proPlan.innerText(), /¥140\n?\/月[\s\S]*App Store \$19\.99\/月/);
+  assert.equal(await freePlan.getByRole('button').count(), 0);
+  await shot('afdian-plans');
+  await proPlan.getByRole('button', { name: /通过爱发电购买/ }).click();
+  const payment = page.getByTestId('afdian-payment');
+  await payment.getByText('等待付款').waitFor();
+  // In Covey's own payment window, not in the browser. Nothing closes it before the service has confirmed the order.
+  assert.deepEqual(await page.evaluate(() => [window.paymentCalls, window.opened]), [[['open', 'https://afdian.com/order/create?custom_order_id=fixture']], []]);
+  assert.deepEqual(afdianRequests.find(([path]) => path.endsWith('/checkout'))[1], { planId: 'pro', price: '140.00' });
+  await payment.getByRole('button', { name: '检查支付状态' }).click();
+  await payment.getByText('还没有收到付款。').waitFor();
+  await shot('afdian-waiting');
+  // Closed too early: the page still knows the payment, also after a restart.
+  await page.keyboard.press('Escape');
+  await payment.waitFor({ state: 'detached' });
+  await page.reload();
+  await page.getByTestId('account-menu-trigger').click();
+  await page.getByTestId('open-quota').click();
+  await page.locator('[data-settings-nav=subscription]').click();
+  await shot('afdian-check-status');
+  await plans.getByRole('button', { name: '检查支付状态' }).click();
+  await payment.getByText('等待付款').waitFor();
+  afdianReachable = false;
+  await payment.getByText('暂时无法核对付款，正在重试。已付款不会丢失。').waitFor();
+  afdianReachable = true;
+  afdianOrder = { orderNo: '202612270000000000000001', state: 'active', planId: 'pro', plan: 'Pro', months: 1, startsAt: Date.now() - 1000, expiresAt: Date.now() + 30 * 864e5 };
+  planId = 'pro';
+  assert.equal(await page.evaluate(() => window.paymentCalls.some(([name]) => name === 'finish')), false);
+  await payment.getByText('Pro 已开通').waitFor();
+  await page.waitForFunction(() => window.paymentCalls.filter(([name]) => name === 'finish').length === 1);
+  assert.equal(await payment.getByText('付款页可能还开着').count(), 0);
+  await payment.getByText(/有效期至 \d{4}年/).waitFor();
+  await shot('afdian-active');
+  await payment.getByRole('button', { name: '完成' }).click();
+  await proPlan.getByText('当前套餐').waitFor();
+  await proPlan.getByRole('button', { name: '续费 Pro，每月 140 元，通过爱发电付款' }).waitFor();
+  assert.equal(await plans.getByRole('button', { name: '检查支付状态' }).count(), 0);
+
+  await plans.getByRole('button', { name: '输入订单号' }).click();
+  const claim = page.getByTestId('afdian-claim');
+  await claim.getByLabel('爱发电订单号').fill('123');
+  await claim.getByRole('button', { name: '核对' }).click();
+  await claim.getByRole('alert').getByText(/没有找到这笔已付款的订单/).waitFor();
+  await shot('afdian-claim-error');
+  afdianOrder = { ...afdianOrder, state: 'review', expiresAt: undefined, startsAt: undefined };
+  await claim.getByLabel('爱发电订单号').fill('202612270000000000000001');
+  await claim.getByRole('button', { name: '核对' }).click();
+  await claim.getByText('付款已收到，正在核对').waitFor();
+  await shot('afdian-review');
+  await claim.getByRole('button', { name: '完成' }).click();
+
+  // English and Traditional Chinese, light: the longest labels must fit their buttons.
+  for (const [language, scheme] of [['en', 'light'], ['zh-TW', 'light'], ['zh', 'dark']]) {
+    await context.addInitScript(value => localStorage.setItem('tora_language_preference', value), language);
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.reload();
+    await page.getByTestId('account-menu-trigger').click();
+    await page.getByTestId('open-quota').click();
+    await page.locator('[data-settings-nav=subscription]').click();
+    await plan('Ultra').getByRole('button').waitFor();
+    for (const button of await plans.getByRole('button').all()) assert.ok(await button.evaluate(node => node.scrollWidth <= node.clientWidth + 1), language + ': ' + await button.innerText());
+    if (language !== 'zh') await shot('afdian-plans-' + language);
+  }
+  assert.doesNotMatch(await plans.innerText(), /Credits/);
+  // An App Store subscription: a notice instead of every buy button. Not in use: how to get the money back.
+  const offered = afdianOffers.plans;
+  for (const [inactive, text, name] of [[false, '您已在 App Store 上订阅，请前往 App Store 管理您的订阅。在此期间，请不要前往爱发电购买。', 'app-store'], [true, /App Store 的 Pro 订阅暂未生效。请在 iPhone .*申请退款/, 'app-store-unused']]) {
+    afdianOffers = { enabled: true, appStore: { planId: 'pro', plan: 'Pro', expiresAt: Date.now() + 20 * 864e5, inactive }, plans: offered.map(plan => ({ ...plan, blocked: 'app_store' })) };
+    await page.reload();
+    await page.getByTestId('account-menu-trigger').click();
+    await page.getByTestId('open-quota').click();
+    await page.locator('[data-settings-nav=subscription]').click();
+    await page.getByTestId('app-store-subscription').getByText(text).waitFor();
+    assert.equal(await plans.getByRole('button', { name: /爱发电|续费/ }).count(), 0);
+    await shot('afdian-' + name);
+  }
+  planId = null; afdianOffers = null;
+  await reopen();
   await page.locator('[data-settings-nav=quota]').click();
+  await panel.getByRole('button', { name: '刷新额度' }).click();
   await panel.getByText('Free', { exact: true }).waitFor();
 
   const refresh = () => panel.getByRole('button', { name: '刷新额度' }).click();

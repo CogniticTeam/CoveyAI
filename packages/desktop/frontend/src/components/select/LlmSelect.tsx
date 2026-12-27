@@ -14,6 +14,7 @@ import { useTranslation } from '@/i18n/useI18n.ts';
 import { OPEN_SETTINGS_EVENT, openSettings } from '@/lib/openSettings';
 import { hasModelInfo, isBuiltinCredential, modelAllowedInMode, modelAvailable, modelRequiredPlan, toChatModel } from '@/lib/tochatModels';
 import { cn } from '@/lib/utils';
+import { modelAllowedIn, type WorkspaceMode } from '@/lib/workspaceMode';
 import { credentialLabel } from '@/utils/common';
 
 /** One row of the flattened picker: a model plus where it came from. */
@@ -99,6 +100,8 @@ interface Props extends Omit<React.ComponentPropsWithoutRef<typeof Button>, 'onC
 	includeBuiltin?: boolean;
 	builtinMode?: 'tocode' | 'work' | 'chat';
 	modelFilter?: (name: string) => boolean;
+	/** Leaves out the official models that this mode does not offer. */
+	workspaceMode?: WorkspaceMode;
 }
 
 /** How many models sit directly in the menu (all official ones always do); the rest live under "More models". */
@@ -116,6 +119,7 @@ export function LlmSelect({
 	includeBuiltin = false,
 	builtinMode = 'tocode',
 	modelFilter,
+	workspaceMode,
 	disabled = false,
 	className,
 	...props
@@ -137,6 +141,7 @@ export function LlmSelect({
 	// Two groups: official models first, then the user's own (custom) models.
 	const entries: ModelEntry[] = allEntries
 		.filter(entry => !isBuiltinCredential(entry.credential.id) || modelAllowedInMode(entry.model.name,builtinMode,builtinQuota?.models))
+		.filter(entry => !workspaceMode || modelAllowedIn(workspaceMode, { credential_id: entry.credential.id, model: entry.model.name }))
 		.sort((a, b) => Number(isBuiltinCredential(b.credential.id)) - Number(isBuiltinCredential(a.credential.id)));
 	const customSources = new Set(entries.filter(entry => !isBuiltinCredential(entry.credential.id)).map(entry => entry.credential.id)).size;
 	const hasOptions = entries.length > 0;

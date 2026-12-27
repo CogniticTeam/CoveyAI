@@ -1,5 +1,7 @@
-import { ArrowUpRight, ChevronDown, FileText } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, Download, FileText } from 'lucide-react';
 import { useState } from 'react';
+import { useParams } from 'react-router-dom';
+import { toast } from 'sonner';
 
 import { DiffStats } from './_shared';
 import type { ChangedFileEntry } from './_shared';
@@ -8,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useTranslation } from '@/i18n/useI18n';
 import { requestPanel } from '@/lib/openPanel';
+import { downloadCoreFile } from '@/lib/runtime';
 import { useMaskedText } from '@/lib/secretScope';
 import { cn } from '@/lib/utils';
 
@@ -21,6 +24,7 @@ function MaskedDiff({ diff }: { diff: string }) {
  */
 export function ChangedFilesCard({ files, verification }: { files: ChangedFileEntry[]; verification?: unknown }) {
 	const { t } = useTranslation();
+	const { sessionId } = useParams();
 	const [open, setOpen] = useState(true);
 	const [expandedPath, setExpandedPath] = useState<string | null>(null);
 
@@ -82,14 +86,18 @@ export function ChangedFilesCard({ files, verification }: { files: ChangedFileEn
 			{open && (
 				<div className="border-t border-border">
 					{files.map((file) => (
-						<div key={file.path} className="border-b border-border last:border-b-0">
+						<div key={file.path} className="relative border-b border-border last:border-b-0">
+							{downloadCoreFile && (
+								<Button variant="ghost" size="icon-xs" className="absolute end-2 top-1 z-1 text-muted-foreground" aria-label={`${t('officeFile.download')} ${file.name}`} title={t('officeFile.download')}
+									onClick={() => void downloadCoreFile!(file.path, sessionId).then(found => { if (!found) toast.error(t('officeFile.missing')); })}><Download /></Button>
+							)}
 							<button
 								type="button"
 								onClick={() => {
 									if (file.diff) setExpandedPath(p => p === file.path ? null : file.path);
 									else requestPanel('diff');
 								}}
-								className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left transition-colors hover:bg-muted"
+								className={cn('flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left transition-colors hover:bg-muted', downloadCoreFile && 'pe-10')}
 							>
 								<FileText className="size-3.5 shrink-0 text-amber-500" />
 								<span className="shrink-0 font-medium">{file.name}</span>

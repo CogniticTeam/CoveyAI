@@ -9,6 +9,7 @@ import {
 } from '@/components/ui/popover';
 import { Spinner } from '@/components/ui/spinner';
 import { useTranslation } from '@/i18n/useI18n';
+import { canChooseFolder, reopenFolder } from '@/lib/runtime';
 import { cn } from '@/lib/utils';
 
 const apiBase = () =>
@@ -64,9 +65,11 @@ export function WorkspacePicker({ value, onChange, disabled, className, composer
 
 	const handlePick = async (dir: string) => {
 		closePicker();
-		await onChange(dir);
+		const folder = await reopenFolder(dir);
+		if (folder) await onChange(folder);
 	};
 
+	if (!canChooseFolder) return null;
 	const label = value ? basename(value) : composer ? t('workdir.browse') : t('workdir.pickerPlaceholder');
 
 	return (

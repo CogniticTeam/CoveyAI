@@ -28,7 +28,7 @@ test('macOS 关闭并重开窗口不重复 IPC，不改变服务端口，不泄�
   const context = vm.createContext({
     app: { getLocale: () => 'zh-CN', getPath: () => '/fixture-only', isPackaged: false },
     process: { platform: 'darwin', argv: [] }, console,
-    normalizeNativeLanguage: value => value, installApplicationMenu() {}, scheduleUpdateChecks() {}, setDesktopAccessBlocked() {},
+    normalizeNativeLanguage: value => value, installApplicationMenu() {}, scheduleUpdateChecks() {}, setDesktopAccessBlocked() {}, closeTemporarySessions() {},
     initializeUIUpdates:async()=>{},uiController:null,uiUpdater:null,scheduleUIUpdates() {},
     desktopPlugins: null,
     startASAPIServer: async () => { servers++; return { address: () => ({ port: 3210 }) }; },

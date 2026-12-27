@@ -1,5 +1,6 @@
-import { clearAll, getToken } from './authStore';
-import { cloudApi } from './modelSync';
+// By their full names: the web chat replaces these two files with its own, and only finds them written this way.
+import { clearAll, getToken } from '@/utils/authStore';
+import { cloudApi } from '@/utils/modelSync';
 
 /** 主动退出：及时清理本地凭证，离线或服务异常也不会阻止退出。 */
 export async function signOutAccount(): Promise<void> {

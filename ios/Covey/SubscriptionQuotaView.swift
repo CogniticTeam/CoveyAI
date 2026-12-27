@@ -251,6 +251,8 @@ struct SubscriptionOffersView: View {
     @State private var feedback: String?
     @State private var activation: SubscriptionActivation?
     @State private var returnToQuota = false
+    @State private var channels: AccountDataService.PlanChannels?
+    @State private var channelsChecked = false
 
     private static let paidOffers = SubscriptionOffer.catalog.filter {
         $0.monthlyProductID != nil || $0.yearlyProductID != nil
@@ -287,7 +289,14 @@ struct SubscriptionOffersView: View {
             let columns = width >= 600 && !dynamicTypeSize.isAccessibilitySize ? 2 : 1
             let inlineCheckout = viewport.size.height < 390 || dynamicTypeSize.isAccessibilitySize
             VStack(spacing: 0) {
-                if let offer = selectedOffer {
+                if let desktop = channels?.desktop {
+                    DesktopPlanNotice(desktop: desktop, appStore: channels?.appStore, managesSubscriptions: $managesSubscriptions)
+                        .frame(maxWidth: 560)
+                        .frame(maxWidth: .infinity)
+                } else if model.canUseAccount, !channelsChecked {
+                    // The plans appear only once it is clear that they can be bought here.
+                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if let offer = selectedOffer {
                     let selectedCycle: BillingCycle = offer.monthlyProductID == nil ? .yearly : cycle
                     let product = product(for: offer, cycle: selectedCycle)
                     ScrollView {
@@ -340,8 +349,17 @@ struct SubscriptionOffersView: View {
             }
         }
         .manageSubscriptionsSheet(isPresented: $managesSubscriptions)
-        .task { await loadProducts() }
+        .task(id: model.owner + "|" + String(model.canUseAccount)) {
+            await loadChannels()
+            if channels?.desktop == nil { await loadProducts() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: AppModel.accountQuotaChanged)) { event in
+            guard event.object as? String == model.owner else { return }
+            Task { await loadChannels() }
+        }
         .onChange(of: model.owner) { _, _ in
+            channels = nil
+            channelsChecked = false
             feedback = nil
             activation = nil
             returnToQuota = false
@@ -365,6 +383,7 @@ struct SubscriptionOffersView: View {
         .onReceive(NotificationCenter.default.publisher(for: AppStoreSubscriptions.changed)) { event in
             if event.object as? String == model.owner {
                 feedback = L10n.text("订阅已同步到 Covey 账号")
+                Task { await loadChannels() }
             }
         }
     }
@@ -708,8 +727,20 @@ struct SubscriptionOffersView: View {
             case .sandbox(let plan): feedback = L10n.text("沙盒套餐 \(plan) 已验证")
             }
         } catch {
-            if owner == model.owner { model.show(error) }
+            guard owner == model.owner else { return }
+            model.show(error)
+            await loadChannels()
         }
+    }
+
+    /// Without an answer the plans stay available: the server refuses a purchase that should not happen.
+    private func loadChannels() async {
+        let owner = model.owner
+        guard model.canUseAccount, let service = try? model.accountDataService() else { return }
+        let latest = try? await service.planChannels()
+        guard owner == model.owner, !Task.isCancelled else { return }
+        if let latest { channels = latest }
+        channelsChecked = true
     }
 
     private func loadProducts() async {
@@ -739,6 +770,72 @@ struct SubscriptionOffersView: View {
     }
 
 
+}
+
+/// Instead of the plans while one bought on Desktop runs. Shows the way to a refund when the App Store was paid all the same.
+private struct DesktopPlanNotice: View {
+    let desktop: AccountDataService.PlanChannels.Plan
+    let appStore: AccountDataService.PlanChannels.Plan?
+    @Binding var managesSubscriptions: Bool
+    @EnvironmentObject private var model: AppModel
+    @State private var refundTransaction: UInt64 = 0
+    @State private var requestsRefund = false
+    @State private var refundSent = false
+
+    private var expiry: String { desktop.expiry.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day()) }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 28) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Image(systemName: "desktopcomputer").font(.title2).accessibilityHidden(true)
+                    Text(L10n.text("您已经在 Desktop 端订阅了套餐")).font(.title3.weight(.semibold))
+                    Text(L10n.text("当前套餐为 \(desktop.plan)。请在 \(expiry)（到期日期）后再从 App Store 订阅。"))
+                        .font(.subheadline)
+                        .foregroundStyle(CoveyColor.stone)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("subscription-desktop-plan")
+                if let appStore, appStore.inactive == true {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(L10n.text("App Store 的 \(appStore.plan) 订阅暂未生效")).font(.headline)
+                        Text(L10n.text("Desktop 端套餐到期前，这笔购买不会生效。请向 Apple 申请退款，并关闭自动续订。"))
+                            .font(.subheadline)
+                            .foregroundStyle(CoveyColor.stone)
+                        if refundSent {
+                            Text(L10n.text("退款申请已提交，由 Apple 审核。")).font(.subheadline)
+                        }
+                        Button { Task { await requestRefund() } } label: { Text(L10n.text("申请退款")) }
+                            .buttonStyle(InkButtonStyle())
+                            .padding(.top, 6)
+                            .accessibilityIdentifier("subscription-request-refund")
+                        Button { managesSubscriptions = true } label: {
+                            Text(L10n.text("关闭自动续订")).font(.footnote.weight(.medium)).frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .accessibilityIdentifier("subscription-app-store-unused")
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 28)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .refundRequestSheet(for: refundTransaction, isPresented: $requestsRefund) { result in
+            if case .success(.success) = result { refundSent = true }
+        }
+    }
+
+    private func requestRefund() async {
+        if let transaction = await AppStoreSubscriptions.shared.refundableTransaction() {
+            refundTransaction = transaction
+            requestsRefund = true
+        } else {
+            model.showError(L10n.text("这台设备上没有这笔购买"), L10n.text("请用购买时的 Apple 账户登录 App Store，或在 reportaproblem.apple.com 申请退款。"))
+        }
+    }
 }
 
 private func windowTitle(_ key: String) -> String {

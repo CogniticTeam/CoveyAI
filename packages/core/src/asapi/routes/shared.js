@@ -199,7 +199,7 @@ function isPageNavigation(req) {
 }
 
 /**
- * hub 元信息 → 前端视图。补上能力开关，避免前端硬编码"哪个源有任务匹配"。
+ * hub 元信息 → 前端视图。补上能力开关，避免前端硬编码"哪个源有分类"。
  */
 function hubView(hub) {
   const provider = providerFor(hub.hub_id);
@@ -208,7 +208,6 @@ function hubView(hub) {
     // 能力由"适配器有没有实现这个函数"决定，不靠 hub 元信息手写 —— 少一处
     // 可能写错的地方，加新源时也不必记得同步。
     supports_categories: typeof provider?.listCategories === 'function',
-    supports_resolve: typeof provider?.resolveTask === 'function',
   };
 }
 

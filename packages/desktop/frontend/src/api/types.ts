@@ -560,11 +560,6 @@ export interface HubInfo {
 	 * than us hardcoding which is which.
 	 */
 	supports_categories?: boolean;
-	/**
-	 * The hub can pick a skill from a free-text task description. Only
-	 * OpenAgentSkill does — gates the "match by task" affordance.
-	 */
-	supports_resolve?: boolean;
 }
 
 /** One entry of a hub's category taxonomy. */
@@ -577,32 +572,6 @@ export interface HubCategory {
 	count: number | null;
 	/** `true` when the count was aggregated from one catalog page rather than counted upstream. */
 	approximate: boolean;
-}
-
-/** A skill the hub resolved from a natural-language task. */
-export interface ResolvedSkill {
-	id: string;
-	display_name: string;
-	description: string;
-	category: string | null;
-	repository: string | null;
-	/** 0-100 relevance. `null` when the hub omits it. */
-	match_score: number | null;
-	url: string | null;
-}
-
-/** Result of asking a hub "which skill should I use for this task?". */
-export interface SkillResolveResult {
-	task: string;
-	agent: string;
-	/** The command the hub says to run — informational; we record, never execute. */
-	install_command: string | null;
-	selected: ResolvedSkill | null;
-	alternatives: ResolvedSkill[];
-	total_searched: number | null;
-	/** e.g. `human_review_required`; `null` when the hub has no policy opinion. */
-	policy: string | null;
-	policy_summary: string | null;
 }
 
 /**
@@ -695,6 +664,13 @@ export interface SkillCard extends HubCardBase {
 	url?: string | null;
 	/** The `SKILL.md` body — only populated by the detail endpoint. */
 	markdown?: string | null;
+	/** The licence the skill names. Only populated by the detail endpoint; `null` when it names none. */
+	license?: string | null;
+	/** Files that come with `SKILL.md`. They are not installed. */
+	other_files?: string[];
+	/** The repository folder it comes from, so one skill listed by two hubs is recognised as the same. */
+	origin?: string | null;
+	/** `safety`: `clean`, `suspicious`, `blocked` or `unchecked`, when the hub scans what it lists. */
 	metadata: Record<string, unknown>;
 }
 
@@ -799,6 +775,10 @@ export interface SkillView {
 	hub_id: string | null;
 	card_id: string | null;
 	version: string | null;
+	/** The three below are absent on skills installed before 2026-12-27. */
+	license?: string | null;
+	origin?: string | null;
+	other_files?: string[];
 }
 
 /** A library skill with its `SKILL.md` body, from the detail endpoint. */

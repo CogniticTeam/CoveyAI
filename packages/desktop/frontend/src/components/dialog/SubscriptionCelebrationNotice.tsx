@@ -21,8 +21,11 @@ function previousSummary(key: string, fallback: Summary | undefined): Summary | 
 	return fallback;
 }
 
+// Plans someone paid for. Gifts and the promotion for everyone arrive without a celebration.
+const BOUGHT = new Set(['app-store', 'afdian']);
+
 function hasActivated(next: Summary, previous?: Summary) {
-	if (!previous || !next.planId || next.source !== 'app-store') return false;
+	if (!previous || !next.planId || !BOUGHT.has(next.source ?? '')) return false;
 	if (previous.planId === next.planId && previous.source === next.source) return false;
 	const currentRank = PLAN_RANKS[next.planId] ?? 0;
 	return currentRank > 0 && currentRank >= (PLAN_RANKS[previous.planId ?? ''] ?? 0);
@@ -46,7 +49,7 @@ function AccountSubscriptionCelebration({ accountKey, planId, source }: AccountS
 			setCelebration({ plan: tier.name, id: crypto.randomUUID() });
 			window.dispatchEvent(new Event('tora-subscription-changed'));
 		} else {
-			setCelebration(current => source === 'app-store' && current?.plan === tier?.name ? current : null);
+			setCelebration(current => BOUGHT.has(source ?? '') && current?.plan === tier?.name ? current : null);
 		}
 	}, [accountKey, planId, source]);
 

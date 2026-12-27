@@ -88,7 +88,7 @@ export function toolKind(pair: ToolCallWithResult): ToolKind {
 	if (name === 'Skill') return 'skill';
 	if (TODO_TOOLS.has(name)) return 'todo';
 	if (name === 'Computer') return 'computer';
-	if (name === 'Browser' || name === 'WebPreview') return 'browser';
+	if (name === 'Browser' || name === 'WebPreview' || name === 'PageView') return 'browser';
 	if (MEMORY_TOOLS.has(name)) return 'memory';
 	if (name === 'Word' || name === 'Excel' || name === 'PowerPoint') return 'office';
 	if (name === 'Git' || name === 'Checkpoint') return 'git';

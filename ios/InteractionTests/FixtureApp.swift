@@ -291,7 +291,7 @@ final class InteractionHTTP: URLProtocol, @unchecked Sendable {
         case "/auth/login": body = ["token": "fixture-persisted-login-token"]
         case "/auth/logout": body = ["ok": true]
         case "/v1/tools/asr", "/tochat/deepseek/proxy/v1/tools/asr":
-            body = ["text": CommandLine.arguments.contains("--empty-asr-fixture") ? " \n" : "语音手势测试"]
+            body = ["text": CommandLine.arguments.contains("--empty-asr-fixture") ? " \n" : ProcessInfo.processInfo.environment["FIXTURE_ASR_TEXT"] ?? "语音手势测试"]
         case "/auth/me":
             if CommandLine.arguments.contains("--offline-saved-login-fixture") {
                 let task = Task { [weak self] in

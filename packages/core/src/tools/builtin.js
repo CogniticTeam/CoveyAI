@@ -28,6 +28,7 @@ import { memoryTools } from './memory.js';
 import { lspTools } from './lsp.js';
 import { semanticTools } from './semantic.js';
 import {webPreviewTool} from './web-preview.js';
+import { pageViewTool } from './page-view.js';
 import { officeIsWrite, officeTools } from './office.js';
 
 installShellExitHook();
@@ -83,6 +84,9 @@ export function toolCategory(name, args = {}) {
     case 'Git':
       // git 子命令决定读还是写：status/diff/log 是读，commit/checkout 是写
       return gitIsWrite(String(args.subcommand ?? ''), args.args) ? 'write' : 'read';
+    case 'PageView':
+      // 看工作目录里的页面只是读；对开发服务器执行脚本可能改动它背后的数据
+      return args.url && String(args.run ?? '').trim() ? 'execute' : 'read';
     case 'Browser':
       // 导航算读、点击/输入算写（见 browserIsWrite 的说明）
       return browserIsWrite(String(args.action ?? '')) ? 'write' : 'read';
@@ -893,6 +897,7 @@ export const builtinTools = [
   ...semanticTools,
   ...browserTools,
   webPreviewTool,
+  pageViewTool,
   ...officeTools,
   ...computerTools,
   ...taskTools,

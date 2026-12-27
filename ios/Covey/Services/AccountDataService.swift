@@ -99,6 +99,24 @@ struct AccountDataService: Sendable {
         let subscription: AccountQuotaOverview.Subscription?
     }
 
+    /// Where the account has a plan. A plan bought on Desktop and an App Store subscription exclude each other.
+    struct PlanChannels: Decodable, Equatable, Sendable {
+        struct Plan: Decodable, Equatable, Sendable {
+            let plan: String
+            let expiresAt: Double
+            /// Bought in the App Store while a Desktop plan runs: not in use until that one ends.
+            var inactive: Bool? = nil
+
+            var expiry: Date { Date(timeIntervalSince1970: expiresAt / 1000) }
+        }
+        let desktop: Plan?
+        let appStore: Plan?
+    }
+
+    func planChannels() async throws -> PlanChannels {
+        try await client.json(at: baseURL.appending(path: "billing/channels"), token: token)
+    }
+
     struct StoreSync: Decodable, Sendable {
         let ok: Bool
         let subscription: AccountQuotaOverview.Subscription?

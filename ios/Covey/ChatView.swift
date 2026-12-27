@@ -48,6 +48,8 @@ struct ChatView: View {
     @State private var scrollRequest = 0
     @State private var headerHeight: CGFloat = 64
     @State private var composerHeight: CGFloat = 130
+    /// The room the composer stands in, whatever its own width is at the moment.
+    @State private var composerSpan: CGFloat = 0
     @State private var keyboardWindowFrame: CGRect?
     @State private var editorFocused = false
     @State private var showsThinking = false
@@ -394,8 +396,10 @@ struct ChatView: View {
             selectingMessageID = nil
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification), perform: updateKeyboard)
-        .onChange(of: expandsWithoutKeyboard) { _, _ in
-            guard !reduceMotion, canFollowBottom, !keyboardVisible else { return }
+        .onChange(of: [composerExpanded, keyboardVisible]) { before, now in
+            // The keyboard takes the page along itself, and so does a sent message.
+            guard before[0] != now[0], before[1] == now[1] else { return }
+            guard !reduceMotion, canFollowBottom, !keyboardVisible, !messageIsArriving else { return }
             scrollController.rideKeyboard(duration: 0.3, curve: UIView.AnimationCurve.easeOut.rawValue)
         }
         .onChange(of: composerExpanded) { _, expanded in
@@ -783,6 +787,7 @@ struct ChatView: View {
         .padding(.top, Self.composerMargin)
         .padding(.bottom, keyboardVisible ? 12 : restingBottomInset ?? CoveyLayout.composerBottomInset)
         .frame(maxWidth: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { composerSpan = $0 }
         .padding(.leading, CGFloat(contentClearance.leading))
         .padding(.trailing, CGFloat(contentClearance.trailing))
         .accessibilityElement(children: .contain)
@@ -807,7 +812,13 @@ struct ChatView: View {
     private var composerExpanded: Bool { keyboardVisible || expandsWithoutKeyboard }
 
     private var expandsWithoutKeyboard: Bool {
-        !dictationVisible && (showsThinking || editingMessage != nil || (editorFocused && (typesWithoutKeyboard || GCKeyboard.coalesced != nil)))
+        !dictationVisible && (showsThinking || editingMessage != nil || longDraftRests || (editorFocused && (typesWithoutKeyboard || GCKeyboard.coalesced != nil)))
+    }
+
+    /// Text of more than one line keeps its room without the keyboard. Spoken text comes in that way.
+    private var longDraftRests: Bool {
+        guard !keyboardVisible else { return false }
+        return ComposerControlsLayout.wraps(composerText.wrappedValue, width: min(CoveyLayout.composerWidth, composerSpan - 2 * CoveyLayout.composerInset))
     }
 
     private var composerMotion: Animation? {
@@ -1019,8 +1030,7 @@ struct ChatView: View {
                 return ComposerNotice(message: L10n.text("使用官方模型需要登录 Covey。"), actionTitle: L10n.text("登录 Covey"), action: .login)
             }
             if model.account?.banned == true {
-                return ComposerNotice(message: nil, actionTitle: L10n.text("选择其他模型"), action: .models,
-                                      failure: L10n.text("账号已被停用，请查看账号状态或联系支持。"))
+                return ComposerNotice(message: L10n.text("您的账户已被暂停"), actionTitle: L10n.text("选择其他模型"), action: .models)
             }
             if !model.sessionVerified {
                 return ComposerNotice(

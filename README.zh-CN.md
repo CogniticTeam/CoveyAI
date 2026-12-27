@@ -9,7 +9,7 @@
 
 能聊天，也能在你的文件里动手做事的 AI 助手，每一步都看得见。
 
-[**下载 macOS 和 Windows 版**](https://cogniticteam.com/products/tora/#download) · [iPhone 和 iPad](https://apps.apple.com/app/id6835101484) · [网页版](https://cogniticteam.com/tochat/) · [更新日志](https://cogniticteam.com/changelog/)
+[**下载 macOS 和 Windows 版**](https://cogniticteam.com/products/tora/#download) · [iPhone 和 iPad](https://apps.apple.com/app/id6835101484) · [网页版](https://cogniticteam.com/chat/) · [更新日志](https://cogniticteam.com/changelog/)
 
 [English](README.md) · **简体中文** · [繁體中文](README.zh-TW.md)
 

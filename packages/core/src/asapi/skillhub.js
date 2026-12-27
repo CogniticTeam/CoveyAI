@@ -26,7 +26,7 @@ const BASE = 'https://api.skillhub.cn';
 const TIMEOUT_MS = 5000;
 const PAGE_SIZE = 20; // 上游固定每页 20，无法突破
 
-// 错误类型与 OpenAgentSkill 适配器共用（server.js 只判 instanceof HubError）。
+// 错误类型与其他来源共用（路由只判 instanceof HubError）。
 export { HubError, SkillHubError } from './hub-error.js';
 
 /** fetch wrapper with AbortSignal.timeout — 5s 内不返回就当成不可达。 */
@@ -287,10 +287,9 @@ export async function getSkillCard(_hubId, cardId) {
 /** 默认 hub 注册。集中点方便日后从 env / 配置读取。 */
 export const DEFAULT_HUB = {
 	hub_id: 'skillhub.cn',
-	display_name: 'SkillHub.cn（中国）',
+	display_name: 'SkillHub.cn',
 	description: '公共技能市场 — 浏览/安装/调用 SKILL.md 技能',
 	icon_url: null,
-	supports_resolve: false,
 };
 
 /**

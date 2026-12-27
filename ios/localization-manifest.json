@@ -1980,11 +1980,6 @@
       "file": "Covey/Services/AuthService.swift",
       "line": 58
     },
-    "账号已被停用，请查看账号状态或联系支持。": {
-      "source": "账号已被停用，请查看账号状态或联系支持。",
-      "file": "Covey/Services/AuthService.swift",
-      "line": 87
-    },
     "跟随系统": {
       "source": "跟随系统",
       "file": "Covey/ChatTypes.swift",
@@ -3852,11 +3847,6 @@
       "file": "Covey/RootView.swift",
       "line": 532
     },
-    "账号已被限制三天，可在帮助中申诉。": {
-      "source": "账号已被限制三天，可在帮助中申诉。",
-      "file": "Covey/AppModel.swift",
-      "line": 2552
-    },
     "购买等待 Apple 确认": {
       "source": "购买等待 Apple 确认",
       "file": "Covey/SubscriptionQuotaView.swift",
@@ -4087,8 +4077,33 @@
       "file": "Covey/Services/AppFeedbackNotice.swift",
       "line": 1
     },
-    "我们对您的账户进行了检测，结果表明您可能违反了《AI 模型使用准则》。因此，我们已撤销您对 Covey 的访问权限。\n\n如果您需对我们的决定提出申诉，请将您的申诉邮件发送至 %1$@，我们将对您的账户信息进行重新审核。\n\n（注意，这是您唯一的一次申诉机会，若您后续再次违反我们的使用准则，我们的团队将不再对您的账户进行恢复）": {
-      "source": "我们对您的账户进行了检测，结果表明您可能违反了《AI 模型使用准则》。因此，我们已撤销您对 Covey 的访问权限。\n\n如果您需对我们的决定提出申诉，请将您的申诉邮件发送至 %1$@，我们将对您的账户信息进行重新审核。\n\n（注意，这是您唯一的一次申诉机会，若您后续再次违反我们的使用准则，我们的团队将不再对您的账户进行恢复）",
+    "您的账户可能违反了《AI 模型使用准则》，我们已暂停您对 Covey 的访问权限。\n\n如需申诉，请打开我们发送至您注册邮箱的封禁通知邮件，点击其中的按钮提交申诉；也可以发邮件至 %1$@。": {
+      "source": "您的账户可能违反了《AI 模型使用准则》，我们已暂停您对 Covey 的访问权限。\n\n如需申诉，请打开我们发送至您注册邮箱的封禁通知邮件，点击其中的按钮提交申诉；也可以发邮件至 %1$@。",
+      "file": "Covey/Services/AppFeedbackNotice.swift",
+      "line": 1
+    },
+    "发送申诉邮件": {
+      "source": "发送申诉邮件",
+      "file": "Covey/Theme.swift",
+      "line": 1
+    },
+    "复制支持邮箱": {
+      "source": "复制支持邮箱",
+      "file": "Covey/Theme.swift",
+      "line": 1
+    },
+    "已复制支持邮箱": {
+      "source": "已复制支持邮箱",
+      "file": "Covey/Theme.swift",
+      "line": 1
+    },
+    "Covey 账户申诉": {
+      "source": "Covey 账户申诉",
+      "file": "Covey/Services/AppFeedbackNotice.swift",
+      "line": 1
+    },
+    "账户：%1$@（ID %2$@）": {
+      "source": "账户：%1$@（ID %2$@）",
       "file": "Covey/Services/AppFeedbackNotice.swift",
       "line": 1
     },
@@ -7221,6 +7236,56 @@
       "source": "火山引擎（豆包）",
       "file": "Covey/Services/AIDataConsent.swift",
       "line": 71
+    },
+    "您已经在 Desktop 端订阅了套餐": {
+      "source": "您已经在 Desktop 端订阅了套餐",
+      "file": "Covey/SubscriptionQuotaView.swift",
+      "line": 1
+    },
+    "请在它到期后再从 App Store 订阅。": {
+      "source": "请在它到期后再从 App Store 订阅。",
+      "file": "Covey/Services/AppErrorText.swift",
+      "line": 1
+    },
+    "当前套餐为 %1$@。请在 %2$@（到期日期）后再从 App Store 订阅。": {
+      "source": "当前套餐为 %1$@。请在 %2$@（到期日期）后再从 App Store 订阅。",
+      "file": "Covey/SubscriptionQuotaView.swift",
+      "line": 1
+    },
+    "App Store 的 %1$@ 订阅暂未生效": {
+      "source": "App Store 的 %1$@ 订阅暂未生效",
+      "file": "Covey/SubscriptionQuotaView.swift",
+      "line": 1
+    },
+    "Desktop 端套餐到期前，这笔购买不会生效。请向 Apple 申请退款，并关闭自动续订。": {
+      "source": "Desktop 端套餐到期前，这笔购买不会生效。请向 Apple 申请退款，并关闭自动续订。",
+      "file": "Covey/SubscriptionQuotaView.swift",
+      "line": 1
+    },
+    "退款申请已提交，由 Apple 审核。": {
+      "source": "退款申请已提交，由 Apple 审核。",
+      "file": "Covey/SubscriptionQuotaView.swift",
+      "line": 1
+    },
+    "申请退款": {
+      "source": "申请退款",
+      "file": "Covey/SubscriptionQuotaView.swift",
+      "line": 1
+    },
+    "关闭自动续订": {
+      "source": "关闭自动续订",
+      "file": "Covey/SubscriptionQuotaView.swift",
+      "line": 1
+    },
+    "这台设备上没有这笔购买": {
+      "source": "这台设备上没有这笔购买",
+      "file": "Covey/SubscriptionQuotaView.swift",
+      "line": 1
+    },
+    "请用购买时的 Apple 账户登录 App Store，或在 reportaproblem.apple.com 申请退款。": {
+      "source": "请用购买时的 Apple 账户登录 App Store，或在 reportaproblem.apple.com 申请退款。",
+      "file": "Covey/SubscriptionQuotaView.swift",
+      "line": 1
     }
   },
   "excluded": [

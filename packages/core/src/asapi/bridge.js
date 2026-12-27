@@ -1,3 +1,4 @@
+import { withMissingFiles } from '../skills.js';
 import {mediaInputPart} from '../chat-media.js';
 import { renderAttachments } from '../attachments.js';
 // ASAPI 聊天桥：POST /chat/ 触发后台运行，runAgent 事件流 → AgentEvent SSE 协议
@@ -20,6 +21,7 @@ import { createSessionPermissionReader, deleteSession, getCredential, getSkill, 
 import { E, INPUT_ORDER, userMsg, userMsgFromBlocks, assistantMsgShell, askingToolCall, inputToText, toolImageBlock } from './protocol.js';
 import { isUserRequest } from '../context.js';
 import { recoverVerification } from './resume-verification.js';
+import {sessionModelRefusal} from '../workspace-models.js';
 import {sessionForView,sessionHistoryKind,sessionModelSource} from '../session-mode.js';
 import {isDeepSeekModel} from '../deepseek-model.js';
 import {builtinAuth, builtinModelAllowed, builtinModelMaxOutput, builtinModelVision, currentOfficialModel, isOfficialModelGateway} from '../builtin-models.js';
@@ -38,6 +40,7 @@ import { realpathAllowMissing, redact } from '../security.js';
 import { setRunActivity } from './run-activity.js';
 import { clearQueued, holdQueued, putBackSteered, queueRunSettled } from './message-queue.js';
 import { createRunLog } from '../harness/run-log.js';
+import { hostWorkspace } from '../host.js';
 
 /** 每个会话一个 bus：running 时含事件缓冲与订阅者 */
 const buses = new Map();
@@ -362,7 +365,7 @@ export function enabledSkillEntries(desktopPlugins = null, selectedIds = []) {
       description: skill.description || skill.description_zh || '',
       selected: selected.has(skill.id),
       outside: !!skill.hub_id && skill.hub_id !== 'local',
-      load: () => getSkill(skill.id)?.markdown || skill.description || skill.description_zh || '',
+      load: () => withMissingFiles(getSkill(skill.id)?.markdown || skill.description || skill.description_zh || '', skill),
     })),
     ...plugins.map(skill => ({ ...skill, outside: true, selected: selected.has(skill.id) })),
   ];
@@ -503,6 +506,9 @@ export function startChatRun(sessionId, agent, payload, options) {
   bus.agentId = agent?.id || session.agent_id || bus.agentId;
   if (session.__journal_readonly) return { error: session.__journal_readonly.message };
   try{sessionForView(session,typeof payload==='object'?payload?.viewMode:undefined);}catch(error){return {error:error.message};}
+  // Corvo 不提供官方 Claude 模型：发送、排队、续跑、重新生成和编辑后重问都经过这里，由用户自己换模型。
+  const refusal = sessionModelRefusal(session.config);
+  if (refusal) return { error: refusal };
   let resumeUser = null;
   if (options?.resumeFrom) {
     const last = session.display.at(-1);
@@ -859,7 +865,7 @@ async function _runImpl(sessionId, session, cfg, bus, replyId, replyBlocks, desk
     // 工具执行处会自行检查 cwd==null 并返回提示——避免 process.cwd() 兜底成
     // Covey 包根目录。Electron 进程的 cwd 永远不是合法会话工作目录。
     const chatOnly = cfg.appMode === 'tochat' && cfg.tochatMode === 'chat';
-    const sessionCwd = chatOnly ? null : session.config?.cwd || null;
+    const sessionCwd = chatOnly ? null : session.config?.cwd || hostWorkspace(sessionId);
     const integrations = async () => (await Promise.all([
       loadExtraTools(sessionCwd, cfg),
       desktopPlugins?.mcpTools(ac.signal) ?? [],

@@ -19,13 +19,13 @@
  * open, the user types the code the page shows.
  */
 import {AuthFlowError,authRequest,type AuthProfile} from './authFlow';
+import {openInBrowser,returnCodeInbox} from './browserHandoff';
+import {signInClient,systemPasskey} from '@/lib/signInPlatform';
 
 export type PasskeyPurpose='login'|'register';
 type Start={id:string;pollSecret:string;url:string;expiresAt:number};
 type Poll={status:'pending'|'awaiting_code'|'consumed'|'failed'|'canceled'}|({status:'complete'}&Partial<AuthProfile>&{registered?:boolean});
-type PasskeyLink={flow:string;code:string|null};
-type NativeResult={ok:true;response:unknown}|{ok:false;error:{code:string;message?:string;nativeCode?:number}};
-type Bridge={platform?:string;onPasskeyReturn?:(cb:(link:PasskeyLink)=>void)=>()=>void;passkeyNative?:{run:(purpose:PasskeyPurpose,options:unknown)=>Promise<NativeResult>}|null};
+type Bridge={platform?:string};
 type Verified={verified:boolean;purpose:PasskeyPurpose;code?:string};
 /** `mode` is 'native' while the system sheet is up and 'browser' once the browser page is in use. */
 export type PasskeyFlowHandle={url:string;expiresAt:number;mode:'native'|'browser';submitCode:(code:string)=>void};
@@ -33,15 +33,12 @@ export type PasskeyFlowHandle={url:string;expiresAt:number;mode:'native'|'browse
 const bridge=()=>(window as unknown as {toraWindow?:Bridge}).toraWindow;
 const PROMPT_KEY='covey-passkey-prompt';
 const DISMISS_KEY='covey-passkey-prompt-dismissed';
-export const RETURN_CODE=/^[A-HJ-NP-Z2-9]{4}-?[A-HJ-NP-Z2-9]{4}$/;
-export const formatReturnCode=(value:string)=>{const raw=value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,8);return raw.length>4?`${raw.slice(0,4)}-${raw.slice(4)}`:raw;};
-
 /** True when this build can show the system passkey sheet itself. */
-export const nativePasskeysAvailable=()=>!!bridge()?.passkeyNative;
+export const nativePasskeysAvailable=()=>!!systemPasskey();
 
 // The system sheet. Returns the return code (login), true (register) or null to use the browser.
 async function nativeCeremony(flowId:string,purpose:PasskeyPurpose,signal:AbortSignal):Promise<string|true|null>{
- const native=bridge()?.passkeyNative;if(!native)return null;
+ const native=systemPasskey();if(!native)return null;
  let challenge:{id:string;options:unknown};
  try{challenge=await authRequest('/auth/passkeys/options',{flow:flowId},{signal});}
  catch(error){if(signal.aborted)throw error;return null;}
@@ -57,6 +54,7 @@ async function nativeCeremony(flowId:string,purpose:PasskeyPurpose,signal:AbortS
 }
 
 function deviceLabel(){
+ if(signInClient==='web')return'Covey Web';
  const platform=bridge()?.platform;
  return platform==='darwin'?'Covey for Mac':platform==='win32'?'Covey for Windows':'Covey Desktop';
 }
@@ -71,54 +69,41 @@ export async function runPasskeyFlow({purpose,password,language,signal,onStarted
  onStarted:(flow:PasskeyFlowHandle)=>void;onAwaitingCode?:()=>void;onCodeRejected?:()=>void;
 }):Promise<Poll&{status:'complete'}>{
  const native=nativePasskeysAvailable();
+ // The browser hand-off returns through covey://, which only Desktop receives.
+ if(!native&&signInClient==='web')throw new AuthFlowError('passkey_unsupported');
  const flow=await authRequest<Start>('/auth/passkeys/start',{purpose,label:deviceLabel(),language,...(password?{password}:{})},{signal,authenticated:purpose==='register'});
- let code:string|null=null,wake:(()=>void)|null=null,awaiting=false;
- const provide=(value:string)=>{const next=formatReturnCode(value);if(!RETURN_CODE.test(next))return;code=next;wake?.();};
- const unsubscribe=bridge()?.onPasskeyReturn?.(link=>{if(link.flow!==flow.id)return;if(link.code)provide(link.code);else wake?.();});
+ const inbox=returnCodeInbox(flow.id);
  const cancel=()=>{void authRequest('/auth/passkeys/cancel',{id:flow.id,pollSecret:flow.pollSecret}).catch(()=>{});};
  signal.addEventListener('abort',cancel,{once:true});
 
  try{
   let viaNative:string|true|null=null;
   if(native){
-   onStarted({url:flow.url,expiresAt:flow.expiresAt,mode:'native',submitCode:provide});
+   onStarted({url:flow.url,expiresAt:flow.expiresAt,mode:'native',submitCode:inbox.submit});
    viaNative=await nativeCeremony(flow.id,purpose,signal);
-   if(typeof viaNative==='string')code=viaNative;
+   if(typeof viaNative==='string')inbox.submit(viaNative);
+   if(viaNative===null&&signInClient==='web')throw new AuthFlowError('passkey_failed');
   }
   if(viaNative===null){
-   onStarted({url:flow.url,expiresAt:flow.expiresAt,mode:'browser',submitCode:provide});
-   window.open(flow.url,'_blank','noopener');
+   onStarted({url:flow.url,expiresAt:flow.expiresAt,mode:'browser',submitCode:inbox.submit});
+   openInBrowser(flow.url);
   }
-  for(let first=true;;first=false){
-   if(!first||(!code&&viaNative===null))await new Promise<void>((resolve,reject)=>{
-    const timer=window.setTimeout(()=>{wake=null;resolve();},2000);
-    wake=()=>{window.clearTimeout(timer);wake=null;resolve();};
-    signal.addEventListener('abort',()=>{window.clearTimeout(timer);reject(new DOMException('Canceled','AbortError'));},{once:true});
-   });
-   if(Date.now()>=flow.expiresAt)throw new AuthFlowError('passkey_expired');
-   let result:Poll;
-   const sent:string|null=code;
-   try{result=await authRequest<Poll>('/auth/passkeys/poll',{id:flow.id,pollSecret:flow.pollSecret,...(sent?{code:sent}:{})},{signal});}
-   catch(error){
-    if(error instanceof AuthFlowError&&error.code==='network')continue;
-    if(error instanceof AuthFlowError&&error.code==='wrong_code'){if(code===sent)code=null;onCodeRejected?.();continue;}
-    throw error;
-   }
-   if(result.status==='complete')return result;
-   if(result.status==='awaiting_code'){if(!awaiting){awaiting=true;onAwaitingCode?.();}continue;}
-   if(result.status!=='pending')throw new AuthFlowError(result.status==='canceled'?'passkey_canceled':'passkey_failed');
-  }
+  return await inbox.wait<Poll&{status:'complete'}>({now:viaNative!==null,expiresAt:flow.expiresAt,expired:'passkey_expired',signal,onAwaitingCode,onCodeRejected,ask:async code=>{
+   const result=await authRequest<Poll>('/auth/passkeys/poll',{id:flow.id,pollSecret:flow.pollSecret,...(code?{code}:{})},{signal});
+   if(result.status==='complete'||result.status==='pending'||result.status==='awaiting_code')return result.status==='complete'?result:result.status;
+   throw new AuthFlowError(result.status==='canceled'?'passkey_canceled':'passkey_failed');
+  }});
  }catch(error){
   if(!signal.aborted)cancel();
   throw error;
  }finally{
-  unsubscribe?.();
+  inbox.close();
   signal.removeEventListener('abort',cancel);
  }
 }
 
 /** Opens the browser page again for a flow that is still waiting. */
-export const reopenPasskeyPage=(url:string)=>{window.open(url,'_blank','noopener');};
+export const reopenPasskeyPage=openInBrowser;
 
 export type PasskeySummary={id:string;label:string;created_at:string;last_used_at:string|null};
 export const listPasskeys=(signal?:AbortSignal)=>authRequest<{passkeys:PasskeySummary[]}>('/account/passkeys',undefined,{authenticated:true,signal}).then(result=>result.passkeys);

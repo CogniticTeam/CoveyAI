@@ -1,31 +1,22 @@
 // Skill 来源（hub）注册表。
 //
-// 把它单独拆出来，是为了让 server.js 的路由**按 hubId 分发**而不是硬编码
-// 某一个上游。加新源只需要：写一个导出 { DEFAULT_HUB, listSkillCards,
-// getSkillCard, listCategories } 的模块，然后注册进 PROVIDERS。
+// 把它单独拆出来，是为了让路由**按 hubId 分发**而不是硬编码某一个上游。
+// 加新源只需要：写一个导出 { DEFAULT_HUB, listSkillCards, getSkillCard } 的模块，
+// 需要分类时再导出 listCategories，然后注册进 PROVIDERS。
 //
-// 各源能力不一致，用 hub 元信息里的开关让前端决定要不要渲染对应入口：
-//   supports_resolve  —— 有"按任务推荐"端点（OpenAgentSkill 独有）
-import * as openagentskill from './openagentskill.js';
+// 已移除的来源（openagentskill.com、skillmd.ai）不再注册。从那里安装的技能，正文在安装时
+// 已经存进技能库，照常使用；没有来源可问的查询会安静地返回空，不报错。
+import * as anthropic from './anthropic-skills.js';
+import * as clawhub from './clawhub.js';
+import * as modelscope from './modelscope.js';
 import * as skillhub from './skillhub.js';
-import * as skillmd from './skillmd.js';
 
-const PROVIDERS = {
-	[skillhub.DEFAULT_HUB.hub_id]: skillhub,
-	[openagentskill.DEFAULT_HUB.hub_id]: openagentskill,
-	[skillmd.DEFAULT_HUB.hub_id]: skillmd,
-};
+const PROVIDERS = Object.fromEntries([skillhub, clawhub, anthropic, modelscope].map((provider) => [provider.DEFAULT_HUB.hub_id, provider]));
 
-/** 按顺序展示的 hub 列表。第一个是前端默认选中的来源。 */
+/** 按顺序展示的 hub 列表。 */
 export const HUBS = Object.values(PROVIDERS).map((p) => p.DEFAULT_HUB);
 
 /** 取某个 hub 的适配器；未知 hubId 返回 null，由路由层转 404。 */
 export function providerFor(hubId) {
 	return Object.prototype.hasOwnProperty.call(PROVIDERS, hubId) ? PROVIDERS[hubId] : null;
-}
-
-/** 该 hub 是否实现了某个可选能力。 */
-export function supports(hubId, capability) {
-	const p = providerFor(hubId);
-	return typeof p?.[capability] === 'function';
 }

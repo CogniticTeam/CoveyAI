@@ -55,6 +55,7 @@ export function ImageComposer({ fieldRef, prompt, onPrompt, pictures, onRemovePi
 	const [voiceBusy, setVoiceBusy] = useState(false);
 	const [tall, setTall] = useState(false);
 	const oneLine = useRef(0);
+	const spoken = useRef(false);
 	const { effective } = useMotionSettings();
 	const lines = t(HINTS, { returnObjects: true }) as unknown as string[];
 	const idle = !prompt && !focused && !pictures.length && !voiceBusy && !sending && !covered && !disabled;
@@ -76,6 +77,10 @@ export function ImageComposer({ fieldRef, prompt, onPrompt, pictures, onRemovePi
 		setTall(wide);
 		field.style.height = 'auto';
 		field.style.height = `${Math.min(field.scrollHeight, LINE * MAX_LINES + PADDING * 2)}px`;
+		if (!spoken.current) return;
+		// Spoken text shows its end, where typing would go on.
+		field.setSelectionRange(field.value.length, field.value.length);
+		field.scrollTop = field.scrollHeight;
 	}, [fieldRef, prompt, tall]);
 
 	const keyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -91,6 +96,7 @@ export function ImageComposer({ fieldRef, prompt, onPrompt, pictures, onRemovePi
 		onFiles(files);
 	};
 	const transcript = useCallback((text: string) => {
+		spoken.current = true;
 		onPrompt(current => (current.trim() ? `${current} ${text}` : text));
 		fieldRef.current?.focus();
 	}, [fieldRef, onPrompt]);
@@ -112,7 +118,7 @@ export function ImageComposer({ fieldRef, prompt, onPrompt, pictures, onRemovePi
 							value={prompt}
 							rows={1}
 							maxLength={promptLimit}
-							onChange={event => onPrompt(event.target.value)}
+							onChange={event => { spoken.current = false; onPrompt(event.target.value); }}
 							onKeyDown={keyDown}
 							onPaste={paste}
 							onFocus={() => setFocused(true)}

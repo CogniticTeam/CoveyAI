@@ -14,6 +14,7 @@ const builtinToolNames = [
 	'WebSearch',
 	'Browser',
 	'WebPreview',
+	'PageView',
 	'Git',
 	'RepoMap',
 	'Checkpoint',

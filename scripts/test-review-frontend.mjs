@@ -47,6 +47,10 @@ function harness(mocks = {}, globals = {}) {
     '@/hooks/useAvailableModels': {useAvailableModels:()=>({groups:{},loading:false,refetch(){}}),isChatModelAvailable:(_groups,model)=>model.credential_id!=='tora-official'},
     '@/hooks/useSideSubmenu': {useSideSubmenu:()=>({submenu:null,side:'right',menuRef:{current:null},submenuRef:{current:null},openSubmenu(){},closeSubmenu(){},hoverRow(){},keepSubmenu(){},trackPointer(){}})},
     'react-router-dom': {useNavigate:()=>()=>{},useParams:()=>({})},
+    // Hooks that talk to the local service: nothing queued, no branches, no allowance read yet.
+    '@/hooks/useMessageQueue': {useMessageQueue:()=>({items:[],paused:false,refresh:async()=>{},enqueue:async()=>false})},
+    '@/hooks/useMessageBranches': {useMessageBranches:()=>({versions:{},busy:false})},
+    '@/hooks/useAccountQuota': {useAccountQuota:()=>({data:null,loading:false,refetch(){}})},
     '@/lib/utils': { cn: (...values) => values.filter(Boolean).join(' ') },
     '@/lib/coveyService': { authBaseURL: () => 'https://fixture.invalid' },
     '@agentscope-ai/agentscope/event': { EventType: new Proxy({}, { get: (_, key) => key }) },
@@ -56,7 +60,7 @@ function harness(mocks = {}, globals = {}) {
   };
   // Tests that replace the router keep the hooks they leave out, so a component that starts
   // reading the location does not break unrelated cases.
-  imports['react-router-dom'] = { useNavigate: () => () => {}, useParams: () => ({}), useLocation: () => ({ pathname: '/chat', search: '', hash: '', state: null }), ...imports['react-router-dom'] };
+  imports['react-router-dom'] = { useNavigate: () => () => {}, useParams: () => ({}), useLocation: () => ({ pathname: '/chat', search: '', hash: '', state: null }), useSearchParams: () => [new URLSearchParams(), () => {}], ...imports['react-router-dom'] };
   // Modules a test does not mock: PascalCase exports render as named host elements; camelCase
   // exports (hooks, helpers) are no-ops, so a new helper import does not fail every case that renders it.
   const noops = new Map();
@@ -65,12 +69,18 @@ function harness(mocks = {}, globals = {}) {
     if (typeof key === 'string' && /^[a-z]/.test(key)) { if (!noops.has(key)) noops.set(key, () => undefined); return noops.get(key); }
     return String(key);
   } });
-  const context = { console, performance, crypto: { randomUUID }, Response, Request, Headers, AbortController, AbortSignal, DOMException, URL, URLSearchParams, structuredClone,
+  const context = { console, performance, crypto: { randomUUID }, Response, Request, Headers, AbortController, AbortSignal, DOMException, URL, URLSearchParams, structuredClone, CustomEvent,
     window, document: { visibilityState: 'visible' }, localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) },
     setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {},
     requestAnimationFrame: fn => { queueMicrotask(fn); return 1; }, cancelAnimationFrame() {},
     fetch: async () => { throw Error('Unexpected fetch'); }, ...globals };
-  const sharedModelRules = ['deepseek-model.js', 'retired-doubao.js', 'provider-presets.js', 'api-protocols.js'];
+  const sharedModelRules = ['deepseek-model.js', 'retired-doubao.js', 'provider-presets.js', 'api-protocols.js', 'secret-text.js'];
+  // Logic without I/O that the components rely on runs for real; a no-op would hide what they do with it.
+  const realModules = new Map([['@/lib/messageOrder', 'lib/messageOrder.ts'], ['@/lib/secretScope', 'lib/secretScope.ts'], ['@/lib/secretDraft', 'lib/secretDraft.ts'], ['@/hooks/useSecretDraft', 'hooks/useSecretDraft.ts'],
+    ['@/lib/officeFiles', 'lib/officeFiles.ts'], ['@/lib/livePreview', 'lib/livePreview.ts'], ['@/lib/research', 'lib/research.ts'],
+    ['@/lib/workspaceMode', 'lib/workspaceMode.ts'], ['@/lib/smartCompletion', 'lib/smartCompletion.ts'], ['@/lib/smartInput', 'lib/smartInput.ts'],
+    ['./tool-renderers/ToolResultMedia', 'components/chat/tool-renderers/ToolResultMedia.tsx'], ['./WebImageGallery', 'components/chat/tool-renderers/WebImageGallery.tsx']]);
+  const realModule = name => realModules.has(name) ? load(realModules.get(name)) : undefined;
   function loadSharedModelRule(name) {
     const file = sharedModelRules.find(rule => name.endsWith('/' + rule));
     return file ? load('../../../core/src/' + file) : undefined;
@@ -79,7 +89,7 @@ function harness(mocks = {}, globals = {}) {
     const source = readFileSync(new URL(path, base), 'utf8') + append;
     const output = ts.transpileModule(source, { fileName: path, compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText;
     const exports = {};
-    vm.runInNewContext(output, { ...context, exports, require: name => imports[name] ?? loadSharedModelRule(name) ?? (name === '@/hooks/useRoleModel' ? load('hooks/useRoleModel.ts') : name === './shared' && path.startsWith('components/dialog/settings/') ? load('components/dialog/settings/shared.tsx') : ['./modelProviders','./ModelPicker','./ModelForm'].includes(name) && path.startsWith('components/dialog/settings/') ? load('components/dialog/settings/'+name.slice(2)+'.tsx') : name === '@/lib/sessionPins' ? load('lib/sessionPins.ts') : name === '@/lib/greetings' ? load('lib/greetings.ts') : name === '@/lib/chatFileAttachments' ? load('lib/chatFileAttachments.ts') : name === '@/lib/panelTabs' ? load('lib/panelTabs.ts') : name === '@/lib/browserStart' ? load('lib/browserStart.ts') : name === '@/lib/tochatModels' ? load('lib/tochatModels.ts') : name === '@/lib/subscription' ? load('lib/subscription.ts') : name === '@/lib/toolDisplayName' ? load('lib/toolDisplayName.ts') : name.endsWith('/chat-media.js') ? load('../../../core/src/chat-media.js') : name === '@/lib/chatAttachments' ? load('lib/chatAttachments.ts') : name.endsWith('/session-mode.js') ? load('../../../core/src/session-mode.js') : name.endsWith('/builtin-models.js') ? load('../../../core/src/builtin-models.js') : name.endsWith('/title-rules.js') ? load('../../../core/src/title-rules.js') : undefined) ?? unmockedModule }, { filename: path });
+    vm.runInNewContext(output, { ...context, exports, require: name => imports[name] ?? loadSharedModelRule(name) ?? realModule(name) ?? (name === '@/hooks/useRoleModel' ? load('hooks/useRoleModel.ts') : name === './shared' && path.startsWith('components/dialog/settings/') ? load('components/dialog/settings/shared.tsx') : ['./modelProviders','./ModelPicker','./ModelForm'].includes(name) && path.startsWith('components/dialog/settings/') ? load('components/dialog/settings/'+name.slice(2)+'.tsx') : name === '@/lib/sessionPins' ? load('lib/sessionPins.ts') : name === '@/lib/greetings' ? load('lib/greetings.ts') : name === '@/lib/chatFileAttachments' ? load('lib/chatFileAttachments.ts') : name === '@/lib/panelTabs' ? load('lib/panelTabs.ts') : name === '@/lib/browserStart' ? load('lib/browserStart.ts') : name === '@/lib/tochatModels' ? load('lib/tochatModels.ts') : name === '@/lib/subscription' ? load('lib/subscription.ts') : name === '@/lib/toolDisplayName' ? load('lib/toolDisplayName.ts') : name.endsWith('/chat-media.js') ? load('../../../core/src/chat-media.js') : name === '@/lib/chatAttachments' ? load('lib/chatAttachments.ts') : name.endsWith('/session-mode.js') ? load('../../../core/src/session-mode.js') : name.endsWith('/builtin-models.js') ? load('../../../core/src/builtin-models.js') : name.endsWith('/title-rules.js') ? load('../../../core/src/title-rules.js') : undefined) ?? unmockedModule }, { filename: path });
     return exports;
   }
   const flushLayouts=()=>{for(const run of layouts.splice(0))run();};
@@ -424,7 +434,9 @@ test('同名图片分别回写自己的处理结果，失败不删除其它同�
   b.resolve({ id: 'B', type: 'text', text: 'content-B' }); await tick();
   tree = render(); find(tree, node => node.type === 'textarea').props.onChange({ target: { value: 'Compare images' } }); tree = render();
   find(tree, node => node.type === 'Button' && node.props['aria-label'] === 'textInput.send').props.onClick();
-  assert.deepEqual(Array.from(sent[0].slice(1), block => block.id), ['A', 'B']); h.dispose();
+  // Attachments sit above the text in the composer, so they come first in the message as well.
+  assert.deepEqual(Array.from(sent[0].slice(0, -1), block => block.id), ['A', 'B']);
+  assert.equal(sent[0].length, 3); assert.equal(sent[0].at(-1).text, 'Compare images'); h.dispose();
 });
 
 function messagesFixture(language = 'zh') {
@@ -817,7 +829,7 @@ test('Desktop 模型表单选择并提交 OpenAI Responses，Google 默认原生
 test('模型设置不应用切换账号后或卸载后迟到的响应',async()=>{
  for(const action of ['account','unmount']){
   const response=deferred(),writes=[];let token='A';
-  const h=harness({'@/utils/authStore':{getToken:()=>token},'@/utils/modelSync':{cloudFetch:()=>response.promise,syncLocalModelMirror:async(...args)=>writes.push(args)}});
+  const h=harness({'@/utils/authStore':{getToken:()=>token},'@/utils/modelSync':{cloudFetch:()=>response.promise,syncLocalModelMirror:async(...args)=>writes.push(args)},'@/api/codex':{CODEX_PROVIDER:'openai-codex',codexApi:{status:async()=>({connected:false,models:[]})}}});
   const{ModelSection}=h.load('components/dialog/settings/ModelSection.tsx');h.render(()=>ModelSection());
   if(action==='account')token='B';else h.dispose();
   response.resolve(Response.json({models:[{id:'old',provider:'custom',model:'old-account-model',baseURL:'https://fixture.invalid',apiKey:'synthetic',enabled:true}]}));await tick();
@@ -924,12 +936,14 @@ test('submission-only disabling keeps drafts editable and prevents Enter and sen
  h.dispose();
 });
 
-test('设置入口与现有板块一致，旧主题页入口回退到通用',()=>{
+test('设置入口与现有板块一致，旧入口打开合并后的页面',()=>{
  const h=harness();const {normalizeSettingsSection,SETTINGS_SECTIONS}=h.load('lib/openSettings.ts');
- assert.ok(SETTINGS_SECTIONS.includes('developer'));
- // The theme page and the Agent Role section were removed; old links land on General.
- for(const value of ['theme','agent',null,'',42,{}])assert.equal(normalizeSettingsSection(value),'general');
- for(const value of ['model','quota','subscription','usage','developer'])assert.equal(normalizeSettingsSection(value),value);
+ for(const value of SETTINGS_SECTIONS)assert.equal(normalizeSettingsSection(value),value);
+ for(const value of ['model','quota','subscription','appearance','advanced'])assert.ok(SETTINGS_SECTIONS.includes(value),value);
+ // Pages merged in the 12-22 settings: old links open the page that now holds the same settings.
+ for(const [old,now] of [['usage','quota'],['developer','advanced'],['theme','appearance'],['memory','personalization'],['data','privacy'],['permissions','privacy']]){assert.ok(!SETTINGS_SECTIONS.includes(old),old);assert.equal(normalizeSettingsSection(old),now);}
+ // The Agent Role section was removed; anything unknown lands on General.
+ for(const value of ['agent',null,'',42,{}])assert.equal(normalizeSettingsSection(value),'general');
  h.dispose();
 });
 
@@ -1245,7 +1259,7 @@ test('冷启动只恢复工具标签信息，不自动打开浏览器或加载�
   '@/hooks/useKnowledgeBases':{useKnowledgeBases:()=>({knowledgeBases:[]})},
   '@/hooks/useKnowledgeBaseMiddlewareSchema':{useKnowledgeBaseMiddlewareSchema:enabled=>{options.push(['knowledge',enabled]);return{schema:null};}},
   '@/hooks/useWorkspaceStatus':{useWorkspaceStatus:()=>({status:null,refetch:asyncNoop})},
-  '@/hooks/useCoveyData':{useCoveyData:(_a,_s,_cwd,value)=>{options.push(['tora',value]);return{checkpoints:[],refresh:asyncNoop};}},
+  '@/hooks/useCoveyData':{useCoveyData:(_session,value)=>{options.push(['tora',value]);return{checkpoints:[],refresh:asyncNoop};}},
   '@/lib/projectNaming':{getProjectDisplayName:()=>'',PROJECT_NAMES_CHANGED_EVENT:'project-changed'},
   '@/lib/openPanel':{OPEN_PANEL_EVENT:'tora:open-panel'},
   '@/utils/authStore':{getToken:()=>null},
@@ -1255,7 +1269,8 @@ test('冷启动只恢复工具标签信息，不自动打开浏览器或加载�
  let tree=render(),dock=find(tree,node=>node.type==='PanelDock');
  assert.equal(dock.props.layout.length,0);assert.equal(JSON.parse(storage.get('chat_panel_layout'))[0].length,4,'保留标签信息供手动打开');
  assert.equal(options.find(([key])=>key==='workspace')[1].loadMcp,false);
- assert.equal(options.find(([key])=>key==='tora')[1].diff,false);
+ // Changes are read by the review panel itself, which is not mounted; checkpoints and hooks wait for their panels.
+ assert.equal(options.find(([key])=>key==='tora')[1].checkpoints,false);assert.equal(options.find(([key])=>key==='tora')[1].hooks,false);
  find(tree,node=>node.props?.['aria-label']==='panelDock.toggle').props.onClick();tree=render();dock=find(tree,node=>node.type==='PanelDock');
  assert.equal(dock.props.layout.flat().length,4,'点击右侧栏按钮才恢复已存标签');
  dock.props.onCloseDock();tree=render();assert.equal(find(tree,node=>node.type==='PanelDock').props.layout.length,0);

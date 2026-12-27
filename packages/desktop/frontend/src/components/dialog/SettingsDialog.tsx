@@ -37,6 +37,7 @@ import { useTheme } from '@/hooks/useTheme';
 import type { ThemePreference } from '@/hooks/useTheme';
 import { useTranslation } from '@/i18n/useI18n';
 import { resolveSettingsTarget, type SettingsSection, type SettingsTarget } from '@/lib/openSettings';
+import { offers } from '@/lib/runtime';
 import { useSmartCompletion } from '@/lib/smartCompletion';
 import { loadSoundSettings } from '@/lib/sound';
 import { NOTIFICATION_SETTINGS_EVENT, systemMessageNotificationsEnabled } from '@/lib/systemNotifications';
@@ -452,9 +453,9 @@ export function SettingsDialog({ open, onOpenChange, initialTab = 'general', onI
 									<QuickAccessSection />
 									<PushToTalkSection />
 								</Group>
-								<Group title={t('power.title')}>
+								{offers('thisComputer') && <Group title={t('power.title')}>
 									<PowerSection />
-								</Group>
+								</Group>}
 							</>
 						)}
 
@@ -514,7 +515,7 @@ export function SettingsDialog({ open, onOpenChange, initialTab = 'general', onI
 							</>
 						)}
 
-						{section === 'subscription' && <SubscriptionSection />}
+						{section === 'subscription' && <SubscriptionSection onViewQuota={() => { setSection('quota'); setAnchor(undefined); }} />}
 
 						{section === 'quota' && (
 							<>
@@ -561,13 +562,13 @@ export function SettingsDialog({ open, onOpenChange, initialTab = 'general', onI
 							<>
 								<PageHeader title={t('settings.sections.about')} />
 								<Group>
-									<Row title="Covey" description={t('settings.about.version', { version: getUpdateBridge()?.getAppVersion?.() || '—' })} />
-									<Row title={t('settings.about.update.title')} description={updateMessage ?? undefined}>
+									<Row title="Covey" description={offers('updates') ? t('settings.about.version', { version: getUpdateBridge()?.getAppVersion?.() || '—' }) : t('settings.about.web')} />
+									{offers('updates') && <Row title={t('settings.about.update.title')} description={updateMessage ?? undefined}>
 										<Button variant="outline" size="sm" onClick={handleCheckForUpdates} disabled={checkingUpdate}>
 											{checkingUpdate && <Loader2 className="animate-spin" />}
 											{checkingUpdate ? t('settings.about.update.checking') : t('settings.about.update.check')}
 										</Button>
-									</Row>
+									</Row>}
 									<Row title={t('settings.about.support')}>
 										<Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setSponsors('list')}>{t('sponsors.title')}</Button>
 										<Button variant="outline" size="sm" onClick={() => setSponsors('donate')}>{t('sponsors.donate')}</Button>
@@ -629,9 +630,9 @@ export function SettingsDialog({ open, onOpenChange, initialTab = 'general', onI
 											</Disclosure>}
 										</>
 									)}
-									<Disclosure title={t('settings.simplify.developerOptions')} testId="developer-options">
+									{offers('programs') && <Disclosure title={t('settings.simplify.developerOptions')} testId="developer-options">
 										<AdvancedSection showMcp={!pluginBridge} />
-									</Disclosure>
+									</Disclosure>}
 								</Group>
 
 								<Group title={t('settings.data.title')}>

@@ -410,6 +410,7 @@
       "WebSearch": "搜尋網頁",
       "Browser": "操作瀏覽器",
       "WebPreview": "預覽網頁",
+      "PageView": "查看網頁效果",
       "Git": "管理 Git",
       "RepoMap": "查看程式碼結構",
       "Checkpoint": "管理檢查點",
@@ -1303,6 +1304,7 @@
   },
   "schedule": {
     "subtitle": "讓 Covey 按排程自動執行任務",
+    "subtitleWeb": "讓 Covey 按計畫自動執行任務。網頁版需要保持頁面開啟",
     "calendar": "日曆",
     "createSchedule": {
       "description": "設定定時或一次性的自動化任務，讓智慧體按計劃執行工作流。",
@@ -1558,35 +1560,37 @@
       "media-automation": "媒體自動化",
       "Personal AI": "個人 AI",
       "research": "研究",
-      "web-automation": "網頁自動化"
+      "web-automation": "網頁自動化",
+      "integrations": "服務整合",
+      "communication": "溝通協作",
+      "creative": "創意設計",
+      "knowledge": "知識文件",
+      "agents": "智慧體",
+      "operations": "系統維運",
+      "lifestyle": "生活",
+      "other": "其他",
+      "developer-tools": "開發工具",
+      "frontend-development": "前端開發",
+      "mobile-development": "行動開發",
+      "cloud-devops": "雲端與維運",
+      "code-quality-testing": "程式碼品質與測試",
+      "ai-media": "AI 媒體",
+      "marketing-seo": "行銷與 SEO",
+      "skill-management": "技能管理"
     },
     "allCategories": "全部",
-    "matchButton": "按任務匹配",
-    "matchHint": "請先在搜尋框裡描述任務",
-    "matchRecommends": "為這個任務推薦",
-    "matchAlternatives": "備選",
-    "matchScore": "匹配度 {{score}}",
-    "matchSearched": "已檢索 {{count}} 個技能",
-    "matchFailed": "未能匹配到技能",
-    "matchDismiss": "關閉",
-    "matchPolicy": "來源策略：{{policy}}",
-    "subtitle": "瀏覽並安裝技能",
-    "hubsLabel": "來源",
-    "searchPlaceholder": "在該來源中搜尋",
     "mineSearchPlaceholder": "搜尋你的技能",
     "noHubsTitle": "暫無可用來源",
-    "noHubsDescription": "請聯絡管理員新增。",
     "noCardsTitle": "沒有找到內容",
-    "noCardsDescription": "換個關鍵詞試試。",
-    "mineDescription": "你已安裝的技能",
+    "noCardsDescription": "換個關鍵字，或看看其他來源。",
     "mineEmptyTitle": "還沒有技能",
-    "mineEmptyDescription": "從左側的來源中安裝一個。",
+    "mineEmptyDescription": "從「探索」安裝一個，或匯入本機資料夾。",
     "install": "安裝",
     "installed": "已安裝",
     "versionLabel": "版本",
     "hubLabel": "來源",
     "updatedLabel": "更新於",
-    "updatedAgo": "{{ago}}前更新",
+    "updatedAgo": "{{ago}}更新",
     "updatedRecently": "剛剛更新",
     "installsLabel": "安裝量",
     "downloadsLabel": "下載量",
@@ -1598,7 +1602,74 @@
     "retry": "重試",
     "invokeLabel": "在對話中使用：",
     "autoUseOn": "請求與描述相符時，Covey 會自動使用這個技能。",
-    "autoUseOff": "已停用：Covey 不會使用這個技能，/ 選單裡也不會出現。"
+    "autoUseOff": "已停用：Covey 不會使用這個技能，/ 選單裡也不會出現。",
+    "hub": {
+      "skillhub_cn": "公共技能市集",
+      "clawhub_ai": "OpenClaw 的公共技能目錄，附帶安全檢查結果",
+      "anthropic": "Anthropic 在 GitHub 上公開的技能",
+      "modelscope_cn": "魔搭社群的技能廣場"
+    },
+    "licenseLabel": "授權條款",
+    "safetyLabel": "安全檢查",
+    "otherFiles_one": "這個技能還附帶 {{count}} 個檔案。Covey 只安裝說明文件，不安裝指令碼等附帶檔案。",
+    "otherFiles_other": "這個技能還附帶 {{count}} 個檔案。Covey 只安裝說明文件，不安裝指令碼等附帶檔案。",
+    "safety": {
+      "clean": "已通過來源的檢查",
+      "suspicious": "來源認為可疑",
+      "blocked": "來源標記為惡意",
+      "unchecked": "尚無檢查結果"
+    },
+    "detailFailed": "暫時無法讀取這個技能的內容，請稍後再試。",
+    "error": {
+      "offline": {
+        "title": "無法連線到 {{name}}",
+        "description": "請檢查網路，然後重試。其他來源不受影響。"
+      },
+      "timeout": {
+        "title": "{{name}} 回應太慢",
+        "description": "請稍後重試。其他來源不受影響。"
+      },
+      "limited": {
+        "title": "{{name}} 請求太頻繁",
+        "description": "對方暫時限制了存取，請過幾分鐘再試。"
+      },
+      "unavailable": {
+        "title": "{{name}} 暫時無法使用",
+        "description": "請稍後重試。其他來源不受影響。"
+      },
+      "blocked": {
+        "title": "已阻止安裝",
+        "description": "{{name}} 將這個技能標記為惡意。"
+      },
+      "missing": {
+        "title": "找不到這個技能",
+        "description": "它可能已從 {{name}} 移除。"
+      },
+      "incomplete": {
+        "title": "無法安裝這個技能",
+        "description": "從 {{name}} 收到的內容不完整或無法核對。"
+      }
+    },
+    "confirm": {
+      "title": "仍要安裝「{{name}}」？",
+      "suspicious": "{{name}} 的安全檢查認為這個技能可疑。技能裡的指令會影響 Covey 的行為，請只安裝你信任的內容。",
+      "unchecked": "{{name}} 還沒有這個技能的安全檢查結果。技能裡的指令會影響 Covey 的行為，請只安裝你信任的內容。",
+      "install": "仍要安裝"
+    },
+    "discover": "探索",
+    "searchIn": "在 {{name}} 中搜尋",
+    "clearSearch": "清除搜尋",
+    "everyCategory": "全部分類",
+    "categoryLabel": "分類",
+    "downloads": "{{value}} 次下載",
+    "viewOn": "在 {{name}} 檢視",
+    "browse": "探索技能",
+    "useThis": "允許 Covey 使用 {{name}}",
+    "remove": {
+      "title": "移除「{{name}}」？",
+      "description": "Covey 將不再使用這個技能。你可以隨時重新安裝。",
+      "action": "移除"
+    }
   },
   "workdir": {
     "title": "工作目錄",
@@ -1917,7 +1988,8 @@
         "error": "授權資訊載入失敗",
         "retry": "重試",
         "source": "原始碼"
-      }
+      },
+      "web": "網頁版"
     },
     "errors": {
       "backend": "後端返回 {{status}}",
@@ -2251,6 +2323,7 @@
       "ollama": "Ollama（本地）"
     },
     "emptyHint": "使用你自己的 API 金鑰或 ChatGPT 訂閱接入，不佔用 Covey 額度",
+    "emptyHintWeb": "用你自己的 DeepSeek API 金鑰接入，不佔用 Covey 額度",
     "default": "預設",
     "keyMissing": "缺少金鑰",
     "manage": "管理",
@@ -2422,17 +2495,24 @@
     "planultra": "建構大型專案",
     "planultrax": "滿足超大專案",
     "included": {
-      "title": "Chat+ 及以上皆包含",
-      "context": "1M 上下文",
-      "attachments": "每則訊息 20 個附件，單個 30 MB",
-      "memories": "記憶不限條數",
-      "free": "免費版：128K 上下文、每則 5 個附件（單個 10 MB）、20 條記憶。"
+      "free": {
+        "context": "128K 上下文",
+        "attachments": "每則 5 個附件，單個 10 MB",
+        "memories": "20 條記憶"
+      },
+      "paid": {
+        "context": "1M 上下文",
+        "attachments": "每則 20 個附件，單個 30 MB",
+        "memories": "記憶不限條數"
+      }
     },
     "orYearly": "或 {{price}}/年",
     "models": {
       "basic": "DeepSeek、Claude Haiku",
       "pro": "另含 Claude Sonnet、Opus",
-      "all": "全部官方模型，含 Claude Fable"
+      "max5": "與 Pro 相同的模型",
+      "max20": "另含 Claude Fable",
+      "coveyOnly": "Claude 模型僅限 Covey 模式，Corvo 模式不提供。"
     },
     "allowance": {
       "base": "基礎額度",
@@ -2440,7 +2520,76 @@
       "atLeast": "額度為 {{base}} 的 {{times}} 倍以上",
       "noFiveHour": "無 5 小時限制"
     },
-    "appStoreNote": "用同一個 Covey 帳號登入。價格為美國區，其他地區以 App Store 為準。"
+    "appStoreNote": "用同一個 Covey 帳號登入。價格為美國區，其他地區以 App Store 為準。",
+    "afdian": {
+      "purchase": "透過愛發電購買",
+      "purchaseAria": "透過愛發電購買 {{plan}}，每月 {{price}} 元人民幣",
+      "signIn": "登入後購買",
+      "renewVia": "續訂",
+      "haveOrder": "已在愛發電付款？",
+      "haveOrderNote": "付款後沒有開通時，用訂單號碼找回。",
+      "enterOrder": "輸入訂單號碼",
+      "note": "人民幣付款由愛發電提供，每次購買 30 天起，不自動續訂。",
+      "pay": {
+        "title": "購買 {{plan}}",
+        "waiting": "等待付款",
+        "waitingNote": "請在付款頁用支付寶或微信付款。入帳後會自動返回這裡。",
+        "unopenedNote": "付款頁沒有自動開啟。請點「開啟付款頁」，再用支付寶或微信付款。",
+        "open": "開啟付款頁",
+        "reopen": "重新開啟付款頁",
+        "active": "{{plan}} 已開通",
+        "activeUntil": "有效期至 {{time}}",
+        "activeFrom": "將在目前方案結束後生效：{{from}} 至 {{until}}",
+        "review": "已收到付款，正在核對",
+        "reviewNote": "訂單內容與方案不一致，需要人工核對。請把訂單號碼寄到 support@cogniticteam.com。",
+        "revoked": "這筆訂單已退款",
+        "revokedNote": "對應的方案時長已收回。",
+        "offline": "暫時無法核對付款，正在重試。已付款不會遺失。",
+        "claimTitle": "用訂單號碼開通",
+        "claimNote": "在愛發電的「我的訂單」裡複製完整訂單號碼。",
+        "orderNo": "愛發電訂單號碼",
+        "check": "核對",
+        "checking": "正在核對…",
+        "done": "完成",
+        "errors": {
+          "higher_plan": "目前有更高的方案，到期後才能購買這一檔。",
+          "price_changed": "價格已更新，請重新核對後購買。",
+          "too_many_orders": "操作較頻繁，請稍後再試。",
+          "invalid_order": "訂單號碼不完整，請重新複製。",
+          "not_found": "找不到這筆已付款的訂單。請核對訂單號碼，剛付款可稍等一分鐘再試。",
+          "other_account": "這筆訂單屬於另一個 Covey 帳號。",
+          "too_many_attempts": "嘗試次數過多，請一小時後再試。",
+          "unavailable": "暫時無法連線愛發電，請稍後再試。",
+          "app_store": "您已在 App Store 上訂閱，請前往 App Store 管理您的訂閱。在此期間，請不要前往愛發電購買。"
+        },
+        "held": "已收到付款，等待生效",
+        "heldNote": "您還有 App Store 訂閱。它結束後，這筆訂單會自動開通。如不想等待，請把訂單號碼寄到 support@cogniticteam.com。",
+        "notYet": "還沒有收到付款。剛付款的話，請等一分鐘再檢查，或",
+        "closePage": "付款頁可能還開著，可以關閉了。",
+        "trouble": "付款頁打不開或無法登入？",
+        "inBrowser": "在瀏覽器中付款"
+      },
+      "appStore": "您已在 App Store 上訂閱，請前往 App Store 管理您的訂閱。在此期間，請不要前往愛發電購買。",
+      "appStoreUnused": "您已透過愛發電開通方案，App Store 的 {{plan}} 訂閱暫未生效。請在 iPhone 的 Covey「查看方案」頁面申請退款，並關閉自動續訂。",
+      "appStorePlan": "App Store · {{plan}}，到期日期 {{time}}",
+      "renewAria": "續訂 {{plan}}，每月 {{price}} 元人民幣，透過愛發電付款",
+      "unread": "暫時無法讀取愛發電價格",
+      "unreadNote": "已有的方案不受影響。",
+      "checkStatus": "檢查付款狀態"
+    },
+    "more": {
+      "title": "更高額度",
+      "note": "包含 Pro 的全部權益"
+    },
+    "appStorePrice": "App Store {{price}}/月",
+    "appStorePriceYear": "App Store {{price}}/月，{{year}}/年",
+    "status": {
+      "until": "有效期至 {{time}}",
+      "signIn": "登入 Covey 後查看目前方案。",
+      "signInAction": "登入",
+      "loadFailed": "暫時無法讀取目前方案。",
+      "retry": "重試"
+    }
   },
   "quotaSettings": {
     "viewAll": "查看全部",
@@ -2484,28 +2633,20 @@
     "usedUpFree": "額度已用完，今天的免費 DeepSeek 也已用到上限，{{time}} 起恢復"
   },
   "authFlow": {
-    "providerLogin": "透過 {{provider}} 登入",
-    "providerQrInstructions": "在手機上用 {{provider}} 登入 Covey，再掃描 QR 碼確認。",
-    "qrLogin": "掃碼登入",
+    "providerLogin": "使用 {{provider}} 繼續",
+    "qrLogin": "手機掃碼",
     "qrInstructions": "在手機 Covey 側欄開啟掃碼並掃描此 QR 碼。",
     "qrMatch": "在手機上核對並確認驗證碼。",
     "qrExpired": "QR 碼已過期。",
     "qrRefresh": "更新 QR 碼",
-    "otherMethods": "使用其他方式登入",
-    "loginTitle": "登入 Covey",
-    "emailTitle": "登入或註冊",
     "signupTitle": "建立賬戶",
     "passwordTitle": "輸入密碼",
     "createPasswordTitle": "建立密碼",
     "resetTitle": "設定新密碼",
     "codeTitle": "檢查你的收件箱",
-    "emailDescription": "繼續你的對話，上傳圖片與檔案，和 Covey 一起開展工作。",
     "passwordDescription": "你將使用此密碼登入 Covey。",
-    "continueLogin": "繼續登入",
-    "signUp": "註冊",
-    "logIn": "登入",
     "continue": "繼續",
-    "email": "電子郵件地址或使用者名稱",
+    "email": "電子郵件或使用者名稱",
     "username": "使用者名稱",
     "password": "密碼",
     "edit": "編輯",
@@ -2518,8 +2659,6 @@
     "resend": "重新傳送電子郵件",
     "resendIn": "{{seconds}} 秒後重新傳送",
     "back": "返回",
-    "haveAccount": "已有賬戶？",
-    "newAccount": "還沒有賬戶？",
     "legal": "繼續即表示你同意 Covey 的",
     "terms": "使用條款",
     "and": "和",
@@ -2564,7 +2703,24 @@
       "passkey_not_found": "該通行金鑰已不存在。",
       "session_expired": "會話已過期，請重新登入。",
       "invalid_avatar": "頭像格式不支援或圖片過大，請換一張圖片。",
-      "avatar_required": "註冊需要上傳一張頭像。"
+      "avatar_required": "註冊需要上傳一張頭像。",
+      "offline": "目前沒有網路連線，請連線後重試。",
+      "account_not_found": "找不到這個使用者名稱。註冊請輸入電子郵件。",
+      "account_unavailable": "此帳戶目前無法使用。",
+      "signin_canceled": "已取消登入，可以重試或換一種方式。",
+      "signin_expired": "登入請求已過期，請重試。",
+      "signin_failed": "授權未完成，請重試。",
+      "provider_unavailable": "此登入方式暫時無法使用，請稍後重試或換一種方式。",
+      "provider_not_configured": "此登入方式尚未開放，請換一種方式。",
+      "google_email_required": "請使用已驗證電子郵件的 Google 帳號。",
+      "apple_email_required": "請允許 Apple 提供電子郵件後重試。",
+      "github_email_required": "請先在 GitHub 驗證電子郵件。",
+      "registration_expired": "授權已過期，請重新開始。",
+      "identity_registered": "此帳號已註冊，請重新開始並直接登入。",
+      "email_dispatch_busy": "郵件請求較多，請稍後重試。",
+      "passkey_unsupported": "此瀏覽器不支援通行密鑰，請換一種方式登入。",
+      "password_missing": "請輸入密碼。",
+      "code_missing": "請輸入郵件中的六位驗證碼。"
     },
     "browser": {
       "loading": "正在準備驗證…",
@@ -2580,7 +2736,6 @@
     "avatar": "頭像",
     "avatarChoose": "選擇頭像",
     "avatarChange": "更換頭像",
-    "avatarRequired": "註冊需要上傳一張頭像。",
     "passkey": {
       "login": "使用通行密鑰登入",
       "loginTitle": "使用通行密鑰登入",
@@ -2622,10 +2777,35 @@
       "errorLoad": "無法載入通行密鑰。",
       "nativeDescription": "請在系統彈出的視窗中，用指紋、面容或裝置密碼完成驗證。",
       "nativeWaiting": "正在等待系統驗證…",
-      "nativeWaitingDescription": "請在系統彈出的視窗中建立通行密鑰，它會儲存到你的 iCloud 鑰匙圈。"
+      "nativeWaitingDescription": "請在系統彈出的視窗中建立通行密鑰，它會儲存到你的 iCloud 鑰匙圈。",
+      "short": "通行密鑰"
     },
     "listSeparator": "、",
-    "crossBorder": "跨境傳輸說明"
+    "crossBorder": "跨境傳輸說明",
+    "headline": "想到，做到",
+    "subline": "能聊，也能動手的 AI 助手",
+    "lastUsed": "上次使用",
+    "continueEmail": "使用電子郵件繼續",
+    "browserDescription": "已在瀏覽器中開啟 {{provider}} 登入頁面。完成後會自動回到 Covey。",
+    "signingIn": "正在登入…",
+    "profileDescription": "選一張頭像，取個使用者名稱，就可以開始了。",
+    "createAccount": "建立帳戶",
+    "startAgain": "重新開始",
+    "downloadDesktop": "下載桌面應用程式",
+    "appeal": "提出申訴",
+    "keepChatsTitle": "保留訪客對話？",
+    "keepChatsDescription": "此瀏覽器裡有 {{count}} 段未登入時的對話。可以移到目前帳戶，或先留在這裡，不會刪除。",
+    "keepChats": "移到我的帳戶",
+    "keepChatsLater": "以後再說",
+    "keepChatsFailed": "無法移動對話，內容仍在此瀏覽器中。請重試。",
+    "resetEmailTitle": "重設密碼",
+    "resetEmailDescription": "輸入註冊時使用的電子郵件，我們會傳送驗證碼。",
+    "resetEmail": "電子郵件",
+    "sendCode": "傳送驗證碼",
+    "resetSubmit": "重設密碼",
+    "qqStepSignIn": "先在 iPhone 的 Covey 上用 QQ 登入",
+    "qqStepScan": "再點 Covey 側欄的掃碼按鈕，掃描此 QR 碼",
+    "qqNotWithQQ": "請用 Covey 掃描，不要用 QQ 掃描。"
   },
   "enforcement": {
     "title": "帳戶狀態與申訴",
@@ -2888,7 +3068,9 @@
   },
   "nav": {
     "more": "更多",
-    "moreGroup": "更多功能"
+    "moreGroup": "更多功能",
+    "hideSidebar": "隱藏側欄",
+    "showSidebar": "顯示側欄"
   },
   "workspaceMode": {
     "label": "模式",
@@ -2896,6 +3078,7 @@
     "coveyDesc": "聊天與工作",
     "corvo": "Corvo",
     "corvoDesc": "建置與寫程式碼",
+    "claudeCoveyOnly": "官方 Claude 模型只能在 Covey 模式使用，請換一個模型",
     "chatOnly": "本月 Covey 額度已用完，仍可一般聊天；工具和操作將於 {{date}} 恢復",
     "quotaTitle": "Covey 額度",
     "quotaResets": "{{time}} 重置",
@@ -3256,7 +3439,8 @@
       "create": "產生 {{app}}",
       "read": "讀取 {{app}}",
       "edit": "修改 {{app}}"
-    }
+    },
+    "download": "下載"
   },
   "research": {
     "title": "深度研究",

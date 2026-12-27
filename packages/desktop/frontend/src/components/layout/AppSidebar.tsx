@@ -44,6 +44,8 @@ import {
 	SidebarMenu,
 	SidebarMenuButton,
 	SidebarMenuItem,
+	SidebarTrigger,
+	useSidebar,
 } from '@/components/ui/sidebar';
 import { useAccountQuota } from '@/hooks/useAccountQuota';
 import { useAgents } from '@/hooks/useAgents';
@@ -54,6 +56,7 @@ import { useTranslation } from '@/i18n/useI18n';
 import { subscriptionName } from '@/lib/coveySubscriptions';
 import { NAV_MORE_OPEN_KEY, readFlag, writeFlag } from '@/lib/navPrefs';
 import { OPEN_SETTINGS_EVENT, type SettingsTarget } from '@/lib/openSettings';
+import { IN_BROWSER, offers } from '@/lib/runtime';
 import { chooseInitialWorkspaceMode, isCorvoOnlyRoute, readWorkspaceMode, sessionWorkspaceMode, setWorkspaceMode, useWorkspaceMode, type WorkspaceMode } from '@/lib/workspaceMode';
 import { signOutAccount } from '@/utils/authLogout';
 import { getEmail, getToken, getUsername } from '@/utils/authStore';
@@ -126,6 +129,9 @@ export function AppSidebar() {
 		if (match && (!open || sessionWorkspaceMode(open.session.config) !== mode)) navigate(`/chat/${match[1]}`);
 	}, [workspaceMode, location.pathname, searchSessions, navigate]);
 	const covey = workspaceMode === 'covey';
+	// On a phone (web only) the sidebar covers the page: it closes once something was chosen.
+	const { setOpenMobile } = useSidebar();
+	useEffect(() => { setOpenMobile(false); }, [location.key, setOpenMobile]);
 	// 其它途径（返回键、旧链接）落到 Corvo 专属页面时，Covey 模式下不显示它们。
 	useEffect(() => {
 		if (covey && isCorvoOnlyRoute(location.pathname)) navigate('/chat?new=1', { replace: true });
@@ -149,8 +155,9 @@ export function AppSidebar() {
 	const showSettings = useCallback((tab: SettingsTarget, fromRing = false) => {
 		setSettingsTab(tab);
 		setSettingsFromRing(fromRing);
+		setOpenMobile(false);
 		setSettingsOpen(true);
-	}, []);
+	}, [setOpenMobile]);
 	const handleSettingsOpenChange = useCallback((open: boolean) => {
 		setSettingsOpen(open);
 	}, []);
@@ -238,13 +245,15 @@ export function AppSidebar() {
 		// 内部再靠 app-no-drag 逐块"挖洞"在 Electron 里并不可靠（尤其
 		// SidebarContent 还带 overflow-auto，Chromium 不支持滚动区当拖拽区），
 		// 会表现为侧栏按钮点不动。窗口拖动有标题条 + 主内容区顶栏两处足够。
-		<Sidebar collapsible="none" className="w-72! border-r-0 bg-sidebar">
+		<>
+		<Sidebar collapsible={IN_BROWSER ? 'offcanvas' : 'none'} className="w-72! border-r-0 bg-sidebar">
 			{!nativeTitlebar ? <SidebarHeader className="h-12 shrink-0 p-0">
 				<div data-testid="sidebar-brand" className={`app-drag flex h-12 items-center gap-2 pe-3 ${getWindowBridge()?.platform === 'darwin' && !fullscreen ? 'ps-24' : 'ps-4'}`}>
 					<CoveyMark size={20} />
 					<span className="text-[15px] font-semibold tracking-[-0.01em] text-foreground">Covey</span>
 					<EditionBadge />
 					<WorkspaceModeSwitch className="ms-auto" value={workspaceMode} onChange={changeWorkspaceMode} />
+					{IN_BROWSER && <SidebarTrigger className="-me-1 text-muted-foreground" aria-label={t('nav.hideSidebar')} />}
 				</div>
 			</SidebarHeader> : <SidebarHeader className="h-11 shrink-0 p-0">
 				<div className="flex h-11 items-center justify-end px-3">
@@ -285,7 +294,7 @@ export function AppSidebar() {
 									<span>{t('common.automation')}</span>
 								</SidebarMenuButton>
 							</SidebarMenuItem>
-							{!covey && <SidebarMenuItem key={'browser'} className="nav-highlight-host">
+							{!covey && offers('browser') && <SidebarMenuItem key={'browser'} className="nav-highlight-host">
 								<NavHighlight active={location.pathname.startsWith('/browser')} />
 								<SidebarMenuButton
 									id="tour-browser-nav"
@@ -417,6 +426,7 @@ export function AppSidebar() {
 					{account.signedIn && <SidebarQuota key={account.accountVersion} account={account} triggerRef={quotaRingRef} onViewAll={() => showSettings('quota', true)} />}
 				</div>
 			</SidebarFooter>
+		</Sidebar>
 			{/* key=settingsTab：同一 tab 重开时靠 open effect 复位；不同 tab 重挂载强制切换 */}
 			{messagesOpen && <Suspense fallback={null}><MessagesDialog onClose={() => setMessagesOpen(false)} /></Suspense>}
 			{languageOpen && <Suspense fallback={null}><LanguageDialog onClose={() => setLanguageOpen(false)} fallbackFocus={() => accountMenuRef.current} /></Suspense>}
@@ -430,10 +440,10 @@ export function AppSidebar() {
 						onOpenChange={handleSettingsOpenChange}
 						initialTab={settingsTab}
 						returnFocusRef={settingsFromRing ? quotaRingRef : accountMenuRef}
-						onImportSessions={() => { handleSettingsOpenChange(false); setImportOpen(true); }}
+						onImportSessions={offers('sessionImport') ? () => { handleSettingsOpenChange(false); setImportOpen(true); } : undefined}
 					/>
 				</Suspense>
 			)}
-		</Sidebar>
+		</>
 	);
 }

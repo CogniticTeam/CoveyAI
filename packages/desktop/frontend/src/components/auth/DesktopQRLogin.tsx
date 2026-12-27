@@ -1,39 +1,28 @@
 import { QRCodeSVG } from 'qrcode.react';
 import { useEffect, useRef, useState } from 'react';
 
-import appleLogo from '@/assets/providers/login-Apple.png';
+import appleLogo from '@/assets/providers/login-Apple.svg';
 import githubLogo from '@/assets/providers/login-GitHub.svg';
 import googleLogo from '@/assets/providers/login-Google.png';
 import qqLogo from '@/assets/providers/login-QQ.png';
 import { useTranslation } from '@/i18n/useI18n';
-import { authRequest, type AuthProfile } from '@/lib/authFlow';
+import { AuthFlowError, authRequest, type AuthProfile } from '@/lib/authFlow';
 import { getToken } from '@/utils/authStore';
 
-const providers = {
+export const providers = {
   apple: { name: 'Apple', icon: appleLogo },
   google: { name: 'Google', icon: googleLogo },
   github: { name: 'GitHub', icon: githubLogo },
   qq: { name: 'QQ', icon: qqLogo },
 } as const;
 
-export type QRProvider = keyof typeof providers;
-
-export function DesktopProviderButtons({ onChoose }: { onChoose: (provider: QRProvider) => void }) {
-  const { t } = useTranslation();
-  return (Object.keys(providers) as QRProvider[]).map(id => (
-    <button key={id} type="button" className="tora-auth-secondary" onClick={() => onChoose(id)}>
-      <img width={20} height={20} src={providers[id].icon} alt=""
-           className={id === 'apple' || id === 'github' ? 'dark:invert' : undefined} />
-      <span>{t('authFlow.providerLogin', {provider:providers[id].name})}</span>
-    </button>
-  ));
-}
+export type Provider = keyof typeof providers;
 
 type Challenge = { deviceToken: string; qr: string; code: string; expiresAt: number };
 type Poll = { status: 'pending' | 'expired' } | { status: 'approved'; token: string };
 type Finish = (profile: AuthProfile, signal: AbortSignal, initialToken: string | null) => Promise<void>;
 
-export function DesktopQRLogin({ finish, provider }: { finish: Finish; provider?: QRProvider }) {
+export function DesktopQRLogin({ finish, provider }: { finish: Finish; /** QQ gives browsers no way in without a website app of its own, so the phone confirms it. */ provider?: 'qq' }) {
   const { t } = useTranslation();
   const [challenge, setChallenge] = useState<Challenge | null>(null);
   const [renew, setRenew] = useState(0);
@@ -70,7 +59,7 @@ export function DesktopQRLogin({ finish, provider }: { finish: Finish; provider?
         }
       } catch (error) {
         if (signal.aborted) return;
-        if (error instanceof Error && error.message === 'network') later(() => void poll(flow));
+        if (error instanceof AuthFlowError && error.code === 'network') later(() => void poll(flow));
         else setState('error');
       }
     }
@@ -90,20 +79,18 @@ export function DesktopQRLogin({ finish, provider }: { finish: Finish; provider?
 
   return (
     <>
-      <h1>{provider ? t('authFlow.providerLogin', {provider:providers[provider].name}) : t('authFlow.qrLogin')}</h1>
-      <p className="tora-auth-description">{provider
-        ? t('authFlow.providerQrInstructions', {provider:providers[provider].name})
-        : t('authFlow.qrInstructions')}</p>
+      <h2>{provider ? t('authFlow.providerLogin', {provider:providers[provider].name}) : t('authFlow.qrLogin')}</h2>
+      {provider
+        ? <><ol className="tora-auth-steps"><li>{t('authFlow.qqStepSignIn')}</li><li>{t('authFlow.qqStepScan')}</li></ol><p className="tora-auth-description">{t('authFlow.qqNotWithQQ')}</p></>
+        : <p className="tora-auth-description">{t('authFlow.qrInstructions')}</p>}
       {state === 'waiting' && challenge && (
-        <div className="tora-auth-appear mx-auto flex w-fit flex-col items-center gap-3">
-          <div className="rounded-2xl bg-white p-3">
-            <QRCodeSVG value={challenge.qr} size={176} marginSize={2} title={t('authFlow.qrLogin')} />
-          </div>
-          <p className="tora-auth-description">{t('authFlow.qrMatch')}</p>
-          <output className="font-code text-xl tracking-widest" dir="ltr">{challenge.code}</output>
+        <div className="tora-auth-appear tora-auth-qr">
+          <QRCodeSVG value={challenge.qr} size={176} marginSize={2} title={t('authFlow.qrLogin')} />
+          <p>{t('authFlow.qrMatch')}</p>
+          <output dir="ltr">{challenge.code}</output>
         </div>
       )}
-      {state === 'loading' && <p role="status" className="tora-auth-description tora-auth-appear">{t('authFlow.working')}</p>}
+      {state === 'loading' && <p role="status" className="tora-auth-waiting tora-auth-appear">{t('authFlow.working')}</p>}
       {state === 'expired' && <p role="status" className="tora-auth-description tora-auth-appear">{t('authFlow.qrExpired')}</p>}
       {state === 'error' && <p role="alert" className="tora-auth-error">{t('authFlow.errors.request_failed')}</p>}
       {(state === 'expired' || state === 'error') && (

@@ -1,6 +1,6 @@
 // 网页版 Covey Chat：侧栏置顶（置顶、刷新后保留、取消置顶），并确认文件夹功能已移除：
 // 以前放进文件夹的对话照常出现在列表里，侧栏和菜单里没有任何文件夹入口。
-// 需要已构建的 website/dist/tochat（不在仓库里，缺失时跳过）。账号接口全部在本地模拟。
+// 需要已构建的 website/dist/chat（不在仓库里，缺失时跳过）。账号接口全部在本地模拟。
 // 可选 WEB_PINS_SHOTS=目录 输出截图。
 import { createRequire } from 'node:module';
 import { strict as assert } from 'node:assert';
@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
 const root = fileURLToPath(new URL('..', import.meta.url));
-const dist = resolve(process.env.TOCHAT_DIST || join(root, 'website/dist/tochat'));
+const dist = resolve(process.env.TOCHAT_DIST || join(root, 'website/dist/chat'));
 if (!existsSync(join(dist, 'index.html'))) { console.log(`跳过：没有 ${dist}/index.html（先构建网页版）`); process.exit(0); }
 const chrome = [process.env.TORA_CHROME_PATH, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find(path => path && existsSync(path));
 if (!chrome) throw new Error('找不到 Chrome/Chromium，请设置 TORA_CHROME_PATH');
@@ -22,8 +22,8 @@ if (shots) mkdirSync(shots, { recursive: true });
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.json': 'application/json' };
 const server = createServer((request, response) => {
 	const path = decodeURIComponent(new URL(request.url, 'http://x').pathname);
-	let file = path.startsWith('/tochat/') ? join(dist, path.slice('/tochat/'.length)) : '';
-	if (!file || !file.startsWith(dist) || !existsSync(file) || statSync(file).isDirectory()) file = path.startsWith('/tochat') && !extname(path) ? join(dist, 'index.html') : '';
+	let file = path.startsWith('/chat/') ? join(dist, path.slice('/chat/'.length)) : '';
+	if (!file || !file.startsWith(dist) || !existsSync(file) || statSync(file).isDirectory()) file = path.startsWith('/chat') && !extname(path) ? join(dist, 'index.html') : '';
 	if (!file) { response.writeHead(404).end(); return; }
 	response.writeHead(200, { 'content-type': types[extname(file)] || 'application/octet-stream' }).end(readFileSync(file));
 });
@@ -63,7 +63,7 @@ async function run({ locale, scheme }) {
 		if (path === 'models') return json({ models: [] });
 		return json({}, 404);
 	});
-	await page.goto(`${base}/tochat/`, { waitUntil: 'domcontentloaded' });
+	await page.goto(`${base}/chat/`, { waitUntil: 'domcontentloaded' });
 	await page.locator('textarea').first().waitFor({ state: 'visible', timeout: 20000 });
 	await page.evaluate(async ([items, owner]) => {
 		const db = await new Promise((done, fail) => { const req = indexedDB.open('tora-tochat-web', 1); req.onupgradeneeded = () => req.result.createObjectStore('conversations', { keyPath: 'id' }).createIndex('owner', 'owner'); req.onsuccess = () => done(req.result); req.onerror = () => fail(req.error); });

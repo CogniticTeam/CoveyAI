@@ -420,6 +420,8 @@ export const agentCreateTool = {
         origin: { type: 'team', team_id: team.id, isolation: workspace.isolation, worktree: workspace.worktree },
         team_id: team.id
       });
+      // 单独打开成员的会话时，沿用队长所在的模式（决定可用的模型和工具）。
+      if (captainSession?.config?.workspace_mode === 'covey') session.config.workspace_mode = 'covey';
 
       // 挂权限模式
       session.state = session.state || {};

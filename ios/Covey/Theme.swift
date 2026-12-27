@@ -491,6 +491,20 @@ struct CoveyErrorAlertPresenter: UIViewRepresentable {
                 alert.addAction(UIAlertAction(title: notice.dismissTitle ?? L10n.text("关闭"), style: .cancel) { [weak model] _ in
                     model?.dismissError(id)
                 })
+                if notice.isAccountSuspension {
+                    alert.addAction(UIAlertAction(title: L10n.text("发送申诉邮件"), style: .default) { [weak model] _ in
+                        guard let draft = AppErrorNotice.appealDraft(for: model?.account) else { return }
+                        UIApplication.shared.open(draft) { [weak model] opened in
+                            // Without a mail app the address is copied instead.
+                            if !opened { UIPasteboard.general.string = AppErrorNotice.appealEmail }
+                            model?.keepAccountSuspension(id, addressCopied: !opened)
+                        }
+                    })
+                    alert.addAction(UIAlertAction(title: notice.addressCopied ? L10n.text("已复制支持邮箱") : L10n.text("复制支持邮箱"), style: .default) { [weak model] _ in
+                        UIPasteboard.general.string = AppErrorNotice.appealEmail
+                        model?.keepAccountSuspension(id, addressCopied: true)
+                    })
+                }
                 if notice.retry != nil {
                     alert.addAction(UIAlertAction(title: notice.retryTitle ?? L10n.text("重试"), style: .default) { [weak model] _ in
                         model?.dismissError(id, retry: true)

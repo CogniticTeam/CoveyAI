@@ -22,6 +22,7 @@ import { createPermissionService, loadPermissionAddon, PERMISSION_IDS } from './
 import { createTaskNotifier } from './task-notifications.js';
 import { createConversationExporter } from './conversation-export.js';
 import { createOfficeFiles } from './office-files.js';
+import { createPageRenderer } from './page-view.js';
 import { createLivePreview, preparePreviewWebview, PREVIEW_PARTITION, PREVIEW_SCHEME } from './live-preview.js';
 import { createQuickAccess, quickAccessStorePath } from './quick-access.js';
 import { createPowerManager } from './power.js';
@@ -32,6 +33,7 @@ import { createPermissionGuide } from './computer-permission-guide.js';
 import { readSettingsPanes } from './computer-permission-text.js';
 import { execFile, execFileSync } from 'node:child_process';
 import { applyDisplayIdentity, desktopStorageName } from './brand-compat.js';
+import { createPaymentWindow } from './payment-window.js';
 import { createWindowIpc } from './window-ipc.js';
 import { codexOwnerFor, createCodexAccountLink } from './codex-account.js';
 import { createReleaseNotesService, releasePage, releaseVersion } from './release-notes.js';
@@ -340,6 +342,15 @@ const livePreview = createLivePreview({
   notify: notice => { if (win && !win.isDestroyed()) win.webContents.send('live-preview:notice', notice); },
 });
 ipcMain.handle('live-preview:prepare', (event, input) => (isMainWindowSender(event) ? livePreview.prepare(input) : null));
+// 爱发电付款页：单独隔离的窗口，服务器确认到账后由界面关闭（见 payment-window.js）。
+const paymentWindow = createPaymentWindow({
+  BrowserWindow, openExternal: openSafeExternal,
+  getParent: () => (win && !win.isDestroyed() ? win : null),
+  showCovey: () => showMainWindow(),
+});
+ipcMain.handle('payment:open', (event, url) => isMainWindowSender(event) && paymentWindow.open(String(url)));
+ipcMain.handle('payment:browser', (event, url) => isMainWindowSender(event) && paymentWindow.browser(String(url)));
+ipcMain.handle('payment:finish', event => (isMainWindowSender(event) ? paymentWindow.finish() : 'none'));
 // 随时唤起：全局快捷键 + 菜单栏 / 托盘图标（见 quick-access.js）。
 // 唤起时显示主窗口并新建对话；窗口已在前台时再按一次则收起。
 function sendMenuCommandWhenReady(action) {
@@ -1265,7 +1276,7 @@ if (gotLock) {
       : { edition: null, origin: DEFAULT_TORA_SERVICE };
     if (!coveyService) { app.quit(); return; }
 
-    const [asapi, browser, web, transport, codex, voice, pluginRuntime, mcpHttp, mcpWorkshop, computerTool, webPreview] = await Promise.all([
+    const [asapi, browser, web, transport, codex, voice, pluginRuntime, mcpHttp, mcpWorkshop, computerTool, webPreview, pageView, imageFit] = await Promise.all([
       import(pathToFileURL(join(coreRoot, 'src', 'asapi', 'server.js')).href),
       import(pathToFileURL(join(coreRoot, 'src', 'tools', 'browser.js')).href),
       import(pathToFileURL(join(coreRoot, 'src', 'tools', 'web.js')).href),
@@ -1277,6 +1288,8 @@ if (gotLock) {
       import(pathToFileURL(join(coreRoot, 'src', 'tools', 'mcp-workshop.js')).href),
       import(pathToFileURL(join(coreRoot, 'src', 'tools', 'computer.js')).href),
       import(pathToFileURL(join(coreRoot, 'src', 'web-preview.js')).href),
+      import(pathToFileURL(join(coreRoot, 'src', 'tools', 'page-view.js')).href),
+      import(pathToFileURL(join(coreRoot, 'src', 'tools', 'image-fit.js')).href),
     ]);
     isPreviewServer = webPreview.isPreviewServer;
     if (asapi.interruptRun) interruptRun = asapi.interruptRun;
@@ -1335,6 +1348,13 @@ if (gotLock) {
       if (!longest || (longest <= 2048 && bytes.length <= 2 * 1024 * 1024)) return bytes;
       const scale = Math.min(1, 2048 / longest);
       return picture.resize({ width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)), quality: 'best' }).toJPEG(88);
+    });
+    // 模型查看自己做的网页：后台离屏绘制，不出现窗口（见 page-view.js）。
+    pageView.setPageRenderer(createPageRenderer({ BrowserWindow, session }));
+    imageFit.setImageResizer((bytes, side) => {
+      const picture = nativeImage.createFromBuffer(bytes), { width, height } = picture.getSize();
+      const scale = Math.min(1, side / Math.max(width, height, 1));
+      return width ? picture.resize({ width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)), quality: 'best' }).toJPEG(80) : null;
     });
     desktopStarted = true;
     quickAccess.setLanguage(normalizeNativeLanguage(app.getLocale()));

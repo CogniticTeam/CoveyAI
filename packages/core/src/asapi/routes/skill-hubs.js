@@ -5,7 +5,15 @@ import { HubError } from '../hub-error.js';
 import { HUBS, providerFor } from '../hubs.js';
 import { json, hubView, apiError, readBody, isPageNavigation, serveStatic } from './shared.js';
 import { findSkillByCardId, installSkill, listSkills, getSkill, setSkillEnabled, importSkillFromLocal, loadSkillMarkdown, deleteSkill } from '../store.js';
+import { withMissingFiles } from '../../skills.js';
 import { NEXT } from './next.js';
+
+/** 来源的错误 → 响应。`code` 给界面选文案，`retry_after` 是限流时要等的秒数。 */
+function hubFailure(res, error, fallback = 'hub request failed', extra = {}) {
+  if (!(error instanceof HubError)) return json(res, 502, { detail: fallback, code: 'hub_unavailable', ...extra });
+  const status = [403, 404, 429].includes(error.status) ? error.status : 502;
+  return json(res, status, { detail: error.message, code: error.code, ...(error.retryAfter ? { retry_after: error.retryAfter } : {}), ...extra });
+}
 
 /** 技能市场 */
 export async function routeSkillHubs({ req, res, uiResources, url, p, method, q, desktopMemory, desktopPlugins, desktopHarness }) {
@@ -31,25 +39,6 @@ export async function routeSkillHubs({ req, res, uiResources, url, p, method, q,
     }
   }
 
-  // /hub/skill/:hubId/resolve?task=&agent= —— 按任务推荐（仅支持的源）
-  {
-    const m = /^\/hub\/skill\/([^/]+)\/resolve$/.exec(p);
-    if (m && method === 'GET') {
-      const provider = providerFor(m[1]);
-      if (!provider) return apiError(res, 404, `未知的 skill 来源: ${m[1]}`);
-      if (typeof provider.resolveTask !== 'function') {
-        return apiError(res, 404, `该来源不支持按任务匹配`);
-      }
-      const task = (q.task || '').trim();
-      if (!task) return apiError(res, 422, 'task 不能为空');
-      try {
-        return json(res, 200, await provider.resolveTask(m[1], task, q.agent || 'codex'));
-      } catch (e) {
-        return apiError(res, e.status === 504 ? 502 : (e.status || 502), e.message || 'resolve failed');
-      }
-    }
-  }
-
   // /hub/skill/:hubId/cards?q=&category=&cursor=&limit=
   {
     const m = /^\/hub\/skill\/([^/]+)\/cards$/.exec(p);
@@ -67,11 +56,7 @@ export async function routeSkillHubs({ req, res, uiResources, url, p, method, q,
         });
         return json(res, 200, page);
       } catch (e) {
-        if (e instanceof HubError) {
-          return json(res, e.status === 504 ? 502 : (e.status === 404 ? 404 : 502),
-            { detail: e.message, cards: [], next_cursor: null });
-        }
-        return json(res, 502, { detail: 'hub cards fetch failed', cards: [], next_cursor: null });
+        return hubFailure(res, e, 'hub cards fetch failed', { cards: [], next_cursor: null });
       }
     }
   }
@@ -87,10 +72,7 @@ export async function routeSkillHubs({ req, res, uiResources, url, p, method, q,
         if (!card) return apiError(res, 404, 'card not found');
         return json(res, 200, card);
       } catch (e) {
-        if (e instanceof HubError) {
-          return apiError(res, e.status === 504 ? 502 : (e.status === 404 ? 404 : 502), e.message);
-        }
-        return apiError(res, 502, 'hub card fetch failed');
+        return hubFailure(res, e, 'hub card fetch failed');
       }
     }
   }
@@ -104,29 +86,42 @@ export async function routeSkillHubs({ req, res, uiResources, url, p, method, q,
       const provider = providerFor(hubId);
       if (!provider) return apiError(res, 404, `未知的 skill 来源: ${hubId}`);
       try {
-        // 先拿卡片 detail（install 需要完整信息以落正文）
-        const card = await provider.getSkillCard(hubId, cardId);
-        if (!card) return apiError(res, 404, 'card not found');
-        // 同一 card 已安装？直接返已有
-        const existing = findSkillByCardId(card.hub_id, card.id);
-        if (existing) {
-          return json(res, 200, existing);
-        }
+        // 同一个技能已安装？直接返回，不再联网
+        const installed = findSkillByCardId(hubId, cardId);
+        if (installed) return json(res, 200, installed);
+
         // 自定义 name（用户提供则用；否则用 card.name）
-        let customName = null;
+        let customName = null, confirmed = false;
         try {
           if (method === 'POST') {
             const body = await readBody(req);
             if (typeof body?.name === 'string') customName = body.name.trim() || null;
+            // 只在请求体里认：链接或 GET 不能替用户确认。
+            confirmed = body?.confirm === true;
           } else if (q.name) {
             customName = String(q.name).trim() || null;
           }
         } catch { /* body 解析失败无视 */ }
 
+        // 卡片 detail 带正文和最新的安全检查结论（不用缓存的结论）
+        const card = await provider.getSkillCard(hubId, cardId, { fresh: true });
+        if (!card) return hubFailure(res, new HubError('card not found', { status: 404 }));
+        // 换个来源也是同一份技能（例如 ModelScope 收录的 Anthropic 技能）就不再装第二份
+        const existing = findSkillByCardId(card.hub_id, card.id) ?? (card.origin && listSkills().find((row) => row.origin === card.origin));
+        if (existing) return json(res, 200, existing);
+
+        const { safety, safety_summary: summary = null } = card.metadata ?? {};
+        if (safety === 'blocked') return json(res, 403, { detail: '来源将这个技能标记为恶意，已阻止安装', code: 'skill_blocked', summary });
+        if ((safety === 'suspicious' || safety === 'unchecked') && !confirmed) {
+          return json(res, 409, { detail: '来源没有确认这个技能是安全的', code: `skill_${safety}`, summary });
+        }
+
+        // 不同发布者常用同一个短名；被占用时换成带发布者的名称。
+        const name = customName || (card.unique_name && listSkills().some((row) => row.name === card.name) ? card.unique_name : card.name);
         const skill = await installSkill({
           hub_id: card.hub_id,
           card_id: card.id,
-          name: customName || card.name,
+          name,
           display_name: card.display_name,
           description: card.description,
           description_zh: card.description_zh,
@@ -135,27 +130,17 @@ export async function routeSkillHubs({ req, res, uiResources, url, p, method, q,
           icon_url: card.icon_url,
           url: card.url,
           version: card.version,
-          fetchMarkdown: async () => {
-            const base = card.markdown || '';
-            // 上游若有"安装交接单"（OpenAgentSkill），并进正文 —— 模型因此知道
-            // 这个技能实际怎么装、装完是什么形态。
-            if (typeof provider.getInstallNotes === 'function') {
-              const notes = await provider.getInstallNotes(hubId, cardId);
-              if (notes) return `${base}\n\n---\n\n${notes}`;
-            }
-            if (base) return base;
-            const detail = await provider.getSkillCard(hubId, cardId);
-            return detail?.markdown || '';
-          },
+          license: card.license,
+          origin: card.origin,
+          other_files: card.other_files,
+          fetchMarkdown: async () => card.markdown || (await provider.getSkillCard(hubId, cardId))?.markdown || '',
         });
         return json(res, 200, skill);
       } catch (e) {
         if (e?.code === 'NAME_CONFLICT') {
           return json(res, 409, { detail: '同名 skill 已存在，请换名', existing: e.existing });
         }
-        if (e instanceof HubError) {
-          return apiError(res, e.status === 504 ? 502 : (e.status === 404 ? 404 : 502), e.message);
-        }
+        if (e instanceof HubError) return hubFailure(res, e);
         return apiError(res, 500, 'install failed: ' + (e?.message || 'unknown'));
       }
     }
@@ -212,7 +197,7 @@ export async function routeSkillHubs({ req, res, uiResources, url, p, method, q,
         }
       });
       if (md == null) return apiError(res, 404, 'skill not found');
-      return json(res, 200, { markdown: md });
+      return json(res, 200, { markdown: withMissingFiles(md, getSkill(id)) });
     }
   }
 

@@ -23,18 +23,37 @@ struct AppErrorNotice: Identifiable {
     /// Runs when the cancel button is tapped.
     var onDismiss: (@MainActor () -> Void)? = nil
 
-    static let appealEmail = "support@ohfun.online"
+    /// The suspension alert is on screen again after its address was copied.
+    var addressCopied = false
+
+    static let appealEmail = "support@cogniticteam.com"
 
     /// Shown once the server reports the account as banned. Cancel signs out and returns to sign-in.
-    static func accountSuspension(onDismiss: @escaping @MainActor () -> Void) -> AppErrorNotice {
+    /// Names both ways to appeal, because some bans send no email: an account without an address, or one that was already banned.
+    static func accountSuspension(addressCopied: Bool = false, onDismiss: (@MainActor () -> Void)?) -> AppErrorNotice {
         AppErrorNotice(
             title: L10n.text("您的账户已被暂停"),
-            message: L10n.text("我们对您的账户进行了检测，结果表明您可能违反了《AI 模型使用准则》。因此，我们已撤销您对 Covey 的访问权限。\n\n如果您需对我们的决定提出申诉，请将您的申诉邮件发送至 \(appealEmail)，我们将对您的账户信息进行重新审核。\n\n（注意，这是您唯一的一次申诉机会，若您后续再次违反我们的使用准则，我们的团队将不再对您的账户进行恢复）"),
+            message: L10n.text("您的账户可能违反了《AI 模型使用准则》，我们已暂停您对 Covey 的访问权限。\n\n如需申诉，请打开我们发送至您注册邮箱的封禁通知邮件，点击其中的按钮提交申诉；也可以发邮件至 \(appealEmail)。"),
             dismissTitle: L10n.text("取消"),
             isAccountSuspension: true,
             retry: nil,
-            onDismiss: onDismiss
+            onDismiss: onDismiss,
+            addressCopied: addressCopied
         )
+    }
+
+    /// A mail draft to support that names the account, since it may be sent from another address.
+    static func appealDraft(for account: AccountProfile?) -> URL? {
+        var draft = URLComponents()
+        draft.scheme = "mailto"
+        draft.path = appealEmail
+        var items = [URLQueryItem(name: "subject", value: L10n.text("Covey 账户申诉"))]
+        if let account {
+            let name = account.email.isEmpty ? account.username ?? "" : account.email
+            items.append(URLQueryItem(name: "body", value: "\n\n" + L10n.text("账户：\(name)（ID \(String(account.id))）")))
+        }
+        draft.queryItems = items
+        return draft.url
     }
 }
 

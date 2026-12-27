@@ -9,7 +9,6 @@ import type {
 	MCPView,
 	SkillCard,
 	SkillHubPage,
-	SkillResolveResult,
 	SkillView,
 } from './types';
 
@@ -69,7 +68,8 @@ export const hubApi = {
 		listHubs: () => client.get<HubInfo[]>('/hub/skill'),
 
 		listCards: (hubId: string, params?: HubBrowseParams) =>
-			client.get<SkillHubPage>(`/hub/skill/${segment(hubId)}/cards`, browseQuery(params)),
+			// Silent: the panel shows the failure in place of the list.
+			client.get<SkillHubPage>(`/hub/skill/${segment(hubId)}/cards`, browseQuery(params), { silent: true }),
 
 		/**
 		 * The hub's category taxonomy. A hub may derive it from a catalog page
@@ -77,35 +77,24 @@ export const hubApi = {
 		 * Empty array when the hub has no categories at all.
 		 */
 		listCategories: (hubId: string) =>
-			client.get<HubCategory[]>(`/hub/skill/${segment(hubId)}/categories`),
-
-		/**
-		 * Ask the hub which skill fits a task. Returns a ranking (one winner
-		 * plus runners-up), not a browsable list — pair it with the browse
-		 * view rather than replacing it. Only hubs with `supports_resolve`.
-		 */
-		resolve: (hubId: string, task: string, agent?: string) =>
-			client.get<SkillResolveResult>(`/hub/skill/${segment(hubId)}/resolve`, {
-				task,
-				...(agent ? { agent } : {}),
-			}),
+			client.get<HubCategory[]>(`/hub/skill/${segment(hubId)}/categories`, undefined, { silent: true }),
 
 		/** Unlike the list endpoint, this also fetches the `SKILL.md` body. */
 		getCard: (hubId: string, cardId: string) =>
-			client.get<SkillCard>(`/hub/skill/${segment(hubId)}/cards/${segment(cardId)}`),
+			client.get<SkillCard>(`/hub/skill/${segment(hubId)}/cards/${segment(cardId)}`, undefined, { silent: true }),
 
 		/**
-		 * Records the card in the user's library. Like the MCP install this
-		 * touches no workspace, and it does not download the archive — that
-		 * happens when the skill is put into a workspace. A 409 means the
-		 * name is taken; retry with `name` set.
+		 * Records the card and its `SKILL.md` in the user's library. No archive
+		 * is downloaded and nothing is run. Fails with code `skill_suspicious`
+		 * or `skill_unchecked` until the user agrees (`confirm`), and with
+		 * `skill_blocked` when the hub calls the skill malicious.
 		 */
-		install: (hubId: string, cardId: string, name?: string, options?: { silent?: boolean }) =>
+		install: (hubId: string, cardId: string, body?: { name?: string; confirm?: boolean }) =>
 			client.post<SkillView>(
 				`/hub/skill/${segment(hubId)}/cards/${segment(cardId)}/install`,
+				body ?? {},
 				undefined,
-				name ? { name } : undefined,
-				options,
+				{ silent: true },
 			),
 	},
 };

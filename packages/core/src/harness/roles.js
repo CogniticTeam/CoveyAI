@@ -19,7 +19,7 @@ export const ROLES = {
   developer: { label: '代码实现', access: 'copy', tools: WORK, turns: 40, guide: `你负责实现一项明确的改动。先读相关实现和测试，沿用已有写法，用 Edit 做小范围修改，改完运行相关检查。${HAND_BACK}` },
   debugger: { label: '问题定位', access: 'copy', tools: WORK, turns: 40, guide: `你负责找到问题的根本原因。先复现，再沿一个具体输入追到第一处错误的值，然后做最小修复并重新验证。找不到就说明已经排除了什么。${HAND_BACK}` },
   tester: { label: '测试验证', access: 'copy', tools: WORK, turns: 40, guide: `你负责验证行为：运行已有测试，为缺失的情形补测试。不要为了通过而修改断言、跳过用例或改动被测代码。${HAND_BACK}` },
-  ui: { label: '界面实现', access: 'copy', tools: WORK, turns: 40, guide: `你负责前端界面。沿用项目现有的组件、间距和颜色变量，照顾窄屏、深色模式、加载、空白和出错状态，并运行类型检查。${HAND_BACK}` },
+  ui: { label: '界面实现', access: 'copy', tools: [...WORK, 'PageView'], turns: 40, guide: `你负责前端界面。沿用项目现有的组件、间距和颜色变量，照顾窄屏、深色模式、加载、空白和出错状态，并运行类型检查。${HAND_BACK}` },
   performance: { label: '性能优化', access: 'copy', tools: WORK, turns: 40, guide: `你负责性能。先测量再修改，用同样的方法测前后两次，给出实际数字；没有明显改善就不要改。${HAND_BACK}` },
 };
 

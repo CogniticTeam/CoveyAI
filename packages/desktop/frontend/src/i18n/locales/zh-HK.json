@@ -444,13 +444,20 @@
 			"agent-frameworks": "智能體框架",
 			"document-processing": "文檔處理"
 		},
-		"matchHint": "請先在搜索框裏描述任務",
-		"searchPlaceholder": "在該來源中搜索",
 		"mineSearchPlaceholder": "搜索你的技能",
-		"noHubsDescription": "請聯繫管理員添加。",
 		"viewOnHub": "在來源站點查看",
 		"loadFailedTitle": "無法連接服務",
-		"loadFailedDescription": "請檢查服務地址，以及服務是否已啓動。"
+		"loadFailedDescription": "請檢查服務地址，以及服務是否已啓動。",
+		"error": {
+			"offline": {
+				"title": "無法連接 {{name}}",
+				"description": "請檢查網絡，然後重試。其他來源不受影響。"
+			}
+		},
+		"detailFailed": "暫時無法讀取這個技能的內容，請稍後再試。",
+		"searchIn": "在 {{name}} 中搜索",
+		"clearSearch": "清除搜索",
+		"viewOn": "在 {{name}} 查看"
 	},
 	"workdir": {
 		"description": "選擇智能體的工作目錄。",
@@ -794,31 +801,18 @@
 		"imageError": "支持 32 MB 以內的 JPEG、PNG、GIF、WebP 圖片。",
 		"missingSession": "會話不存在"
 	},
-	"subscription": {
-		"included": {
-			"title": "Chat+ 及以上均包含",
-			"free": "免費版：128K 上下文、每則 5 個附件（單個 10 MB）、20 條記憶。"
-		}
-	},
 	"authFlow": {
-		"loginTitle": "登錄 Covey",
-		"emailTitle": "登錄或註冊",
 		"signupTitle": "創建賬户",
 		"createPasswordTitle": "創建密碼",
 		"resetTitle": "設置新密碼",
-		"emailDescription": "繼續你的對話，上傳圖片與文件，和 Covey 一起開展工作。",
 		"passwordDescription": "你將使用此密碼登錄 Covey。",
-		"continueLogin": "繼續登錄",
-		"logIn": "登錄",
-		"email": "電子郵件地址或用户名",
+		"email": "電子郵件或用戶名稱",
 		"username": "用戶名稱",
 		"codeLogin": "使用一次性驗證碼登錄",
 		"passkeyLogin": "使用通行密鑰登錄",
 		"codeDescription": "請輸入我們剛剛發送到 {{email}} 的六位驗證碼。",
 		"resend": "重新發送電子郵件",
 		"resendIn": "{{seconds}} 秒後重新發送",
-		"haveAccount": "已有賬户？",
-		"newAccount": "還沒有賬户？",
 		"minimumPassword": "至少 {{count}} 個字符",
 		"passwordReset": "密碼已更新，請使用新密碼登錄。",
 		"passkeyTitle": "使用通行密鑰繼續",
@@ -845,7 +839,8 @@
 			"passkey_canceled": "已取消通行密鑰驗證。",
 			"passkey_limit": "最多可添加 10 個通行密鑰。",
 			"passkey_not_found": "該通行密鑰已不存在。",
-			"session_expired": "會話已過期，請重新登錄。"
+			"session_expired": "會話已過期，請重新登錄。",
+			"account_not_found": "找不到這個用戶名稱。註冊請輸入電子郵件。"
 		},
 		"browser": {
 			"login": "使用通行密鑰登錄 Covey",
@@ -853,7 +848,8 @@
 			"confirm": "請確認此代碼與你剛剛在 Covey 中發起的請求一致。僅繼續你本人發起的請求。",
 			"failed": "通行密鑰驗證失敗，請返回 Covey 重新開始。",
 			"unsupported": "此瀏覽器不支持通行密鑰，請使用支持通行密鑰的系統瀏覽器。"
-		}
+		},
+		"profileDescription": "選一張頭像，取個用戶名稱，就可以開始了。"
 	},
 	"quickAccess": {
 		"trayDesc": "關閉視窗後繼續在系統匣運行，右鍵圖示可新增對話或結束"
@@ -870,6 +866,7 @@
 		"coveyDesc": "聊天與工作",
 		"corvo": "Corvo",
 		"corvoDesc": "建置與寫程式碼",
+		"claudeCoveyOnly": "官方 Claude 模型只能在 Covey 模式使用，請換一個模型",
 		"chatOnly": "本月 Covey 額度已用完，仍可一般聊天；工具和操作將於 {{date}} 恢復",
 		"quotaTitle": "Covey 額度",
 		"quotaResets": "{{time}} 重置"

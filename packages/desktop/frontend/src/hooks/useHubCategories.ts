@@ -7,8 +7,7 @@ import type { HubCategory } from '@/api';
  * The category taxonomy of one skill hub.
  *
  * Unlike cards this is not paginated and not searchable — a hub either has a
- * fixed taxonomy (SkillHub's 9 top-level categories) or one derived from a
- * catalog page (OpenAgentSkill). A failure is swallowed into an empty list:
+ * fixed taxonomy or none (Anthropic's short list needs no filter). A failure is swallowed into an empty list:
  * categories are a browsing aid, and losing them must not take the whole
  * panel down with them.
  *

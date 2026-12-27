@@ -53,6 +53,8 @@ import { snapshot as checkpointSnapshot } from './tools/checkpoint.js';
 import { disposeOwnerShells } from './tools/shell.js';
 import { rememberDisplayedPage } from './tools/text-read.js';
 import { createProgressMonitor } from './tools/progress.js';
+import { hasPageRenderer } from './tools/page-view.js';
+import { hostGuide, hostOffers } from './host.js';
 import { createEditRecovery } from './tools/edit-recovery.js';
 import { emptyNodeTestReason, verificationCommand, zeroCaseGuidance } from './tools/verification-feedback.js';
 import { createVerification } from './harness/verification.js';
@@ -327,6 +329,8 @@ async function _runAgentImpl(opts, ch, state) {
     .filter(tool => !computerUnavailable || canonicalToolName(tool.name) !== 'Computer')
     // Covey 模式没有内置浏览器：Browser 与在内置浏览器里打开预览的 WebPreview 只属于 Corvo。
     .filter(tool => !cfg.coveyMode || !COVEY_EXCLUDED_TOOLS.has(canonicalToolName(tool.name)))
+    .filter(tool => canonicalToolName(tool.name) !== 'PageView' || hasPageRenderer())
+    .filter(tool => hostOffers(canonicalToolName(tool.name)))
     .filter(tool => !only || only.has(canonicalToolName(tool.name)))
     // 临时对话不读也不写长期记忆。
     .filter(tool => !cfg.temporary || !memoryToolNames.has(canonicalToolName(tool.name)));
@@ -617,7 +621,8 @@ async function _runAgentImpl(opts, ch, state) {
     const withComputerNote = computerUnavailable ? `${base}\n\n${computerUnavailable}`
       : computerOffered ? `${base}\n\n${COMPUTER_USE_GUIDE}` : base;
     const withGuard = allTools.some((t) => ['WebFetch', 'WebSearch', 'Browser', 'Computer'].includes(canonicalToolName(t.name)) || t.name.startsWith('mcp__')) ? `${withComputerNote}\n\n${CONTENT_GUARD_GUIDE}` : withComputerNote;
-    const withMode = cfg.coveyMode && spawnDepth === 0 && !research ? `${withGuard}\n\n${COVEY_MODE_GUIDE}` : withGuard;
+    const withHost = hostGuide() && !chatOnly ? `${withGuard}\n\n${hostGuide()}` : withGuard;
+    const withMode = cfg.coveyMode && spawnDepth === 0 && !research ? `${withHost}\n\n${COVEY_MODE_GUIDE}` : withHost;
     const withPreview = desktopHarness && spawnDepth === 0 && !research ? `${withMode}\n\n${LIVE_PREVIEW_GUIDE}` : withMode;
     const withSkills = skillCatalog ? `${withPreview}\n\n${skillCatalog}` : withPreview;
     const withMemory = memoryBlock ? `${withSkills}\n\n${memoryBlock}\n\n${MEMORY_GUIDE}` : withSkills;
@@ -921,6 +926,10 @@ async function _runAgentImpl(opts, ch, state) {
     });
     if (checking) run.activity('running');
     if (res.meta?.change_set) discovery?.revealNamed('ApplyChanges');
+    // Offered once there is a page to look at, so other tasks do not carry its definition.
+    if (res.ok && (name === 'Write' || name === 'Edit') && /\.html?$/i.test(String(attemptedArgs?.path ?? '')) && discovery?.revealNamed('PageView')) {
+      res.result += '\n[Covey Harness] 现在可以用 PageView 查看页面的实际效果和报错。';
+    }
     if (!res.ok) metrics.failedToolCalls++;
     if (decided) recordAction(name, attemptedArgs, decided, res);
     if (name === 'AskUserQuestion' && /^用户取消了/.test(res.result)) declinedTurn = metrics.actionTurns;

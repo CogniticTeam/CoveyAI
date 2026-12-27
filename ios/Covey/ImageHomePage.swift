@@ -225,7 +225,7 @@ struct ImageHomePage: View {
                     .layoutValue(key: ComposerSlot.self, value: .leading)
                 ChatTextInput(text: $model.imageDraft, placeholder: hint, showsPlaceholder: showsHint, focus: focus,
                               isEnabled: model.canUseAccount && !submitting && !model.isVoiceBusy,
-                              maximumLines: keyboard ? 5 : 1, send: sendDraft, allowsVoiceHold: false, focusChanged: { editing = $0 })
+                              maximumLines: keyboard || tall ? 5 : 1, send: sendDraft, allowsVoiceHold: false, focusChanged: { editing = $0 })
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .modifier(GivesWayToDictation(hidden: dictating))
                     .layoutValue(key: ComposerSlot.self, value: .editor)
@@ -274,23 +274,21 @@ struct ImageHomePage: View {
         .frame(maxWidth: CoveyLayout.composerWidth)
         .padding(.horizontal, keyboard ? CoveyLayout.expandedComposerInset : CoveyLayout.composerInset)
         .frame(maxWidth: .infinity)
-        .background(alignment: .top) {
-            // Cards fade out before the tab bar instead of running into its icons.
+        .background {
+            // Cards fade out before the tab bar instead of running into its icons, however tall the field is.
             LinearGradient(stops: [.init(color: CoveyColor.chatCanvas.opacity(0), location: 0), .init(color: CoveyColor.chatCanvas.opacity(0.82), location: 0.3),
                                    .init(color: CoveyColor.chatCanvas.opacity(0.95), location: 0.55),
                                    .init(color: CoveyColor.chatCanvas, location: 1)], startPoint: .top, endPoint: .bottom)
-                .frame(height: 190).offset(y: -40)
+                .padding(.top, -40).padding(.bottom, -104)
                 .allowsHitTesting(false).accessibilityHidden(true)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("image-composer")
     }
 
-    /// Text of more than one line stands above the controls, as in the chat.
+    /// Text of more than one line stands above the controls, as in the chat, with the keyboard or without it: spoken text comes in without.
     private var tall: Bool {
-        guard keyboard, !dictating, fieldWidth > 0 else { return false }
-        if model.imageDraft.contains(where: \.isNewline) { return true }
-        return (model.imageDraft as NSString).size(withAttributes: [.font: UIFont.preferredFont(forTextStyle: .body)]).width > fieldWidth - 146
+        !dictating && ComposerControlsLayout.wraps(model.imageDraft, width: fieldWidth)
     }
 
     private var hint: String { hints.text }

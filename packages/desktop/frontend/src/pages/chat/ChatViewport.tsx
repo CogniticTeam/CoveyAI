@@ -34,6 +34,7 @@ import { MessageQueue } from '@/components/chat/MessageQueue';
 import { QuestionPanel } from '@/components/chat/QuestionPanel';
 import type { SlashItem } from '@/components/chat/SlashCommandMenu';
 import { SubagentHitlCard } from '@/components/chat/SubagentHitlCard';
+import { OpenSidebar } from '@/components/layout/OpenSidebar';
 import { WindowDragRegion } from '@/components/layout/WindowDragRegion';
 import { PanelDock, type PanelDescriptor, type PanelKey } from '@/components/panel/PanelDock.tsx';
 import { ComputerAccessCard } from '@/components/permissions/ComputerAccessCard';
@@ -46,7 +47,6 @@ import {
 	ResizablePanel,
 	ResizablePanelGroup,
 } from '@/components/ui/resizable.tsx';
-import { SidebarTrigger } from '@/components/ui/sidebar';
 import { useAgents } from '@/hooks/useAgents';
 import { isChatModelAvailable, useAvailableModels } from '@/hooks/useAvailableModels';
 import { useCoveyData } from '@/hooks/useCoveyData';
@@ -74,12 +74,13 @@ import {normalizePanelLayout,openPanelInLayout,closePanelInLayout,readPanelVisib
 import { getProjectDisplayName, PROJECT_NAMES_CHANGED_EVENT } from '@/lib/projectNaming';
 import { ReplyFeedbackScope } from '@/lib/replyFeedbackScope';
 import { canResearch } from '@/lib/research';
+import { offers, type ComputerFeature } from '@/lib/runtime';
 import { maskTitle } from '@/lib/secretScope';
 import { isTemporarySession, temporaryDraftPath } from '@/lib/temporaryChat';
 import { canUseCoveyModel, canUseWorkModel, coveyMonthlyExhausted, freeAnswersReturnAt, modelAvailable, modelRequirementLabel, needsAllowance, quotaReturnsAt } from '@/lib/tochatModels';
 import { isBuiltinCredential } from '@/lib/tochatModels';
 import {restoreUIState,useUICheckpoint} from '@/lib/uiCheckpoint';
-import { defaultPermissionFor, panelAllowedIn, sessionWorkspaceMode, setWorkspaceMode, useWorkspaceMode, type WorkspaceMode } from '@/lib/workspaceMode';
+import { defaultPermissionFor, modelAllowedIn, panelAllowedIn, sessionWorkspaceMode, setWorkspaceMode, useWorkspaceMode, type WorkspaceMode } from '@/lib/workspaceMode';
 import { getToken } from '@/utils/authStore';
 import { syncBuiltinModelAuth } from '@/utils/modelSync';
 
@@ -96,6 +97,9 @@ const TaskPanel = lazy(async () => ({ default: (await import('@/components/panel
 const TeamPanel = lazy(async () => ({ default: (await import('@/components/panel/TeamPanel')).TeamPanel }));
 const TerminalPanel = lazy(async () => ({ default: (await import('@/components/panel/TerminalPanel')).TerminalPanel }));
 const HooksPanel = lazy(async () => ({ default: (await import('@/components/panel/HooksPanel')).HooksPanel }));
+
+/** Panels that need something only a computer program has. */
+const PANEL_NEEDS: Record<string, ComputerFeature> = { browser: 'browser', terminal: 'terminal', hooks: 'programs', mcp: 'programs' };
 
 interface ChatViewportProps {
 	/**
@@ -205,7 +209,11 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 	const {effective,clickEnabled}=useMotionSettings();
 	const [quotaLive,setQuotaLive] = useState(false);
 	const { groups, loading: modelsLoading, builtinQuota, builtinUnavailable, refetch: refreshAvailableModels } = useAvailableModels(quotaLive, true);
+	// 打开的对话决定模式；草稿（还没有会话）跟随侧栏当前模式。
+	const workspaceMode = useWorkspaceMode();
+	const coveyMode = (view ? sessionWorkspaceMode(view.session.config) : workspaceMode) === 'covey';
 	const { model: selectedModel, selectModel, sessionCreated: rememberCreatedSession } = useRoleModel({
+		workspaceMode,
 		agentId, sessionId, sessionModel: view?.session.config.chat_model_config, groups, modelsLoading,
 		defaultModel: agent?.data.chat_model_config, checkpointKey: 'code-model', pending: sessionPending,
 	});
@@ -228,11 +236,10 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 	}, [groups, selectedModel]);
 	const builtinAccountToken = getToken();
 	const builtinSelected = isBuiltinCredential(selectedModel?.credential_id);
-	const modelLocked = builtinSelected && !!builtinQuota && !modelAvailable(selectedModel?.model||'',builtinQuota.models,'tocode');
-	// 打开的对话决定模式；草稿（还没有会话）跟随侧栏当前模式。
-	const workspaceMode = useWorkspaceMode();
-	const coveyMode = (view ? sessionWorkspaceMode(view.session.config) : workspaceMode) === 'covey';
-	const builtinBlocked = builtinSelected && (!builtinQuota?.enabled || builtinUnavailable || !(coveyMode ? canUseCoveyModel : canUseWorkModel)(selectedModel?.model||'',builtinQuota,'tocode'));
+	// An older Corvo conversation on official Claude keeps its history and waits for another model.
+	const modelNotInMode = !modelAllowedIn(coveyMode ? 'covey' : 'corvo', selectedModel);
+	const modelLocked = modelNotInMode || builtinSelected && !!builtinQuota && !modelAvailable(selectedModel?.model||'',builtinQuota.models,'tocode');
+	const builtinBlocked = builtinSelected && (modelNotInMode || !builtinQuota?.enabled || builtinUnavailable || !(coveyMode ? canUseCoveyModel : canUseWorkModel)(selectedModel?.model||'',builtinQuota,'tocode'));
 	const quotaBackAt = builtinQuota?.sharedPool ? quotaReturnsAt(builtinQuota) : null;
 	const shortTime = (time?: Date | null) => time?.toLocaleString(i18nLanguage, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 	const quotaBackText = shortTime(quotaBackAt), freeBackText = shortTime(freeAnswersReturnAt(builtinQuota));
@@ -323,7 +330,7 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 			setPanelLayout((layout) => openPanelInLayout(layout, 'team'));
 		}
 		onSessionsChanged?.();
-	}, [refetchSessions, sessionId, onSessionsChanged]);
+	}, [refetchSessions, sessionId, onSessionsChanged, setDockVisible, setActivePanel]);
 
 	// Auto-naming replaced the session's placeholder name. The outer
 	// page shares this cached list whenever both are looking at the same
@@ -392,7 +399,7 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 				setSelectedPermissionMode((value.permission_context as PermissionContext).mode ?? 'default');
 			}
 		},
-		[sessionId],
+		[sessionId, setDockVisible, setActivePanel],
 	);
 
 	const queue = useMessageQueue(agentId, sessionId);
@@ -532,7 +539,7 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 		if(key === 'diff')setReviewFocus(null);
 		setDockVisible(true);setActivePanel(key);
 		setPanelLayout(layout => openPanelInLayout(layout,key));
-	}, []);
+	}, [setDockVisible, setActivePanel]);
 
 	// Close a panel (driven by the panel's own close button).
 	const closePanel = useCallback((key: PanelKey) => {
@@ -639,10 +646,10 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 	// While the official model can't send (no plan yet, or Credits used up), check more often than the
 	// 30-second read, so a plan bought or Credits reset on iOS unlock the composer within seconds.
 	useEffect(()=>{
-		if(!builtinBlocked||phase!=='idle')return;
+		if(!builtinBlocked||modelNotInMode||phase!=='idle')return;
 		const timer=setInterval(()=>{if(document.visibilityState==='visible')requestQuotaRefresh();},BLOCKED_QUOTA_REFRESH_MS);
 		return ()=>clearInterval(timer);
-	},[builtinBlocked,phase]);
+	},[builtinBlocked,modelNotInMode,phase]);
 	const prevPhaseRef = useRef(phase);
 	// Checkpoints / hooks move for the same reason git status
 	// does: a reply just finished. One trigger drives all of them.
@@ -694,6 +701,7 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 	// Same conditions as the composer's send button: a review goes out as an ordinary message.
 	const reviewBlocked = phase === 'interrupting' ? t('review.waitForReply') : configPending || sessionPending || !agentId ? t('common.loading')
 		: !selectedModel ? t(hasModels ? 'llm-select.chooseModel' : 'llm-select.empty.description')
+			: modelNotInMode ? t('workspaceMode.claudeCoveyOnly')
 			: modelUnavailable ? t('agentSection.modelUnavailable')
 				: builtinBlocked ? builtinQuota?.usedUp ? usedUpText('usedUpSwitch') : t(allowanceNeeded ? 'applicationModes.limitReached' : 'applicationModes.connectError')
 					: selectedModel.credential_id && modelsLoading ? t('common.loading') : '';
@@ -903,7 +911,7 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 	);
 
 	const dockPanels = useMemo(
-		() => Object.fromEntries(Object.entries(panels).filter(([key]) => (key !== 'preview' || canPreview()) && (!coveyMode || panelAllowedIn('covey', key)))) as Partial<Record<PanelKey, PanelDescriptor>>,
+		() => Object.fromEntries(Object.entries(panels).filter(([key]) => (key !== 'preview' || canPreview()) && (PANEL_NEEDS[key] === undefined || offers(PANEL_NEEDS[key])) && (!coveyMode || panelAllowedIn('covey', key)))) as Partial<Record<PanelKey, PanelDescriptor>>,
 		[coveyMode, panels],
 	);
 	const dockHasContent = coveyMode ? panelLayout.flat().some(key => panelAllowedIn('covey', key)) : panelLayout.length > 0;
@@ -1112,7 +1120,7 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 						<div className="flex flex-col flex-1 min-h-0 min-w-0 overflow-x-hidden bg-transparent">
 						<div data-window-drag-region className="app-drag flex h-12 shrink-0 flex-row items-center justify-between px-5">
 							<div className="flex min-w-0 flex-1 flex-row items-center gap-x-1">
-									<SidebarTrigger className="md:hidden" />
+									<OpenSidebar />
 									{/* The open session, named opposite its own
 									    settings. The sidebar is the only other
 									    place the name appears, and it collapses
@@ -1160,7 +1168,7 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 								})()}
 								<Button variant="ghost" size="icon-sm" aria-label={t('panelDock.toggle')} aria-pressed={dockVisible&&dockHasContent} onClick={() => {
 									// Covey 没有浏览器：空面板时打开「计划」，其余工具从标签栏的 + 添加。
-									if(!dockHasContent)openToolPanel(coveyMode?'plan':'browser');else setDockVisible(value=>!value);
+									if(!dockHasContent)openToolPanel(coveyMode||!offers('browser')?'plan':'browser');else setDockVisible(value=>!value);
 								}}><PanelRight /></Button>
 							</div>
 							<div className="canvas-glow flex flex-1 justify-center min-h-0 overflow-hidden relative [--chat-content-w:54rem]">
@@ -1188,6 +1196,7 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 											id="tour-llm-select"
 											composer
 											includeBuiltin
+											workspaceMode={coveyMode ? 'covey' : 'corvo'}
 											value={composerModel}
 											onChange={handleLlmChange}
 											onAddCredential={() => openSettings('model')}
@@ -1219,7 +1228,7 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 								// 单独判定（无模型时禁发，不锁 textarea）。
 								disabled={!agentId || (phase === 'idle' && (!modelLocked && builtinBlocked))}
 								sendDisabled={configPending || sessionPending || (phase === 'idle' && (builtinBlocked || !selectedModel || modelUnavailable || (!!selectedModel.credential_id && modelsLoading)))}
-									composerNotice={phase === 'idle' && answersWithoutThinking && !modelUnavailable ? usedUpText('usedUpNoThinking') : phase === 'idle' && coveyChatOnly && !builtinBlocked && !modelUnavailable ? t('workspaceMode.chatOnly', { date: builtinQuota?.covey?.source === 'monthly' ? new Date(builtinQuota.covey.resetsAt).toLocaleDateString(i18nLanguage, { month: 'long', day: 'numeric' }) : '' }) : phase === 'idle' && !selectedModel ? t(hasModels ? 'llm-select.chooseModel' : 'llm-select.empty.description') : phase === 'idle' && modelUnavailable ? t('agentSection.modelUnavailable') : phase === 'idle' && builtinBlocked ? modelRequirementLabel(selectedModel?.model||'',builtinQuota?.models,t) || (builtinQuota?.usedUp ? usedUpText('usedUpSwitch') : allowanceNeeded ? quotaBackText ? t('quotaSettings.usedUp', { time: quotaBackText }) : t('applicationModes.limitReached') : t('applicationModes.connectError')) : undefined}
+									composerNotice={phase === 'idle' && modelNotInMode ? t('workspaceMode.claudeCoveyOnly') : phase === 'idle' && answersWithoutThinking && !modelUnavailable ? usedUpText('usedUpNoThinking') : phase === 'idle' && coveyChatOnly && !builtinBlocked && !modelUnavailable ? t('workspaceMode.chatOnly', { date: builtinQuota?.covey?.source === 'monthly' ? new Date(builtinQuota.covey.resetsAt).toLocaleDateString(i18nLanguage, { month: 'long', day: 'numeric' }) : '' }) : phase === 'idle' && !selectedModel ? t(hasModels ? 'llm-select.chooseModel' : 'llm-select.empty.description') : phase === 'idle' && modelUnavailable ? t('agentSection.modelUnavailable') : phase === 'idle' && builtinBlocked ? modelRequirementLabel(selectedModel?.model||'',builtinQuota?.models,t) || (builtinQuota?.usedUp ? usedUpText('usedUpSwitch') : allowanceNeeded ? quotaBackText ? t('quotaSettings.usedUp', { time: quotaBackText }) : t('applicationModes.limitReached') : t('applicationModes.connectError')) : undefined}
 									onSend={send}
 									research={research}
 									onQueue={sessionId && (phase === 'streaming' || (phase === 'idle' && queueWaiting)) ? handleQueue : undefined}
@@ -1291,7 +1300,7 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 							</div>
 						</div>
 					</ResizablePanel>
-					<PanelDock layout={dockVisible?panelLayout:[]} panels={dockPanels} web={!coveyMode} onClosePanel={closePanel} onOpenPanel={openToolPanel} onCloseDock={()=>setDockVisible(false)} activePanel={activePanel} onActivePanelChange={setActivePanel} />
+					<PanelDock layout={dockVisible?panelLayout:[]} panels={dockPanels} web={!coveyMode && offers('browser')} onClosePanel={closePanel} onOpenPanel={openToolPanel} onCloseDock={()=>setDockVisible(false)} activePanel={activePanel} onActivePanelChange={setActivePanel} />
 				</ResizablePanelGroup>
 			</main>
 		</>

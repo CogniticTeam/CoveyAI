@@ -240,7 +240,7 @@ export function buildSystemPrompt({
 }) {
   const parts = [String(basePrompt || '').trim()];
   if (discoverTools) parts.push(
-    'Use ToolSearch to find specialized tools or enabled integrations when needed. For multi-step work, use the Task tools to record progress, and check unfinished tasks and the actual workspace when resuming. After making changes, verify the affected entry points. For web interfaces, use browser checks when available. Mark tasks complete only after verification, and report any checks that could not run.'
+    'Use ToolSearch to find specialized tools or enabled integrations when needed. For multi-step work, use the Task tools to record progress, and check unfinished tasks and the actual workspace when resuming. After making changes, verify the affected entry points. For web interfaces, look at the result with PageView when it is offered; never build or install a browser or screenshot program for that. Mark tasks complete only after verification, and report any checks that could not run.'
   );
   if (discoverTools && workspaceSelected) {
     parts.push('The workspace is already selected. Read, Edit, Glob and Grep resolve relative paths from its root, and Bash starts at that root. Use file tools to inspect known paths directly. Run an explicitly supplied command by itself from that directory. When using native tool calls, send independent file reads together.');

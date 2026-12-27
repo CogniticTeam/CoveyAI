@@ -15,6 +15,7 @@ import type { ResourceDetail } from '@/components/drawer/ResourceDetailDrawer';
 export function useResourceDrawer(load: (skill: ResourceDetail) => Promise<ResourceDetail>) {
 	const [opened, setOpened] = useState<ResourceDetail | null>(null);
 	const [loading, setLoading] = useState(false);
+	const [failed, setFailed] = useState(false);
 
 	// Bumped on every open; a response for a superseded one is dropped
 	// rather than replacing whatever the user is now looking at.
@@ -24,6 +25,7 @@ export function useResourceDrawer(load: (skill: ResourceDetail) => Promise<Resou
 		async (skill: ResourceDetail) => {
 			const id = ++requestId.current;
 			setOpened(skill);
+			setFailed(false);
 			if (skill.markdown) return;
 
 			setLoading(true);
@@ -31,7 +33,8 @@ export function useResourceDrawer(load: (skill: ResourceDetail) => Promise<Resou
 				const full = await load(skill);
 				if (id === requestId.current) setOpened(full);
 			} catch {
-				// The summary is already on screen; keep it.
+				// The summary is already on screen; keep it and say the rest is missing.
+				if (id === requestId.current) setFailed(true);
 			} finally {
 				if (id === requestId.current) setLoading(false);
 			}
@@ -45,5 +48,5 @@ export function useResourceDrawer(load: (skill: ResourceDetail) => Promise<Resou
 		setLoading(false);
 	}, []);
 
-	return { opened, loading, open, close };
+	return { opened, loading, failed, open, close };
 }

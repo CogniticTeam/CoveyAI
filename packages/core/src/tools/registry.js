@@ -1,4 +1,6 @@
 import { validateAgainstSchema } from './schema-validator.js';
+import { fitToolImage } from './image-fit.js';
+import { afterHostTool, beforeHostTool } from '../host.js';
 
 // Tool definitions and the execution boundary shared by ordinary, ReAct and review calls.
 // Policy and hooks are supplied by the Agent so a denial cannot be bypassed by a tool.
@@ -54,7 +56,10 @@ export function createToolRegistry(tools, canonicalName) {
             failure = { kind: 'invalid-arguments', retryable: false };
           } else {
             beforeExecute?.();
+            await beforeHostTool(canonical, args, context);
             value = await tool.execute(args, context, { structuredErrors: true });
+            const lost = await afterHostTool(canonical, args, context);
+            if (lost) { ok = false; value = lost; failure = { kind: 'not-saved', retryable: false }; }
             if (['Write', 'Edit'].includes(canonical) && typeof value === 'string') ok = false;
             if (['Bash', 'Git'].includes(canonical) && typeof value === 'string') {
               const exitCode = /\bexit_code:\s*(-?\d+|null)\b/.exec(value)?.[1];
@@ -78,6 +83,12 @@ export function createToolRegistry(tools, canonicalName) {
         meta = { ...(value.meta && typeof value.meta === 'object' ? value.meta : {}), ...(meta || {}) };
         if (!Object.keys(meta).length) meta = null;
         value = value.text ?? JSON.stringify(value);
+        // A shrunken picture of the screen would shift the coordinates read from it; those come in the right size already.
+        if (image && canonical !== 'Computer') {
+          const fitted = await fitToolImage(image);
+          image = fitted.image;
+          if (fitted.note) value += `\n${fitted.note}`;
+        }
       }
       return { ok, result: String(value ?? ''), image, meta, durationMs: Date.now() - started };
     }

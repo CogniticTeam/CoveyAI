@@ -1,180 +1,345 @@
-import {ArrowLeft,Camera,Eye,EyeOff,KeyRound,LoaderCircle,QrCode} from 'lucide-react';
-import {useEffect,useRef,useState} from 'react';
+/**
+ * Signing in and signing up, the same screen for Covey Desktop and the web chat. The two differ in lib/signInPlatform
+ * (which passkey window there is, and whether the browser is this one) and in the web's link to the desktop app.
+ */
+import { ArrowLeft, Camera, Download, Eye, EyeOff, KeyRound, LoaderCircle, QrCode } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
 
-import {DesktopProviderButtons,DesktopQRLogin,type QRProvider} from './DesktopQRLogin';
-import {motionLevel,SignInCard,useLeavingPicture,type MotionLevel} from './signInMotion';
+import { DesktopQRLogin, providers, type Provider } from './DesktopQRLogin';
+import { SignInFlock } from './SignInFlock';
+import { motionLevel, SignInCard, useLeavingPicture, type MotionLevel } from './signInMotion';
 import { CoveyMark } from '@/components/brand/CoveyMark';
-import {LanguagePopover} from '@/components/dialog/LanguagePopover';
-import {useMotionSettings} from '@/hooks/useMotionSettings';
-import {useTranslation} from '@/i18n/useI18n';
-import {AuthFlowError,authRequest,type AuthProfile} from '@/lib/authFlow';
-import {fileToAvatar} from '@/lib/avatarImage';
-import {formatReturnCode,nativePasskeysAvailable,RETURN_CODE,reopenPasskeyPage,runPasskeyFlow,suggestPasskeyAfterSignIn,type PasskeyFlowHandle} from '@/lib/passkeys';
-import {getToken,type AuthCommitOperation} from '@/utils/authStore';
+import { LanguagePopover } from '@/components/dialog/LanguagePopover';
+import { useMotionSettings } from '@/hooks/useMotionSettings';
+import { useTranslation } from '@/i18n/useI18n';
+import { AuthFlowError, authRequest, type AuthProfile } from '@/lib/authFlow';
+import { fileToAvatar } from '@/lib/avatarImage';
+import { formatReturnCode, openInBrowser, RETURN_CODE } from '@/lib/browserHandoff';
+import { nativePasskeysAvailable, runPasskeyFlow, suggestPasskeyAfterSignIn } from '@/lib/passkeys';
+import { knownProviders, leaveForProvider, providersInBrowser, returningSignIn, signInInBrowser, type ProviderResult, type WebProvider } from '@/lib/providerSignIn';
+import { signInClient } from '@/lib/signInPlatform';
+import { getToken, type AuthCommitOperation } from '@/utils/authStore';
 import './login-surface.css';
 
-type Stage='entry'|'methods'|'qr'|'passkey'|'email'|'password'|'signupPassword'|'code'|'resetPassword';
+type Stage = 'entry' | 'qr' | 'browser' | 'password' | 'signupPassword' | 'resetEmail' | 'code' | 'resetPassword' | 'profile';
 /** How deep each step is, so going on and going back move in opposite directions. */
-const DEPTH:Record<Stage,number>={entry:0,methods:1,qr:2,passkey:2,email:1,password:2,signupPassword:2,code:3,resetPassword:4};
-type Intent='login'|'signup'|'reset';
-const validEmail=(value:string)=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+const DEPTH: Record<Stage, number> = { entry: 0, qr: 1, browser: 1, password: 1, signupPassword: 1, resetEmail: 2, code: 3, resetPassword: 4, profile: 2 };
+type Intent = 'login' | 'signup' | 'reset';
+type Method = Provider | 'passkey' | 'qr' | 'email';
+/** What is happening in the browser or in the system's window while Covey waits. */
+type Waiting = { method: WebProvider | 'passkey'; url?: string; native?: boolean; submitCode?: (code: string) => void; needsCode?: boolean; returned?: boolean };
 
-function AuthField({label,value,onChange,password=false,...props}:{label:string;value:string;onChange:(value:string)=>void;password?:boolean}&Omit<React.InputHTMLAttributes<HTMLInputElement>,'onChange'|'value'>){
- const [show,setShow]=useState(false);const{t}=useTranslation();
- return <label className="tora-auth-field"><span>{label}</span><input {...props} aria-label={label} placeholder={label} value={value} onChange={event=>onChange(event.target.value)} type={password&&!show?'password':props.type??'text'} spellCheck={false}/>{password&&<button type="button" className="tora-auth-eye" aria-label={t(show?'settings.account.hidePassword':'settings.account.showPassword')} onClick={()=>setShow(value=>!value)}>{show?<EyeOff/>:<Eye/>}</button>}</label>;
+const SITE = 'https://cogniticteam.com';
+/** A phone cannot scan its own screen, so ways that end in a QR code are left out there. */
+const onPhone = () => window.matchMedia('(pointer: coarse) and (max-width: 899px)').matches;
+const validEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+const validUsername = (value: string) => /^[\p{L}\p{N}_-]{2,32}$/u.test(value);
+
+const LAST_METHOD = 'covey-last-sign-in';
+const readLastMethod = () => { try { return localStorage.getItem(LAST_METHOD); } catch { return null; } };
+const TERMS_ACCEPTANCE_KEY = 'tora:first-use-consent:v1';
+function rememberSignIn(method: Method) {
+	try {
+		localStorage.setItem(LAST_METHOD, method);
+		// Signing in is the agreement shown under the form; keep a local record of when it happened.
+		localStorage.setItem(TERMS_ACCEPTANCE_KEY, JSON.stringify({ terms: true, privacy: true, crossBorder: true, acceptedAt: new Date().toISOString(), via: 'sign-in' }));
+	} catch { /* Storage can be unavailable; signing in still counts. */ }
 }
 
-function AuthAction({label,onClick,disabled,secondary=false,icon,loading=false}:{label:string;onClick:()=>void;disabled:boolean;secondary?:boolean;icon?:React.ReactNode;loading?:boolean}) {
- return <button type="button" className={secondary?'tora-auth-secondary':'tora-auth-primary'} disabled={disabled} aria-busy={loading || undefined} onClick={onClick}>{loading?<LoaderCircle className="tora-auth-submit-spinner" aria-hidden="true"/>:icon}<span>{label}</span></button>;
+// ---- Parts ----
+
+function Field({ label, value, onChange, password = false, badge, ...props }: { label: string; value: string; onChange: (value: string) => void; password?: boolean; badge?: string } & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'onChange' | 'value'>) {
+	const [show, setShow] = useState(false), { t } = useTranslation();
+	return <div className="tora-auth-field">
+		<input {...props} aria-label={label} placeholder={label} value={value} onChange={event => onChange(event.target.value)} type={password && !show ? 'password' : props.type ?? 'text'} spellCheck={false} />
+		{password && <button type="button" className="tora-auth-eye" aria-label={t(show ? 'settings.account.hidePassword' : 'settings.account.showPassword')} onClick={() => setShow(value => !value)}>{show ? <EyeOff /> : <Eye />}</button>}
+		{badge && <span className="tora-auth-badge">{badge}</span>}
+	</div>;
 }
 
-function LegalLine({level,children}:{level:MotionLevel;children:React.ReactNode}){
- const ref=useLeavingPicture<HTMLParagraphElement>(level);
- return <p ref={ref} className="tora-auth-legal tora-auth-appear" data-auth-follow="">{children}</p>;
+/** Never disabled for a missing or wrong entry: pressing it says what to change. */
+function Submit({ label, busy }: { label: string; busy: boolean }) {
+	return <button type="submit" className="tora-auth-primary" disabled={busy} aria-busy={busy || undefined}>{busy && <LoaderCircle className="tora-auth-spinner" aria-hidden="true" />}<span>{label}</span></button>;
 }
 
-function BackButton({label,disabled,level,onClick}:{label:string;disabled:boolean;level:MotionLevel;onClick:()=>void}){
- const ref=useLeavingPicture<HTMLButtonElement>(level);
- return <button ref={ref} type="button" className="app-no-drag tora-auth-back tora-auth-appear" aria-label={label} disabled={disabled} onClick={onClick}><ArrowLeft/></button>;
+function Choice({ icon, label, badge, onClick }: { icon: React.ReactNode; label: string; badge?: string; onClick: () => void }) {
+	return <button type="button" className="tora-auth-secondary" onClick={onClick}>{icon}<span>{label}</span>{badge && <span className="tora-auth-badge">{badge}</span>}</button>;
+}
+const providerIcon = (id: Provider) => <img width={18} height={18} src={providers[id].icon} alt="" className={id === 'apple' || id === 'github' ? 'tora-auth-mono' : undefined} />;
+
+function LegalLine({ level, children }: { level: MotionLevel; children: React.ReactNode }) {
+	const ref = useLeavingPicture<HTMLParagraphElement>(level);
+	return <p ref={ref} className="tora-auth-legal tora-auth-appear" data-auth-follow="">{children}</p>;
 }
 
-const TERMS_ACCEPTANCE_KEY='tora:first-use-consent:v1';
-function recordTermsAcceptance(){
- try{localStorage.setItem(TERMS_ACCEPTANCE_KEY,JSON.stringify({terms:true,privacy:true,crossBorder:true,acceptedAt:new Date().toISOString(),via:'sign-in'}));}catch{/* Storage can be unavailable; signing in still counts. */}
+/** Name and photo of a new account. */
+function ProfileFields({ username, avatar, onUsername, onAvatar, onInvalidAvatar }: { username: string; avatar: string; onUsername: (value: string) => void; onAvatar: (value: string) => void; onInvalidAvatar: () => void }) {
+	const { t } = useTranslation(), input = useRef<HTMLInputElement>(null), rule = useId();
+	const pick = async (file: File | undefined) => { if (!file) return; try { onAvatar(await fileToAvatar(file)); } catch { onInvalidAvatar(); } };
+	const label = t(avatar ? 'authFlow.avatarChange' : 'authFlow.avatarChoose');
+	return <>
+		<div className="tora-auth-avatar">
+			<button type="button" className="tora-auth-avatar-pick" data-testid="signup-avatar" aria-label={label} onClick={() => input.current?.click()}>
+				{avatar ? <img className="tora-auth-appear" src={avatar} alt="" width={56} height={56} /> : <Camera aria-hidden="true" />}
+			</button>
+			<div><span>{t('authFlow.avatar')}</span><button type="button" className="tora-auth-link" onClick={() => input.current?.click()}>{label}</button></div>
+			<input ref={input} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; void pick(file); }} />
+		</div>
+		<Field label={t('authFlow.username')} value={username} onChange={onUsername} autoComplete="username" autoCapitalize="off" autoCorrect="off" aria-describedby={rule} />
+		<p id={rule} className="tora-auth-rule" data-valid={validUsername(username.trim())}>{t('authFlow.errors.invalid_username')}</p>
+	</>;
 }
 
-export function AuthFlow({onAuthenticated}:{onAuthenticated:(profile:AuthProfile,operation:AuthCommitOperation)=>Promise<void>|void}){
- const motionSettings=useMotionSettings(),level=motionLevel(motionSettings);
- const{t,i18n}=useTranslation();const copy=(key:string,values?:Record<string,unknown>)=>t(`authFlow.${key}`,values);
- const[stage,setStage]=useState<Stage>('entry'),[intent,setIntent]=useState<Intent>('login');
- const[qrProvider,setQRProvider]=useState<QRProvider>();
- const[loginMethod,setLoginMethod]=useState<'password'|'code'>('password');
- const[account,setAccount]=useState(''),[password,setPassword]=useState(''),[code,setCode]=useState(''),[resetToken,setResetToken]=useState('');
- const[username,setUsername]=useState(''),[avatar,setAvatar]=useState('');
- const avatarInput=useRef<HTMLInputElement>(null);
- const[busy,setBusy]=useState(false),[error,setError]=useState<string|null>(null),[notice,setNotice]=useState<string|null>(null);
- const[cooldown,setCooldown]=useState(0);
- const[passkeyFlow,setPasskeyFlow]=useState<PasskeyFlowHandle|null>(null);
- const[passkeyAwaiting,setPasskeyAwaiting]=useState(false),[returnCode,setReturnCode]=useState(''),[codeRejected,setCodeRejected]=useState(false);
- const cleanUsername=username.trim();
- const usernameValid=/^[\p{L}\p{N}_-]{2,32}$/u.test(cleanUsername);
- const canVerifyCode=code.length===6&&(intent!=='signup'||(usernameValid&&!!avatar));
- const pickAvatar=async(file:File|undefined)=>{
-  if(!file)return;
-  try{setAvatar(await fileToAvatar(file));setError(null);}catch{setError(copy('errors.invalid_avatar'));}
- };
- const pending=useRef<AbortController|null>(null);
- useEffect(()=>()=>{pending.current?.abort();pending.current=null;},[]);
- useEffect(()=>{if(cooldown<=0)return;const timer=window.setInterval(()=>setCooldown(value=>Math.max(0,value-1)),1000);return()=>window.clearInterval(timer);},[cooldown]);
- const move=(next:Stage)=>{setStage(next);setError(null);};
- const fail=(cause:unknown)=>{const key=cause instanceof AuthFlowError?cause.code:'network';setError(copy(`errors.${key}`,{defaultValue:copy('errors.request_failed')}));};
- const action=async(run:(signal:AbortSignal)=>Promise<void>)=>{
-  if(pending.current)return;const controller=new AbortController();pending.current=controller;setBusy(true);setError(null);
-  try{await run(controller.signal);}catch(cause){if(!controller.signal.aborted)fail(cause);}finally{if(pending.current===controller){pending.current=null;setBusy(false);}}
- };
- const cancel=()=>{pending.current?.abort();pending.current=null;setBusy(false);setPassword('');setUsername('');setAvatar('');setCode('');setResetToken('');move('entry');};
- const finish=async(profile:AuthProfile,signal:AbortSignal,initialToken:string|null,viaPasskey=false)=>{
-  if(signal.aborted||getToken()!==initialToken)throw new DOMException('Canceled','AbortError');
-  if(typeof profile.token!=='string'||!profile.token||typeof profile.email!=='string')throw new AuthFlowError('request_failed');
-  // Anyone who just signed in another way is offered a passkey once the app opens.
-  if(!viaPasskey)suggestPasskeyAfterSignIn(profile.email);
-  // Signing in is the agreement shown in the footer; keep a local record of when it happened.
-  recordTermsAcceptance();
-  try{
-   await onAuthenticated(profile,{id:crypto.randomUUID(),signal,initialToken});
-  }catch(cause){
-   if(signal.aborted)throw cause;
-   throw new AuthFlowError('request_failed');
-  }
- };
- const lookup=()=>action(async signal=>{
-  const value=account.trim();if(!value)throw new AuthFlowError('invalid_email');
-  const result=await authRequest<{registered:boolean}>('/auth/check',{account:value},{signal});
-  if(!result.registered&&!validEmail(value))throw new AuthFlowError('invalid_email');
-  setIntent(result.registered?'login':'signup');setPassword('');setUsername('');if(result.registered&&loginMethod==='code'){await sendCode('login',signal);}else move(result.registered?'password':'signupPassword');
- });
- const sendCode=async(purpose:Intent,signal:AbortSignal)=>{
-  if(!validEmail(account.trim()))throw new AuthFlowError('invalid_email');
-  await authRequest('/auth/email-code',{email:account.trim(),purpose},{signal});setCooldown(60);setCode('');move('code');
- };
- const requestCode=(purpose:Intent)=>{
-  if(!validEmail(account.trim())){setError(copy('errors.invalid_email'));return;}
-  setIntent(purpose);
-  return action(signal=>sendCode(purpose,signal));
- };
- const signInPassword=()=>action(async signal=>{
-  const initialToken=getToken();const result=await authRequest<AuthProfile>('/auth/login',{account:account.trim(),password},{signal});await finish(result,signal,initialToken);
- });
- const verifyCode=()=>action(async signal=>{
-  const initialToken=getToken();
-  if(intent==='reset'){const result=await authRequest<{resetToken:string}>('/auth/reset-verify',{email:account.trim(),code},{signal});setResetToken(result.resetToken);setPassword('');move('resetPassword');return;}
-  if(intent==='signup'&&!usernameValid)throw new AuthFlowError('invalid_username');
-  if(intent==='signup'&&!avatar)throw new AuthFlowError('avatar_required');
-  const result=await authRequest<AuthProfile>(
-   intent==='signup'?'/auth/signup':'/auth/email-login',
-   {email:account.trim(),code,...(intent==='signup'?{password,username:cleanUsername,avatar}:{})},
-   {signal},
-  );
-  await finish(result,signal,initialToken);
- });
- const signInPasskey=()=>{setPasskeyFlow(null);setPasskeyAwaiting(false);setReturnCode('');setCodeRejected(false);move('passkey');return action(async signal=>{
-  const initialToken=getToken();
-  const result=await runPasskeyFlow({purpose:'login',language:i18n.language,signal,onStarted:flow=>setPasskeyFlow(flow),
-   onAwaitingCode:()=>setPasskeyAwaiting(true),onCodeRejected:()=>{setCodeRejected(true);setReturnCode('');}});
-  if(typeof result.token!=='string')throw new AuthFlowError('passkey_failed');
-  const profile=await authRequest<Omit<AuthProfile,'token'>&{banned?:boolean}>('/auth/me',undefined,{signal,token:result.token});
-  await finish({...profile,token:result.token},signal,initialToken,true);
- });};
- const resetPassword=()=>action(async signal=>{await authRequest('/auth/reset-password',{email:account.trim(),password,resetToken},{signal});setPassword('');setCode('');setResetToken('');setNotice(copy('passwordReset'));move('entry');});
- const identity=<div className="tora-auth-identity"><span className="tora-auth-identity-label">{copy('email')}</span><span dir="auto">{account}</span><button type="button" disabled={busy} onClick={()=>move('email')}>{copy('edit')}</button></div>;
- /** Below everything else in the card, so messages and the cancel button never touch it. */
- const footer=<>{copy('legal')} <a href="https://cogniticteam.com/terms/" target="_blank" rel="noopener noreferrer">{copy('terms')}</a>{copy('listSeparator')}<a href="https://cogniticteam.com/privacy/" target="_blank" rel="noopener noreferrer">{copy('privacy')}</a> {copy('and')} <a href="https://cogniticteam.com/#cross-border" target="_blank" rel="noopener noreferrer">{copy('crossBorder')}</a></>;
- return <main className="app-drag tora-auth-flow" data-entry={stage==='entry'} data-motion={motionSettings.effective} data-page-motion={motionSettings.pageEnabled} dir={i18n.language==='ar'?'rtl':undefined}>
-  <div className="app-no-drag tora-auth-language-picker"><LanguagePopover/></div>
-  {stage!=='entry'&&<BackButton label={copy('back')} disabled={busy} level={level} onClick={()=>move(stage==='email'||stage==='methods'||stage==='qr'||stage==='passkey'?'entry':stage==='password'||stage==='signupPassword'?'email':stage==='resetPassword'?'code':'email')}/>}
-  <SignInCard step={stage} order={DEPTH[stage]} level={level} busy={busy} className="app-no-drag tora-auth-form"><fieldset key={stage} data-auth-step={stage} disabled={busy&&stage!=='passkey'} className="m-0 min-w-0 border-0 p-0">
-   {stage==='entry'?<><CoveyMark className="tora-auth-mark" size={44}/><h1>{copy('loginTitle')}</h1><AuthAction loading={busy} label={busy?copy('working'):copy('continueLogin')} onClick={()=>{setIntent('login');setLoginMethod('password');move('email');}} disabled={busy}/><div className="tora-auth-or">{copy('or')}</div><AuthAction secondary icon={<QrCode aria-hidden="true"/>} label={copy('qrLogin')} onClick={()=>{setQRProvider(undefined);move('qr');}} disabled={busy}/><AuthAction secondary icon={<KeyRound aria-hidden="true"/>} label={copy('passkey.login')} onClick={()=>void signInPasskey()} disabled={busy}/><AuthAction secondary label={copy('otherMethods')} onClick={()=>move('methods')} disabled={busy}/><p className="tora-auth-switch tora-auth-entry-register">{copy('newAccount')} <button type="button" className="tora-auth-link" onClick={()=>{setIntent('signup');move('email');}}>{copy('signUp')}</button></p>{notice&&<p role="status" className="tora-auth-notice">{notice}</p>}</>
-   :stage==='qr'?<DesktopQRLogin finish={finish} provider={qrProvider}/>
-   :stage==='passkey'?<><h1>{copy('passkey.loginTitle')}</h1>
-    <p className="tora-auth-description">{copy(passkeyAwaiting?'passkey.codeDescription':(passkeyFlow?passkeyFlow.mode==='native':nativePasskeysAvailable())?'passkey.nativeDescription':'passkey.loginDescription')}</p>
-    {busy&&passkeyAwaiting&&passkeyFlow&&<form className="tora-auth-passkey-code tora-auth-appear" onSubmit={event=>{event.preventDefault();if(RETURN_CODE.test(returnCode)){setCodeRejected(false);passkeyFlow.submitCode(returnCode);}}}>
-     <AuthField label={copy('passkey.code')} value={returnCode} onChange={value=>{setCodeRejected(false);setReturnCode(formatReturnCode(value));}} autoComplete="one-time-code" autoCapitalize="characters" maxLength={9} autoFocus dir="ltr"/>
-     {codeRejected&&<p className="tora-auth-error" role="alert">{copy('passkey.codeWrong')}</p>}
-     <AuthAction label={copy('continue')} onClick={()=>{if(RETURN_CODE.test(returnCode)){setCodeRejected(false);passkeyFlow.submitCode(returnCode);}}} disabled={!RETURN_CODE.test(returnCode)}/>
-    </form>}
-    {busy&&!passkeyAwaiting&&<p className="tora-auth-description tora-auth-waiting tora-auth-appear" role="status"><LoaderCircle className="tora-auth-submit-spinner" aria-hidden="true"/>{copy(passkeyFlow?.mode==='browser'||!nativePasskeysAvailable()?'passkey.waiting':'passkey.nativeWaiting')}</p>}
-    {busy?passkeyFlow?.mode==='native'?null:<AuthAction secondary label={copy('passkey.reopen')} onClick={()=>{if(passkeyFlow)reopenPasskeyPage(passkeyFlow.url);}} disabled={!passkeyFlow}/>:<AuthAction label={copy('passkey.retry')} icon={<KeyRound aria-hidden="true"/>} onClick={()=>void signInPasskey()} disabled={busy}/>}</>
-   :stage==='methods'?<><h1>{copy('loginTitle')}</h1><DesktopProviderButtons onChoose={provider=>{setQRProvider(provider);move('qr');}}/><AuthAction secondary label={copy('codeLogin')} onClick={()=>{setIntent('login');setLoginMethod('code');move('email');}} disabled={busy}/></>
-   :stage==='email'?<><h1>{copy(intent==='signup'?'signupTitle':'emailTitle')}</h1><p className="tora-auth-description">{copy('emailDescription')}</p><AuthField label={copy('email')} value={account} onChange={setAccount} autoComplete="username" autoCapitalize="off" autoCorrect="off" onKeyDown={event=>{if(event.key==='Enter'&&!event.nativeEvent.isComposing)void lookup();}}/><AuthAction loading={busy} label={busy?copy('working'):copy('continue')} onClick={()=>void lookup()} disabled={busy||(!account.trim())}/><p className="tora-auth-switch">{copy(intent==='signup'?'haveAccount':'newAccount')} <button type="button" className="tora-auth-link" onClick={()=>setIntent(intent==='signup'?'login':'signup')}>{copy(intent==='signup'?'logIn':'signUp')}</button></p></>
-   :stage==='password'||stage==='signupPassword'||stage==='resetPassword'?<><h1>{copy(stage==='password'?'passwordTitle':stage==='resetPassword'?'resetTitle':'createPasswordTitle')}</h1>{stage!=='password'&&<p className="tora-auth-description">{copy('passwordDescription')}</p>}{identity}<AuthField label={copy('password')} value={password} onChange={setPassword} password autoComplete={stage==='password'?'current-password':'new-password'} maxLength={128}/>{stage==='password'?<button type="button" className="tora-auth-link tora-auth-forgot" onClick={()=>void requestCode('reset')}>{copy('forgotPassword')}</button>:<div className="tora-auth-password-rule" data-valid={password.length>=8}>{copy('minimumPassword',{count:8})}</div>}<AuthAction loading={busy} label={busy?copy('working'):copy('continue')} onClick={()=>stage==='resetPassword'?void resetPassword():stage==='signupPassword'?void requestCode('signup'):void signInPassword()} disabled={busy||(stage==='password'?!password:password.length<8)}/>{stage==='password'&&<><div className="tora-auth-or">{copy('or')}</div><AuthAction secondary label={copy('codeLogin')} onClick={()=>void requestCode('login')} disabled={busy}/></>}</>
-   :stage==='code'?<>
-    <h1>{copy('codeTitle')}</h1>
-    <p className="tora-auth-description">{copy('codeDescription',{email:account})}</p>
-    <AuthField label={copy('code')} value={code} onChange={value=>setCode(value.replace(/\D/g,'').slice(0,6))}
-     inputMode="numeric" autoComplete="one-time-code" maxLength={6}
-     onKeyDown={event=>{if(event.key==='Enter'&&canVerifyCode&&!event.nativeEvent.isComposing)void verifyCode();}}/>
-    {intent==='signup'&&<>
-     <div className="tora-auth-avatar">
-      <button type="button" className="tora-auth-avatar-pick" data-testid="signup-avatar" aria-label={copy(avatar?'avatarChange':'avatarChoose')} onClick={()=>avatarInput.current?.click()}>
-       {avatar?<img className="tora-auth-appear" src={avatar} alt="" width={56} height={56}/>:<Camera aria-hidden="true"/>}
-      </button>
-      <div className="tora-auth-avatar-text">
-       <span>{copy('avatar')}</span>
-       <button type="button" className="tora-auth-link" onClick={()=>avatarInput.current?.click()}>{copy(avatar?'avatarChange':'avatarChoose')}</button>
-      </div>
-      <input ref={avatarInput} type="file" accept="image/png,image/jpeg,image/webp" hidden
-       onChange={event=>{const file=event.currentTarget.files?.[0];event.currentTarget.value='';void pickAvatar(file);}}/>
-     </div>
-     {!avatar&&<p className="tora-auth-password-rule">{copy('avatarRequired')}</p>}
-     <AuthField label={copy('username')} value={username} onChange={setUsername} autoComplete="username"
-      autoCapitalize="off" autoCorrect="off" aria-describedby="registration-username-rule"
-      onKeyDown={event=>{if(event.key==='Enter'&&canVerifyCode&&!event.nativeEvent.isComposing)void verifyCode();}}/>
-     <p id="registration-username-rule" className="tora-auth-password-rule">{copy('errors.invalid_username')}</p>
-    </>}
-    <AuthAction loading={busy} label={busy?copy('working'):copy('continue')} onClick={()=>void verifyCode()} disabled={busy||!canVerifyCode}/>
-    <button type="button" className="tora-auth-link tora-auth-resend" disabled={busy||cooldown>0} onClick={()=>void requestCode(intent)}>{cooldown>0?copy('resendIn',{seconds:cooldown}):copy('resend')}</button>
-   </>:null}
-   {error&&<p className="tora-auth-error" role="alert">{error}</p>}
-  </fieldset>{busy&&<button type="button" className="tora-auth-link tora-auth-cancel" onClick={cancel}>{copy('cancel')}</button>}{stage!=='qr'&&<LegalLine level={level}>{footer}</LegalLine>}</SignInCard>
- </main>;
+// ---- The screen ----
+
+export function AuthFlow({ onAuthenticated }: { onAuthenticated: (profile: AuthProfile, operation: AuthCommitOperation) => Promise<void> | void }) {
+	const motionSettings = useMotionSettings(), level = motionLevel(motionSettings);
+	const { t, i18n } = useTranslation(), copy = (key: string, values?: Record<string, unknown>) => t(`authFlow.${key}`, values);
+	const [stage, setStage] = useState<Stage>('entry'), [intent, setIntent] = useState<Intent>('login');
+	const [viaQQ, setViaQQ] = useState(false), [offered, setOffered] = useState(knownProviders);
+	const [account, setAccount] = useState(''), [password, setPassword] = useState(''), [code, setCode] = useState(''), [resetToken, setResetToken] = useState('');
+	const [username, setUsername] = useState(''), [avatar, setAvatar] = useState('');
+	const [registration, setRegistration] = useState<{ token: string; method: WebProvider } | null>(null);
+	const [waiting, setWaiting] = useState<Waiting | null>(null), [returnCode, setReturnCode] = useState(''), [codeRejected, setCodeRejected] = useState(false);
+	const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null), [notice, setNotice] = useState<string | null>(null);
+	const [cooldown, setCooldown] = useState(0), sentTo = useRef('');
+	const [lastMethod] = useState(readLastMethod), [phone] = useState(onPhone);
+	const pending = useRef<AbortController | null>(null);
+
+	useEffect(() => () => { pending.current?.abort(); pending.current = null; }, []);
+	useEffect(() => { let alive = true; void providersInBrowser().then(value => { if (alive) setOffered(value); }, () => { /* pressing a button says what is wrong */ }); return () => { alive = false; }; }, []);
+	useEffect(() => {
+		if (cooldown <= 0) return;
+		const timer = window.setInterval(() => setCooldown(value => Math.max(0, value - 1)), 1000);
+		return () => window.clearInterval(timer);
+	}, [cooldown]);
+
+	// A step can appear while its fields are still switched off, and then autofocus does nothing.
+	const fields = useRef<HTMLFieldSetElement>(null);
+	useEffect(() => {
+		if (busy || document.activeElement !== document.body || (stage === 'entry' && phone)) return;
+		fields.current?.querySelector<HTMLInputElement>('input:not(.sr-only, [type=file])')?.focus();
+	}, [busy, stage, phone]);
+
+	const move = (next: Stage) => { setStage(next); setError(null); setNotice(null); };
+	const action = async (run: (signal: AbortSignal) => Promise<void>) => {
+		if (pending.current) return;
+		const controller = new AbortController();
+		pending.current = controller; setBusy(true); setError(null); setNotice(null);
+		try { await run(controller.signal); }
+		catch (cause) { if (!controller.signal.aborted && (cause as Error)?.name !== 'AbortError') setError(cause instanceof AuthFlowError ? cause.code : 'network'); }
+		finally { if (pending.current === controller) { pending.current = null; setBusy(false); } }
+	};
+	const leave = () => {
+		pending.current?.abort(); pending.current = null;
+		setBusy(false); setPassword(''); setUsername(''); setAvatar(''); setCode(''); setResetToken(''); setRegistration(null); setWaiting(null);
+		move('entry');
+	};
+	const back = () => { if (stage === 'code' && intent !== 'login') move(intent === 'reset' ? 'resetEmail' : 'signupPassword'); else leave(); };
+
+	const finish = async (profile: AuthProfile, signal: AbortSignal, initialToken: string | null, method: Method) => {
+		if (signal.aborted || getToken() !== initialToken) throw new DOMException('Canceled', 'AbortError');
+		if (typeof profile.token !== 'string' || !profile.token || typeof profile.email !== 'string') throw new AuthFlowError('request_failed');
+		// Anyone who just signed in another way is offered a passkey once the app opens.
+		if (method !== 'passkey') suggestPasskeyAfterSignIn(profile.email);
+		rememberSignIn(method);
+		try { await onAuthenticated(profile, { id: crypto.randomUUID(), signal, initialToken }); }
+		catch (cause) { if (signal.aborted) throw cause; throw new AuthFlowError('request_failed'); }
+	};
+	const finishWithToken = async (token: string, signal: AbortSignal, initialToken: string | null, method: Method) => {
+		const profile = await authRequest<Omit<AuthProfile, 'token'>>('/auth/me', undefined, { signal, token });
+		await finish({ ...profile, token }, signal, initialToken, method);
+	};
+
+	// Email, password and codes
+	const sendCode = async (purpose: Intent, signal: AbortSignal) => {
+		if (!validEmail(account.trim())) throw new AuthFlowError('invalid_email');
+		const recipient = purpose + ':' + account.trim().toLowerCase();
+		const enterCode = () => { setIntent(purpose); setCode(''); move('code'); };
+		// Went back and came again: the code that is already in the inbox still works.
+		if (cooldown > 0 && sentTo.current === recipient) return enterCode();
+		try { await authRequest('/auth/email-code', { email: account.trim(), purpose }, { signal }); }
+		catch (cause) { if (cause instanceof AuthFlowError && cause.code === 'email_cooldown') enterCode(); throw cause; }
+		sentTo.current = recipient; setCooldown(60); enterCode();
+	};
+	const requestCode = (purpose: Intent) => void action(signal => sendCode(purpose, signal));
+	const checkPassword = () => { if (password.length < 8 || password.length > 128) throw new AuthFlowError('invalid_password'); };
+	const checkProfile = () => { if (!avatar) throw new AuthFlowError('avatar_required'); if (!validUsername(username.trim())) throw new AuthFlowError('invalid_username'); };
+	const lookup = () => void action(async signal => {
+		const value = account.trim();
+		if (!value) throw new AuthFlowError('invalid_email');
+		const { registered } = await authRequest<{ registered: boolean }>('/auth/check', { account: value }, { signal });
+		if (!registered && !validEmail(value)) throw new AuthFlowError('account_not_found');
+		setIntent(registered ? 'login' : 'signup'); setPassword(''); setUsername('');
+		move(registered ? 'password' : 'signupPassword');
+	});
+	const signInPassword = () => void action(async signal => {
+		if (!password) throw new AuthFlowError('password_missing');
+		const initialToken = getToken();
+		await finish(await authRequest<AuthProfile>('/auth/login', { account: account.trim(), password }, { signal }), signal, initialToken, 'email');
+	});
+	const verifyCode = () => void action(async signal => {
+		const initialToken = getToken(), email = account.trim();
+		if (code.length !== 6) throw new AuthFlowError('code_missing');
+		if (intent === 'signup') checkProfile();
+		if (intent === 'reset') {
+			const result = await authRequest<{ resetToken: string }>('/auth/reset-verify', { email, code }, { signal });
+			setResetToken(result.resetToken); setPassword(''); move('resetPassword');
+			return;
+		}
+		const profile = intent === 'signup'
+			? await authRequest<AuthProfile>('/auth/signup', { email, code, password, username: username.trim(), avatar }, { signal })
+			: await authRequest<AuthProfile>('/auth/email-login', { email, code }, { signal });
+		await finish(profile, signal, initialToken, 'email');
+	});
+	const startSignUp = () => void action(async signal => { checkPassword(); await sendCode('signup', signal); });
+	// Someone who signs in by username has to say which address the code goes to.
+	const forgotPassword = () => { if (validEmail(account.trim())) return requestCode('reset'); setAccount(''); move('resetEmail'); };
+	const resetPassword = () => void action(async signal => {
+		checkPassword();
+		await authRequest('/auth/reset-password', { email: account.trim(), password, resetToken }, { signal });
+		setPassword(''); setCode(''); setResetToken(''); move('password'); setNotice(copy('passwordReset'));
+	});
+
+	// Google, Apple, GitHub, QQ and passkeys
+	const wait = (value: Waiting) => { setWaiting(value); setReturnCode(''); setCodeRejected(false); move('browser'); };
+	const update = (value: Partial<Waiting>) => setWaiting(current => current && { ...current, ...value });
+	const handoff = { onAwaitingCode: () => update({ needsCode: true }), onCodeRejected: () => { setCodeRejected(true); setReturnCode(''); } };
+	const finishProvider = async (result: ProviderResult, provider: WebProvider, signal: AbortSignal, initialToken: string | null) => {
+		if ('token' in result) return finishWithToken(result.token, signal, initialToken, provider);
+		setRegistration({ token: result.registration_token, method: provider }); setUsername(''); setAvatar(''); move('profile');
+	};
+	const chooseProvider = (provider: WebProvider) => void action(async signal => {
+		if (signInClient === 'web') return leaveForProvider(provider, i18n.language, signal);
+		const initialToken = getToken();
+		wait({ method: provider });
+		const result = await signInInBrowser({ provider, language: i18n.language, signal, ...handoff, onStarted: flow => update({ url: flow.url, submitCode: flow.submitCode }) });
+		await finishProvider(result, provider, signal, initialToken);
+	});
+	const signInPasskey = () => void action(async signal => {
+		const initialToken = getToken();
+		wait({ method: 'passkey', native: nativePasskeysAvailable() });
+		const result = await runPasskeyFlow({ purpose: 'login', language: i18n.language, signal, ...handoff, onStarted: flow => update({ url: flow.url, native: flow.mode === 'native', submitCode: flow.submitCode }) });
+		if (typeof result.token !== 'string') throw new AuthFlowError('passkey_failed');
+		await finishWithToken(result.token, signal, initialToken, 'passkey');
+	});
+	const completeProfile = () => void action(async signal => {
+		if (!registration) return;
+		checkProfile();
+		const initialToken = getToken();
+		const { token } = await authRequest<{ token: string }>('/auth/federated/register', { registration_token: registration.token, username: username.trim(), avatar }, { signal });
+		await finishWithToken(token, signal, initialToken, registration.method);
+	});
+	// The web chat comes back from the provider with a fresh page.
+	useEffect(() => {
+		const returned = returningSignIn();
+		if (!returned) return;
+		const initialToken = getToken();
+		wait({ method: returned.provider, returned: true });
+		void action(async signal => finishProvider(await returned.finish(signal), returned.provider, signal, initialToken));
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the page opens
+	}, []);
+
+	// ---- What each step shows ----
+
+	const badge = (method: Method) => lastMethod === method ? copy('lastUsed') : undefined;
+	const external = (href: string, label: string) => <a href={SITE + href} target="_blank" rel="noopener noreferrer">{label}</a>;
+	const legal = <>{copy('legal')} {external('/terms/', copy('terms'))}{copy('listSeparator')}{external('/privacy/', copy('privacy'))} {copy('and')} {external('/#cross-border', copy('crossBorder'))}</>;
+	const errorKey = error === 'network' && !navigator.onLine ? 'offline' : error;
+	const message = <>
+		{errorKey && <p className="tora-auth-error" role="alert">{copy(`errors.${errorKey}`, { defaultValue: copy('errors.request_failed') })}{errorKey === 'account_unavailable' && <> {external('/appeal/', copy('appeal'))}</>}</p>}
+		{notice && <p role="status" className="tora-auth-notice">{notice}</p>}
+	</>;
+	const identity = <p className="tora-auth-identity"><span dir="auto">{account.trim()}</span><button type="button" className="tora-auth-link" onClick={leave}>{copy('edit')}</button></p>;
+	const name = waiting && (waiting.method === 'passkey' ? '' : providers[waiting.method].name);
+	const submit = (event: React.FormEvent, run: () => void) => { event.preventDefault(); if (!busy) run(); };
+
+	const content = stage === 'entry'
+		? <form onSubmit={event => submit(event, lookup)}>
+			{offered.google && <Choice icon={providerIcon('google')} label={copy('providerLogin', { provider: 'Google' })} badge={badge('google')} onClick={() => chooseProvider('google')} />}
+			{offered.apple && <Choice icon={providerIcon('apple')} label={copy('providerLogin', { provider: 'Apple' })} badge={badge('apple')} onClick={() => chooseProvider('apple')} />}
+			<div className="tora-auth-more">
+				{offered.github && <Choice icon={providerIcon('github')} label="GitHub" badge={badge('github')} onClick={() => chooseProvider('github')} />}
+				{!phone && <Choice icon={providerIcon('qq')} label="QQ" badge={badge('qq')} onClick={() => { setViaQQ(true); move('qr'); }} />}
+				<Choice icon={<KeyRound aria-hidden="true" />} label={copy('passkey.short')} badge={badge('passkey')} onClick={signInPasskey} />
+				{!phone && <Choice icon={<QrCode aria-hidden="true" />} label={copy('qrLogin')} badge={badge('qr')} onClick={() => { setViaQQ(false); move('qr'); }} />}
+			</div>
+			<div className="tora-auth-or">{copy('or')}</div>
+			<Field label={copy('email')} value={account} onChange={setAccount} badge={badge('email')} autoComplete="username webauthn" autoCapitalize="off" autoCorrect="off" inputMode="email" autoFocus={!window.matchMedia('(pointer: coarse)').matches} />
+			{message}
+			<Submit label={copy('continueEmail')} busy={busy} />
+		</form>
+		: stage === 'qr' ? <DesktopQRLogin finish={(profile, signal, initialToken) => finish(profile, signal, initialToken, viaQQ ? 'qq' : 'qr')} provider={viaQQ ? 'qq' : undefined} />
+		: stage === 'browser' ? waiting && <>
+			<h2>{waiting.method === 'passkey' ? copy('passkey.loginTitle') : copy('providerLogin', { provider: name })}</h2>
+			{busy && !waiting.returned && <p className="tora-auth-description">{copy(waiting.needsCode ? 'passkey.codeDescription' : waiting.native ? 'passkey.nativeDescription' : waiting.method === 'passkey' ? 'passkey.loginDescription' : 'browserDescription', { provider: name })}</p>}
+			{busy && waiting.needsCode && <form className="tora-auth-return-code tora-auth-appear" onSubmit={event => { event.preventDefault(); const complete = RETURN_CODE.test(returnCode); setCodeRejected(!complete); if (complete) waiting.submitCode?.(returnCode); }}>
+				<Field label={copy('passkey.code')} value={returnCode} onChange={value => { setCodeRejected(false); setReturnCode(formatReturnCode(value)); }} autoComplete="one-time-code" autoCapitalize="characters" maxLength={9} autoFocus dir="ltr" />
+				{codeRejected && <p className="tora-auth-error" role="alert">{copy('passkey.codeWrong')}</p>}
+				<Submit label={copy('continue')} busy={false} />
+			</form>}
+			{busy && !waiting.needsCode && <p className="tora-auth-waiting tora-auth-appear" role="status"><LoaderCircle className="tora-auth-spinner" aria-hidden="true" />{copy(waiting.returned ? 'signingIn' : waiting.native ? 'passkey.nativeWaiting' : 'passkey.waiting')}</p>}
+			{message}
+			{busy
+				? !waiting.native && waiting.url && <button type="button" className="tora-auth-secondary" onClick={() => openInBrowser(waiting.url!)}>{copy('passkey.reopen')}</button>
+				: <button type="button" className="tora-auth-primary" onClick={() => waiting.method === 'passkey' ? signInPasskey() : chooseProvider(waiting.method)}>{copy('passkey.retry')}</button>}
+		</>
+		: stage === 'password' ? <form onSubmit={event => submit(event, signInPassword)}>
+			<h2>{copy('passwordTitle')}</h2>{identity}
+			{/* Tells password managers whose password this is. */}<input className="sr-only" tabIndex={-1} aria-hidden="true" name="username" autoComplete="username" value={account.trim()} readOnly />
+			<Field label={copy('password')} value={password} onChange={setPassword} password autoComplete="current-password" maxLength={128} autoFocus />
+			<button type="button" className="tora-auth-link tora-auth-forgot" onClick={forgotPassword}>{copy('forgotPassword')}</button>
+			{message}
+			<Submit label={copy('continue')} busy={busy} />
+			<button type="button" className="tora-auth-secondary" onClick={() => requestCode('login')}>{copy('codeLogin')}</button>
+		</form>
+		: stage === 'resetEmail' ? <form onSubmit={event => submit(event, () => requestCode('reset'))}>
+			<h2>{copy('resetEmailTitle')}</h2>
+			<p className="tora-auth-description">{copy('resetEmailDescription')}</p>
+			<Field label={copy('resetEmail')} value={account} onChange={setAccount} autoComplete="email" autoCapitalize="off" autoCorrect="off" inputMode="email" autoFocus />
+			{message}
+			<Submit label={copy('sendCode')} busy={busy} />
+		</form>
+		: stage === 'signupPassword' || stage === 'resetPassword' ? <form onSubmit={event => submit(event, stage === 'resetPassword' ? resetPassword : startSignUp)}>
+			<h2>{copy(stage === 'resetPassword' ? 'resetTitle' : 'createPasswordTitle')}</h2>{identity}
+			<Field label={copy('password')} value={password} onChange={setPassword} password autoComplete="new-password" maxLength={128} autoFocus />
+			<p className="tora-auth-rule" data-valid={password.length >= 8}>{copy('minimumPassword', { count: 8 })}</p>
+			{message}
+			<Submit label={copy(stage === 'resetPassword' ? 'resetSubmit' : 'continue')} busy={busy} />
+		</form>
+		: stage === 'code' ? <form onSubmit={event => submit(event, verifyCode)}>
+			<h2>{copy('codeTitle')}</h2>
+			<p className="tora-auth-description">{copy('codeDescription', { email: account.trim() })}</p>
+			<Field label={copy('code')} value={code} onChange={value => setCode(value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" maxLength={6} autoFocus />
+			{intent === 'signup' && <ProfileFields username={username} avatar={avatar} onUsername={setUsername} onAvatar={value => { setAvatar(value); setError(null); }} onInvalidAvatar={() => setError('invalid_avatar')} />}
+			{message}
+			<Submit label={copy('continue')} busy={busy} />
+			<button type="button" className="tora-auth-link tora-auth-resend" disabled={cooldown > 0} onClick={() => requestCode(intent)}>{cooldown > 0 ? copy('resendIn', { seconds: cooldown }) : copy('resend')}</button>
+		</form>
+		: <form onSubmit={event => submit(event, completeProfile)}>
+			<h2>{copy('signupTitle')}</h2>
+			<p className="tora-auth-description">{copy('profileDescription')}</p>
+			<ProfileFields username={username} avatar={avatar} onUsername={setUsername} onAvatar={value => { setAvatar(value); setError(null); }} onInvalidAvatar={() => setError('invalid_avatar')} />
+			{message}
+			{error === 'registration_expired' || error === 'identity_registered'
+				? <button type="button" className="tora-auth-primary" onClick={leave}>{copy('startAgain')}</button>
+				: <Submit label={copy('createAccount')} busy={busy} />}
+		</form>;
+	return <main className="app-drag tora-auth-flow" data-motion={motionSettings.effective} data-page-motion={motionSettings.pageEnabled} dir={i18n.language === 'ar' ? 'rtl' : undefined}>
+		<header className="tora-auth-header">
+			<span className="tora-auth-brand"><CoveyMark size={26} />Covey</span>
+			<div className="app-no-drag"><LanguagePopover className="tora-auth-language" /></div>
+		</header>
+		<div className="tora-auth-side">
+			<div className="tora-auth-intro" data-step={stage}><h1>{copy('headline')}</h1><p>{copy('subline')}</p></div>
+			<SignInCard step={stage} order={DEPTH[stage]} level={level} busy={busy} className="app-no-drag tora-auth-form">
+				{stage !== 'entry' && <button type="button" className="tora-auth-back tora-auth-appear" aria-label={copy('back')} onClick={back}><ArrowLeft /></button>}
+				<fieldset key={stage} ref={fields} data-auth-step={stage} disabled={busy && stage !== 'browser' && stage !== 'qr'}>{content}</fieldset>
+				{busy && stage !== 'browser' && <button type="button" className="tora-auth-link tora-auth-cancel" onClick={() => { pending.current?.abort(); pending.current = null; setBusy(false); }}>{copy('cancel')}</button>}
+				<LegalLine level={level}>{legal}</LegalLine>
+			</SignInCard>
+			<div className="tora-auth-foot">{signInClient === 'web' && <a className="tora-auth-download" href={SITE + '/products/tora/'}><Download aria-hidden="true" />{copy('downloadDesktop')}</a>}</div>
+		</div>
+		<SignInFlock />
+	</main>;
 }

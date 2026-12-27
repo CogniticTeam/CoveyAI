@@ -6,6 +6,24 @@ const CORE_TOOLS = new Set([
 ]);
 const SEARCH_LIMIT = 4;
 
+const FILLER = new Set(['a', 'an', 'and', 'for', 'in', 'of', 'on', 'or', 'the', 'to', 'tool', 'tools', 'with', '工具', '功能']);
+
+/** Models search the way people do, with several words. The whole phrase stands in no description, so each word counts. */
+function searchWords(term) {
+  const words = (term.match(/[a-z0-9]+|[\u3400-\u9fff]+/g) ?? []).flatMap(word =>
+    // Chinese is written without spaces: “创建演示文稿” is looked for by its pairs of characters.
+    /^[a-z0-9]/.test(word) || word.length <= 2 ? [word] : [word, ...Array.from({ length: word.length - 1 }, (_, i) => word.slice(i, i + 2))]);
+  return [...new Set(words)].filter(word => word.length > 1 && !FILLER.has(word));
+}
+
+/** rank: 3 the name itself, 2 part of the name, 1 the description; hits: how many of the words fit */
+function matchTool(tool, term, words) {
+  const name = tool.name.toLowerCase(), description = String(tool.description || '').toLowerCase();
+  const rank = name === term || words.includes(name) ? 3 : name.includes(term) || words.some(word => word.length > 2 && name.includes(word)) ? 2
+    : term === '*' || description.includes(term) || words.some(word => description.includes(word)) ? 1 : 0;
+  return { rank, hits: words.filter(word => name.includes(word) || description.includes(word)).length };
+}
+
 /** A run keeps one stable tool prefix and appends selected definitions in place. */
 export function createToolDiscovery({ tools, registry, loadIntegrations, context, isReact }) {
   const local = tools.map((tool, index) => ({ tool, definition: registry.definitions[index] }));
@@ -15,9 +33,10 @@ export function createToolDiscovery({ tools, registry, loadIntegrations, context
   let integrationLoad;
 
   function reveal(entry) {
-    if (advertised.has(entry.tool.name)) return;
+    if (advertised.has(entry.tool.name)) return false;
     advertised.add(entry.tool.name);
     definitions.push(entry.definition);
+    return true;
   }
 
   const edit = local.find(entry => entry.tool.name === 'Edit');
@@ -65,14 +84,11 @@ export function createToolDiscovery({ tools, registry, loadIntegrations, context
       const candidates = scope === 'integrations' ? await integrations() : local;
       if (context.signal?.aborted) return { ok: false, text: '已中止工具搜索。' };
 
-      const ranked = candidates.map(entry => {
-        const name = entry.tool.name.toLowerCase();
-        const description = String(entry.tool.description || '').toLowerCase();
-        const rank = name === term ? 3 : name.includes(term) ? 2 : term === '*' || description.includes(term) ? 1 : 0;
-        return { entry, rank };
-      }).filter(({ entry, rank }) => rank > 0 && available(entry.tool))
-        .sort((a, b) => b.rank - a.rank || Number(advertised.has(a.entry.tool.name)) - Number(advertised.has(b.entry.tool.name)));
-      const matches = ranked[0]?.rank === 3 ? ranked.slice(0, 1) : ranked;
+      const words = searchWords(term);
+      const ranked = candidates.map(entry => ({ entry, ...matchTool(entry.tool, term, words) }))
+        .filter(({ entry, rank }) => rank > 0 && available(entry.tool))
+        .sort((a, b) => b.rank - a.rank || b.hits - a.hits || Number(advertised.has(a.entry.tool.name)) - Number(advertised.has(b.entry.tool.name)));
+      const matches = ranked[0]?.rank === 3 ? ranked.filter(({ rank }) => rank === 3) : ranked;
       const found = matches.slice(0, SEARCH_LIMIT);
       if (!found.length) {
         const next = context.cwd
@@ -100,10 +116,10 @@ export function createToolDiscovery({ tools, registry, loadIntegrations, context
   }
   const initialNames = definitions.map(definition => definition.function.name);
 
-  /** A result that names a tool as the next step also makes it available. */
+  /** A result that names a tool as the next step also makes it available. @returns {boolean} whether it was not there before */
   function revealNamed(name) {
     const entry = local.find(item => item.tool.name === name);
-    if (entry && available(entry.tool)) reveal(entry);
+    return Boolean(entry && available(entry.tool) && reveal(entry));
   }
 
   return { definitions, initialNames, revealLineEdit, revealNamed };

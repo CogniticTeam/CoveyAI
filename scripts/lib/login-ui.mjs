@@ -20,7 +20,7 @@ export function accountApi() {
 	const calls = [];
 	const profile = { token: 'fixture-token', email: 'mia@example.com', username: 'mia', createdAt: '2026-01-01T00:00:00Z' };
 	const api = {
-		calls, delay: 0, next: {}, passkey: 'pending',
+		calls, delay: 0, next: {}, passkey: 'pending', provider: 'pending', providers: { google: true, apple: true, github: true },
 		answer(path, body) {
 			calls.push(path);
 			if (api.next[path]) { const reply = api.next[path]; delete api.next[path]; return reply; }
@@ -34,6 +34,10 @@ export function accountApi() {
 				'/auth/desktop-qr/poll': () => ({ status: 'pending' }),
 				'/auth/passkeys/start': () => ({ id: 'flow', pollSecret: 'fixture', url: 'about:blank', expiresAt: Date.now() + 300000 }),
 				'/auth/passkeys/poll': () => ({ status: api.passkey }),
+				'/auth/web/providers': () => api.providers,
+				'/auth/web/start': () => ({ id: 'a'.repeat(64), secret: 'b'.repeat(64), url: 'about:blank', expiresAt: Date.now() + 300000 }),
+				'/auth/web/finish': () => ({ status: api.provider }), '/auth/web/cancel': () => ({ ok: true }),
+				'/auth/federated/register': () => ({ token: 'fixture-token' }),
 				'/models': () => ({ models: [] }), '/account/messages': () => ({ messages: [], unread: 0 }),
 				'/polls/config': () => ({ enabled: false, entryVisible: false }),
 			}[path];
@@ -89,26 +93,27 @@ export async function openDesktop(browser, { dist, base = 'http://covey.localhos
 	return { page, context, api, errors, close: () => Promise.race([context.close(), wait(2000)]) };
 }
 
-/** Web sign-in. `gate` opens the full page (mainland address); otherwise the guest chat, whose menu opens the dialog. */
-export async function openWeb(browser, { dist, gate = true, theme = 'light', lang = 'zh', signedIn = false, reduced = false, phone = false, viewport = phone ? { width: 393, height: 852 } : { width: 1280, height: 800 }, scale = 1, video, api = accountApi() }) {
-	const origin = gate ? 'https://cogniticteam.com.cn' : 'https://cogniticteam.com';
+/** Web sign-in, the first screen of /chat/. `hash` is what a provider's answer adds to the address; `started` the sign-in this tab began. */
+export async function openWeb(browser, { dist, hash = '', started, theme = 'light', lang = 'zh', signedIn = false, reduced = false, phone = false, viewport = phone ? { width: 393, height: 852 } : { width: 1280, height: 800 }, scale = 1, video, api = accountApi() }) {
+	const origin = 'https://cogniticteam.com';
 	const context = await browser.newContext({ viewport, deviceScaleFactor: scale, colorScheme: theme, reducedMotion: reduced ? 'reduce' : 'no-preference', isMobile: phone, hasTouch: phone, ...(video ? { recordVideo: { dir: video, size: viewport } } : {}) });
 	await context.route('**/*', async route => {
 		const url = new URL(route.request().url());
 		if (url.origin !== origin) return route.abort();
 		if (url.pathname.startsWith('/tochat/api/')) return reply(api, route, url.pathname.slice('/tochat/api'.length));
-		if (url.pathname.startsWith('/tochat/')) return serve(route, [join(dist, url.pathname.slice('/tochat'.length)), join(dist, 'index.html')].slice(0, extname(url.pathname) ? 1 : 2));
+		if (url.pathname.startsWith('/chat/')) return serve(route, [join(dist, url.pathname.slice('/chat'.length)), join(dist, 'index.html')].slice(0, extname(url.pathname) ? 1 : 2));
 		return serve(route, [join(dist, '../../public', url.pathname), join(dist, '../../../packages/desktop/frontend/public', url.pathname)]);
 	});
-	await context.addInitScript(({ theme, lang, signedIn }) => {
+	await context.addInitScript(({ theme, lang, signedIn, started }) => {
 		if (sessionStorage.getItem('ready')) return;
 		sessionStorage.setItem('ready', '1');
 		localStorage.setItem('lang', lang); localStorage.setItem('tora.theme', theme);
 		if (signedIn) localStorage.setItem('tora_web_auth_token', 'fixture-token');
-	}, { theme, lang, signedIn });
+		if (started) sessionStorage.setItem('covey-signin-started', JSON.stringify(started));
+	}, { theme, lang, signedIn, started });
 	const page = await context.newPage(), errors = [];
 	page.on('pageerror', error => errors.push(error.message));
 	page.setDefaultTimeout(10000);
-	await page.goto(origin + '/tochat/', { waitUntil: 'commit' });
+	await page.goto(origin + '/chat/' + hash, { waitUntil: 'commit' });
 	return { page, context, api, errors, close: () => Promise.race([context.close(), wait(2000)]) };
 }

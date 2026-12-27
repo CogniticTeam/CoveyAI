@@ -1,3 +1,5 @@
+import { currentRoute } from '@/lib/runtime';
+
 /**
  * Temporary chats: the core keeps them in memory only (core/src/asapi/temporary-sessions.js),
  * so they are in no list, search or file, and are gone once ended. The id says which kind it is.
@@ -15,4 +17,4 @@ export function temporaryChatIn(pathname: string): { agentId: string; sessionId:
 
 /** Whether the screen shows a temporary chat, started or not: nothing typed there may be written to disk. */
 export const onTemporaryChat = () =>
-	!!temporaryChatIn(window.location.pathname) || new URLSearchParams(window.location.search).get('temporary') === '1';
+	!!temporaryChatIn(currentRoute().pathname) || new URLSearchParams(currentRoute().search).get('temporary') === '1';

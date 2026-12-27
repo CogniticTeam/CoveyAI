@@ -176,6 +176,9 @@ struct AppErrorText: Equatable, Sendable {
             AppErrorText(L10n.text("无法确认账号身份"), L10n.text("请使用已关联的账号重新确认注销。"))
         case "contact_email_missing": AppErrorText(L10n.text("此账号没有绑定邮箱"), L10n.text("请使用已关联的账号确认注销。"))
 
+        // Plans
+        case "desktop_plan_active": AppErrorText(L10n.text("您已经在 Desktop 端订阅了套餐"), L10n.text("请在它到期后再从 App Store 订阅。"))
+
         // Chat
         case "concurrent_limit": AppErrorText(L10n.text("同时进行的回复已达上限"), L10n.text("请等其他回复完成后再试。"), canRetry: true)
         case "guest_busy", "service_paused", "try_again": busy

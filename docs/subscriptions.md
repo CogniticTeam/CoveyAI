@@ -29,11 +29,7 @@
 
 ## 爱发电
 
-已核对六个商品 ID 与公开价格。购买入口打开对应爱发电商品页，付款后在“设置 → 账号 → 兑换权益”输入订单号。通过应用支付意图绑定过账号的订单不能兑换给其他账号；未绑定的商品订单只允许一次兑换。客户端的付款声明、昵称和留言不能直接发放权益。服务端使用 [爱发电开放 API](https://guide.afdian.com/creator/developer) 签名查单，并校验成功状态、商品 ID、付款金额与订单归属；订单号和支付意图均唯一，重复回调不会重复发放。
-
-爱发电未在开发者文档中提供 Webhook 签名字段，因此通知必须通过带私密 key 的 URL，并再次从开放 API 查询真实订单。已绑定支付意图的订单兼容自动同步。普通商品页购买使用订单号兑换；即使回调未到达，也可直接查单兑换权益。
-
-Worker Secrets：`AFD_USER_ID`、`AFD_TOKEN`、`AFD_WEBHOOK_KEY`。禁止放进客户端或公开仓库。Webhook 地址格式为 `https://api.cogniticteam.com/billing/afdian/webhook?key=<私密值>`，需在爱发电开发者后台配置。API 授权失败不会泄露上游返回的调试签名或 Token。
+Desktop 订阅页可以用人民币购买套餐，付款在爱发电完成。iOS 只用 App Store 内购，不出现爱发电入口。上面的旧月订阅表和 `/billing/checkout`、`/billing/redeem` 是已停用的旧流程，旧的 `AFD_*` 设置不要再填。
 
 ## 管理员重置与重置卡
 
@@ -67,6 +63,14 @@ Apple 订阅和已有账号授权共用额度账本。权益按当前有效的�
 服务端默认使用 Covey 在 App Store Connect 中的数字 Apple ID `6835101484`，也可通过 `APP_STORE_APPLE_ID` 显式配置。生产环境使用 `APP_STORE_ENVIRONMENT=Production`，Apple Sandbox 使用独立服务和数据库并设为 `Sandbox`。生产和 Sandbox 通知分别指向各自服务的 `POST /billing/app-store/notifications`，选择 App Store Server Notifications V2。生产入口也可配置 `APP_STORE_NOTIFICATION_RELAY_ORIGIN`，把已验签的通知转发到另一个 Covey 账号服务区。两个服务区都会验签，并按各自数据库中的绑定识别归属。用于通知验签的 Apple 根证书随服务打包。
 
 Apple Sandbox 验收应使用实际 App Store Connect 商品、签名后的测试构建和隔离服务。先购买 Pro，再在网页或 Desktop 使用同一账号确认 5 小时与 7 天额度。之后验证恢复购买、续费和退款。Xcode 本地测试交易的签发环境与 Apple Sandbox 不同，生产和 Sandbox 服务都按各自的 Apple 签发环境验签。
+
+### 退款与撤销
+
+- 只有 Apple 确认退款（`REFUND`）或撤销共享（`REVOKE`）才结束权益；申请退款（`CONSUMPTION_REQUEST`）和拒绝退款（`REFUND_DECLINED`）不影响套餐。退款被撤回（`REFUND_REVERSED`）时按原到期时间恢复。只退部分席位（子类型 `SEATS`）时交易仍有效。按比例退款也立即结束权益。
+- 权益只看该订阅最新的一笔交易：退掉更早的周期不影响当前周期；后台赠送等其他来源的套餐不受影响。已用额度、聊天记录和账号数据不变。
+- 通知都验 Apple 签名，按 Apple 的签名时间排序，重复和迟到的通知不会改错状态。结束或恢复各发一条三语站内信（`app_store_refund_notices` 去重）。
+- 漏收通知时，服务端用 App Store Server API 核对：登录、刷新额度时每个订阅每小时至多一次，后台每 6 小时一次。核对失败不改权益，15 分钟后再试。需要 App Store Connect 的“App 内购买”密钥，通过 `TORA_APP_STORE_KEY_FILE`、`TORA_APP_STORE_KEY_ID`、`TORA_APP_STORE_ISSUER_ID` 配置；未配置时只靠通知和 iOS 补报。
+- iOS 回到前台时，把未到期但已退款的交易报给服务端。
 
 ## 限时免费权益（2026 节日 Pro）
 

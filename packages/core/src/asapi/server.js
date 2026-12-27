@@ -61,14 +61,19 @@ export { closeTerminals, terminalCommandRunning } from './terminal.js';
 // 桌面端「停止电脑控制」按钮用：中止某个会话正在进行的回复。
 export { interrupt as interruptRun, closeTemporarySessions } from './bridge.js';
 
-export function startASAPIServer({
-  port = 0, host = '127.0.0.1', uiResources, desktopMemory = false, desktopPlugins = null, desktopHarness = false, accessToken = '',
+/**
+ * The local service without its port: queued messages, schedules and the handler for one request. Desktop puts an HTTP
+ * server in front of it (startASAPIServer); the web chat calls it directly inside the page.
+ * @returns {{ handle: (req: object, res: object) => Promise<void>, start: () => void }}
+ */
+export function createService({
+  uiResources, desktopMemory = false, desktopPlugins = null, desktopHarness = false, accessToken = '',
 } = {}) {
   setSchedulePauseProvider(()=>uiUpdatePaused);
-  const server = createServer(async (req, res) => {
+  const handle = async (req, res) => {
     try { await route(req, res, uiResources, { desktopMemory, desktopPlugins, desktopHarness, accessToken }); }
     catch (e) { apiError(res, 500, e?.message || String(e)); }
-  });
+  };
   // 排队的消息轮到时，走与直接发送相同的流程；用它自己的模型，工作目录取当前值。
   configureMessageQueue({
     isRunning,
@@ -123,12 +128,18 @@ export function startASAPIServer({
   sweepTemporaryCheckpoints();
   sweepQueued();
   importCouncilHistory(); // 旧议会记录 → 普通对话；没有时只看一眼目录
+  return { handle, start: startScheduler }; // startScheduler: 幂等单例；interval 已 unref
+}
+
+export function startASAPIServer({ port = 0, host = '127.0.0.1', ...options } = {}) {
+  const service = createService(options);
+  const server = createServer(service.handle);
   return new Promise((resolve, reject) => {
     // listen 失败（如固定端口被占）必须 reject，否则 Promise 永远挂起，
     // 调用方连降级重试的机会都没有。
     server.once('error', reject);
     server.listen(port, host, () => {
-      startScheduler(); // 幂等单例；interval 已 unref
+      service.start();
       resolve(server);
     });
   });
@@ -152,6 +163,9 @@ export function acquireUIUpdateLock(){
 // 顺序与拆分前的 if 链完全一致（前面的匹配优先），新增端点放进对应的功能函数里。
 const ROUTES = [routeAdmin, routeHooks, routeCodeIndex, routePermissionRules, routeMemory, routeAttachments, routeTerminal, routeModelsAndAgents, routeSessions, routeQueue, routeChat, routeCredentials, routeModels, routeWorkspace, routeSchedules, routeSkillHubs, routeKnowledge, routeSuggest];
 
+/** 技能的编号可以含点（如 `next.js`），所以 /hub/skill/ 下面没有静态文件。 */
+const looksLikeFile = (p) => /\.[a-zA-Z0-9]+$/.test(p) && !p.startsWith('/hub/skill/');
+
 async function route(req, res, uiResources, { desktopMemory, desktopPlugins, desktopHarness, accessToken }) {
   const url = new URL(req.url, 'http://localhost');
   const p = url.pathname;
@@ -160,7 +174,7 @@ async function route(req, res, uiResources, { desktopMemory, desktopPlugins, des
 
   // ---------- 来源与访问凭证（见 local-access.js） ----------
   // 必须在任何处理之前：静态页面和 /health 只查来源，其余一律是接口，还要查本次启动的访问凭证。
-  const isApi = !(method === 'GET' && (p === '/health' || /\.[a-zA-Z0-9]+$/.test(p) || !API_PREFIXES.some((pre) => p.startsWith(pre))));
+  const isApi = !(method === 'GET' && (p === '/health' || looksLikeFile(p) || !API_PREFIXES.some((pre) => p.startsWith(pre))));
   const refused = isApi ? localAccessReason(req.headers, method === 'OPTIONS' ? '' : accessToken) : foreignRequestReason(req.headers);
   if (refused) return apiError(res, 403, `Forbidden: ${refused}`);
 
@@ -188,7 +202,9 @@ async function route(req, res, uiResources, { desktopMemory, desktopPlugins, des
 
   // ---------- 静态前端 ----------
   // 带文件扩展名的 GET（favicon、资源文件）优先走静态，避免 /agent 等前缀误吞
-  if (method === 'GET' && /\.[a-zA-Z0-9]+$/.test(p)) {
+  // 技能来源页的地址带点（/skill/clawhub.ai）或与 /skill/:id 同形，刷新页面时要回到界面。
+  if (method === 'GET' && /^\/skill\/[^/]+$/.test(p) && isPageNavigation(req)) return serveStatic('/', res, uiResources);
+  if (method === 'GET' && looksLikeFile(p)) {
     return serveStatic(p, res, uiResources);
   }
   // 无扩展名的 GET：API 前缀走路由，其余当 SPA 路由丢给静态托管。

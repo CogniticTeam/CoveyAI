@@ -1,6 +1,6 @@
 // The sign-in motion, frame by frame, on Desktop and (when built) the web chat: the card never jumps, new fields take
 // typing at once, interrupted changes stay continuous, nothing is left behind, and "reduce motion" means no motion.
-// Usage: node scripts/test-login-motion-ui.mjs [desktop|web]   Build first. WEB_DIST=<website>/dist/tochat adds the web.
+// Usage: node scripts/test-login-motion-ui.mjs [desktop|web]   Build first. WEB_DIST=<website>/dist/chat adds the web.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

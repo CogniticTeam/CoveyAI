@@ -377,16 +377,17 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 			setCaretAtEnd(textarea.selectionStart === textarea.selectionEnd && textarea.selectionEnd === textarea.value.length);
 		}, []);
 		// After accepting, the caret goes to the end in the same commit, before any next keystroke.
+		// After dictation it waits until the box takes input again: a disabled one cannot have the focus.
 		const caretToEnd = useRef(false);
 		useLayoutEffect(() => {
 			const textarea = textareaRef.current;
-			if (!caretToEnd.current || !textarea) return;
+			if (!caretToEnd.current || !textarea || voiceBusy) return;
 			caretToEnd.current = false;
 			textarea.focus();
 			textarea.setSelectionRange(textarea.value.length, textarea.value.length);
 			textarea.scrollTop = textarea.scrollHeight;
 			setCaretAtEnd(true);
-		}, [value]);
+		}, [value, voiceBusy]);
 		const acceptGhost = () => {
 			if (!ghostText) return;
 			const next = value + ghostText;
@@ -1099,7 +1100,7 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 									onAudioLevelChange={updateVoiceWave}
 									onTranscript={(text) => {
 										setValue((prev) => (prev.trim() ? `${prev} ${text}` : text));
-										textareaRef.current?.focus();
+										caretToEnd.current = true;
 									}}
 								/>
 								{sendButton.mode === 'stop' && pause && (

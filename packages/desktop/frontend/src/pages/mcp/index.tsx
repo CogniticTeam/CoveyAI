@@ -47,8 +47,9 @@ import { useMCPHubs } from '@/hooks/useMCPHubs.ts';
 import { useMCPs } from '@/hooks/useMCPs.ts';
 import { useResourceDrawer } from '@/hooks/useResourceDrawer.ts';
 import { useTranslation } from '@/i18n/useI18n';
+import { timeAgo } from '@/lib/skillText';
 import { cn } from '@/lib/utils';
-import { avatarTint, formatTime } from '@/utils/common';
+import { avatarTint } from '@/utils/common';
 
 /**
  * The drawer body: the server's README where a skill shows its `SKILL.md`,
@@ -147,9 +148,7 @@ function CardItem({ card, installed, now, onInstall, onOpen }: CardItemProps) {
 						? now - card.updated_at < 3600
 							? t('skill.updatedRecently')
 							: t('skill.updatedAgo', {
-									ago: formatTime(now - card.updated_at, {
-										leadingUnitOnly: true,
-									}),
+									ago: timeAgo(card.updated_at, now),
 								})
 						: null}
 				</span>

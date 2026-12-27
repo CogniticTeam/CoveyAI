@@ -1,5 +1,8 @@
 import { useSyncExternalStore } from 'react';
 
+import { isBuiltinCredential } from './tochatModels';
+import { officialModelAllowedIn } from '../../../../core/src/workspace-model-rule.js';
+
 /**
  * Desktop 的两种模式：
  * - Covey：聊天与工作合一，默认「自动授权」，官方模型按 Covey 月额度计量（Pro 及以上用订阅窗口）。
@@ -74,6 +77,10 @@ export const CORVO_ONLY_ROUTES = ['/knowledge', '/browser'] as const;
 
 export const isCorvoOnlyRoute = (pathname: string) =>
 	CORVO_ONLY_ROUTES.some(route => pathname === route || pathname.startsWith(`${route}/`));
+
+/** Official Claude models are for Covey only; models with the user's own key work in both modes. */
+export const modelAllowedIn = (mode: WorkspaceMode, config?: { credential_id?: string; model: string } | null) =>
+	!config || !isBuiltinCredential(config.credential_id) || officialModelAllowedIn(mode, config.model);
 
 /** Dock panels that exist only in Corvo. */
 export const CORVO_ONLY_PANELS = ['browser', 'knowledge'] as const;

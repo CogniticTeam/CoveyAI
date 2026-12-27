@@ -9,6 +9,7 @@ import { Separator } from '@/components/ui/separator';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useSchedules } from '@/hooks/useSchedules';
 import { useTranslation } from '@/i18n/useI18n';
+import { IN_BROWSER } from '@/lib/runtime';
 import { CalendarTabPage } from '@/pages/schedule/calendar-tab-page';
 import { CreateScheduleDialog } from '@/pages/schedule/create-schedule-dialog';
 import { ListTabPage } from '@/pages/schedule/list-tab-page';
@@ -85,7 +86,7 @@ export function SchedulePage() {
 					<div className="app-drag">
 						<h1 className="covey-page-title">{t('common.automation')}</h1>
 						<div className="covey-page-subtitle mt-0.5">
-							{t('schedule.subtitle')}
+							{t(IN_BROWSER ? 'schedule.subtitleWeb' : 'schedule.subtitle')}
 						</div>
 					</div>
 					<div className="flex items-center gap-2">

@@ -1,5 +1,5 @@
 // 网页版 Covey Chat：设置里的“开源许可”，以及去掉 GPL 语法文件后的代码显示。接口全部在本地模拟。
-// 需要已构建的网页版（TOCHAT_DIST，默认 website/dist/tochat，缺失时跳过）。可选 TORA_SCREENSHOT_DIR=目录 输出截图。
+// 需要已构建的网页版（TOCHAT_DIST，默认 website/dist/chat，缺失时跳过）。可选 TORA_SCREENSHOT_DIR=目录 输出截图。
 import { createRequire } from 'node:module';
 import { strict as assert } from 'node:assert';
 import { createServer } from 'node:http';
@@ -8,15 +8,15 @@ import { extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const { chromium } = createRequire(import.meta.url)('playwright-core');
-const dist = resolve(process.env.TOCHAT_DIST || join(fileURLToPath(new URL('..', import.meta.url)), 'website/dist/tochat'));
+const dist = resolve(process.env.TOCHAT_DIST || join(fileURLToPath(new URL('..', import.meta.url)), 'website/dist/chat'));
 if (!existsSync(join(dist, 'index.html'))) { console.log(`跳过：没有 ${dist}/index.html（先构建网页版）`); process.exit(0); }
 const chrome = [process.env.TORA_CHROME_PATH, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find(path => path && existsSync(path));
 if (!chrome) throw new Error('找不到 Chrome/Chromium，请设置 TORA_CHROME_PATH');
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8' };
 const server = createServer((request, response) => {
 	const path = decodeURIComponent(new URL(request.url, 'http://x').pathname);
-	let file = path.startsWith('/tochat/') ? join(dist, path.slice('/tochat/'.length)) : '';
-	if (!file || !file.startsWith(dist) || !existsSync(file) || statSync(file).isDirectory()) file = path.startsWith('/tochat') && !extname(path) ? join(dist, 'index.html') : '';
+	let file = path.startsWith('/chat/') ? join(dist, path.slice('/chat/'.length)) : '';
+	if (!file || !file.startsWith(dist) || !existsSync(file) || statSync(file).isDirectory()) file = path.startsWith('/chat') && !extname(path) ? join(dist, 'index.html') : '';
 	if (!file) { response.writeHead(404).end(); return; }
 	response.writeHead(200, { 'content-type': types[extname(file)] || 'application/octet-stream' }).end(readFileSync(file));
 });
@@ -42,7 +42,7 @@ async function run(locale, scheme, title, settings) {
 		if (path === 'completions') return route.fulfill({ status: 200, contentType: 'text/event-stream', body: `data: ${JSON.stringify({ choices: [{ delta: { content: REPLY }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n` });
 		return json({}, 404);
 	});
-	await page.goto(`${base}/tochat/`, { waitUntil: 'domcontentloaded' });
+	await page.goto(`${base}/chat/`, { waitUntil: 'domcontentloaded' });
 	const box = page.locator('textarea').first();
 	await box.waitFor({ state: 'visible', timeout: 20000 });
 	await page.waitForFunction(() => !document.querySelector('textarea').disabled);
