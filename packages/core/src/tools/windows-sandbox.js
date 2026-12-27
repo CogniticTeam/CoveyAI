@@ -1,0 +1,172 @@
+// The command sandbox on Windows. The system itself enforces it (ProcessContainer, Windows 11 24H2 and later); Microsoft's
+// signed launcher, wxc-exec.exe, starts a command inside from a JSON policy. No administrator rights are needed, and no
+// permissions on the person's files are changed, so a crash leaves nothing to put back.
+// Unlike macOS, nothing is readable unless it is listed here, apart from Windows and most of Program Files.
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join, win32 } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { realpathAllowMissing } from '../security.js';
+
+/**
+ * Off until test/windows-sandbox.test.mjs has passed on a real Windows. While it is off, commands are refused as before and
+ * the launcher is not packaged (scripts/windows-sandbox/fetch.mjs reads this too). The variable is for that check.
+ * Switching it on also needs: Microsoft's MIT license in scripts/third-party, a line in the privacy policy (the launcher sends
+ * Microsoft diagnostic data that cannot be turned off), and the expected refusal in scripts/test-windows-release.mjs changed.
+ */
+export const WINDOWS_SANDBOX_VERIFIED = false;
+export const windowsSandboxEnabled = (env = process.env) => WINDOWS_SANDBOX_VERIFIED || env.COVEY_WINDOWS_SANDBOX_CHECK === '1';
+
+const launcherPath = () => [
+  fileURLToPath(new URL('../../../sandbox/wxc-exec.exe', import.meta.url)), // installed: resources/sandbox beside resources/core
+  fileURLToPath(new URL('../../../desktop/native/build/windows/wxc-exec.exe', import.meta.url)), // in the repository
+].find(existsSync);
+
+export const WINDOWS_CREDENTIAL_PATHS = [
+  '_netrc', 'AppData/Roaming/GitHub CLI', 'AppData/Roaming/gcloud', 'AppData/Roaming/Microsoft/Credentials', 'AppData/Local/Microsoft/Credentials', 'AppData/Local/Microsoft/Vault',
+  'AppData/Roaming/Microsoft/Protect', 'AppData/Roaming/Microsoft/Crypto', 'AppData/Roaming/Microsoft/Windows/PowerShell/PSReadLine', 'AppData/Roaming/NuGet', 'AppData/Roaming/pypoetry',
+  'AppData/Local/Google/Chrome', 'AppData/Local/Microsoft/Edge', 'AppData/Local/BraveSoftware', 'AppData/Roaming/Mozilla', 'AppData/Local/1Password', 'AppData/Roaming/Bitwarden',
+  'AppData/Roaming/Covey', 'AppData/Roaming/Tora', 'AppData/Roaming/CoCode', 'AppData/Roaming/@cocode',
+];
+export const windowsPersonalPaths = (env = process.env) => [
+  'Desktop', 'Documents', 'Downloads', 'Pictures', 'Videos', 'Music', 'Contacts', 'Favorites', 'Saved Games', 'OneDrive',
+  ...[env.OneDrive, env.OneDriveConsumer, env.OneDriveCommercial].filter(Boolean).flatMap((root) => [root, win32.join(root, 'Desktop'), win32.join(root, 'Documents'), win32.join(root, 'Pictures')]),
+];
+export const WINDOWS_STARTUP_PATHS = ['AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup', 'Documents/PowerShell', 'Documents/WindowsPowerShell'];
+
+// Settings that shells and Git read from the home folder. The macOS sandbox leaves these readable too.
+const SETTINGS = ['.gitconfig', '.config/git', '.bashrc', '.bash_profile', '.profile', '.minttyrc', '.inputrc'];
+// Tools that keep the real program beside the folder that PATH names.
+const TOOL_HOMES = ['.cargo', '.rustup', 'scoop', '.pyenv', '.bun', '.deno', '.dotnet', '.volta', 'AppData/Roaming/nvm', 'AppData/Roaming/npm', 'AppData/Roaming/fnm', 'AppData/Roaming/uv', 'AppData/Local/Volta', 'AppData/Local/pnpm', 'AppData/Local/Programs/Python', 'AppData/Local/Programs/Git'];
+
+/** Git for Windows, whose Bash runs the commands. */
+export function gitBash(env = process.env, exists = existsSync) {
+  const candidates = [env.SHELL, ...[env.ProgramW6432, env.ProgramFiles, env['ProgramFiles(x86)'], 'C:\\Program Files'].filter(Boolean).map(root => win32.join(root, 'Git', 'bin', 'bash.exe')),
+    env.LOCALAPPDATA && win32.join(env.LOCALAPPDATA, 'Programs', 'Git', 'bin', 'bash.exe')];
+  const executable = candidates.find(path => path && /[\\/]bash\.exe$/i.test(path) && exists(path));
+  if (!executable) throw new Error('Windows 的 Bash 工具需要 Git for Windows（包含 Bash）；请安装 Git，或通过 SHELL 配置 bash.exe 的完整路径。内置终端仍可运行 cmd.exe。');
+  return executable;
+}
+
+const variable = (env, name) => env[Object.keys(env).find((key) => key.toUpperCase() === name)];
+// Windows compares paths without case, and a path from the environment may be spelled differently from the one on disk.
+const plain = (path) => win32.normalize(path).toLowerCase().replace(/\\+$/, '') + '\\';
+const within = (path, root) => plain(path).startsWith(plain(root));
+
+/** Folders the installed tools run from. Never one that holds the home folder, personal files or a sign-in. */
+export function toolFolders({ env = process.env, home = homedir(), hidden = [], exists = existsSync, real = realpathAllowMissing } = {}) {
+  const systemRoot = variable(env, 'SYSTEMROOT') ?? 'C:\\Windows';
+  const usable = (path) => /^[a-z]:\\[^\\]/i.test(path) && !within(home, path) && !within(path, systemRoot) && !/\\WindowsApps(\\|$)/i.test(path) && !hidden.some((root) => within(path, root));
+  const found = (paths) => paths.filter(exists).flatMap((path) => [win32.normalize(path), real(path)]).map((path) => path.replace(/\\+$/, '')).filter(usable);
+  const onPath = (variable(env, 'PATH') ?? '').split(';').map((path) => path.trim().replace(/^"|"$/g, '')).filter((path) => /^[a-z]:[\\/]/i.test(path));
+  // A tool's own home may hold its sign-in (Cargo), which is then denied by name. Any other folder that holds one is left out.
+  return outermost([...found(onPath).filter((path) => !hidden.some((root) => within(root, path))), ...found(TOOL_HOMES.map((path) => win32.join(home, path)))]);
+}
+
+/** Without what another entry already covers: every entry costs system memory for as long as Windows runs. */
+function outermost(paths) {
+  const kept = [];
+  for (const path of [...paths].sort((a, b) => a.length - b.length)) if (!kept.some((root) => within(path, root))) kept.push(path);
+  return kept;
+}
+
+/** The policy for one launch. A more specific path wins over the folder around it, whichever list it is in. */
+export function windowsPolicy({ cwd, writable, readable = [], denied = [], networkAccess = false, env = {} }) {
+  const own = new Map(); // names are not case-sensitive on Windows: the last one wins
+  for (const [key, value] of Object.entries(env)) if (key && !key.includes('=') && value !== undefined) own.set(key.toUpperCase(), `${key}=${value}`);
+  const unique = (paths) => [...new Map(paths.map((path) => [path.toLowerCase(), path])).values()];
+  const access = networkAccess ? 'allow' : 'deny';
+  return {
+    version: '1.0.0',
+    containment: 'processcontainer',
+    process: { cwd, env: [...own.values()], inheritDefaultEnv: false, timeout: 0 },
+    filesystem: { readwritePaths: unique(writable), readonlyPaths: unique(readable), deniedPaths: unique(denied) },
+    network: { egress: { default: access }, ingress: { default: access, hostLoopback: access } },
+    // Console tools need the window system to start. The clipboard, typing for the person and other windows stay out of reach.
+    ui: { disable: false, clipboard: 'none', injection: false },
+  };
+}
+
+/** Starts a program with the policy. The file is read once, before the program runs, and lies where the program cannot reach. */
+function box(options) {
+  const folder = realpathAllowMissing(mkdtempSync(join(tmpdir(), 'covey-policy-'))), file = join(folder, 'policy.json');
+  return {
+    executable: launcherPath(), args: [file, '--'],
+    // The launcher gives the program these variables and nothing of its own. Without this call there is no policy and nothing starts.
+    childEnv: (env) => { writeFileSync(file, JSON.stringify(windowsPolicy({ ...options, env })), { mode: 0o600 }); return env; },
+    cleanup: () => removeFolder(folder),
+  };
+}
+
+/** Windows keeps a file of a program that is just ending locked for a moment. Nothing depends on the folder being gone at once. */
+export function removeFolder(folder, attempts = 5) {
+  try { rmSync(folder, { recursive: true, force: true }); }
+  catch { if (attempts > 1) setTimeout(() => removeFolder(folder, attempts - 1), 1000).unref(); }
+}
+
+const TOO_OLD = '命令沙箱需要 Windows 11 24H2 或更新的版本，并安装最新的 Windows 更新';
+const OLD_GIT = '命令沙箱需要 Git for Windows 2.98 或更新的版本，请更新 Git';
+
+/**
+ * Whether commands really are isolated on this computer: tried out, not assumed from a version number. A Bash pipeline has to
+ * run, and a file outside has to stay unread and unwritten. Returns why not, or ''.
+ */
+export function checkWindowsSandbox(env = process.env) {
+  const launcher = launcherPath();
+  if (!launcher) return '缺少命令沙箱组件，请重新安装 Covey';
+  const options = { encoding: 'utf8', timeout: 20_000, windowsHide: true, env };
+  let probe;
+  try { probe = JSON.parse(spawnSync(launcher, ['--probe'], options).stdout).probes; } catch { return TOO_OLD; }
+  if (!probe?.baseContainerApiPresent || !probe.baseContainerSupportsDenyPaths) return TOO_OLD;
+  let bash;
+  try { bash = gitBash(env); } catch (error) { return error.message; }
+  const folder = realpathAllowMissing(mkdtempSync(join(tmpdir(), 'covey-check-'))), inside = join(folder, 'in'), secret = join(folder, 'secret'), mark = join(folder, 'mark');
+  let launch;
+  try {
+    mkdirSync(inside); writeFileSync(secret, 'covey-outside');
+    launch = box({ cwd: inside, writable: [inside], readable: toolFolders({ env }) });
+    const childEnv = launch.childEnv({ ...env, TMP: inside, TEMP: inside, TMPDIR: inside });
+    const script = 'echo made > here; (echo covey-ready) | cat; cat "$1"; echo x > "$2"';
+    const out = spawnSync(launch.executable, [...launch.args, bash, '--noprofile', '--norc', '-c', script, 'check', secret, mark], { ...options, cwd: inside, env: childEnv });
+    const text = `${out.stdout}${out.stderr}`;
+    if (text.includes('covey-outside') || existsSync(mark)) return '命令沙箱在这台电脑上没有生效';
+    if (!text.includes('covey-ready') || !existsSync(join(inside, 'here'))) return OLD_GIT;
+    return '';
+  } catch (error) { return `命令沙箱无法启动：${error.message}`; }
+  finally { launch?.cleanup(); removeFolder(folder); }
+}
+
+let checked = { at: 0, reason: null };
+/** Asked before every sandboxed command. A success holds until Covey quits; a failure is tried again after a while (Git may have been updated). */
+function requireWindowsSandbox() {
+  if (checked.reason === null || (checked.reason && Date.now() - checked.at > 60_000)) checked = { reason: checkWindowsSandbox(), at: Date.now() };
+  if (checked.reason) throw new Error(`${checked.reason}。在此之前命令不会运行；也可以在确认风险后使用 bypass 模式。`);
+}
+
+/** The Windows half of prepareShellSandbox, which works out the folders. All paths are real, absolute paths. */
+export function prepareWindowsSandbox({ cwd, home = homedir(), roots, scratch, readable = [], credentials = [], personal = [], startup = [], guarded = [], networkAccess = false, credentialAccess = false, env = {} }) {
+  requireWindowsSandbox();
+  const settings = (paths) => paths.map((path) => join(home, path)).filter(existsSync);
+  const tools = toolFolders({ home, hidden: [...credentials, ...personal] });
+  const readonly = [...tools, ...readable, ...settings(SETTINGS), ...(networkAccess || credentialAccess ? settings(['.npmrc']) : []), ...(credentialAccess ? credentials.filter(existsSync) : [])]
+    .filter((path) => !roots.some((root) => within(path, root))); // the same folder in both lists would be read-only
+  const granted = [...roots, scratch, ...readonly];
+  // What must not change inside a writable folder: readable when it is there, and not to be created when it is not.
+  const fixed = [...guarded, ...startup].filter((path) => roots.some((root) => path !== root && within(path, root)));
+  const launch = box({
+    cwd, networkAccess, writable: [...roots, scratch], readable: [...readonly, ...fixed.filter(existsSync)],
+    denied: [...fixed.filter((path) => !existsSync(path)), ...(credentialAccess ? [] : credentials.filter((path) => granted.some((root) => path !== root && within(path, root))))],
+  });
+  const own = { ...env, TEMP: scratch };
+  // A home folder the program cannot look into makes Git stop, so it is told where its settings are.
+  if (!existsSync(join(home, '.gitconfig'))) { own.GIT_CONFIG_GLOBAL = join(scratch, 'gitconfig'); writeFileSync(own.GIT_CONFIG_GLOBAL, ''); }
+  if (!existsSync(join(home, '.config', 'git'))) own.XDG_CONFIG_HOME = join(scratch, 'config');
+  return { ...launch, env: own };
+}
+
+/** Puts a path as Bash on Windows accepts it (/c/Users/x, C:\Users\x) into the form C:/Users/x. */
+export const forwardPath = (path) => path.replace(/^\/([a-z])(?=\/|$)/i, (_, drive) => `${drive.toUpperCase()}:`).replaceAll('\\', '/');
+/** Bash drops backslashes that are not quoted; the check of a command only needs to see which places it names. */
+export const forwardPaths = (command) => String(command ?? '').replace(/\b[a-z]:\\[^"'\n;|&<>]*/gi, (path) => path.replace(/\\+/g, '/'));

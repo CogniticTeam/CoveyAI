@@ -1,0 +1,45 @@
+name: Windows command sandbox
+
+# Tries to break out of the sandbox on a real Windows 11. Of the hosted runners only the Arm one is Windows 11;
+# Windows Server has no ProcessContainer.
+on:
+  push:
+    branches: ['claude/windows-sandbox-check']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  boundary:
+    name: Boundary checks on Windows 11
+    runs-on: windows-11-arm
+    timeout-minutes: 25
+    env:
+      COVEY_WINDOWS_SANDBOX_CHECK: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Fetch the launcher
+        run: node scripts/windows-sandbox/fetch.mjs --check arm64
+      - name: Install a Git whose Bash runs in the sandbox (2.98 or later)
+        shell: pwsh
+        run: |
+          $file = "$env:RUNNER_TEMP\git.exe"
+          Invoke-WebRequest 'https://github.com/git-for-windows/git/releases/download/v2.98.0-rc1.windows.1/PortableGit-2.98.0-rc1-arm64.7z.exe' -OutFile $file
+          if ((Get-FileHash $file).Hash -ne 'efbf45dba9489e241184469cf57d7819387a1af0ffa06cbf3c9ed12e8b5681ed') { throw 'Git does not match its checksum' }
+          Start-Process -Wait $file -ArgumentList '-y', '-oC:\CoveyGit'
+          'C:\CoveyGit\cmd' | Out-File -Append $env:GITHUB_PATH
+          'SHELL=C:\CoveyGit\bin\bash.exe' | Out-File -Append $env:GITHUB_ENV
+      - name: What this Windows supports
+        if: always()
+        shell: pwsh
+        run: |
+          [Environment]::OSVersion.VersionString
+          Get-Service WebClient -ErrorAction SilentlyContinue | Format-List Status, StartType
+          packages/desktop/native/build/windows/wxc-exec.exe --probe
+      - name: Boundary checks
+        if: always()
+        run: node --test packages/core/test/windows-sandbox.test.mjs
