@@ -162,7 +162,9 @@ export function prepareWindowsSandbox({ cwd, home = homedir(), roots, scratch, r
   requireWindowsSandbox();
   const settings = (paths) => paths.map((path) => join(home, path)).filter(existsSync);
   const tools = toolFolders({ home, hidden: [...credentials, ...personal] });
-  const readonly = [...tools, ...readable, ...settings(SETTINGS), ...(networkAccess || credentialAccess ? settings(['.npmrc']) : []), ...(credentialAccess ? credentials.filter(existsSync) : [])]
+  // Windows PowerShell finds none of its own commands when a single module folder cannot be listed, and some keep sandboxes out.
+  const powershell = [[process.env.SystemRoot, 'System32', 'WindowsPowerShell'], [process.env.ProgramFiles, 'WindowsPowerShell']].filter(([root]) => root).map((parts) => join(...parts));
+  const readonly = [...tools, ...powershell, ...readable, ...settings(SETTINGS), ...(networkAccess || credentialAccess ? settings(['.npmrc']) : []), ...(credentialAccess ? credentials.filter(existsSync) : [])]
     .filter((path) => existsSync(path) && !roots.some((root) => within(path, root))); // the same folder in both lists would be read-only
   const granted = [...roots, scratch, ...readonly];
   // What must not change inside a writable folder: readable when it is there, and not to be created when it is not.

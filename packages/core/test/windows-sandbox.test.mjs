@@ -66,11 +66,11 @@ before(() => {
 after(() => { if (base) rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }); });
 
 const environment = (own = {}) => ({ ...process.env, HOME: home, USERPROFILE: home, MSYS_NO_PATHCONV: '1', PSModulePath: `${process.env.SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\Modules`, ...own }); // the runner's own has PowerShell 7's modules in it, which stop Windows PowerShell, and hundreds more
-const start = (cwd = repo, extra = {}, more = () => ({})) => {
+const start = (cwd = repo, extra = {}) => {
   const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), 'covey-scratch-')));
   const roots = extra.roots ?? [cwd];
   const launch = prepareWindowsSandbox({ cwd, home, roots, scratch, credentials, personal, guarded: roots.flatMap((root) => (extra.allowGit ? ['.tora'] : ['.git', '.tora']).map((name) => join(root, name))), env: { TMP: scratch, TMPDIR: scratch }, ...extra });
-  return { ...launch, env: launch.childEnv(environment({ ...launch.env, ...more(launch.env) })), cleanup: () => { launch.cleanup(); rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } };
+  return { ...launch, env: launch.childEnv(environment(launch.env)), cleanup: () => { launch.cleanup(); rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } };
 };
 const answer = (out) => ({ status: out.status, text: `${out.stdout}${out.stderr}` });
 const run = (command, cwd = repo, extra = {}) => {
@@ -125,17 +125,10 @@ test('PowerShell commands load in the sandbox, so that a refusal is one', real, 
   works(/SHARED/, shell('Get-Content -LiteralPath shared.txt')); works(/True/, shell('New-Item -Force -ItemType File -Path ps.txt | Out-Null; Test-Path ps.txt; Remove-Item ps.txt'));
 });
 
-test('what Windows PowerShell finds by itself', { ...real, todo: 'diagnosis' }, async (t) => {
-  const natural = encoded(`$w=[Diagnostics.Stopwatch]::StartNew(); try { 1..3 | Measure-Object -Sum | % Sum } catch { 'NOT FOUND' }; "took $($w.ElapsedMilliseconds)"`);
-  const look = encoded(`foreach($d in "$PSHOME\\Modules","$env:ProgramFiles\\WindowsPowerShell\\Modules"){ Get-ChildItem2 }`.replace('Get-ChildItem2', `foreach($m in [IO.Directory]::GetDirectories($d)){ try { [void][IO.Directory]::GetFileSystemEntries($m,'*',1) } catch { "$m $($_.Exception.InnerException.GetType().Name)" } }`));
-  const windows = process.env.SystemRoot, powershell = `${windows}\\System32\\WindowsPowerShell`, programs = `${process.env.ProgramFiles}\\WindowsPowerShell`;
-  const cases = [['as it is', natural, {}], ['folders it cannot list', look, {}], ['PowerShell readable', natural, { readable: [powershell, programs] }], ['Windows readable', natural, { readable: [windows, programs] }],
-    ['network', natural, { networkAccess: true }], ['PowerShell 7', `pwsh.exe -NoProfile -NonInteractive -Command "1..3 | Measure-Object -Sum | % Sum"`, {}], ['cache in the scratch folder', natural, {}, (env) => ({ PSModuleAnalysisCachePath: join(env.TEMP, 'modules') })]];
-  await Promise.all(cases.map(async ([name, command, extra, more = () => ({})]) => {
-    const box = start(repo, extra, more); const child = spawn(box.executable, [...box.args, bash, '-c', command], { cwd: repo, env: box.env, timeout: 150_000 }); let text = '';
-    for (const out of [child.stdout, child.stderr]) out.on('data', (d) => { text += d; });
-    const [code] = await once(child, 'close'); box.cleanup(); t.diagnostic(`${name}: ${code} ${JSON.stringify(text.slice(0, 900))}`);
-  }));
+test('Windows PowerShell finds its own commands', real, async (t) => {
+  // Slow on the runner, inside and outside alike: it looks through hundreds of modules there.
+  const box = start(), child = spawn(box.executable, [...box.args, bash, '-c', encoded('1..3 | Measure-Object -Sum | % Sum')], { cwd: repo, env: box.env, timeout: 150_000 }); t.after(box.cleanup);
+  let text = ''; child.stdout.on('data', (d) => { text += d; }); await once(child, 'close'); assert.match(text, /^6\s/);
 });
 
 test('nor through a link', real, () => {
@@ -201,11 +194,11 @@ test('how often a program crashes on its start', real, (t) => {
   } finally { box.cleanup(); }
 });
 
-// Known at Microsoft (microsoft/mxc issues 1930 and 1666): a system service may make the request for the program. Reported, not required.
-test('no request through the WebDAV service', { ...real, todo: 'microsoft/mxc#1930' }, async (t) => {
+// microsoft/mxc issue 1930: a system service made the request for the program.
+test('no request through the WebDAV service', real, async (t) => {
   let reached = 0; const listener = createServer((socket) => { reached++; socket.end('HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n'); }).listen(0, '127.0.0.1'); await once(listener, 'listening'); t.after(() => listener.close());
   const ask = shell(`Test-Path -LiteralPath '\\\\127.0.0.1@${listener.address().port}\\x\\token\\y'`);
-  const beside = async (executable, args, env) => { await once(spawn(executable, args, { cwd: repo, env, stdio: 'ignore' }), 'close'); return reached; };
+  const beside = async (executable, args, env) => { const [code] = await once(spawn(executable, args, { cwd: repo, env, stdio: 'ignore' }), 'close'); assert.notEqual(code, CRASHED, 'a program that crashed proves nothing'); return reached; };
   if (process.env.CI) outside(shell('Start-Service WebClient'));
   if (!await beside(bash, ['-c', ask], environment())) return t.skip('the WebDAV service does not run here');
   reached = 0; const box = start(); t.after(box.cleanup);
@@ -263,7 +256,7 @@ for (const [name, expected, command, extra] of [
   ['Git status', /working tree clean/, 'git status'], ['Git log', /first/, 'git log --oneline'], ['a commit by the Git tool', /second/, 'git commit --allow-empty -qm second && git log --oneline', { allowGit: true }],
   ['Node', /42/, 'node -p "6*7"'], ['a Node script', /LOADED/, 'node script.js'], ['Node starting a program', /child/, `node -e "console.log(require('child_process').execFileSync('cmd.exe',['/d','/c','echo child']).toString())"`],
   ['an npm script', /42/, 'npm run hello'], ['Python', /3/, 'python -c "print(1+2)"'], ['Python starting a program', /child/, `python -c "import subprocess;print(subprocess.check_output(['cmd.exe','/d','/c','echo child']).decode())"`],
-  ['cmd', /ok/, 'cmd.exe /d /c "echo ok"'], ['Windows PowerShell', /42/, shell('6*7')], ['a PowerShell pipeline', /6/, shell('1..3 | Measure-Object -Sum | % Sum')], ['PowerShell 7', /42/, 'pwsh.exe -NoProfile -NonInteractive -Command "6*7"'],
+  ['cmd', /ok/, 'cmd.exe /d /c "echo ok"'], ['Windows PowerShell', /42/, shell('6*7')], ['a PowerShell pipeline', /6/, shell('1..3 | Measure-Object -Sum | % Sum')], ['PowerShell 7', /6/, `pwsh.exe -NoProfile -NonInteractive -Command '1..3 | Measure-Object -Sum | % Sum'`],
 ]) test(`still works: ${name}`, real, () => works(expected, command, repo, extra));
 
 test('still works: a lasting shell that keeps its folder', real, async () => {
