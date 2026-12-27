@@ -206,6 +206,8 @@ await page.route(url => url.origin + url.pathname === 'https://api.cogniticteam.
 	};
 	try {
 		await page.locator('#tour-chat-textarea').first().fill('描述图片');
+		// 刷新页面后模型列表还在加载时不能发送，Enter 也不会发送；等按钮可用再按 Enter。
+		await page.waitForFunction(() => document.querySelector('#tour-send-button')?.disabled === false);
 		await page.locator('#tour-chat-textarea').first().press('Enter');
 		for (let attempt = 0; attempt < 400 && !modelRequest; attempt++) await new Promise(resolve => setTimeout(resolve, 50));
 		const user = modelRequest?.messages.find(message => Array.isArray(message.content) && message.content.some(part => part.type === 'image_url'));

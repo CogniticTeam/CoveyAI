@@ -32,7 +32,7 @@ jobs:
           node scripts/test-public-source-boundary.mjs --history
       - name: Refuse credentials in files and in history
         run: |
-          npm run test:secrets
+          node --test scripts/test-scan-secrets.mjs scripts/server-secret-audit/deepseek-spend-watch.test.mjs
           node scripts/scan-secrets.mjs
           node scripts/scan-secrets.mjs --history
       - run: npm ci --prefix packages/desktop/frontend
@@ -78,6 +78,8 @@ jobs:
         run: |
           npm run test:providers
           node --test packages/core/test/model-transport.test.mjs
+      - name: Build the interface that the update test serves
+        run: npm --prefix packages/desktop/frontend run build
       - name: Verify signed UI update, idle activation and rollback
         run: node --test scripts/test-ui-updates.mjs packages/core/test/ui-resources.test.mjs
       - name: Verify remote model catalog, permissions and pinned Credits
