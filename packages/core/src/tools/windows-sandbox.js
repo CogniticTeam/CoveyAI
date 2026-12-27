@@ -61,8 +61,10 @@ export function toolFolders({ env = process.env, home = homedir(), hidden = [], 
   const usable = (path) => /^[a-z]:\\[^\\]/i.test(path) && !within(home, path) && !within(path, systemRoot) && !/\\WindowsApps(\\|$)/i.test(path) && !hidden.some((root) => within(path, root));
   const found = (paths) => paths.filter(exists).flatMap((path) => [win32.normalize(path), real(path)]).map((path) => path.replace(/\\+$/, '')).filter(usable);
   const onPath = (variable(env, 'PATH') ?? '').split(';').map((path) => path.trim().replace(/^"|"$/g, '')).filter((path) => /^[a-z]:[\\/]/i.test(path));
+  let git = []; // PATH usually names only its cmd folder
+  try { git = [gitBash(env, exists).replace(/\\(?:usr\\)?bin\\bash\.exe$/i, '')]; } catch { /* reported when a command needs it */ }
   // A tool's own home may hold its sign-in (Cargo), which is then denied by name. Any other folder that holds one is left out.
-  return outermost([...found(onPath).filter((path) => !hidden.some((root) => within(root, path))), ...found(TOOL_HOMES.map((path) => win32.join(home, path)))]);
+  return outermost([...found([...onPath, ...git]).filter((path) => !hidden.some((root) => within(root, path))), ...found(TOOL_HOMES.map((path) => win32.join(home, path)))]);
 }
 
 /** Without what another entry already covers: every entry costs system memory for as long as Windows runs. */
@@ -132,7 +134,7 @@ export function checkWindowsSandbox(env = process.env) {
     const out = spawnSync(launch.executable, [...launch.args, bash, '--noprofile', '--norc', '-c', script, 'check', secret, mark], { ...options, cwd: inside, env: childEnv });
     const text = `${out.stdout}${out.stderr}`;
     if (text.includes('covey-outside') || existsSync(mark)) return '命令沙箱在这台电脑上没有生效';
-    if (!text.includes('covey-ready') || !existsSync(join(inside, 'here'))) return OLD_GIT;
+    if (!text.includes('covey-ready') || !existsSync(join(inside, 'here'))) return `${OLD_GIT}（${(out.error?.message ?? text.trim().slice(-400)) || '没有输出'}，退出码 ${out.status}）`;
     return '';
   } catch (error) { return `命令沙箱无法启动：${error.message}`; }
   finally { launch?.cleanup(); removeFolder(folder); }

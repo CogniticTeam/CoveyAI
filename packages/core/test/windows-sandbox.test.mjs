@@ -30,7 +30,7 @@ test('a policy denies by default: no network, no clipboard, only the listed fold
 test('installed tools are readable, but no folder that holds personal files or a sign-in', () => {
   const home = 'C:\\Users\\a', hidden = ['.ssh', 'Documents', '.cargo\\credentials.toml', 'AppData\\Roaming\\gcloud'].map((path) => win32.join(home, path));
   const PATH = ['C:\\Windows\\system32', 'C:\\Program Files\\nodejs\\', 'C:\\Python\\Scripts', 'C:\\Python', '"D:\\My Tools"', 'C:\\', 'C:\\Users', home, `${home}\\Documents\\bin`, `${home}\\AppData\\Roaming`, `${home}\\.cargo\\bin`, `${home}\\AppData\\Local\\Microsoft\\WindowsApps`, 'relative', '\\\\server\\share', ''].join(';');
-  const found = toolFolders({ env: { Path: PATH, SystemRoot: 'C:\\WINDOWS' }, home, hidden, exists: (path) => !/scoop|pyenv|rustup|bun|deno|dotnet|volta|nvm|npm|fnm|uv|Programs/i.test(path), real: (path) => path });
+  const found = toolFolders({ env: { Path: PATH, SystemRoot: 'C:\\WINDOWS' }, home, hidden, exists: (path) => !/bash|scoop|pyenv|rustup|bun|deno|dotnet|volta|nvm|npm|fnm|uv|Programs/i.test(path), real: (path) => path });
   assert.deepEqual(found.sort(), ['C:\\Program Files\\nodejs', 'C:\\Python', `${home}\\.cargo`, 'D:\\My Tools'].sort());
 });
 
@@ -82,7 +82,13 @@ const works = (expected, command, cwd, extra) => { const out = run(command, cwd,
 
 test('the sandbox starts here, and Covey sees that it does', real, (t) => {
   t.diagnostic(`Windows ${release()}, ${execFileSync('git', ['--version'], { encoding: 'utf8' }).trim()}`);
-  assert.equal(checkWindowsSandbox(), '');
+  const reason = checkWindowsSandbox();
+  if (reason) for (const command of [['cmd.exe', '/d', '/c', 'echo hi'], ['node', '-v'], ['git', '--version'], [bash, '--version'], [bash, '--noprofile', '--norc', '-c', 'echo hi'], [bash, '--noprofile', '--norc', '-c', '(echo hi) | cat']]) {
+    const file = put(join(base, 'by-hand.json'), JSON.stringify(windowsPolicy({ cwd: repo, writable: [repo], readable: toolFolders({ hidden: [] }), env: process.env })));
+    const out = spawnSync(join(import.meta.dirname, '../../desktop/native/build/windows/wxc-exec.exe'), [file, '--', ...command], { cwd: repo, encoding: 'utf8', timeout: 20_000 });
+    t.diagnostic(`${command.join(' ')} -> ${out.status} ${JSON.stringify(answer(out).text.slice(-500))}`);
+  }
+  assert.equal(reason, '');
 });
 
 test('the launcher is the one Microsoft signed', real, () => {
