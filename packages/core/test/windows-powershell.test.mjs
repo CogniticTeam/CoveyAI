@@ -35,13 +35,13 @@ before(() => {
 });
 after(() => { if (base) rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }); });
 
-const environment = (own = {}) => ({ ...process.env, HOME: home, USERPROFILE: home, PSModulePath: powershellModules(), ...own });
+const environment = (own = {}) => ({ ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^npm_config_/i.test(name))), HOME: home, USERPROFILE: home, PSModulePath: powershellModules(), ...own });
 /** A PowerShell that takes commands, in the sandbox or, with `outside`, as a control. */
 function open({ outside = false, cwd = repo, ...extra } = {}) {
   if (broken) throw new Error(`The sandbox does not start: ${broken}`);
   const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), 'covey-scratch-')));
   const box = outside ? { executable: powershellPath(), args: [], env: environment(), cleanup() {} } : (() => {
-    const launch = prepareWindowsSandbox({ cwd, home, roots: [cwd], scratch, credentials, personal, guarded: (extra.allowGit ? ['.tora'] : ['.git', '.tora']).map((name) => join(cwd, name)), env: { TMP: scratch, TMPDIR: scratch }, ...extra });
+    const launch = prepareWindowsSandbox({ cwd, home, roots: [cwd], scratch, credentials, personal, guarded: (extra.allowGit ? ['.tora'] : ['.git', '.tora']).map((name) => join(cwd, name)), env: { TMP: scratch, TMPDIR: scratch, npm_config_cache: join(scratch, 'npm') }, ...extra });
     return { ...launch, args: [...launch.args, powershellPath()], env: launch.childEnv(environment(launch.env)) };
   })();
   const child = spawn(box.executable, [...box.args, ...powershellArgs()], { cwd, env: box.env, windowsHide: true });
@@ -81,17 +81,6 @@ test('the sandbox starts here with PowerShell', real, async (t) => {
     t.diagnostic(`${name} -> ${out.status} after ${Date.now() - from} ms ${JSON.stringify(`${out.stdout}${out.stderr}`.slice(-500))}`);
   }
   assert.equal(reason, '');
-});
-
-// PowerShell writes its messages as XML in some ways of starting it. Which one keeps them as text, and in their place?
-test('ways to start it, and what becomes of messages', real, async (t) => {
-  const host = Buffer.from(powershellArgs().at(-1), 'base64').toString('utf16le'), plain = host.replace(/^try \{ \[Console\]::SetError.*$/m, ''), base = powershellArgs().slice(0, -2), noFormat = base.filter((arg) => !['-OutputFormat', 'Text'].includes(arg));
-  const enc = (text) => ['-EncodedCommand', Buffer.from(text, 'utf16le').toString('base64')], cmd = (text) => ['-Command', `Invoke-Expression ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${Buffer.from(text).toString('base64')}')))`];
-  await Promise.all(Object.entries({ encoded: [...base, ...enc(plain)], 'encoded, input text': [...base, '-InputFormat', 'Text', ...enc(plain)], 'encoded, no format': [...noFormat, ...enc(plain)], command: [...base, ...cmd(plain)], 'command, errors to output': [...base, ...cmd(host)], 'command, no format': [...noFormat, ...cmd(host)], 'command, input none': [...base, '-InputFormat', 'None', ...cmd(host)] }).map(async ([name, args]) => {
-    const child = spawn(powershellPath(), args, { cwd: repo, env: environment(), windowsHide: true, timeout: 40_000 }); let out = '', err = ''; child.stdout.on('data', (d) => { out += d; }); child.stderr.on('data', (d) => { err += d; });
-    child.stdin.write(powershellLine("'a'; Get-Item nothing; Write-Host h; node -e \"console.error('native')\"; 'b'", 'END1:')); await new Promise((r) => setTimeout(r, 15_000)); const early = JSON.stringify([out, err]).slice(0, 700);
-    child.stdin.end(powershellLine("'second'", 'END2:')); await once(child, 'close'); t.diagnostic(`${name}: ${early} THEN second ${/second[\s\S]*END2:0/.test(out)}`);
-  }));
 });
 
 test('what PowerShell is like in there', real, async (t) => {
@@ -183,7 +172,7 @@ test('what a command started ends with the shell', real, async () => {
 
 test('a single command as Covey starts it: exit code, output and no proxy', real, async () => {
   for (const [command, code, expected] of [["'one'; node -e \"process.exit(5)\"", 5, /one/], ['Get-Item nothing', 1, /nothing/], ["\"proxy:$env:HTTP_PROXY.\"; 'ü'", 0, /proxy:\.\s+ü/]]) {
-    const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), 'covey-scratch-'))), launch = prepareWindowsSandbox({ cwd: repo, home, roots: [repo], scratch, credentials, personal, env: { TMP: scratch, TMPDIR: scratch } });
+    const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), 'covey-scratch-'))), launch = prepareWindowsSandbox({ cwd: repo, home, roots: [repo], scratch, credentials, personal, env: { TMP: scratch, TMPDIR: scratch, npm_config_cache: join(scratch, 'npm') } });
     const proc = startPowerShell(launch, { cwd: repo, env: environment({ ...launch.env, HTTP_PROXY: 'http://x' }), direct: true }); let text = ''; for (const s of [proc.stdout, proc.stderr]) s.setEncoding('utf8').on('data', (d) => { text += d; });
     onlyCommand(proc, command); const [ended] = await once(proc, 'close'); launch.cleanup(); rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
     assert.equal(ended, code, text); assert.match(text, expected);
@@ -192,7 +181,7 @@ test('a single command as Covey starts it: exit code, output and no proxy', real
 
 test('commands end when nobody touches the file any more, as after a crash', real, async (t) => {
   const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), 'covey-scratch-'))), alive = put(join(scratch, 'covey-alive'), ''), beat = join(repo, 'beat2');
-  const launch = prepareWindowsSandbox({ cwd: repo, home, roots: [repo], scratch, credentials, personal, env: { TMP: scratch, TMPDIR: scratch } });
+  const launch = prepareWindowsSandbox({ cwd: repo, home, roots: [repo], scratch, credentials, personal, env: { TMP: scratch, TMPDIR: scratch, npm_config_cache: join(scratch, 'npm') } });
   const child = spawn(launch.executable, [...launch.args, powershellPath(), ...powershellArgs()], { cwd: repo, env: launch.childEnv(environment({ ...launch.env, COVEY_ALIVE: alive })), windowsHide: true }), began = Date.now();
   child.stdin.write(powershellLine("node -e \"setInterval(()=>require('fs').writeFileSync('beat2',String(Date.now())),200)\"", '!')); await once(child, 'close');
   t.diagnostic(`ended after ${Math.round((Date.now() - began) / 1000)} s`); assert.ok(existsSync(beat), 'control: it ran');

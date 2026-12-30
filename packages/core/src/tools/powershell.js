@@ -47,8 +47,8 @@ while ($null -ne ($__line=[Console]::In.ReadLine())) {
   [Console]::Out.WriteLine($__mark+$__exit+'|'+(Get-Location -PSProvider FileSystem).ProviderPath); [Console]::Out.Flush()
 }`;
 
-/** The arguments of a PowerShell that waits for commands. It reads no profile and asks nothing. */
-export const powershellArgs = () => ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-OutputFormat', 'Text', '-EncodedCommand', Buffer.from(HOST, 'utf16le').toString('base64')];
+/** The arguments of a PowerShell that waits for commands. It reads no profile and asks nothing. With -EncodedCommand it would write its messages as XML, and late. */
+export const powershellArgs = () => ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', `Invoke-Expression ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${Buffer.from(HOST).toString('base64')}')))`];
 export const powershellLine = (command, mark) => `${mark} ${Buffer.from(String(command), 'utf8').toString('base64')}\n`;
 
 const PROXIES = /^(?:https?|all)_proxy$/i;
