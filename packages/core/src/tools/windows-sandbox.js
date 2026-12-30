@@ -160,13 +160,14 @@ export async function checkWindowsSandbox(env = process.env) {
 // Some keep sandboxes out, and PowerShell finds no command of its own when it cannot list one of its module folders.
 const powershellFolders = (env = process.env) => powershellModules(env).split(';').map((path) => win32.dirname(path)).filter(existsSync);
 
+export const personalModuleIndex = (env = process.env) => variable(env, 'PSMODULEANALYSISCACHEPATH') || join(variable(env, 'LOCALAPPDATA') ?? '', 'Microsoft', 'Windows', 'PowerShell', 'ModuleAnalysisCache');
 /**
  * PowerShell keeps an index of what the installed modules contain. Without one it opens them all for every name it does not know, a
  * typing mistake included, which can take a minute. The sandbox gets a copy of the person's: it can add to it, but not to theirs.
  */
 function moduleIndex(scratch) {
-  const own = join(scratch, 'modules'), local = variable(process.env, 'LOCALAPPDATA');
-  try { copyFileSync(join(local, 'Microsoft', 'Windows', 'PowerShell', 'ModuleAnalysisCache'), own); } catch { /* none yet: it makes its own */ }
+  const own = join(scratch, 'modules');
+  try { copyFileSync(personalModuleIndex(), own); } catch { /* none yet: it makes its own */ }
   return own;
 }
 

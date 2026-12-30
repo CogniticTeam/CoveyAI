@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path';
 import test, { after, before } from 'node:test';
 
 import { onlyCommand, powershellArgs, powershellLine, powershellModules, powershellPath, startPowerShell } from '../src/tools/powershell.js';
-import { CRASHED, prepareWindowsSandbox, WINDOWS_CREDENTIAL_PATHS, windowsPersonalPaths, windowsPolicy, windowsSandboxEnabled, windowsSandboxReady } from '../src/tools/windows-sandbox.js';
+import { CRASHED, personalModuleIndex, prepareWindowsSandbox, WINDOWS_CREDENTIAL_PATHS, windowsPersonalPaths, windowsPolicy, windowsSandboxEnabled, windowsSandboxReady } from '../src/tools/windows-sandbox.js';
 
 test('a command keeps its line breaks and characters on the way in', () => {
   const line = powershellLine("@'\nä 中文\n'@", 'm');
@@ -96,10 +96,11 @@ test('what PowerShell is like in there', real, async (t) => {
 });
 
 test('a name nobody knows does not take a minute', real, async (t) => {
-  const index = join(process.env.LOCALAPPDATA, 'Microsoft', 'Windows', 'PowerShell', 'ModuleAnalysisCache'), sh = open({ outside: true }), size = () => existsSync(index) ? readFileSync(index).length : 0;
-  let first; try { t.diagnostic(`index before: ${size()} bytes`); first = await sh.run('nonsense-one', 110_000); await new Promise((r) => setTimeout(r, 12_000)); } finally { await sh.close(); }
+  const index = personalModuleIndex(), sh = open({ outside: true }), size = () => existsSync(index) ? readFileSync(index).length : 0;
+  let first; try { t.diagnostic(`index at ${index}, before: ${size()} bytes`); first = await sh.run('nonsense-one', 110_000); await new Promise((r) => setTimeout(r, 12_000)); } finally { await sh.close(); }
   const inside = open(); let one, two; try { one = await inside.run('nonsense-two', 110_000); two = await inside.run('nonsense-three', 110_000); } finally { await inside.close(); }
   t.diagnostic(`outside ${first.ms} ms, index ${size()} bytes, then in the sandbox ${one.ms} and ${two.ms} ms`);
+  if (size()) assert.ok(one.ms < 10_000, 'the index is there and did not help');
 });
 
 test('the launcher: its options', real, (t) => {
