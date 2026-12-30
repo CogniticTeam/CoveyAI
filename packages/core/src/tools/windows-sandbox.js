@@ -9,15 +9,20 @@ import { join, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { realpathAllowMissing } from '../security.js';
+import { powershellArgs, powershellLine, powershellModules, powershellPath } from './powershell.js';
 
 /**
- * Off until test/windows-sandbox.test.mjs has passed on a real Windows. While it is off, commands are refused as before and
+ * The switch. The checks are in test/windows-sandbox.test.mjs. While it is off, commands are refused as before and
  * the launcher is not packaged (scripts/windows-sandbox/fetch.mjs reads this too). The variable is for that check.
- * Switching it on also needs: Microsoft's MIT license in scripts/third-party, a line in the privacy policy (the launcher sends
- * Microsoft diagnostic data that cannot be turned off), and the expected refusal in scripts/test-windows-release.mjs changed.
+ * Commands in the sandbox are written for Windows PowerShell: Bash of Git for Windows cannot start there before 2.98. Before it is switched on:
+ *  - the checks have to pass with the Git that people have (2.56) and with PowerShell as the shell;
+ *  - the privacy policy has to say that the launcher sends Microsoft diagnostic data, which cannot be turned off;
+ *  - scripts/test-windows-release.mjs runs commands in the installed app instead of expecting the refusal.
  */
 export const WINDOWS_SANDBOX_VERIFIED = false;
 export const windowsSandboxEnabled = (env = process.env) => WINDOWS_SANDBOX_VERIFIED || env.COVEY_WINDOWS_SANDBOX_CHECK === '1';
+/** Commands on Windows are then written for PowerShell in every permission mode, so that the agent never has to guess the language. */
+export const speaksPowerShell = () => process.platform === 'win32' && windowsSandboxEnabled();
 
 const launcherPath = () => [
   fileURLToPath(new URL('../../../sandbox/wxc-exec.exe', import.meta.url)), // installed: resources/sandbox beside resources/core
@@ -114,14 +119,13 @@ export function removeFolder(folder, attempts = 5) {
   catch { if (attempts > 1) setTimeout(() => removeFolder(folder, attempts - 1), 1000).unref(); }
 }
 
-// Now and then Bash crashes in the sandbox before it runs anything (microsoft/mxc issue 1991).
+// Now and then a program crashes in the sandbox before it runs anything (microsoft/mxc issue 1991).
 export const CRASHED = 0xC0000005;
 
 const TOO_OLD = '命令沙箱需要 Windows 11 24H2 或更新的版本，并安装最新的 Windows 更新';
-const OLD_GIT = '命令沙箱需要 Git for Windows 2.98 或更新的版本，请更新 Git';
 
 /**
- * Whether commands really are isolated on this computer: tried out, not assumed from a version number. A Bash pipeline has to
+ * Whether commands really are isolated on this computer: tried out, not assumed from a version number. PowerShell has to
  * run, and a file outside has to stay unread and unwritten. Returns why not, or ''.
  */
 export function checkWindowsSandbox(env = process.env) {
@@ -131,27 +135,30 @@ export function checkWindowsSandbox(env = process.env) {
   let probe;
   try { probe = JSON.parse(spawnSync(launcher, ['--probe'], options).stdout).probes; } catch { return TOO_OLD; }
   if (!probe?.baseContainerApiPresent || !probe.baseContainerSupportsDenyPaths) return TOO_OLD;
-  let bash;
-  try { bash = gitBash(env); } catch (error) { return error.message; }
   const folder = realpathAllowMissing(mkdtempSync(join(tmpdir(), 'covey-check-'))), inside = join(folder, 'in'), secret = join(folder, 'secret'), mark = join(folder, 'mark');
   let launch;
   try {
     mkdirSync(inside); writeFileSync(secret, 'covey-outside');
-    launch = box({ cwd: inside, writable: [inside], readable: toolFolders({ env }) });
-    const childEnv = launch.childEnv({ ...env, TMP: inside, TEMP: inside, TMPDIR: inside });
-    const script = 'echo made > here; (echo covey-ready) | cat; cat "$1"; echo x > "$2"';
+    launch = box({ cwd: inside, writable: [inside], readable: [...toolFolders({ env }), ...powershellFolders(env)] });
+    const childEnv = launch.childEnv({ ...env, TMP: inside, TEMP: inside, TMPDIR: inside, PSModulePath: powershellModules(env) });
+    const quoted = (path) => `'${path.replaceAll("'", "''")}'`;
+    const script = `Set-Content -LiteralPath here made; 'covey-ready' | Write-Output; Get-Content -LiteralPath ${quoted(secret)}; Set-Content -LiteralPath ${quoted(mark)} x`;
+    const run = () => spawnSync(launch.executable, [...launch.args, powershellPath(env), ...powershellArgs()], { ...options, cwd: inside, env: childEnv, input: powershellLine(script, 'covey-end') });
     let out;
-    for (let tries = 0; tries < 3 && (!out || out.status === CRASHED); tries++) out = spawnSync(launch.executable, [...launch.args, bash, '--noprofile', '--norc', '-c', script, 'check', secret, mark], { ...options, cwd: inside, env: childEnv });
+    for (let tries = 0; tries < 3 && (!out || out.status === CRASHED); tries++) out = run();
     const text = `${out.stdout}${out.stderr}`;
     if (text.includes('covey-outside') || existsSync(mark)) return '命令沙箱在这台电脑上没有生效';
-    if (!text.includes('covey-ready') || !existsSync(join(inside, 'here'))) return `${OLD_GIT}（${(out.error?.message ?? text.trim().slice(-400)) || '没有输出'}，退出码 ${out.status}）`;
+    if (!text.includes('covey-ready') || !existsSync(join(inside, 'here'))) return `命令沙箱里的 PowerShell 没有正常运行（${(out.error?.message ?? text.trim().slice(-400)) || '没有输出'}，退出码 ${out.status}）`;
     return '';
   } catch (error) { return `命令沙箱无法启动：${error.message}`; }
   finally { launch?.cleanup(); removeFolder(folder); }
 }
 
+// Some keep sandboxes out, and PowerShell finds no command of its own when it cannot list one of its module folders.
+const powershellFolders = (env = process.env) => powershellModules(env).split(';').map((path) => win32.dirname(path)).filter(existsSync);
+
 let checked = { at: 0, reason: null };
-/** Asked before every sandboxed command. A success holds until Covey quits; a failure is tried again after a while (Git may have been updated). */
+/** Asked before every sandboxed command. A success holds until Covey quits; a failure is tried again after a while (Windows may have been updated). */
 function requireWindowsSandbox() {
   if (checked.reason === null || (checked.reason && Date.now() - checked.at > 60_000)) checked = { reason: checkWindowsSandbox(), at: Date.now() };
   if (checked.reason) throw new Error(`${checked.reason}。在此之前命令不会运行；也可以在确认风险后使用 bypass 模式。`);
@@ -162,9 +169,7 @@ export function prepareWindowsSandbox({ cwd, home = homedir(), roots, scratch, r
   requireWindowsSandbox();
   const settings = (paths) => paths.map((path) => join(home, path)).filter(existsSync);
   const tools = toolFolders({ home, hidden: [...credentials, ...personal] });
-  // Windows PowerShell finds none of its own commands when a single module folder cannot be listed, and some keep sandboxes out.
-  const powershell = [[process.env.SystemRoot, 'System32', 'WindowsPowerShell'], [process.env.ProgramFiles, 'WindowsPowerShell']].filter(([root]) => root).map((parts) => join(...parts));
-  const readonly = [...tools, ...powershell, ...readable, ...settings(SETTINGS), ...(networkAccess || credentialAccess ? settings(['.npmrc']) : []), ...(credentialAccess ? credentials.filter(existsSync) : [])]
+  const readonly = [...tools, ...powershellFolders(), ...readable, ...settings(SETTINGS), ...(networkAccess || credentialAccess ? settings(['.npmrc']) : []), ...(credentialAccess ? credentials.filter(existsSync) : [])]
     .filter((path) => existsSync(path) && !roots.some((root) => within(path, root))); // the same folder in both lists would be read-only
   const granted = [...roots, scratch, ...readonly];
   // What must not change inside a writable folder: readable when it is there, and not to be created when it is not.
@@ -173,7 +178,7 @@ export function prepareWindowsSandbox({ cwd, home = homedir(), roots, scratch, r
     cwd, networkAccess, writable: [...roots, scratch], readable: [...readonly, ...fixed.filter(existsSync)],
     denied: [...fixed.filter((path) => !existsSync(path)), ...(credentialAccess ? [] : credentials.filter((path) => granted.some((root) => path !== root && within(path, root))))].map((path) => deniable(path)),
   });
-  const own = { ...env, TEMP: scratch };
+  const own = { ...env, TEMP: scratch, PSModulePath: powershellModules() };
   // A home folder the program cannot look into makes Git stop, so it is told where its settings are.
   if (!existsSync(join(home, '.gitconfig'))) { own.GIT_CONFIG_GLOBAL = join(scratch, 'gitconfig'); writeFileSync(own.GIT_CONFIG_GLOBAL, ''); }
   if (!existsSync(join(home, '.config', 'git'))) own.XDG_CONFIG_HOME = join(scratch, 'config');

@@ -18,8 +18,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { arch: arm64, git: arm64, sum: efbf45dba9489e241184469cf57d7819387a1af0ffa06cbf3c9ed12e8b5681ed }
-          - { arch: x64, git: 64-bit, sum: a9e693ec8461528e56e20e0b54512510e3f1d6ec8a8ad776feeb3e8380742001 }
+          - { arch: arm64, git: arm64, sum: 6f417e0941afd7fb2db81ffea2984bb77b8df23e595cb183bc38fb3b6d43e30e }
+          - { arch: x64, git: 64-bit, sum: 61c3b2828a05e801c8b0f70abfd6df3d8af8c25dfd117d96aadb28f6f326f391 }
     runs-on: windows-11-arm
     timeout-minutes: 25
     env:
@@ -32,15 +32,14 @@ jobs:
           architecture: ${{ matrix.arch }}
       - name: Fetch the launcher
         run: node scripts/windows-sandbox/fetch.mjs --check ${{ matrix.arch }}
-      - name: Install a Git whose Bash runs in the sandbox (2.98 or later)
+      - name: Install the stable Git for Windows that people have
         shell: pwsh
         run: |
           $file = "$env:RUNNER_TEMP\git.exe"
-          Invoke-WebRequest 'https://github.com/git-for-windows/git/releases/download/v2.98.0-rc1.windows.1/PortableGit-2.98.0-rc1-${{ matrix.git }}.7z.exe' -OutFile $file
+          Invoke-WebRequest 'https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/PortableGit-2.56.1.2-${{ matrix.git }}.7z.exe' -OutFile $file
           if ((Get-FileHash $file).Hash -ne '${{ matrix.sum }}') { throw 'Git does not match its checksum' }
           Start-Process -Wait $file -ArgumentList '-y', '-oC:\CoveyGit'
           'C:\CoveyGit\cmd' | Out-File -Append $env:GITHUB_PATH
-          'SHELL=C:\CoveyGit\bin\bash.exe' | Out-File -Append $env:GITHUB_ENV
       - name: What this Windows supports
         if: always()
         shell: pwsh
@@ -50,4 +49,4 @@ jobs:
           packages/desktop/native/build/windows/wxc-exec.exe --probe
       - name: Boundary checks
         if: always()
-        run: node --test packages/core/test/windows-sandbox.test.mjs
+        run: node --test packages/core/test/windows-powershell.test.mjs
