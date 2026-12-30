@@ -2,7 +2,7 @@
 // signed launcher, wxc-exec.exe, starts a command inside from a JSON policy. No administrator rights are needed, and no
 // permissions on the person's files are changed, so a crash leaves nothing to put back.
 // Unlike macOS, nothing is readable unless it is listed here, apart from Windows and most of Program Files.
-import { spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, win32 } from 'node:path';
@@ -66,8 +66,8 @@ export function toolFolders({ env = process.env, home = homedir(), hidden = [], 
   const usable = (path) => /^[a-z]:\\[^\\]/i.test(path) && !within(home, path) && !within(path, systemRoot) && !/\\WindowsApps(\\|$)/i.test(path) && !hidden.some((root) => within(path, root));
   const found = (paths) => paths.filter(exists).flatMap((path) => [win32.normalize(path), real(path)]).map((path) => path.replace(/\\+$/, '')).filter(usable);
   const onPath = (variable(env, 'PATH') ?? '').split(';').map((path) => path.trim().replace(/^"|"$/g, '')).filter((path) => /^[a-z]:[\\/]/i.test(path));
-  let git = []; // PATH usually names only its cmd folder
-  try { git = [gitBash(env, exists).replace(/\\(?:usr\\)?bin\\bash\.exe$/i, '')]; } catch { /* reported when a command needs it */ }
+  let git = onPath.filter((path) => /\\(?:cmd|bin)\\?$/i.test(path) && exists(win32.join(path, 'git.exe')) && exists(win32.join(path, '..', 'etc', 'gitconfig'))).map((path) => win32.dirname(path.replace(/[\\/]+$/, ''))); // PATH usually names only its cmd folder
+  try { git = [...git, gitBash(env, exists).replace(/\\(?:usr\\)?bin\\bash\.exe$/i, '')]; } catch { /* reported when a command needs it */ }
   // A tool's own home may hold its sign-in (Cargo), which is then denied by name. Any other folder that holds one is left out.
   return outermost([...found([...onPath, ...git]).filter((path) => !hidden.some((root) => within(root, path))), ...found(TOOL_HOMES.map((path) => win32.join(home, path)))]);
 }
@@ -128,12 +128,15 @@ const TOO_OLD = '命令沙箱需要 Windows 11 24H2 或更新的版本，并安�
  * Whether commands really are isolated on this computer: tried out, not assumed from a version number. PowerShell has to
  * run, and a file outside has to stay unread and unwritten. Returns why not, or ''.
  */
-export function checkWindowsSandbox(env = process.env) {
+export async function checkWindowsSandbox(env = process.env) {
   const launcher = launcherPath();
   if (!launcher) return '缺少命令沙箱组件，请重新安装 Covey';
-  const options = { encoding: 'utf8', timeout: 20_000, windowsHide: true, env };
+  const start = (args, more = {}, input = '') => new Promise((resolve) => {
+    const child = execFile(launcher, args, { encoding: 'utf8', timeout: 60_000, windowsHide: true, env, ...more }, (error, stdout, stderr) => resolve({ error, stdout, stderr, status: error ? error.code : 0 }));
+    child.stdin.on('error', () => {}); child.stdin.end(input);
+  });
   let probe;
-  try { probe = JSON.parse(spawnSync(launcher, ['--probe'], options).stdout).probes; } catch { return TOO_OLD; }
+  try { probe = JSON.parse((await start(['--probe'])).stdout).probes; } catch { return TOO_OLD; }
   if (!probe?.baseContainerApiPresent || !probe.baseContainerSupportsDenyPaths) return TOO_OLD;
   const folder = realpathAllowMissing(mkdtempSync(join(tmpdir(), 'covey-check-'))), inside = join(folder, 'in'), secret = join(folder, 'secret'), mark = join(folder, 'mark');
   let launch;
@@ -143,9 +146,9 @@ export function checkWindowsSandbox(env = process.env) {
     const childEnv = launch.childEnv({ ...env, TMP: inside, TEMP: inside, TMPDIR: inside, PSModulePath: powershellModules(env), PSModuleAnalysisCachePath: join(inside, 'modules') });
     const quoted = (path) => `'${path.replaceAll("'", "''")}'`;
     const script = `Set-Content -LiteralPath here made; 'covey-ready' | Write-Output; Get-Content -LiteralPath ${quoted(secret)}; Set-Content -LiteralPath ${quoted(mark)} x`;
-    const run = () => spawnSync(launch.executable, [...launch.args, powershellPath(env), ...powershellArgs()], { ...options, cwd: inside, env: childEnv, input: powershellLine(script, 'covey-end') });
+    const run = () => start([...launch.args, powershellPath(env), ...powershellArgs()], { cwd: inside, env: childEnv }, powershellLine(script, 'covey-end'));
     let out;
-    for (let tries = 0; tries < 3 && (!out || out.status === CRASHED); tries++) out = run();
+    for (let tries = 0; tries < 3 && (!out || out.status === CRASHED); tries++) out = await run();
     const text = `${out.stdout}${out.stderr}`;
     if (text.includes('covey-outside') || existsSync(mark)) return '命令沙箱在这台电脑上没有生效';
     if (!text.includes('covey-ready') || !existsSync(join(inside, 'here'))) return `命令沙箱里的 PowerShell 没有正常运行（${(out.error?.message ?? text.trim().slice(-400)) || '没有输出'}，退出码 ${out.status}）`;
@@ -157,10 +160,17 @@ export function checkWindowsSandbox(env = process.env) {
 // Some keep sandboxes out, and PowerShell finds no command of its own when it cannot list one of its module folders.
 const powershellFolders = (env = process.env) => powershellModules(env).split(';').map((path) => win32.dirname(path)).filter(existsSync);
 
-let checked = { at: 0, reason: null };
-/** Asked before every sandboxed command. A success holds until Covey quits; a failure is tried again after a while (Windows may have been updated). */
+let checked = { at: 0, reason: null }, checking = null;
+/**
+ * Awaited before every sandboxed command: the first start of PowerShell can take many seconds. A success holds until Covey quits; a
+ * failure is tried again after a while (Windows may have been updated). Returns why commands cannot be isolated, or ''.
+ */
+export function windowsSandboxReady() {
+  if (checked.reason === '' || (checked.reason && Date.now() - checked.at < 60_000)) return Promise.resolve(checked.reason);
+  return checking ??= checkWindowsSandbox().then((reason) => { checked = { reason, at: Date.now() }; return reason; }).finally(() => { checking = null; });
+}
 function requireWindowsSandbox() {
-  if (checked.reason === null || (checked.reason && Date.now() - checked.at > 60_000)) checked = { reason: checkWindowsSandbox(), at: Date.now() };
+  if (checked.reason === null) throw new Error('命令沙箱还没有检查完，请稍后再试');
   if (checked.reason) throw new Error(`${checked.reason}。在此之前命令不会运行；也可以在确认风险后使用 bypass 模式。`);
 }
 

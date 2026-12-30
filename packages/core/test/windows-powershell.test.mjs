@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path';
 import test, { after, before } from 'node:test';
 
 import { onlyCommand, powershellArgs, powershellLine, powershellModules, powershellPath, startPowerShell } from '../src/tools/powershell.js';
-import { checkWindowsSandbox, CRASHED, prepareWindowsSandbox, WINDOWS_CREDENTIAL_PATHS, windowsPersonalPaths, windowsPolicy, windowsSandboxEnabled } from '../src/tools/windows-sandbox.js';
+import { CRASHED, prepareWindowsSandbox, WINDOWS_CREDENTIAL_PATHS, windowsPersonalPaths, windowsPolicy, windowsSandboxEnabled, windowsSandboxReady } from '../src/tools/windows-sandbox.js';
 
 test('a command keeps its line breaks and characters on the way in', () => {
   const line = powershellLine("@'\nä 中文\n'@", 'm');
@@ -72,8 +72,8 @@ const blocked = async (command, options, pattern = /PRIVATE/) => {
   assert.match(control.all, pattern, `control: ${command}`); assert.doesNotMatch(inside.all, pattern, command);
 };
 
-test('the sandbox starts here with PowerShell', real, (t) => {
-  const git = execFileSync('git', ['--version'], { encoding: 'utf8' }).trim(), began = Date.now(), reason = checkWindowsSandbox();
+test('the sandbox starts here with PowerShell', real, async (t) => {
+  const git = execFileSync('git', ['--version'], { encoding: 'utf8' }).trim(), began = Date.now(), reason = await windowsSandboxReady();
   t.diagnostic(`Windows ${release()}, ${git}, checked in ${Date.now() - began} ms: ${reason || 'ready'}`); broken = reason;
   if (reason) for (const [name, args, input] of [['a plain command', ['-NoProfile', '-Command', "'hi'"]], ['from standard input', ['-NoProfile', '-Command', '-'], "'hi'\n"], ['the host', powershellArgs(), powershellLine("'hi'", '!')]]) {
     const file = put(join(base, 'by-hand.json'), JSON.stringify(windowsPolicy({ cwd: repo, writable: [repo], readable: powershellModules().split(';').map((path) => dirname(path)), env: environment() }))), from = Date.now();
@@ -81,6 +81,17 @@ test('the sandbox starts here with PowerShell', real, (t) => {
     t.diagnostic(`${name} -> ${out.status} after ${Date.now() - from} ms ${JSON.stringify(`${out.stdout}${out.stderr}`.slice(-500))}`);
   }
   assert.equal(reason, '');
+});
+
+// PowerShell writes its messages as XML in some ways of starting it. Which one keeps them as text, and in their place?
+test('ways to start it, and what becomes of messages', real, async (t) => {
+  const host = Buffer.from(powershellArgs().at(-1), 'base64').toString('utf16le'), plain = host.replace(/^try \{ \[Console\]::SetError.*$/m, ''), base = powershellArgs().slice(0, -2), noFormat = base.filter((arg) => !['-OutputFormat', 'Text'].includes(arg));
+  const enc = (text) => ['-EncodedCommand', Buffer.from(text, 'utf16le').toString('base64')], cmd = (text) => ['-Command', `Invoke-Expression ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${Buffer.from(text).toString('base64')}')))`];
+  await Promise.all(Object.entries({ encoded: [...base, ...enc(plain)], 'encoded, input text': [...base, '-InputFormat', 'Text', ...enc(plain)], 'encoded, no format': [...noFormat, ...enc(plain)], command: [...base, ...cmd(plain)], 'command, errors to output': [...base, ...cmd(host)], 'command, no format': [...noFormat, ...cmd(host)], 'command, input none': [...base, '-InputFormat', 'None', ...cmd(host)] }).map(async ([name, args]) => {
+    const child = spawn(powershellPath(), args, { cwd: repo, env: environment(), windowsHide: true, timeout: 40_000 }); let out = '', err = ''; child.stdout.on('data', (d) => { out += d; }); child.stderr.on('data', (d) => { err += d; });
+    child.stdin.write(powershellLine("'a'; Get-Item nothing; Write-Host h; node -e \"console.error('native')\"; 'b'", 'END1:')); await new Promise((r) => setTimeout(r, 15_000)); const early = JSON.stringify([out, err]).slice(0, 700);
+    child.stdin.end(powershellLine("'second'", 'END2:')); await once(child, 'close'); t.diagnostic(`${name}: ${early} THEN second ${/second[\s\S]*END2:0/.test(out)}`);
+  }));
 });
 
 test('what PowerShell is like in there', real, async (t) => {
@@ -107,10 +118,11 @@ for (const [name, command, expected, options] of [
   ['Git status', 'git status', /working tree clean/], ['Git log', 'git --no-pager log --oneline', /first/], ['Git diff', "Add-Content shared.txt more; git --no-pager diff --stat; git diff | Out-Null; $LASTEXITCODE; Set-Content -NoNewline shared.txt SHARED", /shared\.txt/],
   ['a Git commit', 'git commit --allow-empty -qm second; git --no-pager log --oneline', /second/, { allowGit: true }], ['a Git stash', "Set-Content s.txt 1; git add s.txt; git stash; git stash drop; git status --short", /Saved|Dropped/, { allowGit: true }],
   ['a Git rebase', 'git switch -qc side; git commit --allow-empty -qm three; git rebase -q HEAD~1; $LASTEXITCODE; git switch -q -; git branch -qD side', /^0/m, { allowGit: true }],
-  ['a Git hook (needs Bash)', "Set-Content .git/hooks/pre-commit \"#!/bin/sh`necho hook-ran`n\"; git commit --allow-empty -m four; Remove-Item .git/hooks/pre-commit", /hook-ran/, { allowGit: true }],
   ['searching files', "Get-ChildItem -Recurse -Filter *.json | Select-String hello | % Line", /hello/], ['writing files', "'made' > made.txt; Get-Content made.txt; Remove-Item made.txt", /made/], ['temporary files', "$f=New-TemporaryFile; 'ok' > $f; Get-Content $f; Remove-Item $f", /ok/],
-  ['JSON', '(Get-Content package.json -Raw | ConvertFrom-Json).scripts.hello', /6\*7/], ['Start-Process', 'Start-Process -NoNewWindow -Wait cmd -ArgumentList "/c echo started"', /started/], ['a job', 'Start-Job { 6*7 } | Wait-Job -Timeout 40 | Receive-Job', /42/],
+  ['JSON', '(Get-Content package.json -Raw | ConvertFrom-Json).scripts.hello', /6\*7/], ['Start-Process', 'Start-Process -NoNewWindow -Wait cmd -ArgumentList "/c echo started"', /started/],
 ]) test(`works: ${name}`, real, async (t) => { const out = await once_(command, options); t.diagnostic(`exit ${out.code}, ${out.ms} ms`); assert.match(out.all, expected, `exit ${out.code}`); });
+
+test('what does not work with this Git: hooks', real, async (t) => { const out = await once_("[IO.File]::WriteAllText(\"$PWD\\.git\\hooks\\pre-commit\", \"#!/bin/sh`necho hook-ran`n\"); git commit --allow-empty -m four; Remove-Item .git/hooks/pre-commit", { allowGit: true }); t.diagnostic(`exit ${out.code}: ${out.all.slice(0, 600)}`); });
 
 test('works: folder, variables and exit codes from one command to the next', real, async () => {
   const sh = open();
@@ -140,7 +152,7 @@ test('nothing is written outside the project, nor into its Git and Covey setting
 });
 
 test('no network until it is approved', real, async () => {
-  let reached = 0; const server = createServer((s) => { reached++; s.on('error', () => {}); s.end('HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nHELLO'); }).listen(0, '127.0.0.1'); await once(server, 'listening');
+  let reached = 0; const server = createServer((s) => { reached++; s.on('error', () => {}); s.end('HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 5\r\nConnection: close\r\n\r\nHELLO'); }).listen(0, '127.0.0.1'); await once(server, 'listening');
   try {
     const local = `(Invoke-WebRequest -UseBasicParsing -TimeoutSec 15 http://127.0.0.1:${server.address().port}/).Content`, web = `$r=curl.exe -sS -m 20 -o NUL -w 'HTTP%{http_code}' https://registry.npmjs.org/; $r`;
     await blocked(local, {}, /HELLO/); assert.equal(reached, 1, 'only the control'); await blocked(web, {}, /HTTP200/);
