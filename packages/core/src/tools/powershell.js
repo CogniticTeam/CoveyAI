@@ -10,12 +10,16 @@ import { spawnOwnedProcess } from '../process-tree.js';
 const variable = (env, name) => env[Object.keys(env).find((key) => key.toUpperCase() === name)];
 export const powershellPath = (env = process.env) => win32.join(variable(env, 'SYSTEMROOT') ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 /** Without the person's own modules: they lie in Documents, and PowerShell finds no command at all when it cannot list one of these folders. */
-export const powershellModules = (env = process.env) => [variable(env, 'PROGRAMFILES') && win32.join(variable(env, 'PROGRAMFILES'), 'WindowsPowerShell', 'Modules'), win32.join(win32.dirname(powershellPath(env)), 'Modules')].filter(Boolean).join(';');
+export const powershellModules = (env = process.env) => [win32.join(win32.dirname(powershellPath(env)), 'Modules'), variable(env, 'PROGRAMFILES') && win32.join(variable(env, 'PROGRAMFILES'), 'WindowsPowerShell', 'Modules')].filter(Boolean).join(';');
 
 // Text goes through as it is; objects are laid out as a table or list without being cut at the width of a window that is not there.
 // PowerShell's own messages go into the output in their place; what a program writes to its error output keeps its own pipe.
 // $? is asked for inside the command, because it is about the last statement only. A program's exit code wins over a plain "failed".
+// The everyday commands are loaded by name first: looking for one goes through every installed module, which can take half a minute.
 const HOST = String.raw`
+$PSModuleAutoLoadingPreference='None'
+foreach ($n in 'Management','Utility','Security') { Import-Module "$PSHOME\Modules\Microsoft.PowerShell.$n" }
+Remove-Variable PSModuleAutoLoadingPreference
 $ProgressPreference='SilentlyContinue'
 try { [Console]::OutputEncoding=New-Object Text.UTF8Encoding $false } catch { }
 try { [Console]::SetError([Console]::Out) } catch { }

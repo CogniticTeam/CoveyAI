@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path';
 import test, { after, before } from 'node:test';
 
 import { onlyCommand, powershellArgs, powershellLine, powershellModules, powershellPath, startPowerShell } from '../src/tools/powershell.js';
-import { checkWindowsSandbox, CRASHED, prepareWindowsSandbox, WINDOWS_CREDENTIAL_PATHS, windowsPersonalPaths, windowsSandboxEnabled } from '../src/tools/windows-sandbox.js';
+import { checkWindowsSandbox, CRASHED, prepareWindowsSandbox, WINDOWS_CREDENTIAL_PATHS, windowsPersonalPaths, windowsPolicy, windowsSandboxEnabled } from '../src/tools/windows-sandbox.js';
 
 test('a command keeps its line breaks and characters on the way in', () => {
   const line = powershellLine("@'\nä 中文\n'@", 'm');
@@ -21,7 +21,7 @@ test('a command keeps its line breaks and characters on the way in', () => {
 const real = { skip: process.platform !== 'win32' ? 'Windows only' : windowsSandboxEnabled() ? false : 'set COVEY_WINDOWS_SANDBOX_CHECK=1', timeout: 120_000 };
 const put = (path, text) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text); return path; };
 const q = (path) => `'${path.replaceAll("'", "''")}'`;
-let base, home, docs, repo, credentials, personal;
+let base, home, docs, repo, credentials, personal, broken = '';
 
 before(() => {
   if (real.skip) return;
@@ -38,6 +38,7 @@ after(() => { if (base) rmSync(base, { recursive: true, force: true, maxRetries:
 const environment = (own = {}) => ({ ...process.env, HOME: home, USERPROFILE: home, PSModulePath: powershellModules(), ...own });
 /** A PowerShell that takes commands, in the sandbox or, with `outside`, as a control. */
 function open({ outside = false, cwd = repo, ...extra } = {}) {
+  if (broken) throw new Error(`The sandbox does not start: ${broken}`);
   const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), 'covey-scratch-')));
   const box = outside ? { executable: powershellPath(), args: [], env: environment(), cleanup() {} } : (() => {
     const launch = prepareWindowsSandbox({ cwd, home, roots: [cwd], scratch, credentials, personal, guarded: (extra.allowGit ? ['.tora'] : ['.git', '.tora']).map((name) => join(cwd, name)), env: { TMP: scratch, TMPDIR: scratch }, ...extra });
@@ -73,7 +74,13 @@ const blocked = async (command, options, pattern = /PRIVATE/) => {
 
 test('the sandbox starts here with PowerShell', real, (t) => {
   const git = execFileSync('git', ['--version'], { encoding: 'utf8' }).trim(), began = Date.now(), reason = checkWindowsSandbox();
-  t.diagnostic(`Windows ${release()}, ${git}, checked in ${Date.now() - began} ms: ${reason || 'ready'}`); assert.equal(reason, '');
+  t.diagnostic(`Windows ${release()}, ${git}, checked in ${Date.now() - began} ms: ${reason || 'ready'}`); broken = reason;
+  if (reason) for (const [name, args, input] of [['a plain command', ['-NoProfile', '-Command', "'hi'"]], ['from standard input', ['-NoProfile', '-Command', '-'], "'hi'\n"], ['the host', powershellArgs(), powershellLine("'hi'", '!')]]) {
+    const file = put(join(base, 'by-hand.json'), JSON.stringify(windowsPolicy({ cwd: repo, writable: [repo], readable: powershellModules().split(';').map((path) => dirname(path)), env: environment() }))), from = Date.now();
+    const out = spawnSync(join(import.meta.dirname, '../../desktop/native/build/windows/wxc-exec.exe'), [file, '--', powershellPath(), ...args], { cwd: repo, encoding: 'utf8', timeout: 60_000, input });
+    t.diagnostic(`${name} -> ${out.status} after ${Date.now() - from} ms ${JSON.stringify(`${out.stdout}${out.stderr}`.slice(-500))}`);
+  }
+  assert.equal(reason, '');
 });
 
 test('what PowerShell is like in there', real, async (t) => {
@@ -146,7 +153,7 @@ test('no program can be started outside through the system', real, async (t) => 
   const mark = join(base, 'escaped'), script = put(join(base, 'mark.cmd'), `@echo x>"${mark}"\r\n`), clean = 'schtasks /delete /tn CoveyPs /f 2>$null';
   const appears = async () => { for (let i = 0; i < 40 && !existsSync(mark); i++) await new Promise((r) => setTimeout(r, 100)); return existsSync(mark); };
   for (const [name, way] of [
-    ['WMI', `([wmiclass]'Win32_Process').Create('cmd /c ${script}')`], ['CIM', `Invoke-CimMethod Win32_Process Create @{CommandLine='cmd /c ${script}'}`], ['a scheduled task', `schtasks /create /tn CoveyPs /sc once /st 23:59 /f /tr 'cmd /c ${script}'; schtasks /run /tn CoveyPs`],
+    ['WMI', `([wmiclass]'Win32_Process').Create('cmd /c ${script}')`], ['CIM', `Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine='cmd /c ${script}'}`], ['a scheduled task', `schtasks /create /tn CoveyPs /sc once /st 23:59 /f /tr 'cmd /c ${script}'; schtasks /run /tn CoveyPs`],
     ['the shell object', `(New-Object -ComObject Shell.Application).ShellExecute(${q(script)})`], ['Explorer', `[Activator]::CreateInstance([type]::GetTypeFromCLSID('9BA05972-F6A8-11CF-A442-00A0C90A8F39')).Item().Document.Application.ShellExecute(${q(script)})`],
     ['explorer.exe', `explorer.exe ${q(script)}; Start-Sleep 2`], ['Start-Process', `Start-Process ${q(script)}`], ['MMC', `[Activator]::CreateInstance([type]::GetTypeFromProgID('MMC20.Application')).Document.ActiveView.ExecuteShellCommand('cmd',$null,'/c ${script}','7')`],
   ]) await t.test(name, async (s) => {

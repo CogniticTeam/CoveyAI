@@ -140,7 +140,7 @@ export function checkWindowsSandbox(env = process.env) {
   try {
     mkdirSync(inside); writeFileSync(secret, 'covey-outside');
     launch = box({ cwd: inside, writable: [inside], readable: [...toolFolders({ env }), ...powershellFolders(env)] });
-    const childEnv = launch.childEnv({ ...env, TMP: inside, TEMP: inside, TMPDIR: inside, PSModulePath: powershellModules(env) });
+    const childEnv = launch.childEnv({ ...env, TMP: inside, TEMP: inside, TMPDIR: inside, PSModulePath: powershellModules(env), PSModuleAnalysisCachePath: join(inside, 'modules') });
     const quoted = (path) => `'${path.replaceAll("'", "''")}'`;
     const script = `Set-Content -LiteralPath here made; 'covey-ready' | Write-Output; Get-Content -LiteralPath ${quoted(secret)}; Set-Content -LiteralPath ${quoted(mark)} x`;
     const run = () => spawnSync(launch.executable, [...launch.args, powershellPath(env), ...powershellArgs()], { ...options, cwd: inside, env: childEnv, input: powershellLine(script, 'covey-end') });
@@ -178,7 +178,7 @@ export function prepareWindowsSandbox({ cwd, home = homedir(), roots, scratch, r
     cwd, networkAccess, writable: [...roots, scratch], readable: [...readonly, ...fixed.filter(existsSync)],
     denied: [...fixed.filter((path) => !existsSync(path)), ...(credentialAccess ? [] : credentials.filter((path) => granted.some((root) => path !== root && within(path, root))))].map((path) => deniable(path)),
   });
-  const own = { ...env, TEMP: scratch, PSModulePath: powershellModules() };
+  const own = { ...env, TEMP: scratch, PSModulePath: powershellModules(), PSModuleAnalysisCachePath: join(scratch, 'modules') }; // what it learns about the modules, for the next command
   // A home folder the program cannot look into makes Git stop, so it is told where its settings are.
   if (!existsSync(join(home, '.gitconfig'))) { own.GIT_CONFIG_GLOBAL = join(scratch, 'gitconfig'); writeFileSync(own.GIT_CONFIG_GLOBAL, ''); }
   if (!existsSync(join(home, '.config', 'git'))) own.XDG_CONFIG_HOME = join(scratch, 'config');
