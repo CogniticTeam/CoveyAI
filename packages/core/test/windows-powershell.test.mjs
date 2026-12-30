@@ -103,11 +103,6 @@ test('a name nobody knows does not take a minute', real, async (t) => {
   if (size()) assert.ok(one.ms < 10_000, 'the index is there and did not help');
 });
 
-test('the launcher: its options', real, (t) => {
-  const launch = prepareWindowsSandbox({ cwd: repo, home, roots: [repo], scratch: repo, env: {} }); launch.cleanup();
-  const out = spawnSync(launch.executable, ['--help'], { encoding: 'utf8' }); t.diagnostic(`${out.stdout}${out.stderr}`.slice(0, 6000));
-});
-
 for (const [name, command, expected, options] of [
   ['text and characters', "'ä 中文'; Write-Host 'host 中文'", /ä 中文\r?\nhost 中文/], ['objects as a table', '[pscustomobject]@{Long=("x"*150);B=2} | Format-Table -AutoSize', /x{150}\s+2/], ['a long line in one piece', "'y'*9000", /y{9000}/],
   ['a here-string over several lines', "$x=@'\none\ntwo\n'@\n$x", /one\r?\ntwo/], ['Node and its characters', `node -e "console.log('中文',6*7)"`, /中文 42/], ['a pipeline into Node', `'中文' | node -e "process.stdin.on('data',d=>console.log('got '+d))"`, /got 中文/],
