@@ -3,7 +3,7 @@
 // permissions on the person's files are changed, so a crash leaves nothing to put back.
 // Unlike macOS, nothing is readable unless it is listed here, apart from Windows and most of Program Files.
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -160,6 +160,16 @@ export async function checkWindowsSandbox(env = process.env) {
 // Some keep sandboxes out, and PowerShell finds no command of its own when it cannot list one of its module folders.
 const powershellFolders = (env = process.env) => powershellModules(env).split(';').map((path) => win32.dirname(path)).filter(existsSync);
 
+/**
+ * PowerShell keeps an index of what the installed modules contain. Without one it opens them all for every name it does not know, a
+ * typing mistake included, which can take a minute. The sandbox gets a copy of the person's: it can add to it, but not to theirs.
+ */
+function moduleIndex(scratch) {
+  const own = join(scratch, 'modules'), local = variable(process.env, 'LOCALAPPDATA');
+  try { copyFileSync(join(local, 'Microsoft', 'Windows', 'PowerShell', 'ModuleAnalysisCache'), own); } catch { /* none yet: it makes its own */ }
+  return own;
+}
+
 let checked = { at: 0, reason: null }, checking = null;
 /**
  * Awaited before every sandboxed command: the first start of PowerShell can take many seconds. A success holds until Covey quits; a
@@ -188,7 +198,7 @@ export function prepareWindowsSandbox({ cwd, home = homedir(), roots, scratch, r
     cwd, networkAccess, writable: [...roots, scratch], readable: [...readonly, ...fixed.filter(existsSync)],
     denied: [...fixed.filter((path) => !existsSync(path)), ...(credentialAccess ? [] : credentials.filter((path) => granted.some((root) => path !== root && within(path, root))))].map((path) => deniable(path)),
   });
-  const own = { ...env, TEMP: scratch, PSModulePath: powershellModules(), PSModuleAnalysisCachePath: join(scratch, 'modules') }; // what it learns about the modules, for the next command
+  const own = { ...env, TEMP: scratch, PSModulePath: powershellModules(), PSModuleAnalysisCachePath: moduleIndex(scratch) };
   // A home folder the program cannot look into makes Git stop, so it is told where its settings are.
   if (!existsSync(join(home, '.gitconfig'))) { own.GIT_CONFIG_GLOBAL = join(scratch, 'gitconfig'); writeFileSync(own.GIT_CONFIG_GLOBAL, ''); }
   if (!existsSync(join(home, '.config', 'git'))) own.XDG_CONFIG_HOME = join(scratch, 'config');

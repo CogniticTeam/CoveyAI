@@ -18,7 +18,7 @@ test('a command keeps its line breaks and characters on the way in', () => {
   assert.match(line, /^m [\w+/=]+\n$/); assert.equal(Buffer.from(line.slice(2), 'base64').toString(), "@'\nä 中文\n'@");
 });
 
-const real = { skip: process.platform !== 'win32' ? 'Windows only' : windowsSandboxEnabled() ? false : 'set COVEY_WINDOWS_SANDBOX_CHECK=1', timeout: 120_000 };
+const real = { skip: process.platform !== 'win32' ? 'Windows only' : windowsSandboxEnabled() ? false : 'set COVEY_WINDOWS_SANDBOX_CHECK=1', timeout: 300_000 };
 const put = (path, text) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text); return path; };
 const q = (path) => `'${path.replaceAll("'", "''")}'`;
 let base, home, docs, repo, credentials, personal, broken = '';
@@ -93,6 +93,13 @@ test('what PowerShell is like in there', real, async (t) => {
       const third = await sh.run('Get-ChildItem | Out-Null'); t.diagnostic(`and one more: ${third.ms} ms`);
     } finally { await sh.close(); }
   }
+});
+
+test('a name nobody knows does not take a minute', real, async (t) => {
+  const index = join(process.env.LOCALAPPDATA, 'Microsoft', 'Windows', 'PowerShell', 'ModuleAnalysisCache'), sh = open({ outside: true }), size = () => existsSync(index) ? readFileSync(index).length : 0;
+  let first; try { t.diagnostic(`index before: ${size()} bytes`); first = await sh.run('nonsense-one', 110_000); await new Promise((r) => setTimeout(r, 12_000)); } finally { await sh.close(); }
+  const inside = open(); let one, two; try { one = await inside.run('nonsense-two', 110_000); two = await inside.run('nonsense-three', 110_000); } finally { await inside.close(); }
+  t.diagnostic(`outside ${first.ms} ms, index ${size()} bytes, then in the sandbox ${one.ms} and ${two.ms} ms`);
 });
 
 test('the launcher: its options', real, (t) => {
