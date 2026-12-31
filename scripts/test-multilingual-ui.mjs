@@ -15,7 +15,7 @@ const server = await startASAPIServer({ port: 0 });
 const browser = await chromium.launch({ headless: true, executablePath: chrome, args: ['--no-sandbox'] });
 const base = `http://127.0.0.1:${server.address().port}`;
 const languages = process.env.TORA_TEST_LANGUAGE === 'dynamic' ? [] : process.env.TORA_TEST_LANGUAGE ? [process.env.TORA_TEST_LANGUAGE]
-  : ['zh', 'en-GB', 'en-US', 'zh-HK', 'zh-TW'];
+  : ['zh', 'en-GB', 'en-US', 'zh-HK', 'zh-TW', 'ar', 'es', 'fr', 'ru'];
 const locale = (name) => readLocale(name);
 
 try {
@@ -40,15 +40,15 @@ try {
       await page.goto(base, { waitUntil: 'domcontentloaded' });
       await page.locator('.tora-auth-form [data-auth-step="entry"]').waitFor({ state: 'visible', timeout: 15000 });
       assert.equal(await page.evaluate(() => document.documentElement.lang), language);
-      assert.equal(await page.evaluate(() => document.documentElement.dir), 'ltr');
+      assert.equal(await page.evaluate(() => document.documentElement.dir), language === 'ar' ? 'rtl' : 'ltr');
       await page.getByRole('heading', { name: expected.authFlow.headline }).waitFor({ state: 'visible' });
       await page.getByRole('button', { name: expected.settings.general.language.title }).click();
       const dialog = page.getByRole('dialog', { name: expected.languageDialog.title });
       await dialog.waitFor({ state: 'visible' });
       const search = dialog.getByRole('searchbox', { name: expected.languageDialog.search });
       assert.equal(await search.isVisible(), true);
-      assert.equal(await dialog.locator('button[aria-pressed]').count(), 38, '37 种语言加「自动检测」');
-      await search.fill('日本語');
+      assert.equal(await dialog.locator('button[aria-pressed]').count(), 10, '9 种语言加「自动检测」');
+      await search.fill('Français');
       assert.equal(await dialog.locator('button[aria-pressed]').count(), 1, `${language} 的跨语言搜索失效`);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true,
         `${language} 出现横向溢出`);

@@ -68,7 +68,7 @@ try {
   assert.ok(Math.abs(filteredBounds.width - dialogBounds.width) < 1, '搜索结果变化应保持共享选择器宽度');
   assert.ok(Math.abs(filteredBounds.y + filteredBounds.height / 2 - dialogBounds.y - dialogBounds.height / 2) < 1, '自适应高度的选择器应保持垂直居中');
   await search.fill('');
-  assert.equal(await dialog.locator('button[aria-pressed]').count(), 6, '5 种语言加「自动检测」');
+  assert.equal(await dialog.locator('button[aria-pressed]').count(), 10, '9 种语言加「自动检测」');
   await page.screenshot({ path: join(tmpdir(), 'tora-language-search-login.png') });
 
   const cardBounds = await card.boundingBox();

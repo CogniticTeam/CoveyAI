@@ -240,9 +240,9 @@ await page.route(url => url.origin + url.pathname === 'https://api.cogniticteam.
 
     // 7. 非聊天工作台的路由级懒加载：打开自动化页再返回聊天，验证 chunk、
     // 路由状态和主输入框都能恢复。
-    await page.getByText(/^(自动化|Automation)$/).first().click({ timeout: 5000 });
+    await page.getByText(/^(定时任务|Scheduled tasks)$/).first().click({ timeout: 5000 });
     await page.waitForURL(/\/schedule$/, { timeout: 10000 });
-    await page.locator('main').getByText(/^(自动化|Automation)$/).waitFor({ timeout: 10000 });
+    await page.locator('main').getByText(/^(定时任务|Scheduled tasks)$/).waitFor({ timeout: 10000 });
     out.push('自动化路由按需加载: true');
     await page.getByText(/^(新对话|New conversation)$/i).first().click({ timeout: 5000 });
     await page.waitForURL(/\/chat(?:\/|$)/, { timeout: 10000 });
@@ -254,14 +254,14 @@ await page.route(url => url.origin + url.pathname === 'https://api.cogniticteam.
     await page.getByRole('menuitem', { name: /^(设置|Settings)$/ }).click({ timeout: 5000 });
     await page.locator('h2, h3').filter({ hasText: /^(通用|General)$/ }).waitFor({ timeout: 10000 });
     out.push('设置按需加载并打开: true');
-    // v1.1.3 只保留英语（英美）、简体和繁体（港台）五种界面语言，另加「跟随系统」。
+    // 界面有联合国的六种官方语言，英语分英美、中文分简体和繁体（港台），共九种，另加「跟随系统」。
     // 设置里的语言按钮打开与菜单相同的语言对话框（12-14 起）。
     await page.getByRole('button', { name: 'Language', exact: true }).click({ timeout: 5000 });
     const languageDialog = page.getByRole('dialog', { name: 'Choose your language', exact: true });
     const languageOptions = languageDialog.locator('[data-language]');
     await languageOptions.first().waitFor({ timeout: 5000 });
-    assert.equal(await languageOptions.count(), 6, '设置页应列出跟随系统和全部五种界面语言');
-    for (const name of ['English (US)', 'English (UK)', '简体中文', '繁體中文（中國香港）', '繁體中文（中國台灣）']) {
+    assert.equal(await languageOptions.count(), 10, '设置页应列出跟随系统和全部九种界面语言');
+    for (const name of ['English (US)', 'English (UK)', '简体中文', '繁體中文（中國香港）', '繁體中文（中國台灣）', 'العربية', 'Español', 'Français', 'Русский']) {
       assert.equal(await languageOptions.filter({ hasText: name }).count(), 1, `语言列表缺少 ${name}`);
     }
     await page.keyboard.press('Escape');
