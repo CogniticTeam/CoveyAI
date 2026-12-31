@@ -11,11 +11,16 @@ import { dirname, join } from 'node:path';
 import test, { after, before } from 'node:test';
 
 import { onlyCommand, powershellArgs, powershellLine, powershellModules, powershellPath, startPowerShell } from '../src/tools/powershell.js';
-import { CRASHED, personalModuleIndex, prepareWindowsSandbox, WINDOWS_CREDENTIAL_PATHS, windowsPersonalPaths, windowsPolicy, windowsSandboxEnabled, windowsSandboxReady } from '../src/tools/windows-sandbox.js';
+import { accountsPolicy, CRASHED, personalModuleIndex, prepareWindowsSandbox, WINDOWS_CREDENTIAL_PATHS, windowsPersonalPaths, windowsPolicy, windowsSandboxEnabled, windowsSandboxKind, windowsSandboxReady } from '../src/tools/windows-sandbox.js';
 
 test('a command keeps its line breaks and characters on the way in', () => {
   const line = powershellLine("@'\nä 中文\n'@", 'm');
   assert.match(line, /^m [\w+/=]+\n$/); assert.equal(Buffer.from(line.slice(2), 'base64').toString(), "@'\nä 中文\n'@");
+});
+
+test('the second sandbox gets every exception in the list it knows, and no folder instead of a missing file', () => {
+  const policy = accountsPolicy({ cwd: 'C:\\p', writable: ['C:\\p'], readable: ['C:\\t'], denied: ['C:\\p\\.npmrc', 'C:\\p\\.ssh'], fixed: ['C:\\p\\.git'], env: { Path: 'a', PATH: 'b', X: 'a=b' }, home: 'C:\\h' }, (path) => path.endsWith('.ssh'));
+  assert.deepEqual(policy, { home: 'C:\\h', cwd: 'C:\\p', writable: ['C:\\p'], readable: ['C:\\t', 'C:\\p'], deniedRead: ['C:\\p\\.ssh'], deniedWrite: ['C:\\p\\.git'], network: false, env: { PATH: 'b', X: 'a=b' } });
 });
 
 const real = { skip: process.platform !== 'win32' ? 'Windows only' : windowsSandboxEnabled() ? false : 'set COVEY_WINDOWS_SANDBOX_CHECK=1', timeout: 300_000 };
@@ -60,7 +65,7 @@ function open({ outside = false, cwd = repo, ...extra } = {}) {
       await new Promise((r) => setTimeout(r, 50));
       const text = out.slice(from, hit?.index === undefined ? undefined : from + hit.index);
       assert.notEqual(hit, 'timeout', `a command that never ended proves nothing: ${command}\n${text}${err.slice(errors)}`);
-      if (!hit) { assert.notEqual(code, CRASHED, 'a program that crashed proves nothing'); assert.doesNotMatch(err, /"backend_error"/); }
+      if (!hit) { assert.notEqual(code, CRASHED, 'a program that crashed proves nothing'); assert.doesNotMatch(err, /"backend_error"|^covey-sandbox: /m); }
       return { code: hit ? Number(hit[1]) : code, cwd: hit?.[2], text, err: err.slice(errors), all: text + err.slice(errors), ms: Date.now() - began, ended: !hit };
     },
     async close() { if (code === undefined) { child.stdin.end(); child.kill(); await once(child, 'close').catch(() => {}); } box.cleanup(); rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); },
@@ -74,8 +79,8 @@ const blocked = async (command, options, pattern = /PRIVATE/) => {
 
 test('the sandbox starts here with PowerShell', real, async (t) => {
   const git = execFileSync('git', ['--version'], { encoding: 'utf8' }).trim(), began = Date.now(), reason = await windowsSandboxReady();
-  t.diagnostic(`Windows ${release()}, ${git}, checked in ${Date.now() - began} ms: ${reason || 'ready'}`); broken = reason;
-  if (reason) for (const [name, args, input] of [['a plain command', ['-NoProfile', '-Command', "'hi'"]], ['from standard input', ['-NoProfile', '-Command', '-'], "'hi'\n"], ['the host', powershellArgs(), powershellLine("'hi'", '!')]]) {
+  t.diagnostic(`Windows ${release()}, ${git}, sandbox: ${windowsSandboxKind()}, checked in ${Date.now() - began} ms: ${reason || 'ready'}`); broken = reason;
+  if (reason && process.env.COVEY_WINDOWS_SANDBOX_KIND !== 'accounts') for (const [name, args, input] of [['a plain command', ['-NoProfile', '-Command', "'hi'"]], ['from standard input', ['-NoProfile', '-Command', '-'], "'hi'\n"], ['the host', powershellArgs(), powershellLine("'hi'", '!')]]) {
     const file = put(join(base, 'by-hand.json'), JSON.stringify(windowsPolicy({ cwd: repo, writable: [repo], readable: powershellModules().split(';').map((path) => dirname(path)), env: environment() }))), from = Date.now();
     const out = spawnSync(join(import.meta.dirname, '../../desktop/native/build/windows/wxc-exec.exe'), [file, '--', powershellPath(), ...args], { cwd: repo, encoding: 'utf8', timeout: 60_000, input });
     t.diagnostic(`${name} -> ${out.status} after ${Date.now() - from} ms ${JSON.stringify(`${out.stdout}${out.stderr}`.slice(-500))}`);

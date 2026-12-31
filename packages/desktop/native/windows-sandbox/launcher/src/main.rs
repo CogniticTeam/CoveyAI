@@ -1,0 +1,111 @@
+//! Covey's way into the Windows sandbox of the Codex CLI (OpenAI, Apache License 2.0; see ../../README.md for what is changed).
+//!
+//!   covey-sandbox status <home>      prints {"ready":true|false}
+//!   covey-sandbox setup <home>       once, with the administrator prompt; prints {"ok":true} or {"ok":false,"code":…,"message":…}
+//!   covey-sandbox run <policy.json> -- <program> <arguments…>
+//!   covey-sandbox uninstall          as administrator: removes the accounts, firewall rules and filters
+//!
+//! `home` is Covey's folder for the sandbox. The policy is read once, before the program starts.
+#[cfg(windows)]
+mod win {
+    use anyhow::{Context, Result, bail};
+    use codex_protocol::config_types::{WindowsSandboxLevel, WindowsSandboxProxySettingsMode};
+    use codex_protocol::models::{ManagedFileSystemPermissions, PermissionProfile};
+    use codex_protocol::permissions::{FileSystemAccessMode, FileSystemPath, FileSystemSandboxEntry, FileSystemSpecialPath, NetworkSandboxPolicy};
+    use codex_utils_absolute_path::AbsolutePathBuf;
+    use codex_windows_sandbox as sandbox;
+    use serde::Deserialize;
+    use std::collections::HashMap;
+    use std::path::{Path, PathBuf};
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct Policy {
+        home: PathBuf,
+        cwd: PathBuf,
+        /// Folders the program may change. Everything else is read-only at most.
+        writable: Vec<PathBuf>,
+        /// The only places of the person that can be read, besides Windows and installed programs.
+        readable: Vec<PathBuf>,
+        denied_read: Vec<PathBuf>,
+        denied_write: Vec<PathBuf>,
+        network: bool,
+        env: HashMap<String, String>,
+    }
+
+    fn absolute(paths: &[PathBuf]) -> Result<Vec<AbsolutePathBuf>> {
+        paths.iter().map(|path| AbsolutePathBuf::from_absolute_path(path).with_context(|| format!("not an absolute path: {}", path.display()))).collect()
+    }
+
+    /// Reading is granted by `readable` below. Codex asks for the root here because its own rule is "read everything but a few folders".
+    fn profile(writable: &[AbsolutePathBuf], network: bool) -> PermissionProfile {
+        let mut entries = vec![FileSystemSandboxEntry::new(FileSystemPath::Special { value: FileSystemSpecialPath::Root }, FileSystemAccessMode::Read)];
+        entries.extend(writable.iter().map(|path| FileSystemSandboxEntry::new(FileSystemPath::from(path.clone()), FileSystemAccessMode::Write)));
+        PermissionProfile::Managed {
+            file_system: ManagedFileSystemPermissions::Restricted { entries, glob_scan_max_depth: None },
+            network: if network { NetworkSandboxPolicy::Enabled } else { NetworkSandboxPolicy::Restricted },
+        }
+    }
+
+    fn setup(home: &Path) -> Result<()> {
+        std::fs::create_dir_all(home)?;
+        let permissions = sandbox::ResolvedWindowsSandboxPermissions::try_from_permission_profile_for_workspace_roots(&profile(&[], false), &[])?;
+        sandbox::run_elevated_setup(sandbox::SandboxSetupRequest { permissions: &permissions, command_cwd: home, env_map: &HashMap::new(), codex_home: home, proxy_enforced: false })
+    }
+
+    async fn run(policy: &Path, command: Vec<String>) -> Result<i32> {
+        let policy: Policy = serde_json::from_slice(&std::fs::read(policy).context("read the policy")?).context("the policy is not valid")?;
+        if command.is_empty() { bail!("no program to run"); }
+        // Without the accounts there is no protection. Setup asks the person and never happens on the way to a command.
+        if !sandbox::sandbox_setup_is_complete(&policy.home) { bail!("the sandbox is not set up"); }
+        let writable = absolute(&policy.writable)?;
+        let spawned = sandbox::spawn_windows_sandbox_session_for_level(sandbox::WindowsSandboxSessionRequest {
+            permission_profile: &profile(&writable, policy.network),
+            workspace_roots: &writable,
+            codex_home: &policy.home,
+            command,
+            cwd: &policy.cwd,
+            env_map: policy.env,
+            windows_sandbox_level: WindowsSandboxLevel::Elevated,
+            proxy_enforced: false,
+            network_proxy_restricting_sid: None,
+            proxy_settings_mode: WindowsSandboxProxySettingsMode::Reconcile,
+            timeout_ms: None,
+            read_roots_override: Some(&policy.readable),
+            read_roots_include_platform_defaults: true,
+            write_roots_override: Some(&policy.writable),
+            deny_read_paths_override: &absolute(&policy.denied_read)?,
+            deny_write_paths_override: &absolute(&policy.denied_write)?,
+            tty: false,
+            stdin_open: true,
+        }).await?;
+        Ok(sandbox::forward_sandbox_session_stdio(spawned).await)
+    }
+
+    pub fn main() -> i32 {
+        let mut args = std::env::args().skip(1);
+        let result = match (args.next().as_deref(), args.next()) {
+            (Some("status"), Some(home)) => { println!("{}", serde_json::json!({ "ready": sandbox::sandbox_setup_is_complete(Path::new(&home)) })); Ok(0) }
+            (Some("setup"), Some(home)) => match setup(Path::new(&home)) {
+                Ok(()) => { println!("{}", serde_json::json!({ "ok": true })); Ok(0) }
+                Err(error) => {
+                    let code = sandbox::extract_setup_failure(&error).map(|failure| failure.code.as_str().to_string());
+                    println!("{}", serde_json::json!({ "ok": false, "code": code, "message": format!("{error:#}") })); Ok(1)
+                }
+            },
+            (Some("run"), Some(policy)) => {
+                let command = args.skip_while(|arg| arg != "--").skip(1).collect();
+                tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(Into::into).and_then(|runtime| runtime.block_on(run(Path::new(&policy), command)))
+            }
+            (Some("uninstall"), None) => sandbox::clean_up_legacy_windows_sandbox().map(|()| 0),
+            _ => Err(anyhow::anyhow!("usage: status <home> | setup <home> | run <policy.json> -- <program> … | uninstall")),
+        };
+        // A mark of its own, so that Covey can tell "never started" from a program that failed.
+        result.unwrap_or_else(|error| { eprintln!("covey-sandbox: {error:#}"); 125 })
+    }
+}
+
+#[cfg(windows)]
+fn main() { std::process::exit(win::main()) }
+#[cfg(not(windows))]
+fn main() { eprintln!("Windows only"); std::process::exit(1) }

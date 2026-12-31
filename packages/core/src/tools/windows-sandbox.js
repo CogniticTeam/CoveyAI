@@ -1,7 +1,11 @@
-// The command sandbox on Windows. The system itself enforces it (ProcessContainer, Windows 11 24H2 and later); Microsoft's
-// signed launcher, wxc-exec.exe, starts a command inside from a JSON policy. No administrator rights are needed, and no
-// permissions on the person's files are changed, so a crash leaves nothing to put back.
-// Unlike macOS, nothing is readable unless it is listed here, apart from Windows and most of Program Files.
+// The command sandbox on Windows, in the order the Codex CLI chooses it too:
+//  1. Microsoft's: the system enforces it (ProcessContainer, Windows 11 24H2 and later). The signed launcher, wxc-exec.exe, starts a
+//     command inside from a JSON policy. No administrator rights, and no permissions on the person's files are changed.
+//  2. Codex's own, for every other Windows (desktop/native/windows-sandbox): commands run as one of two accounts with few rights, made
+//     once with an administrator's OK. One of them has no network. It changes permissions on folders, and an uninstall removes the accounts.
+// Codex has a third, without administrator, that can neither keep files unread nor really cut the network. Covey refuses instead.
+// Nothing of the person is readable unless it is listed here. What every account can read stays readable: Windows, installed programs and,
+// with the second one, folders outside the person's own that Windows opens to everybody.
 import { execFile } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -24,10 +28,13 @@ export const windowsSandboxEnabled = (env = process.env) => WINDOWS_SANDBOX_VERI
 /** Commands on Windows are then written for PowerShell in every permission mode, so that the agent never has to guess the language. */
 export const speaksPowerShell = () => process.platform === 'win32' && windowsSandboxEnabled();
 
-const launcherPath = () => [
-  fileURLToPath(new URL('../../../sandbox/wxc-exec.exe', import.meta.url)), // installed: resources/sandbox beside resources/core
-  fileURLToPath(new URL('../../../desktop/native/build/windows/wxc-exec.exe', import.meta.url)), // in the repository
+const program = (name) => [
+  fileURLToPath(new URL(`../../../sandbox/${name}`, import.meta.url)), // installed: resources/sandbox beside resources/core
+  fileURLToPath(new URL(`../../../desktop/native/build/windows/${name}`, import.meta.url)), // in the repository
 ].find(existsSync);
+const PROGRAMS = { system: 'wxc-exec.exe', accounts: 'covey-sandbox.exe' };
+/** Where the second sandbox keeps its accounts' passwords (encrypted by Windows), its log and a copy of its helper. */
+export const sandboxHome = (env = process.env) => join(variable(env, 'LOCALAPPDATA') ?? join(homedir(), 'AppData', 'Local'), 'CoveySandbox');
 
 export const WINDOWS_CREDENTIAL_PATHS = [
   '_netrc', 'AppData/Roaming/GitHub CLI', 'AppData/Roaming/gcloud', 'AppData/Roaming/Microsoft/Credentials', 'AppData/Local/Microsoft/Credentials', 'AppData/Local/Microsoft/Vault',
@@ -102,13 +109,28 @@ export function windowsPolicy({ cwd, writable, readable = [], denied = [], netwo
   };
 }
 
+/** The policy of the second sandbox. It has one list for reading and one for changing, and takes both exceptions apart. */
+export function accountsPolicy({ cwd, writable, readable = [], denied = [], fixed = [], networkAccess = false, env = {}, home = sandboxHome() }, exists = existsSync) {
+  const { env: own } = windowsPolicy({ cwd, writable, env }).process;
+  return {
+    home, cwd, writable, readable: [...new Set([...readable, ...writable])], deniedWrite: fixed, network: networkAccess, env: Object.fromEntries(own.map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)])),
+    deniedRead: denied.filter(exists), // for a missing file it would leave a folder of that name behind
+  };
+}
+
 /** Starts a program with the policy. The file is read once, before the program runs, and lies where the program cannot reach. */
-function box(options) {
+function box(kind, options) {
   const folder = realpathAllowMissing(mkdtempSync(join(tmpdir(), 'covey-policy-'))), file = join(folder, 'policy.json');
   return {
-    executable: launcherPath(), args: [file, '--'],
+    executable: program(PROGRAMS[kind]), args: kind === 'system' ? [file, '--'] : ['run', file, '--'],
     // The launcher gives the program these variables and nothing of its own. Without this call there is no policy and nothing starts.
-    childEnv: (env) => { writeFileSync(file, JSON.stringify(windowsPolicy({ ...options, env })), { mode: 0o600 }); return env; },
+    childEnv: (env) => {
+      const { fixed = [], denied = [], readable = [] } = options;
+      const policy = kind === 'accounts' ? accountsPolicy({ ...options, env })
+        // What must not change inside a writable folder: readable when it is there, and not to be created when it is not.
+        : windowsPolicy({ ...options, env, readable: [...readable, ...fixed.filter(existsSync)], denied: [...fixed.filter((path) => !existsSync(path)), ...denied].map((path) => deniable(path)) });
+      writeFileSync(file, JSON.stringify(policy), { mode: 0o600 }); return env;
+    },
     cleanup: () => removeFolder(folder),
   };
 }
@@ -122,27 +144,35 @@ export function removeFolder(folder, attempts = 5) {
 // Now and then a program crashes in the sandbox before it runs anything (microsoft/mxc issue 1991).
 export const CRASHED = 0xC0000005;
 
-const TOO_OLD = '命令沙箱需要 Windows 11 24H2 或更新的版本，并安装最新的 Windows 更新';
+const TOO_OLD = '系统自带的命令沙箱需要 Windows 11 24H2 或更新的版本，并安装最新的 Windows 更新';
+const MISSING = '缺少命令沙箱组件，请重新安装 Covey';
+export const NOT_SET_UP = '命令沙箱还没有安装，第一次使用需要管理员同意';
 
 /**
  * Whether commands really are isolated on this computer: tried out, not assumed from a version number. PowerShell has to
  * run, and a file outside has to stay unread and unwritten. Returns why not, or ''.
  */
-export async function checkWindowsSandbox(env = process.env) {
-  const launcher = launcherPath();
-  if (!launcher) return '缺少命令沙箱组件，请重新安装 Covey';
+export async function checkWindowsSandbox(kind, env = process.env) {
+  const launcher = program(PROGRAMS[kind]);
+  if (!launcher) return MISSING;
   const start = (args, more = {}, input = '') => new Promise((resolve) => {
     const child = execFile(launcher, args, { encoding: 'utf8', timeout: 60_000, windowsHide: true, env, ...more }, (error, stdout, stderr) => resolve({ error, stdout, stderr, status: error ? error.code : 0 }));
     child.stdin.on('error', () => {}); child.stdin.end(input);
   });
-  let probe;
-  try { probe = JSON.parse((await start(['--probe'])).stdout).probes; } catch { return TOO_OLD; }
-  if (!probe?.baseContainerApiPresent || !probe.baseContainerSupportsDenyPaths) return TOO_OLD;
+  if (kind === 'system') {
+    let probe;
+    try { probe = JSON.parse((await start(['--probe'])).stdout).probes; } catch { return TOO_OLD; }
+    if (!probe?.baseContainerApiPresent || !probe.baseContainerSupportsDenyPaths) return TOO_OLD;
+  } else {
+    let ready = false;
+    try { ready = JSON.parse((await start(['status', sandboxHome(env)])).stdout).ready === true; } catch { /* as good as not set up */ }
+    if (!ready) return NOT_SET_UP;
+  }
   const folder = realpathAllowMissing(mkdtempSync(join(tmpdir(), 'covey-check-'))), inside = join(folder, 'in'), secret = join(folder, 'secret'), mark = join(folder, 'mark');
   let launch;
   try {
     mkdirSync(inside); writeFileSync(secret, 'covey-outside');
-    launch = box({ cwd: inside, writable: [inside], readable: [...toolFolders({ env }), ...powershellFolders(env)] });
+    launch = box(kind, { cwd: inside, writable: [inside], readable: [...toolFolders({ env }), ...powershellFolders(env)] });
     const childEnv = launch.childEnv({ ...env, TMP: inside, TEMP: inside, TMPDIR: inside, PSModulePath: powershellModules(env), PSModuleAnalysisCachePath: join(inside, 'modules') });
     const quoted = (path) => `'${path.replaceAll("'", "''")}'`;
     const script = `Set-Content -LiteralPath here made; 'covey-ready' | Write-Output; Get-Content -LiteralPath ${quoted(secret)}; Set-Content -LiteralPath ${quoted(mark)} x`;
@@ -171,14 +201,35 @@ function moduleIndex(scratch) {
   return own;
 }
 
-let checked = { at: 0, reason: null }, checking = null;
+let checked = { at: 0, reason: null, kind: null }, checking = null;
+/** The first sandbox that works here. The reason that comes last is the one the person can do something about. */
+async function choose(env = process.env) {
+  const only = env.COVEY_WINDOWS_SANDBOX_KIND; // for the checks
+  let reason = MISSING;
+  for (const kind of Object.keys(PROGRAMS).filter((kind) => !only || kind === only)) {
+    const why = await checkWindowsSandbox(kind, env);
+    if (!why) return { kind, reason: '' };
+    if (why !== MISSING) reason = why;
+  }
+  return { kind: null, reason };
+}
 /**
  * Awaited before every sandboxed command: the first start of PowerShell can take many seconds. A success holds until Covey quits; a
  * failure is tried again after a while (Windows may have been updated). Returns why commands cannot be isolated, or ''.
  */
 export function windowsSandboxReady() {
   if (checked.reason === '' || (checked.reason && Date.now() - checked.at < 60_000)) return Promise.resolve(checked.reason);
-  return checking ??= checkWindowsSandbox().then((reason) => { checked = { reason, at: Date.now() }; return reason; }).finally(() => { checking = null; });
+  return checking ??= choose().then(({ kind, reason }) => { checked = { kind, reason, at: Date.now() }; return reason; }).finally(() => { checking = null; });
+}
+/** Which sandbox runs the commands: 'system', 'accounts', or null. */
+export const windowsSandboxKind = () => checked.kind;
+/** Makes the accounts of the second sandbox. Windows asks for an administrator. Only ever after the person chose it. */
+export async function setUpWindowsSandbox(env = process.env) {
+  const launcher = program(PROGRAMS.accounts);
+  if (!launcher) return { ok: false, code: 'missing', message: MISSING };
+  const answer = await new Promise((resolve) => { execFile(launcher, ['setup', sandboxHome(env)], { encoding: 'utf8', windowsHide: true, env }, (_error, stdout, stderr) => resolve(stdout || stderr)); });
+  checked = { at: 0, reason: null, kind: null };
+  try { return JSON.parse(answer.trim().split('\n').pop()); } catch { return { ok: false, code: null, message: answer.trim().slice(-400) }; }
 }
 function requireWindowsSandbox() {
   if (checked.reason === null) throw new Error('命令沙箱还没有检查完，请稍后再试');
@@ -193,11 +244,10 @@ export function prepareWindowsSandbox({ cwd, home = homedir(), roots, scratch, r
   const readonly = [...tools, ...powershellFolders(), ...readable, ...settings(SETTINGS), ...(networkAccess || credentialAccess ? settings(['.npmrc']) : []), ...(credentialAccess ? credentials.filter(existsSync) : [])]
     .filter((path) => existsSync(path) && !roots.some((root) => within(path, root))); // the same folder in both lists would be read-only
   const granted = [...roots, scratch, ...readonly];
-  // What must not change inside a writable folder: readable when it is there, and not to be created when it is not.
   const fixed = [...guarded, ...startup].filter((path) => roots.some((root) => path !== root && within(path, root)));
-  const launch = box({
-    cwd, networkAccess, writable: [...roots, scratch], readable: [...readonly, ...fixed.filter(existsSync)],
-    denied: [...fixed.filter((path) => !existsSync(path)), ...(credentialAccess ? [] : credentials.filter((path) => granted.some((root) => path !== root && within(path, root))))].map((path) => deniable(path)),
+  const launch = box(checked.kind, {
+    cwd, networkAccess, fixed, writable: [...roots, scratch], readable: readonly,
+    denied: credentialAccess ? [] : credentials.filter((path) => granted.some((root) => path !== root && within(path, root))),
   });
   const own = { ...env, TEMP: scratch, PSModulePath: powershellModules(), PSModuleAnalysisCachePath: moduleIndex(scratch) };
   // A home folder the program cannot look into makes Git stop, so it is told where its settings are.
