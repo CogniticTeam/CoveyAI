@@ -1,0 +1,149 @@
+name: Windows command sandbox
+
+# Tries to break out of the sandbox on a real Windows 11. Of the hosted runners only the Arm one is Windows 11;
+# Windows Server has no ProcessContainer.
+on:
+  push:
+    branches: ['claude/windows-sandbox-check']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  boundary:
+    name: Boundary checks on Windows 11 (${{ matrix.arch }})
+    # The installer ships the x64 programs, which this Arm Windows runs in emulation.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, git: arm64, sum: 6f417e0941afd7fb2db81ffea2984bb77b8df23e595cb183bc38fb3b6d43e30e }
+          - { arch: x64, git: 64-bit, sum: 61c3b2828a05e801c8b0f70abfd6df3d8af8c25dfd117d96aadb28f6f326f391 }
+    runs-on: windows-11-arm
+    timeout-minutes: 25
+    env:
+      COVEY_WINDOWS_SANDBOX_CHECK: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          architecture: ${{ matrix.arch }}
+      - name: Fetch the launcher
+        run: node scripts/windows-sandbox/fetch.mjs --check ${{ matrix.arch }}
+      - name: Install the stable Git for Windows that people have
+        shell: pwsh
+        run: |
+          $file = "$env:RUNNER_TEMP\git.exe"
+          Invoke-WebRequest 'https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/PortableGit-2.56.1.2-${{ matrix.git }}.7z.exe' -OutFile $file
+          if ((Get-FileHash $file).Hash -ne '${{ matrix.sum }}') { throw 'Git does not match its checksum' }
+          Start-Process -Wait $file -ArgumentList '-y', '-oC:\CoveyGit'
+          'C:\CoveyGit\cmd' | Out-File -Append $env:GITHUB_PATH
+      - name: What this Windows supports
+        if: always()
+        shell: pwsh
+        run: |
+          [Environment]::OSVersion.VersionString
+          Get-Service WebClient -ErrorAction SilentlyContinue | Format-List Status, StartType
+          packages/desktop/native/build/windows/wxc-exec.exe --probe
+      - name: Boundary checks
+        if: always()
+        run: node --test packages/core/test/windows-powershell.test.mjs
+
+  # The second sandbox, for a Windows without Microsoft's: Codex's, built here from its public source (packages/desktop/native/windows-sandbox).
+  # Runs on Windows Server too, so this one also meets a real x64 computer.
+  accounts:
+    name: Accounts sandbox (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2025, target: x86_64-pc-windows-msvc, git: 64-bit, sum: 61c3b2828a05e801c8b0f70abfd6df3d8af8c25dfd117d96aadb28f6f326f391 }
+          - { os: windows-11-arm, target: aarch64-pc-windows-msvc, git: arm64, sum: 6f417e0941afd7fb2db81ffea2984bb77b8df23e595cb183bc38fb3b6d43e30e }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      COVEY_WINDOWS_SANDBOX_CHECK: '1'
+      COVEY_WINDOWS_SANDBOX_KIND: accounts
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build the sandbox programs
+        id: build
+        run: |
+          node packages/desktop/native/windows-sandbox/prepare.mjs "$env:RUNNER_TEMP\sandbox"
+          if ($LASTEXITCODE) { exit 1 }
+          Push-Location "$env:RUNNER_TEMP\sandbox"
+          cargo build --release --locked --target ${{ matrix.target }} -p covey-windows-sandbox -p codex-windows-sandbox --bins
+          if ($LASTEXITCODE) { exit 1 }
+          Pop-Location
+          $to = 'packages\desktop\native\build\windows'
+          New-Item -ItemType Directory -Force $to | Out-Null
+          foreach ($name in 'covey-sandbox', 'covey-windows-sandbox-setup', 'covey-command-runner') { Copy-Item "$env:RUNNER_TEMP\sandbox\target\${{ matrix.target }}\release\$name.exe" $to }
+          Get-ChildItem $to | Format-Table Name, Length
+          # Nothing that a fresh Windows does not have.
+          foreach ($file in Get-ChildItem $to -Filter *.exe) { if (Select-String -Quiet -Path $file.FullName -Pattern 'vcruntime140' -Encoding ascii) { throw "$($file.Name) needs the Visual C++ runtime" } }
+      - name: Install the stable Git for Windows that people have
+        run: |
+          $file = "$env:RUNNER_TEMP\git.exe"
+          Invoke-WebRequest 'https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/PortableGit-2.56.1.2-${{ matrix.git }}.7z.exe' -OutFile $file
+          if ((Get-FileHash $file).Hash -ne '${{ matrix.sum }}') { throw 'Git does not match its checksum' }
+          Start-Process -Wait $file -ArgumentList '-y', '-oC:\CoveyGit'
+          'C:\CoveyGit\cmd' | Out-File -Append $env:GITHUB_PATH
+      - name: Before the setup nothing runs, and the setup
+        run: |
+          $covey = Resolve-Path packages\desktop\native\build\windows\covey-sandbox.exe
+          $sandbox = "$env:LOCALAPPDATA\CoveySandbox"
+          & $covey status $sandbox
+          $policy = @{ home = $sandbox; cwd = "$PWD"; writable = @("$PWD"); readable = @(); deniedRead = @(); deniedWrite = @(); scope = 'check'; alive = $null; network = $false; env = @{} } | ConvertTo-Json
+          [IO.File]::WriteAllText("$env:RUNNER_TEMP\policy.json", $policy)
+          $said = & $covey run "$env:RUNNER_TEMP\policy.json" -- cmd /c echo ESCAPED 2>&1 | Out-String
+          if ($LASTEXITCODE -ne 125 -or $said -notmatch 'not set up') { throw "without a setup: $LASTEXITCODE $said" }
+          & $covey setup $sandbox
+          if ($LASTEXITCODE) { Get-ChildItem "$sandbox\.sandbox" -Filter *.log | Get-Content -Tail 60; throw 'the setup failed' }
+          & $covey status $sandbox
+          Get-LocalUser CoveySandbox* | Format-Table Name, Enabled
+          Get-LocalGroup CoveySandbox*
+          Get-NetFirewallRule | Where-Object Name -Like '*covey*' | Format-Table Name, DisplayName, Direction, Action
+      - name: Boundary checks
+        id: checks
+        timeout-minutes: 20
+        run: node --test packages/core/test/windows-powershell.test.mjs
+      - name: The log
+        if: failure() && steps.checks.outcome == 'failure'
+        run: Get-ChildItem "$env:LOCALAPPDATA\CoveySandbox\.sandbox" -Filter *.log | Get-Content -Tail 80
+      - name: The uninstall leaves nothing on the computer
+        if: always() && steps.build.outcome == 'success'
+        run: |
+          packages\desktop\native\build\windows\covey-sandbox.exe uninstall
+          "exit $LASTEXITCODE"
+          $left = @(Get-LocalUser CoveySandbox* -ErrorAction SilentlyContinue) + @(Get-LocalGroup CoveySandbox* -ErrorAction SilentlyContinue) + @(Get-NetFirewallRule | Where-Object Name -Like '*covey*')
+          netsh wfp show filters file="$env:RUNNER_TEMP\wfp.xml" | Out-Null
+          $filters = @(Select-String -Path "$env:RUNNER_TEMP\wfp.xml" -Pattern 'covey_wfp_').Count
+          $keys = @(if (Test-Path HKLM:\SOFTWARE\CogniticTeam) { reg query HKLM\SOFTWARE\CogniticTeam /s })
+          "accounts, groups and rules: $($left.Count); filters: $filters; registry: $($keys.Count)"
+          'permissions still naming a removed account:'; icacls 'C:\CoveyGit' | Select-String 'S-1-5-21'
+          if ($left.Count -or $filters) { $left; throw 'something is left' }
+      # Only what has passed. The installer takes these programs, not ones built again (scripts/windows-sandbox/programs.mjs).
+      - name: Note what the programs are
+        if: matrix.os == 'windows-2025'
+        run: |
+          $from = 'packages\desktop\native\build\windows'
+          $files = [ordered]@{}
+          foreach ($file in Get-ChildItem $from -Filter covey-*.exe | Sort-Object Name) { $files[$file.Name] = (Get-FileHash $file.FullName).Hash.ToLower() }
+          [ordered]@{ source = "$(node packages/desktop/native/windows-sandbox/prepare.mjs --digest)"; commit = $env:GITHUB_SHA; run = $env:GITHUB_RUN_ID; files = $files } | ConvertTo-Json | Set-Content "$from\programs.json"
+          Get-Content "$from\programs.json"
+      - uses: actions/upload-artifact@v4
+        if: matrix.os == 'windows-2025'
+        with:
+          name: windows-sandbox-programs
+          path: |
+            packages/desktop/native/build/windows/covey-*.exe
+            packages/desktop/native/build/windows/programs.json
+          if-no-files-found: error
