@@ -69,6 +69,12 @@ for (const file of files) {
   const name = NAMES.reduce((now, [old, next]) => now.split(old).join(next), basename(file));
   if (name !== basename(file)) renameSync(file, join(dirname(file), name));
 }
+// Two rules of Covey's own.
+const change = (path, old, next) => { const file = join(out, 'windows-sandbox-rs', 'src', path), content = text(file); if (content.split(old).length !== 2) throw new Error(`Not where it was: ${old}`); writeFileSync(file, content.replace(old, () => next)); };
+// A command that is over takes with it what it started. Codex lets that go on, and nobody would end it.
+change('bin/command_runner/win.rs', 'job.preserve_descendants()', 'job.terminate()');
+// Bans on changing a file stay on it for the identity they were made for. Commands with other bans (a commit may change .git) get another.
+change('cap.rs', 'codex_home.join("cap_sid")', 'codex_home.join(format!("cap_sid{}", std::env::var("COVEY_SANDBOX_SCOPE").unwrap_or_default()))');
 for (const [old, count] of seen) if (!count) throw new Error(`Nothing is called ${old} any more`);
 if (keys !== 14) throw new Error(`Expected 14 filter numbers, found ${keys}`);
 rmSync(join(out, 'windows-sandbox-rs', 'BUILD.bazel'), { force: true });

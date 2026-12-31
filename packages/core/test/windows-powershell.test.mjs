@@ -19,8 +19,9 @@ test('a command keeps its line breaks and characters on the way in', () => {
 });
 
 test('the second sandbox gets every exception in the list it knows, and no folder instead of a missing file', () => {
-  const policy = accountsPolicy({ cwd: 'C:\\p', writable: ['C:\\p'], readable: ['C:\\t'], denied: ['C:\\p\\.npmrc', 'C:\\p\\.ssh'], fixed: ['C:\\p\\.git'], env: { Path: 'a', PATH: 'b', X: 'a=b' }, home: 'C:\\h' }, (path) => path.endsWith('.ssh'));
-  assert.deepEqual(policy, { home: 'C:\\h', cwd: 'C:\\p', writable: ['C:\\p'], readable: ['C:\\t', 'C:\\p'], deniedRead: ['C:\\p\\.ssh'], deniedWrite: ['C:\\p\\.git'], network: false, env: { PATH: 'b', X: 'a=b' } });
+  const policy = accountsPolicy({ cwd: 'C:\\p', writable: ['C:\\p'], readable: ['C:\\t'], denied: ['C:\\p\\.npmrc', 'C:\\p\\.ssh'], fixed: ['C:\\p\\.git'], env: { Path: 'a', PATH: 'b', X: 'a=b' }, home: 'C:\\h' }, (path) => !path.endsWith('.npmrc'));
+  assert.match(policy.scope, /^[\da-f]{16}$/); delete policy.scope;
+  assert.deepEqual(policy, { alive: null, home: 'C:\\h', cwd: 'C:\\p', writable: ['C:\\p'], readable: ['C:\\t', 'C:\\p'], deniedRead: ['C:\\p\\.ssh'], deniedWrite: ['C:\\p\\.git'], network: false, env: { PATH: 'b', X: 'a=b' } });
 });
 
 const real = { skip: process.platform !== 'win32' ? 'Windows only' : windowsSandboxEnabled() ? false : 'set COVEY_WINDOWS_SANDBOX_CHECK=1', timeout: 300_000 };
@@ -148,13 +149,16 @@ test('nothing is written outside the project, nor into its Git and Covey setting
   }
 });
 
-test('no network until it is approved', real, async () => {
+test('no network until it is approved', real, async (t) => {
+  const web2 = `curl.exe -sS -m 20 -o NUL -w 'HTTP%{http_code}' https://registry.npmjs.org/`;
   let reached = 0; const server = createServer((s) => { reached++; s.on('error', () => {}); s.end('HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 5\r\nConnection: close\r\n\r\nHELLO'); }).listen(0, '127.0.0.1'); await once(server, 'listening');
   try {
-    const local = `(Invoke-WebRequest -UseBasicParsing -TimeoutSec 15 http://127.0.0.1:${server.address().port}/).Content`, web = `$r=curl.exe -sS -m 20 -o NUL -w 'HTTP%{http_code}' https://registry.npmjs.org/; $r`;
+    const local = `(Invoke-WebRequest -UseBasicParsing -TimeoutSec 15 http://127.0.0.1:${server.address().port}/).Content`, web = `node -e "fetch('https://registry.npmjs.org/').then(r=>console.log('HTTP'+r.status),e=>console.log(e.cause?.code))"`;
     await blocked(local, {}, /HELLO/); assert.equal(reached, 1, 'only the control'); await blocked(web, {}, /HTTP200/);
     assert.match((await once_(local, { networkAccess: true })).all, /HELLO/); assert.match((await once_(web, { networkAccess: true })).all, /HTTP200/);
     const add = await once_('npm install --no-audit --no-fund is-number@7.0.0; Test-Path node_modules/is-number', { networkAccess: true }); assert.match(add.all, /True/);
+    const remote = await once_('git ls-remote --heads https://github.com/git/git.git refs/heads/master', { networkAccess: true }); assert.match(remote.all, /refs\/heads\/master/);
+    for (const [name, command] of [['curl', web2], ['Invoke-WebRequest', `(Invoke-WebRequest -UseBasicParsing https://registry.npmjs.org/).StatusCode`]]) t.diagnostic(`${name}: ${(await once_(command, { networkAccess: true })).all.trim().slice(0, 200)}`);
   } finally { server.close(); }
 });
 
@@ -176,6 +180,13 @@ test('what a command started ends with the shell', real, async () => {
   const beat = join(repo, 'beat'), sh = open();
   await sh.run("Start-Process -NoNewWindow node -ArgumentList '-e','setInterval(()=>require(`fs`).writeFileSync(`beat`,String(Date.now())),100)'"); for (let i = 0; i < 100 && !existsSync(beat); i++) await new Promise((r) => setTimeout(r, 100));
   assert.ok(existsSync(beat), 'control: it runs'); await sh.close(); const last = readFileSync(beat, 'utf8'); await new Promise((r) => setTimeout(r, 1500)); assert.equal(readFileSync(beat, 'utf8'), last); rmSync(beat);
+});
+
+test('what a command leaves running ends with it, and no empty folder stays', real, async () => {
+  const beat = join(repo, 'beat3'), plain = join(docs, 'plain'); mkdirSync(plain, { recursive: true });
+  await once_("Start-Process -NoNewWindow node -ArgumentList '-e','setInterval(()=>require(`fs`).writeFileSync(`beat3`,String(Date.now())),100)'; Start-Sleep 3; exit 0"); assert.ok(existsSync(beat), 'control: it ran');
+  const last = readFileSync(beat, 'utf8'); await new Promise((r) => setTimeout(r, 1500)); assert.equal(readFileSync(beat, 'utf8'), last); rmSync(beat);
+  const out = await once_("'x' > ok.txt; New-Item -ItemType Directory .tora; New-Item -ItemType Directory .git; 'x' > .git/config; 'x' > .tora/hooks.json", { cwd: plain }); assert.ok(existsSync(join(plain, 'ok.txt')), out.all); assert.equal(existsSync(join(plain, '.tora')), false); assert.equal(existsSync(join(plain, '.git')), false);
 });
 
 test('a single command as Covey starts it: exit code, output and no proxy', real, async () => {

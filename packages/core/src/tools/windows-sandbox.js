@@ -7,7 +7,8 @@
 // Nothing of the person is readable unless it is listed here. What every account can read stays readable: Windows, installed programs and,
 // with the second one, folders outside the person's own that Windows opens to everybody.
 import { execFile } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -111,16 +112,35 @@ export function windowsPolicy({ cwd, writable, readable = [], denied = [], netwo
 
 /** The policy of the second sandbox. It has one list for reading and one for changing, and takes both exceptions apart. */
 export function accountsPolicy({ cwd, writable, readable = [], denied = [], fixed = [], networkAccess = false, env = {}, home = sandboxHome() }, exists = existsSync) {
-  const { env: own } = windowsPolicy({ cwd, writable, env }).process;
+  const { env: own } = windowsPolicy({ cwd, writable, env }).process, deniedWrite = [...new Set(fixed.map((path) => deniable(path, exists)))];
   return {
-    home, cwd, writable, readable: [...new Set([...readable, ...writable])], deniedWrite: fixed, network: networkAccess, env: Object.fromEntries(own.map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)])),
+    home, cwd, writable, readable: [...new Set([...readable, ...writable])], deniedWrite, network: networkAccess, env: Object.fromEntries(own.map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)])),
+    scope: createHash('sha256').update(deniedWrite.map((path) => path.toLowerCase()).sort().join('|')).digest('hex').slice(0, 16), alive: env.COVEY_ALIVE ?? null,
     deniedRead: denied.filter(exists), // for a missing file it would leave a folder of that name behind
+  };
+}
+
+/**
+ * To keep a missing file or folder from being made, the second sandbox puts an empty folder there. It goes again with the last command
+ * that needs it. What has something in it by then is somebody's and stays.
+ */
+const placed = new Map();
+function placeFor(paths) {
+  const own = paths.filter((path) => placed.has(path) || !existsSync(path));
+  for (const path of own) placed.set(path, (placed.get(path) ?? 0) + 1);
+  return () => {
+    for (const path of own.splice(0)) {
+      const left = placed.get(path) - 1;
+      if (left) placed.set(path, left);
+      else { placed.delete(path); try { rmdirSync(path); } catch { /* never made, or in use */ } }
+    }
   };
 }
 
 /** Starts a program with the policy. The file is read once, before the program runs, and lies where the program cannot reach. */
 function box(kind, options) {
   const folder = realpathAllowMissing(mkdtempSync(join(tmpdir(), 'covey-policy-'))), file = join(folder, 'policy.json');
+  let takeAway = () => {};
   return {
     executable: program(PROGRAMS[kind]), args: kind === 'system' ? [file, '--'] : ['run', file, '--'],
     // The launcher gives the program these variables and nothing of its own. Without this call there is no policy and nothing starts.
@@ -130,10 +150,11 @@ function box(kind, options) {
         // What must not change inside a writable folder: readable when it is there, and not to be created when it is not.
         : windowsPolicy({ ...options, env, readable: [...readable, ...fixed.filter(existsSync)], denied: [...fixed.filter((path) => !existsSync(path)), ...denied].map((path) => deniable(path)) });
       writeFileSync(file, JSON.stringify(policy), { mode: 0o600 });
+      if (kind === 'accounts') { takeAway(); takeAway = placeFor(policy.deniedWrite); }
       // The program gets its variables from the policy. The launcher of the second one works for the person and needs their own.
       return kind === 'accounts' ? process.env : env;
     },
-    cleanup: () => removeFolder(folder),
+    cleanup: () => { removeFolder(folder); takeAway(); },
   };
 }
 
@@ -255,6 +276,8 @@ export function prepareWindowsSandbox({ cwd, home = homedir(), roots, scratch, r
   // A home folder the program cannot look into makes Git stop, so it is told where its settings are.
   if (!existsSync(join(home, '.gitconfig'))) { own.GIT_CONFIG_GLOBAL = join(scratch, 'gitconfig'); writeFileSync(own.GIT_CONFIG_GLOBAL, ''); }
   if (!existsSync(join(home, '.config', 'git'))) own.XDG_CONFIG_HOME = join(scratch, 'config');
+  // Windows' own encryption refuses to work for the accounts (Codex has the same fault). Git brings another one along.
+  if (checked.kind === 'accounts' && networkAccess) Object.assign(own, { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'http.sslBackend', GIT_CONFIG_VALUE_0: 'openssl' });
   return { ...launch, env: own };
 }
 

@@ -29,6 +29,10 @@ mod win {
         readable: Vec<PathBuf>,
         denied_read: Vec<PathBuf>,
         denied_write: Vec<PathBuf>,
+        /// Letters and digits that stand for `denied_write`: see prepare.mjs.
+        scope: String,
+        /// Covey touches this file every few seconds. Once that stops, Covey is gone, and the program ends too.
+        alive: Option<PathBuf>,
         network: bool,
         env: HashMap<String, String>,
     }
@@ -83,8 +87,27 @@ mod win {
         sandbox::run_elevated_setup(sandbox::SandboxSetupRequest { permissions: &permissions, command_cwd: home, env_map: &HashMap::new(), codex_home: home, proxy_enforced: false })
     }
 
-    async fn run(policy: &Path, command: Vec<String>) -> Result<i32> {
+    fn read(policy: &Path) -> Result<Policy> {
         let policy: Policy = serde_json::from_slice(&std::fs::read(policy).context("read the policy")?).context("the policy is not valid")?;
+        if !policy.scope.chars().all(|letter| letter.is_ascii_alphanumeric()) { bail!("not a scope"); }
+        // SAFETY: nothing else runs in this process yet.
+        unsafe { std::env::set_var("COVEY_SANDBOX_SCOPE", format!("_{}", policy.scope)) };
+        if let Some(alive) = policy.alive.clone() { std::thread::spawn(move || end_without(&alive)); }
+        Ok(policy)
+    }
+    /// The program's own process sees this one end and ends everything the program started.
+    fn end_without(alive: &Path) {
+        let touched = || std::fs::metadata(alive).and_then(|file| file.modified()).ok();
+        let (mut last, mut same) = (touched(), 0);
+        while same < 8 {
+            std::thread::sleep(std::time::Duration::from_secs(5));
+            let now = touched();
+            if now == last { same += 1 } else { same = 0; last = now }
+        }
+        std::process::exit(125);
+    }
+
+    async fn run(policy: Policy, command: Vec<String>) -> Result<i32> {
         if command.is_empty() { bail!("no program to run"); }
         // Without the accounts there is no protection. Setup asks the person and never happens on the way to a command.
         if !sandbox::sandbox_setup_is_complete(&policy.home) { bail!("the sandbox is not set up"); }
@@ -126,7 +149,13 @@ mod win {
             },
             (Some("run"), Some(policy)) => {
                 let command = args.skip_while(|arg| arg != "--").skip(1).collect();
-                tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(Into::into).and_then(|runtime| runtime.block_on(run(Path::new(&policy), command)))
+                read(Path::new(&policy)).and_then(|policy| {
+                    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+                    let result = runtime.block_on(run(policy, command));
+                    // A runtime that is put away waits for the thread that reads our input, which may never end.
+                    std::mem::forget(runtime);
+                    result
+                })
             }
             (Some("uninstall"), None) => sandbox::clean_up_legacy_windows_sandbox().map(|()| 0),
             _ => Err(anyhow::anyhow!("usage: status <home> | setup <home> | run <policy.json> -- <program> … | uninstall")),
