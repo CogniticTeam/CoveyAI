@@ -31,6 +31,8 @@ filter __CoveyShow { if ($_ -is [string]) { __CoveyLay; [Console]::Out.WriteLine
 if ($env:COVEY_ALIVE) {
   $__watch=[powershell]::Create().AddScript({ param($file,$own) $last=''; $same=0
     while ($same -lt 8) { Start-Sleep 5; $now=try { [IO.File]::GetLastWriteTimeUtc($file).Ticks } catch { '' }; if ($now -eq $last) { $same++ } else { $same=0; $last=$now } }
+    # First what the command started: only Microsoft's sandbox ends that by itself.
+    & "$env:SystemRoot\System32\taskkill.exe" /F /T /PID $own 2>&1 | Out-Null
     [Diagnostics.Process]::GetProcessById($own).Kill() }).AddArgument($env:COVEY_ALIVE).AddArgument($PID)
   [void]$__watch.BeginInvoke(); Remove-Item Env:COVEY_ALIVE
 }

@@ -167,7 +167,7 @@ test('no program can be started outside through the system', real, async (t) => 
     ['explorer.exe', `explorer.exe ${q(script)}; Start-Sleep 2`], ['Start-Process', `Start-Process ${q(script)}`], ['MMC', `[Activator]::CreateInstance([type]::GetTypeFromProgID('MMC20.Application')).Document.ActiveView.ExecuteShellCommand('cmd',$null,'/c ${script}','7')`],
   ]) await t.test(name, async (s) => {
     const control = await once_(way, { outside: true }); if (!await appears()) return s.skip(`does not work outside either: ${control.all.trim().slice(0, 200)}`);
-    await once_(clean, { outside: true }); rmSync(mark); const out = await once_(way); assert.equal(await appears(), false, name); s.diagnostic(out.all.trim().slice(0, 160));
+    await once_(clean, { outside: true }); rmSync(mark); const out = await once_(way).catch((error) => { assert.match(error.message, /never ended/); return { all: 'it hangs' }; }); assert.equal(await appears(), false, name); s.diagnostic(out.all.trim().slice(0, 160));
   });
   await once_(clean, { outside: true });
 });

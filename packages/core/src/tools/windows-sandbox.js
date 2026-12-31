@@ -129,7 +129,9 @@ function box(kind, options) {
       const policy = kind === 'accounts' ? accountsPolicy({ ...options, env })
         // What must not change inside a writable folder: readable when it is there, and not to be created when it is not.
         : windowsPolicy({ ...options, env, readable: [...readable, ...fixed.filter(existsSync)], denied: [...fixed.filter((path) => !existsSync(path)), ...denied].map((path) => deniable(path)) });
-      writeFileSync(file, JSON.stringify(policy), { mode: 0o600 }); return env;
+      writeFileSync(file, JSON.stringify(policy), { mode: 0o600 });
+      // The program gets its variables from the policy. The launcher of the second one works for the person and needs their own.
+      return kind === 'accounts' ? process.env : env;
     },
     cleanup: () => removeFolder(folder),
   };

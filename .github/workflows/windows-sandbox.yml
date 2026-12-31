@@ -113,6 +113,7 @@ jobs:
           Get-NetFirewallRule | Where-Object Name -Like '*covey*' | Format-Table Name, DisplayName, Direction, Action
       - name: Boundary checks
         id: checks
+        timeout-minutes: 20
         run: node --test packages/core/test/windows-powershell.test.mjs
       - name: The log
         if: failure() && steps.checks.outcome == 'failure'
