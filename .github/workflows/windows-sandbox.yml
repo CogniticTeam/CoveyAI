@@ -87,6 +87,8 @@ jobs:
           New-Item -ItemType Directory -Force $to | Out-Null
           foreach ($name in 'covey-sandbox', 'covey-windows-sandbox-setup', 'covey-command-runner') { Copy-Item "$env:RUNNER_TEMP\sandbox\target\${{ matrix.target }}\release\$name.exe" $to }
           Get-ChildItem $to | Format-Table Name, Length
+          # Nothing that a fresh Windows does not have.
+          foreach ($file in Get-ChildItem $to -Filter *.exe) { if (Select-String -Quiet -Path $file.FullName -Pattern 'vcruntime140' -Encoding ascii) { throw "$($file.Name) needs the Visual C++ runtime" } }
       - name: Install the stable Git for Windows that people have
         run: |
           $file = "$env:RUNNER_TEMP\git.exe"

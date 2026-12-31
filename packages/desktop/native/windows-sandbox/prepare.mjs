@@ -4,8 +4,8 @@
 // Every change has to fit exactly. A new Codex version that moved something stops here instead of building half changed.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const SOURCE = { url: 'https://github.com/openai/codex.git', commit: 'cfbdbdcc4a6308425c91e70d30fca332f1bdd530' };
@@ -24,6 +24,9 @@ const from = join(codex, 'codex-rs'), text = (path) => readFileSync(path, 'utf8'
 for (const crate of CRATES) cpSync(join(from, crate), join(out, crate), { recursive: true });
 for (const file of ['LICENSE', 'NOTICE']) cpSync(join(codex, file), join(out, file));
 cpSync(join(own, 'launcher'), join(out, 'launcher'), { recursive: true });
+// Codex's build settings. They put Microsoft's C++ runtime into the programs: not every computer has it.
+cpSync(join(from, '.cargo', 'config.toml'), join(out, '.cargo', 'config.toml'));
+if (!text(join(out, '.cargo', 'config.toml')).includes('+crt-static')) throw new Error('The C++ runtime would no longer be built in');
 
 // The workspace, with the web client and the telemetry replaced by empty stand-ins.
 const standIn = (folder, name, dependencies) => {
@@ -63,6 +66,8 @@ for (const file of files) {
     keys++; const hex = createHash('sha256').update(`covey:${key}`).digest('hex'); return `from_u128(0x${hex.slice(0, 8)}_${hex.slice(8, 12)}_4${hex.slice(13, 16)}_a${hex.slice(17, 20)}_${hex.slice(20, 32)})`;
   });
   writeFileSync(file, content);
+  const name = NAMES.reduce((now, [old, next]) => now.split(old).join(next), basename(file));
+  if (name !== basename(file)) renameSync(file, join(dirname(file), name));
 }
 for (const [old, count] of seen) if (!count) throw new Error(`Nothing is called ${old} any more`);
 if (keys !== 14) throw new Error(`Expected 14 filter numbers, found ${keys}`);
