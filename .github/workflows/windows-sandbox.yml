@@ -75,6 +75,7 @@ jobs:
         with:
           node-version: 24
       - name: Build the sandbox programs
+        id: build
         run: |
           node packages/desktop/native/windows-sandbox/prepare.mjs "$env:RUNNER_TEMP\sandbox"
           if ($LASTEXITCODE) { exit 1 }
@@ -109,13 +110,13 @@ jobs:
           Get-LocalGroup CoveySandbox*
           Get-NetFirewallRule | Where-Object Name -Like '*covey*' | Format-Table Name, DisplayName, Direction, Action
       - name: Boundary checks
-        if: always()
+        id: checks
         run: node --test packages/core/test/windows-powershell.test.mjs
       - name: The log
-        if: failure()
+        if: failure() && steps.checks.outcome == 'failure'
         run: Get-ChildItem "$env:LOCALAPPDATA\CoveySandbox\.sandbox" -Filter *.log | Get-Content -Tail 80
       - name: The uninstall leaves nothing on the computer
-        if: always()
+        if: always() && steps.build.outcome == 'success'
         run: |
           packages\desktop\native\build\windows\covey-sandbox.exe uninstall
           "exit $LASTEXITCODE"

@@ -40,6 +40,9 @@ workspace = workspace.replace(/^members = \[[\s\S]*?^\]/m, `members = [\n${membe
 // Without its C parts, so that no C compiler for Windows is needed. Only Codex's picture code uses it, which never runs here.
 if (!/^blake3 = "([^"]+)"$/m.test(workspace)) throw new Error('blake3 is declared differently now');
 workspace = workspace.replace(/^blake3 = ("[^"]+")$/m, 'blake3 = { version = $1, features = ["pure"] }');
+// Replacements for parts of Codex that are not here. Cargo would download every one of them, a browser engine included.
+workspace = workspace.replace(/^\[patch\.[^\]]*\]$[\s\S]*?(?=^\[(?!patch\.)|(?![\s\S]))/gm, '');
+if (/^\[patch/m.test(workspace)) throw new Error('A replacement is left in the workspace');
 writeFileSync(join(out, 'Cargo.toml'), workspace);
 for (const file of ['rust-toolchain.toml', 'Cargo.lock']) cpSync(existsSync(join(own, file)) ? join(own, file) : join(from, file), join(out, file));
 
