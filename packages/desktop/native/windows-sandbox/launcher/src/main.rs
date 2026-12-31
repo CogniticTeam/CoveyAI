@@ -113,8 +113,11 @@ mod win {
         if !sandbox::sandbox_setup_is_complete(&policy.home) { bail!("the sandbox is not set up"); }
         show_parents(&policy)?;
         let writable = absolute(&policy.writable)?;
+        // Codex keeps .git from being changed unless a rule names it. Here `denied_write` alone decides: a commit is not in it.
+        let mut changeable = writable.clone();
+        changeable.extend(writable.iter().map(|root| root.join(".git")).filter(|git| git.as_path().exists() && !policy.denied_write.iter().any(|path| starts_with(git.as_path(), path))));
         let spawned = sandbox::spawn_windows_sandbox_session_for_level(sandbox::WindowsSandboxSessionRequest {
-            permission_profile: &profile(&writable, policy.network),
+            permission_profile: &profile(&changeable, policy.network),
             workspace_roots: &writable,
             codex_home: &policy.home,
             command,

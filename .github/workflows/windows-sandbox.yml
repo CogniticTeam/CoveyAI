@@ -101,10 +101,10 @@ jobs:
           $covey = Resolve-Path packages\desktop\native\build\windows\covey-sandbox.exe
           $sandbox = "$env:LOCALAPPDATA\CoveySandbox"
           & $covey status $sandbox
-          $policy = @{ home = $sandbox; cwd = "$PWD"; writable = @("$PWD"); readable = @(); deniedRead = @(); deniedWrite = @(); network = $false; env = @{} } | ConvertTo-Json
+          $policy = @{ home = $sandbox; cwd = "$PWD"; writable = @("$PWD"); readable = @(); deniedRead = @(); deniedWrite = @(); scope = 'check'; alive = $null; network = $false; env = @{} } | ConvertTo-Json
           [IO.File]::WriteAllText("$env:RUNNER_TEMP\policy.json", $policy)
-          & $covey run "$env:RUNNER_TEMP\policy.json" -- cmd /c echo ESCAPED
-          if ($LASTEXITCODE -ne 125) { throw "ran without a setup: $LASTEXITCODE" }
+          $said = & $covey run "$env:RUNNER_TEMP\policy.json" -- cmd /c echo ESCAPED 2>&1 | Out-String
+          if ($LASTEXITCODE -ne 125 -or $said -notmatch 'not set up') { throw "without a setup: $LASTEXITCODE $said" }
           & $covey setup $sandbox
           if ($LASTEXITCODE) { Get-ChildItem "$sandbox\.sandbox" -Filter *.log | Get-Content -Tail 60; throw 'the setup failed' }
           & $covey status $sandbox
