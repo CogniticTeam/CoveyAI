@@ -47,6 +47,36 @@ mod win {
         }
     }
 
+    /// Programs look at every folder above the one they work in, and PowerShell starts in C:\ when it may not. Codex lets them read nearly
+    /// all of the person's files, so it never meets this. Here the accounts may see that such a folder is there: not what is in it, and
+    /// nothing below it. Only folders of the person's own are touched; the others are open to every account anyway.
+    fn show_parents(policy: &Policy) -> Result<()> {
+        const READ_ATTRIBUTES: u32 = 0x80;
+        const SYNCHRONIZE: u32 = 0x0010_0000;
+        let Some(profile) = std::env::var_os("USERPROFILE").map(|path| sandbox::canonicalize_path(Path::new(&path))) else { return Ok(()) };
+        let mut group = sandbox::resolve_sid(sandbox::SANDBOX_USERS_GROUP)?;
+        let mut parents = std::collections::BTreeSet::new();
+        for path in policy.writable.iter().chain(&policy.readable).chain([&policy.cwd]) {
+            let mut parent = path.parent();
+            while let Some(folder) = parent {
+                if !starts_with(folder, &profile) { break; }
+                parents.insert(folder.to_path_buf());
+                parent = folder.parent();
+            }
+        }
+        for folder in parents {
+            // SAFETY: the group's id lives until the end of this function, and the folder is only named.
+            if let Err(error) = unsafe { sandbox::ensure_allow_mask_aces_with_inheritance(&folder, &[group.as_mut_ptr().cast()], READ_ATTRIBUTES | SYNCHRONIZE, 0) } {
+                eprintln!("covey-sandbox: {} stays out of sight: {error:#}", folder.display());
+            }
+        }
+        Ok(())
+    }
+    /// Windows compares paths without case.
+    fn starts_with(path: &Path, root: &Path) -> bool {
+        Path::new(&path.as_os_str().to_ascii_lowercase()).starts_with(root.as_os_str().to_ascii_lowercase())
+    }
+
     fn setup(home: &Path) -> Result<()> {
         std::fs::create_dir_all(home)?;
         let permissions = sandbox::ResolvedWindowsSandboxPermissions::try_from_permission_profile_for_workspace_roots(&profile(&[], false), &[])?;
@@ -58,6 +88,7 @@ mod win {
         if command.is_empty() { bail!("no program to run"); }
         // Without the accounts there is no protection. Setup asks the person and never happens on the way to a command.
         if !sandbox::sandbox_setup_is_complete(&policy.home) { bail!("the sandbox is not set up"); }
+        show_parents(&policy)?;
         let writable = absolute(&policy.writable)?;
         let spawned = sandbox::spawn_windows_sandbox_session_for_level(sandbox::WindowsSandboxSessionRequest {
             permission_profile: &profile(&writable, policy.network),

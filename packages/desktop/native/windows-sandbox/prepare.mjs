@@ -53,7 +53,7 @@ for (const file of ['rust-toolchain.toml', 'Cargo.lock']) cpSync(existsSync(join
 const NAMES = [
   ['CodexSandbox', 'CoveySandbox'], ['codex_sandbox_', 'covey_sandbox_'], ['codex_wfp_', 'covey_wfp_'], ['Codex Sandbox Offline', 'Covey Sandbox Offline'], ['Codex Windows Sandbox WFP', 'Covey Windows Sandbox WFP'],
   ['SOFTWARE\\OpenAI\\Codex\\', 'SOFTWARE\\CogniticTeam\\Covey\\'], ['OpenAI.CoveySandbox', 'CogniticTeam.CoveySandbox'], ['pipe\\codex-runner-', 'pipe\\covey-runner-'],
-  ['codex-command-runner', 'covey-command-runner'], ['codex-windows-sandbox-setup', 'covey-windows-sandbox-setup'], ['CodexLastStop', 'CoveyLastStop'],
+  ['codex-command-runner', 'covey-command-runner'], ['codex-windows-sandbox-setup', 'covey-windows-sandbox-setup'], ['CodexLastStop', 'CoveyLastStop'], ['Codex sandbox internal group', 'Covey sandbox internal group'],
 ];
 const files = readdirSync(join(out, 'windows-sandbox-rs'), { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && /\.(?:rs|toml|manifest)$/.test(entry.name)).map((entry) => join(entry.parentPath, entry.name));
 const seen = new Map(NAMES.map(([old]) => [old, 0]));

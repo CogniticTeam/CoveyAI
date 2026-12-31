@@ -125,7 +125,7 @@ jobs:
           $left = @(Get-LocalUser CoveySandbox* -ErrorAction SilentlyContinue) + @(Get-LocalGroup CoveySandbox* -ErrorAction SilentlyContinue) + @(Get-NetFirewallRule | Where-Object Name -Like '*covey*')
           netsh wfp show filters file="$env:RUNNER_TEMP\wfp.xml" | Out-Null
           $filters = @(Select-String -Path "$env:RUNNER_TEMP\wfp.xml" -Pattern 'covey_wfp_').Count
-          $keys = @(Get-ChildItem HKLM:\SOFTWARE\CogniticTeam -Recurse -ErrorAction SilentlyContinue)
+          $keys = @(if (Test-Path HKLM:\SOFTWARE\CogniticTeam) { reg query HKLM\SOFTWARE\CogniticTeam /s })
           "accounts, groups and rules: $($left.Count); filters: $filters; registry: $($keys.Count)"
           'permissions still naming a removed account:'; icacls 'C:\CoveyGit' | Select-String 'S-1-5-21'
           if ($left.Count -or $filters) { $left; throw 'something is left' }
