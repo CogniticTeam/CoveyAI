@@ -148,7 +148,8 @@ test('found in real runs: a check that only started has not passed, and running 
 test('found in real runs: a comment in a command is a comment in the lasting shell too', async () => {
   const { events } = await run((_b, n) => n === 1 ? use(call('Bash', { command: "set -e\n# don't stop here: T01, T06\necho one # two\nset +e" }), call('Bash', { command: 'echo "a # b"' })) : { content: '好' }, { cfg: { persistentShell: true } });
   const [first, second] = events.filter(e => e.type === 'tool-result').map(e => e.result);
-  assert.match(first, /^exit_code: 0\none\s*$/); assert.match(second, /a # b/);
+  // An interactive bash, the default on Linux, also repeats the lines it reads; zsh does not.
+  assert.match(first, /^exit_code: 0\n(?:[^]*\n)?one\s*$/); assert.doesNotMatch(first, /not found|unmatched|unexpected/i); assert.match(second, /a # b/);
 });
 
 test('a plan is kept without asking; the person\'s own rules and read-only modes still hold', async () => {
