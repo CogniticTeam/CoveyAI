@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Puts together the source of Covey's Windows sandbox programs: Codex at one fixed commit, with the changes below, and launcher/.
 //   node packages/desktop/native/windows-sandbox/prepare.mjs <empty folder> [existing Codex checkout]
+//   node packages/desktop/native/windows-sandbox/prepare.mjs --digest    one number for everything the programs are made from
 // Every change has to fit exactly. A new Codex version that moved something stops here instead of building half changed.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -12,6 +13,13 @@ const SOURCE = { url: 'https://github.com/openai/codex.git', commit: 'cfbdbdcc4a
 // Only what the sandbox needs, found by following its Cargo.toml.
 const CRATES = ['windows-sandbox-rs', 'protocol', 'async-utils', 'execpolicy-rules', 'ext/items', 'network-policy-types', 'utils/absolute-path', 'utils/cache', 'utils/cached-str', 'utils/image', 'utils/json-equality', 'utils/model-facing-id', 'utils/path-uri', 'utils/process', 'utils/pty', 'utils/redacted-string', 'utils/string', 'utils/cargo-bin'];
 const own = dirname(fileURLToPath(import.meta.url)), out = resolve(process.argv[2] ?? ''), given = process.argv[3];
+if (process.argv[2] === '--digest') {
+  const hash = createHash('sha256');
+  // Git may give a text other line ends on Windows.
+  for (const name of ['prepare.mjs', 'Cargo.lock', 'launcher/Cargo.toml', 'launcher/src/main.rs', 'no-http/lib.rs', 'no-telemetry/lib.rs']) hash.update(`${name}\n${readFileSync(join(own, name), 'utf8').replaceAll('\r\n', '\n')}\n`);
+  console.log(hash.digest('hex'));
+  process.exit(0);
+}
 if (!process.argv[2] || existsSync(out) && readdirSync(out).length) throw new Error('Name an empty folder');
 mkdirSync(out, { recursive: true });
 

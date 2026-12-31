@@ -130,3 +130,20 @@ jobs:
           "accounts, groups and rules: $($left.Count); filters: $filters; registry: $($keys.Count)"
           'permissions still naming a removed account:'; icacls 'C:\CoveyGit' | Select-String 'S-1-5-21'
           if ($left.Count -or $filters) { $left; throw 'something is left' }
+      # Only what has passed. The installer takes these programs, not ones built again (scripts/windows-sandbox/programs.mjs).
+      - name: Note what the programs are
+        if: matrix.os == 'windows-2025'
+        run: |
+          $from = 'packages\desktop\native\build\windows'
+          $files = [ordered]@{}
+          foreach ($file in Get-ChildItem $from -Filter covey-*.exe | Sort-Object Name) { $files[$file.Name] = (Get-FileHash $file.FullName).Hash.ToLower() }
+          [ordered]@{ source = "$(node packages/desktop/native/windows-sandbox/prepare.mjs --digest)"; commit = $env:GITHUB_SHA; run = $env:GITHUB_RUN_ID; files = $files } | ConvertTo-Json | Set-Content "$from\programs.json"
+          Get-Content "$from\programs.json"
+      - uses: actions/upload-artifact@v4
+        if: matrix.os == 'windows-2025'
+        with:
+          name: windows-sandbox-programs
+          path: |
+            packages/desktop/native/build/windows/covey-*.exe
+            packages/desktop/native/build/windows/programs.json
+          if-no-files-found: error

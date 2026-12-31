@@ -17,7 +17,7 @@ import { realpathAllowMissing } from '../security.js';
 import { powershellArgs, powershellLine, powershellModules, powershellPath } from './powershell.js';
 
 /**
- * The switch. The checks are in test/windows-sandbox.test.mjs. While it is off, commands are refused as before and
+ * The switch. The checks are in test/windows-powershell.test.mjs and run on hosted Windows (.github/workflows/windows-sandbox.yml). While it is off, commands are refused as before and
  * the launcher is not packaged (scripts/windows-sandbox/fetch.mjs reads this too). The variable is for that check.
  * Commands in the sandbox are written for Windows PowerShell: Bash of Git for Windows cannot start there before 2.98. Before it is switched on:
  *  - the checks have to pass with the Git that people have (2.56) and with PowerShell as the shell;
@@ -254,6 +254,8 @@ export async function setUpWindowsSandbox(env = process.env) {
   checked = { at: 0, reason: null, kind: null };
   try { return JSON.parse(answer.trim().split('\n').pop()); } catch { return { ok: false, code: null, message: answer.trim().slice(-400) }; }
 }
+/** The one question before the first command where the second sandbox is the one to use (agent.js). */
+export const sandboxSetup = { needed: async () => speaksPowerShell() && await windowsSandboxReady() === NOT_SET_UP, run: () => setUpWindowsSandbox() };
 function requireWindowsSandbox() {
   if (checked.reason === null) throw new Error('命令沙箱还没有检查完，请稍后再试');
   if (checked.reason) throw new Error(`${checked.reason}。在此之前命令不会运行；也可以在确认风险后使用 bypass 模式。`);
