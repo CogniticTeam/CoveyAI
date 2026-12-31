@@ -30,19 +30,18 @@ final class ChatPreferences: AIDataConsentStorage, @unchecked Sendable {
         set { defaults.set(newValue?.rawValue, forKey: "chat.serviceEdition") }
     }
 
-    var hidesCloudflareNotice: Bool {
-        get { defaults.bool(forKey: "region.cloudflareNotice.hidden") }
-        set { defaults.set(newValue, forKey: "region.cloudflareNotice.hidden") }
+    /// When this phone last signed in under the line on the sign-in screen. Phones that agreed on the separate page for
+    /// global users, up to 1.1.3, keep `region.globalTransfer.v1`; those that agreed on the page for mainland China
+    /// keep `region.mainlandTransfer.v1`. Neither is read any more, and neither may be deleted: they are records.
+    var signInAgreementDate: Date? {
+        get { defaults.object(forKey: "region.signInAgreement.v1") as? Date }
+        set { defaults.set(newValue, forKey: "region.signInAgreement.v1") }
     }
 
-    var acceptedMainlandTransfer: Bool {
-        get { defaults.bool(forKey: "region.mainlandTransfer.v1") }
-        set { defaults.set(newValue, forKey: "region.mainlandTransfer.v1") }
-    }
-
-    var acceptedGlobalTransfer: Bool {
-        get { defaults.bool(forKey: "region.globalTransfer.v1") }
-        set { defaults.set(newValue, forKey: "region.globalTransfer.v1") }
+    /// The country of a region reminder that was not read to its end. It is there again after a restart.
+    var pendingRegionReminder: String? {
+        get { defaults.string(forKey: "region.pendingReminder.v1") }
+        set { defaults.set(newValue, forKey: "region.pendingReminder.v1") }
     }
 
     var serviceURL: String {
@@ -62,6 +61,22 @@ final class ChatPreferences: AIDataConsentStorage, @unchecked Sendable {
     var speechOutputProvider: SpeechOutputProvider {
         get { SpeechOutputProvider(rawValue: defaults.string(forKey: "chat.speechOutputProvider") ?? "") ?? .deepSeek }
         set { defaults.set(newValue.rawValue, forKey: "chat.speechOutputProvider") }
+    }
+    var voiceChatEnabled: Bool {
+        get { defaults.bool(forKey: "chat.voiceMessages") }
+        set { defaults.set(newValue, forKey: "chat.voiceMessages") }
+    }
+    var autoPlaysVoice: Bool {
+        get { defaults.bool(forKey: "chat.voiceMessages.autoPlay") }
+        set { defaults.set(newValue, forKey: "chat.voiceMessages.autoPlay") }
+    }
+    var autoShowsVoiceText: Bool {
+        get { defaults.bool(forKey: "chat.voiceMessages.autoText") }
+        set { defaults.set(newValue, forKey: "chat.voiceMessages.autoText") }
+    }
+    var breezeVoice: BreezeVoice? {
+        get { defaults.data(forKey: "chat.breezeVoice").flatMap { try? JSONDecoder().decode(BreezeVoice.self, from: $0) } }
+        set { defaults.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: "chat.breezeVoice") }
     }
     var systemVoiceID: String {
         get { defaults.string(forKey: "chat.systemVoiceID") ?? "" }

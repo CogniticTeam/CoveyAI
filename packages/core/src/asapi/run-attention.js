@@ -19,6 +19,8 @@ export function classifyRunEvent(event) {
     if (reason === 'completed') return { kind: 'completed', key: `end:${reply}`, reason };
     // 用户自己点了停止：不打扰。
     if (reason === 'interrupted') return { kind: 'resolved', key: `end:${reply}`, reason };
+    // 对话被锁定：输入框的位置已经说明，不是任务失败。
+    if (event.error?.type === 'conversation_closed') return { kind: 'resolved', key: `end:${reply}`, reason };
     // error / exceed_max_iters / 未知收尾都算没完成。
     return { kind: 'failed', key: `end:${reply}`, reason: reason || 'error' };
   }
@@ -47,6 +49,10 @@ export function classifyRunEvent(event) {
 }
 
 const listeners = new Set();
+/** @type {null | ((sessionId: string, kind: AttentionKind) => boolean | null)} true: no notification; null: as usual */
+let mutes = null;
+/** Projects have notification settings of their own (projects/manager.js). */
+export function setAttentionMutes(decide) { mutes = decide; }
 
 /**
  * 订阅所有会话的注意事件。listener 收到
@@ -71,6 +77,8 @@ export function emitRunAttention(sessionId, agentId, event, extra) {
   const notice = {
     sessionId, agentId: agentId || null, ...hit,
     ...(extra?.brief ? { brief: true } : {}),
+    // 用户不需要为它收到通知：项目会用协调者的汇报代替线程自己的“已完成”。
+    ...(hit.kind !== 'resolved' && (mutes?.(sessionId, hit.kind) ?? (extra?.quiet && hit.kind === 'completed')) ? { quiet: true } : {}),
     ...(extra?.content && hit.kind !== 'resolved' ? { content: extra.content } : {}),
   };
   broadcast(notice);

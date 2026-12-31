@@ -11,10 +11,25 @@ export function modelFetch(url, init) {
   return (modelFetcher ?? globalThis.fetch)(url, init);
 }
 
+// Who wants to know that a request is still alive, by the request's own signal (see harness/quiet-clock.js).
+const listeners = new WeakMap();
+
+/** `listen(news)` is called for everything that arrives: news is false for a mere sign of life. Returns how to stop. */
+export function onModelActivity(signal, listen) {
+  listeners.set(signal, listen);
+  return () => { listeners.delete(signal); };
+}
+
+export function noteModelActivity(signal, news = false) {
+  if (signal) listeners.get(signal)?.(news);
+}
+
 // A request may be sent again only when the provider clearly did not run it:
 // rate limiting, declared overload, or a connection that was never opened.
 // A reset, a timeout or a broken stream may already be billed, so those are final.
 const NOT_SENT = /^(?:ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ENETDOWN|ERR_(?:NAME_NOT_RESOLVED|INTERNET_DISCONNECTED|CONNECTION_REFUSED|ADDRESS_UNREACHABLE))$/;
+// The request went out and the connection was lost before an answer began.
+const LOST_ON_THE_WAY = /^(?:ECONNRESET|ECONNABORTED|EPIPE|UND_ERR_SOCKET|ERR_(?:NETWORK_CHANGED|NETWORK_IO_SUSPENDED|CONNECTION_(?:RESET|CLOSED|ABORTED)|EMPTY_RESPONSE|HTTP2_PROTOCOL_ERROR|QUIC_PROTOCOL_ERROR))$/;
 const LASTING_LIMIT = /quota|billing|balance|credit|allowance|payment|usage.?limit|limit.?(?:reached|exceeded).*(?:day|week|month)|(?:daily|weekly|monthly).*limit|model_pool_|"code"\s*:\s*"?1308(?!\d)|额度|余额|欠费|充值|套餐|订阅|每日|每月|今日/i;
 
 function retryAfterMs(headers) {
@@ -53,12 +68,43 @@ export function invalidToolCallError(message) {
   return Object.assign(new Error(message), { code: 'INVALID_TOOL_CALL' });
 }
 
+/**
+ * The provider's content check refused the request (`input`) or took back its reply.
+ * What was already streamed must not stay on screen, and nothing in it may be executed.
+ */
+export function contentFilterError({ input = false, usage } = {}) {
+  return Object.assign(new Error(input ? '输入未通过内容安全检查，请调整后重试' : '这条回答未通过内容安全检查，请调整问题后重试'),
+    { code: 'CONTENT_FILTER', input, ...(usage ? { usage } : {}) });
+}
+
+/**
+ * The reply broke off on its way: a lost connection or a fault at the provider, not an answer to the request.
+ * No tool call in it is complete, so none was run, and what was written can be taken up again.
+ */
+export function brokenReplyError(message, extra = {}) {
+  return Object.assign(new Error(message), { code: 'REPLY_BROKEN', ...extra });
+}
+
+const PROVIDER_FAULT = /overloaded|server_?error|api_error|internal|unavailable|time_?d?_?out|capacity|busy|try again|过载|繁忙|稍后/i;
+const NOT_A_FAULT = /auth|permission|forbidden|api.?key|invalid|not.?found|safety|policy|content.?filter|moderation|安全|违规|鉴权|密钥|权限/i;
+/** An error reported in the middle of a stream. Only a passing fault may be answered with another request. */
+export function streamFault(message, detail) {
+  const said = typeof detail === 'string' ? detail : JSON.stringify(detail ?? '');
+  return PROVIDER_FAULT.test(said) && !NOT_A_FAULT.test(said) && !LASTING_LIMIT.test(said) ? brokenReplyError(message) : new Error(message);
+}
+
 export function emptyResponseError(message) {
   return Object.assign(new Error(message), { code: 'EMPTY_RESPONSE' });
 }
 
 export function contextLengthError(status, detail) {
   if (![400, 413, 422].includes(status)) return null;
+  // Covey's own service: more than the account's plan takes. Its words say what the person can do.
+  if (status === 413 && /"code"\s*:\s*"context_limit"/.test(detail)) {
+    let body = {};
+    try { body = JSON.parse(detail); } catch { /* cut short: the code is enough */ }
+    return Object.assign(new Error(String(body.detail || '对话内容超出当前套餐的上下文长度，请新建对话或升级套餐')), { code: 'CONTEXT_LENGTH', planTokens: Number(body.limit) || 0 });
+  }
   const pattern = /context_length_exceeded|context_window_exceeded|prompt (?:is )?too long|maximum context length|(?:exceeds?|exceeded) (?:the )?(?:model'?s? )?(?:(?:maximum|available) )?context (?:length|window|size)|context (?:length|window|size) (?:is )?(?:exceeded|too (?:large|long))/i;
   if (!pattern.test(detail)) return null;
   const error = Object.assign(new Error('请求超过模型的上下文长度上限'), { code: 'CONTEXT_LENGTH' });
@@ -129,8 +175,16 @@ export async function* readModelResponse(response, signal) {
   try {
     while (true) {
       if (signal?.aborted) throw aborted();
-      const { done, value } = await reader.read();
+      let part;
+      try { part = await reader.read(); }
+      catch (error) {
+        // Covey's own service has said more precisely what happened (reply-task-fetch.js).
+        if (signal?.aborted || /^(?:REPLY_|CONTENT_|CONTEXT_)/.test(error?.code ?? '')) throw error;
+        throw brokenReplyError('与模型服务的连接中断，回答没有写完', { cause: error });
+      }
+      const { done, value } = part;
       if (signal?.aborted) throw aborted();
+      if (value?.length) noteModelActivity(signal);
       buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
       if (!format) {
         const prefix = buffer.trimStart();
@@ -153,6 +207,7 @@ export async function* readModelResponse(response, signal) {
           const payload = consume(line);
           if (!payload) continue;
           if (payload.trim() === '[DONE]') return;
+          noteModelActivity(signal, true);
           yield { format, data: parse(payload) };
         }
         // Search only the newly decoded fragment for delimiters on the next read.
@@ -168,7 +223,12 @@ export async function* readModelResponse(response, signal) {
     if (!format) throw invalid();
     if (pendingLine) consume(pendingLine);
     const payload = consume('');
-    if (payload && payload.trim() !== '[DONE]') yield { format, data: parse(payload) };
+    if (payload && payload.trim() !== '[DONE]') {
+      let last;
+      // The connection was closed in the middle of an event.
+      try { last = JSON.parse(payload); } catch { throw brokenReplyError('与模型服务的连接中断，回答没有写完'); }
+      yield { format, data: last };
+    }
   } catch (error) {
     if (signal?.aborted) throw aborted();
     throw error;
@@ -185,5 +245,6 @@ export function modelConnectionError(service, baseURL, cause) {
   const detail = typeof code === 'string' && /^[A-Z0-9_]+$/.test(code) ? `，${code}` : '';
   const error = new Error(`无法连接${service} ${baseURL}（网络请求失败${detail}）。请稍后重试或检查网络连接。`, { cause });
   if (NOT_SENT.test(code)) error.refused = { status: 0, afterMs: null };
+  else if (LOST_ON_THE_WAY.test(code)) error.code = 'REPLY_BROKEN';
   return error;
 }

@@ -2,7 +2,7 @@
 // edit stay as they are; inserting or removing rows moves formulas, merged cells, charts and filters along.
 import { chartXml, CHART_TYPE } from './chart.js';
 import { calculate, cellXml, chartAnchor, checkSheetName, DRAWING_TYPE, emptyDrawing, layoutSheet, readValue, sheetChart, writeSheet } from './excel.js';
-import { cellName, createEvaluator, formulaProblem, parseCell, parseRange, quoteSheet, rangeName, shiftFormula, shiftSpan, shownFormula, storedFormula, tokenize, translateFormula, Unsupported } from './formula.js';
+import { cellName, createEvaluator, formulaProblem, parseCell, parseRange, quoteSheet, rangeName, shiftFormula, shiftSpan, shownFormula, tokenize, translateFormula, Unsupported } from './formula.js';
 import { builtinFormat, dateSerial, formatCode, formatValue, isDateFormat } from './numfmt.js';
 import { eastAsianFont, palette } from './theme.js';
 import { textWidth } from './metrics.js';

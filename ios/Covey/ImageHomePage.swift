@@ -165,7 +165,7 @@ struct ImageHomePage: View {
                         if item.allowed { dropUnsupported() }
                     } label: {
                         Text(item.name)
-                        if let tagline = item.tagline { Text(tagline) }
+                        if let tagline = item.shownTagline { Text(tagline) }
                         if !item.allowed { Image(systemName: "lock") } else if item.id == option?.id { Image(systemName: "checkmark") }
                     }
                 }
@@ -192,12 +192,12 @@ struct ImageHomePage: View {
                 .lineLimit(1).dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 .padding(.horizontal, 16).frame(height: CoveyLayout.headerControlSize)
                 .contentShape(Capsule())
-                .glassEffect(.regular.interactive(), in: Capsule())
+                .coveyGlass(.regular.interactive(), in: Capsule())
             } else {
                 CoveyGlyph(name: .options)
                     .frame(width: CoveyLayout.controlSize(rail), height: CoveyLayout.controlSize(rail))
                     .contentShape(Circle())
-                    .glassEffect(.regular.interactive(), in: Circle())
+                    .coveyGlass(.regular.interactive(), in: Circle())
             }
         }
         .foregroundStyle(CoveyColor.ink)
@@ -369,7 +369,7 @@ struct ImageHomePage: View {
     private func configureVoice() {
         if model.speechInputProvider == .onDevice {
             let locale = model.speechLocale
-            voice.configure(MobileRecorderFactory(make: { NativeSpeechRecorder(locale: locale) }), replace: true)
+            voice.configure(MobileRecorderFactory(make: { OnDeviceSpeech.recorder(locale: locale) }), replace: true)
         } else { voice.configure(recorderFactory, replace: true) }
     }
 

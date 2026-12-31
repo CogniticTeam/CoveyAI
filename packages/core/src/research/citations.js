@@ -13,15 +13,33 @@ const LABELS = {
   'zh-TW': { sources: '來源', unsourced: '（未標註來源）', table: '（以上表格未標註來源）', none: '這份報告沒有引用任何已讀取的網頁，請自行核實其中的內容。' },
   ja: { sources: '出典', unsourced: '（出典の記載なし）', table: '（上の表は出典の記載なし）', none: 'このレポートは、読み取ったページを引用していません。内容はご自身で確認してください。' },
   en: { sources: 'Sources', unsourced: '(no source given)', table: '(no source given for this table)', none: 'This report cites none of the pages that were read. Please check its content yourself.' },
+  ar: { sources: 'المصادر', unsourced: '(لم يُذكر مصدر)', table: '(لم يُذكر مصدر لهذا الجدول)', none: 'لا يستشهد هذا التقرير بأي من الصفحات التي قُرئت. يرجى التحقق من محتواه بنفسك.' },
+  fr: { sources: 'Sources', unsourced: '(source non indiquée)', table: '(source non indiquée)', none: 'Ce rapport ne cite aucune des pages lues. Vérifiez vous-même son contenu.' },
+  es: { sources: 'Fuentes', unsourced: '(sin fuente indicada)', table: '(sin fuente indicada)', none: 'Este informe no cita ninguna de las páginas leídas. Verifica tú mismo su contenido.' },
+  ru: { sources: 'Источники', unsourced: '(источник не указан)', table: '(источник не указан)', none: 'В отчёте нет ссылок ни на одну из прочитанных страниц. Проверьте содержание сами.' },
 };
 const TRADITIONAL = /[這們個為與對說還後會過來國學經發點關據]/g;
 const SIMPLIFIED = /[这们个为与对说还后会过来国学经发点关据]/g;
 
-/** The report's own language decides, not the interface: the notes stand inside the report. */
+/** The writing of the languages above that are not written in Latin letters. */
+const SCRIPTS = { ru: 'Cyrillic', ar: 'Arabic' };
+const ENGLISH = /\b(?:the|and|of|to|is|are|for|with|that|was|by|from)\b/gi;
+
+/** A report that is neither Chinese nor Japanese: the interface language when the text can be in it, otherwise English. */
+function otherLabels(sample, interfaceLanguage) {
+  const language = String(interfaceLanguage).split(/[-_]/)[0].toLowerCase();
+  if (language === 'zh' || !Object.hasOwn(LABELS, language)) return LABELS.en;
+  const letters = sample.match(/\p{L}/gu)?.length ?? 0, share = name => (sample.match(new RegExp(`\\p{Script=${name}}`, 'gu'))?.length ?? 0) / (letters || 1);
+  if (SCRIPTS[language]) return share(SCRIPTS[language]) > 0.4 ? LABELS[language] : LABELS.en;
+  const words = sample.match(/\p{L}+/gu)?.length ?? 0;
+  return share('Latin') > 0.6 && (sample.match(ENGLISH)?.length ?? 0) < words * 0.1 ? LABELS[language] : LABELS.en;
+}
+
+/** The report's own language decides; the interface only tells apart languages that look alike. */
 export function reportLabels(text, interfaceLanguage = '') {
   const sample = String(text).slice(0, 4000);
   if (/[\u3040-\u30ff]/.test(sample)) return LABELS.ja;
-  if ((sample.match(/[\u4e00-\u9fff]/g)?.length ?? 0) < sample.length * 0.08) return LABELS.en;
+  if ((sample.match(/[\u4e00-\u9fff]/g)?.length ?? 0) < sample.length * 0.08) return otherLabels(sample, interfaceLanguage);
   const traditional = sample.match(TRADITIONAL)?.length ?? 0, simplified = sample.match(SIMPLIFIED)?.length ?? 0;
   // These characters are written the same in both only when none of the distinguishing ones occur.
   if (traditional === simplified) return /^zh[-_](?:TW|HK|Hant)/i.test(interfaceLanguage) ? LABELS['zh-TW'] : LABELS.zh;

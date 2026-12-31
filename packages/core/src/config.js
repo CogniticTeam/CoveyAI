@@ -41,7 +41,6 @@ export const DEFAULT_CONFIG = {
   shellNetworkAccess: false,
   // ---- 项目上下文注入 ----
   injectProjectContext: true,  // 自动注入 TORA.md / AGENTS.md + git 状态
-  instructionMaxChars: 6000,   // 单个约定文件注入上限
   repoMapInject: true,         // 是否把仓库骨架注入系统提示词
   repoMapMaxChars: 2500,       // 注入的骨架文本上限
   repoMapThreshold: 25,        // 代码文件数低于此值不注入（小仓库自己 Glob 更便宜）

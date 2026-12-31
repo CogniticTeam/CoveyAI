@@ -1,15 +1,15 @@
 import {ArrowUpRight,Globe,LoaderCircle} from 'lucide-react';
 import {useState} from 'react';
-import {useParams} from 'react-router-dom';
 
 import {sessionApi} from '@/api';
 import {Button} from '@/components/ui/button';
 import {useTranslation} from '@/i18n/useI18n';
+import {useConversationIds} from '@/lib/conversationScope';
 import {requestPanel} from '@/lib/openPanel';
 
 /** Opens a reply's page in the built-in browser. */
 export function useBuiltinBrowserPreview(replyId:string) {
- const {t}=useTranslation(),{agentId,sessionId}=useParams();
+ const {t}=useTranslation(),{agentId,sessionId}=useConversationIds();
  const [pending,setPending]=useState(false),[error,setError]=useState('');
  const available=!!sessionId&&!!agentId&&/Electron/i.test(navigator.userAgent);
  const open=async()=>{

@@ -1,0 +1,2 @@
+"NSMicrophoneUsageDescription" = "Covey 只在你用语音输入时使用麦克风。";
+"NSAppleEventsUsageDescription" = "只有在你让 Covey 操作电脑时，它才会通过“系统事件”列出、切换、移动窗口和调整窗口大小。";

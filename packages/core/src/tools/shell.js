@@ -10,7 +10,7 @@
 //
 // 失败兜底：shell 起不来 / 超时 / 进程死掉 → 自动回退一次性 spawn，
 // 保证 Bash 工具在任何环境下都可用。
-import { spawnOwnedProcess, signalOwnedProcessTree } from '../process-tree.js';
+import { endSupervised, spawnOwnedProcess, signalOwnedProcessTree, spawnSupervised } from '../process-tree.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { win32 } from 'node:path';
@@ -47,7 +47,7 @@ export function shellCwdExpression(platform, executable, exists = existsSync) {
   return `$(${JSON.stringify(converter.replaceAll('\\', '/'))} -m "$PWD")`;
 }
 
-function spawnOptions(cwd, extraEnv = {}) {
+export function spawnOptions(cwd, extraEnv = {}) {
   return {
     cwd,
     env: buildChildEnv(process.env, {
@@ -59,6 +59,11 @@ function spawnOptions(cwd, extraEnv = {}) {
     stdio: ['pipe', 'pipe', 'pipe']
   };
 }
+
+// A shell and what it started end together with Covey (process-tree.js). Windows keeps the plain process here: its shell
+// takes commands from standard input, which is the pipe a supervised command there is tied to.
+const startShell = (command, args, options) => process.platform === 'win32' ? spawnOwnedProcess(command, args, options) : spawnSupervised(command, args, options);
+const endShell = proc => process.platform === 'win32' ? signalOwnedProcessTree(proc, 'SIGKILL') : endSupervised(proc);
 
 /** 交互式 shell 的启动噪声（主题提示符、ANSI 序列、CR）都要洗掉 */
 const ANSI_RE = /\u001b\[[0-9;?]*[ -/]*[@-~]|\u001b\][^\u0007]*\u0007|\u001b[=>]/g;
@@ -75,10 +80,12 @@ export function cleanShellOutput(s) {
  * 单纯把 PS1 置空是不够的：oh-my-zsh / p10k / starship 这类主题是在
  * precmd 钩子里**每次**重设 PROMPT 的，所以必须把钩子清掉。
  */
-const QUIET_PREAMBLE =
+export const QUIET_PREAMBLE =
   'precmd_functions=(); preexec_functions=(); chpwd_functions=(); ' +
   "PROMPT=''; PS1=''; PS2=''; PROMPT2=''; RPROMPT=''; " +
-  'unsetopt PROMPT_SP PROMPT_CR PROMPT_SUBST 2>/dev/null; unset HISTFILE\n';
+  'unsetopt PROMPT_SP PROMPT_CR PROMPT_SUBST 2>/dev/null; setopt INTERACTIVE_COMMENTS 2>/dev/null; unset HISTFILE; ' + // models explain their commands with # lines
+  // Interactive shells ignore a request to end and would go on with the next command of the line instead.
+  "trap 'exit 143' TERM\n";
 
 class PersistentShell {
   constructor(cwd, sandbox = {}) {
@@ -93,7 +100,7 @@ class PersistentShell {
     try {
       const executable = shellPath();
       this.cwdExpression = shellCwdExpression(process.platform, executable);
-      this.proc = spawnOwnedProcess(
+      this.proc = startShell(
         launch.executable || executable,
         launch.executable ? [...launch.args, executable, '-i'] : ['-i'],
         spawnOptions(cwd, launch.env)
@@ -146,7 +153,7 @@ class PersistentShell {
   }
 
   /** 底层执行：写命令 + 哨兵，等哨兵行返回 */
-  _runRaw(command, timeoutMs, signal) {
+  _runRaw(command, timeoutMs, signal, handOver) {
     if (this.dead) return Promise.resolve({ broken: true, exitCode: -1, output: '' });
     if (signal?.aborted) {
       return Promise.resolve({ exitCode: -1, output: '[命令已被用户中止]', aborted: true });
@@ -157,11 +164,13 @@ class PersistentShell {
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         if (this.pending?.marker !== marker) return;
+        // 长时间的构建和服务：整条 shell 连同命令一起转到后台，之后的命令用新的 shell。
+        if (!this.cold && this._handOver(handOver)) return;
         this.pending = null;
         this.dead = true;
         cleanup();
         // 命令可能挂住了（等 stdin / 死循环）：杀掉整条 shell，下次重建。
-        signalOwnedProcessTree(this.proc, 'SIGKILL');
+        endShell(this.proc);
         const captured = capture.finish(this.buf);
         resolve({
           exitCode: -1,
@@ -181,7 +190,7 @@ class PersistentShell {
         this.pending = null;
         this.dead = true;
         cleanup();
-        signalOwnedProcessTree(this.proc, 'SIGKILL');
+        endShell(this.proc);
         const captured = capture.finish(this.buf);
         resolve({
           exitCode: -1,
@@ -199,27 +208,55 @@ class PersistentShell {
   }
 
   /**
+   * The time to wait is over and the command goes on in the background (background.js). `handOver` returns the job that
+   * takes the output from here on, or null when there is no room for another one.
+   */
+  _handOver(handOver) {
+    const job = handOver?.({ proc: this.proc, dispose: () => this.dispose() });
+    if (!job) return false;
+    const { capture, resolve, cleanup, marker } = this.pending;
+    cleanup();
+    for (const [key, sh] of shells) if (sh === this) shells.delete(key);
+    this.job = job;
+    this.pending = { ...this.pending, cleanup: null, timer: null, resolve: (result) => job.finish(result.executionUnknown ? null : result.exitCode) };
+    const captured = capture.finish();
+    const held = this._takeOutput(marker);
+    job.append(captured.output + held);
+    resolve({ job });
+    return true;
+  }
+
+  /** Everything in the buffer except what may be the beginning of the end mark. */
+  _takeOutput(marker) {
+    let keep = this.buf.indexOf(marker);
+    if (keep < 0) for (keep = Math.max(0, this.buf.length - marker.length); keep < this.buf.length && !marker.startsWith(this.buf.slice(keep)); keep++);
+    const text = this.buf.slice(0, keep);
+    this.buf = this.buf.slice(keep);
+    return text;
+  }
+
+  /**
    * 执行一条命令。
    * 冷启动时先做一次握手（`:`），把 rc / 主题在首个提示符里吐出的噪声
    * 连同握手输出一起丢掉 —— 否则第一次调用的输出里会混进
    * `user@host dir %` 这类提示符。
    */
-  run(command, timeoutMs, signal) {
-    const result = this.queue.then(() => this._run(command, timeoutMs, signal));
+  run(command, timeoutMs, signal, handOver) {
+    const result = this.queue.then(() => this._run(command, timeoutMs, signal, handOver));
     this.queue = result.catch(() => {});
     return result;
   }
 
-  async _run(command, timeoutMs, signal) {
+  async _run(command, timeoutMs, signal, handOver) {
     if (signal?.aborted) return { exitCode: -1, output: '[命令已被用户中止]', aborted: true };
-    if (this.dead) return { broken: true, exitCode: -1, output: '' };
+    if (this.dead || this.job) return { broken: true, exitCode: -1, output: '' };
     if (this.cold) {
       const warm = await this._runRaw(':', Math.min(timeoutMs, 8000), signal);
       if (warm.aborted) return warm;
       if (warm.timedOut || warm.broken) return warm; // 上层回退一次性执行
       this.cold = false;
     }
-    return this._runRaw(command, timeoutMs, signal);
+    return this._runRaw(command, timeoutMs, signal, handOver);
   }
 
   _onData(chunk) {
@@ -232,6 +269,13 @@ class PersistentShell {
     // 交互式 Bash 可能在 stderr 回显 printf 命令本身。只有实际输出的
     // 数字退出码 + 分隔符 + 完整行才是结束标记，不能解析 "%s|%s"。
     const completion = this.pending.completionPattern.exec(this.buf);
+    if (!completion && this.job) {
+      const at = this.buf.indexOf(this.pending.marker);
+      // An echoed printf line holds the mark too, but is no end: let it through once the line is complete.
+      if (at >= 0 && this.buf.indexOf('\n', at) >= 0) { this.job.append(this.buf); this.buf = ''; }
+      else this.job.append(this._takeOutput(this.pending.marker));
+      return;
+    }
     if (!completion) {
       // Preserve enough contiguous input for a marker split across chunks,
       // including its following cwd. Previously this discarded the stdout prefix.
@@ -244,6 +288,7 @@ class PersistentShell {
     }
     const idx = completion.index;
     const meta = completion[1] + '|' + completion[2];
+    if (this.job) this.job.append(this.buf.slice(0, idx));
     const captured = this.pending.capture.finish(this.buf.slice(0, idx));
     this.buf = this.buf.slice(idx + completion[0].length);
 
@@ -263,12 +308,13 @@ class PersistentShell {
       cwd: pwd || this.cwd,
       truncated: captured.truncated
     });
+    if (this.job) this.dispose(); // the shell was kept for this command only
   }
 
   dispose() {
     this._die();
     try { this.proc.stdin.end(); } catch { /* ignore */ }
-    try { this.proc.kill('SIGTERM'); } catch { /* ignore */ }
+    endShell(this.proc);
     this.cleanupSandbox?.();
   }
 }
@@ -299,7 +345,7 @@ export function runOnce(command, cwd, timeoutMs, signal, sandbox = {}) {
     try {
       const shell = shellPath();
       if (launch.executable && process.platform === 'darwin') command = SANDBOX_PREAMBLE + command;
-      proc = spawnOwnedProcess(launch.executable || shell,
+      proc = startShell(launch.executable || shell,
         launch.executable ? [...launch.args, shell, '-c', command] : ['-c', command], {
           cwd, env: buildChildEnv(process.env, launch.env),
         });
@@ -309,7 +355,7 @@ export function runOnce(command, cwd, timeoutMs, signal, sandbox = {}) {
     const stop = reason => {
       if (stopReason) return;
       stopReason = reason;
-      signalOwnedProcessTree(proc, 'SIGKILL');
+      endShell(proc);
       // An independently detached background service can inherit the pipes.
       // After cancellation its output no longer belongs to this command.
       proc.stdout.destroy();
@@ -351,6 +397,9 @@ export function disposeOwnerShells(owner) {
     if (sh.owner === owner) { sh.dispose(); shells.delete(key); }
   }
 }
+
+/** Process groups of the shells that are open, to recognise a server one of them started (shell-sandbox.js). */
+export const shellGroups = () => [...shells.values()].filter((sh) => !sh.dead).map((sh) => sh.proc.pid);
 
 /** 关掉所有常驻 shell（进程退出保护） */
 export function disposeAllShells() {

@@ -1,4 +1,4 @@
-import { getResultText, parseInput, toolArgClass, toolLabelClass } from './_shared';
+import { getShownText, parseInput, toolArgClass, toolLabelClass } from './_shared';
 import { ToolText } from './ToolText';
 import type { ToolRenderer } from './types';
 import { getToolDisplayName } from '@/lib/toolDisplayName';
@@ -21,7 +21,7 @@ export const GlobRenderer: ToolRenderer = {
 	renderBody: (pair) =>
 		pair.result ? (
 			<pre className="rounded-sm bg-muted/40 p-2 font-code text-xs overflow-x-auto whitespace-pre">
-				{getResultText(pair.result)}
+				{getShownText(pair)}
 			</pre>
 		) : null,
 };

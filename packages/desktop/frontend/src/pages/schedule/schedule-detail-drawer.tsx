@@ -1,220 +1,89 @@
-import { Trash2 } from 'lucide-react';
-import * as React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { ChevronRight, Pencil, Play, Trash2 } from 'lucide-react';
 
-import { parseCronExpression, getFrequencyLabel } from './schedule-utils';
-import type { ScheduleRecord, SessionRecord } from '@/api';
-import { scheduleApi } from '@/api';
-import { StatusBadge } from '@/components/badge/StatusBadge';
-import { DeleteDialog } from '@/components/dialog/DeleteDialog';
+import type { ScheduleActions } from './schedule-list';
+import { RunStatus, ScheduleStatus } from './schedule-status';
+import { describeScheduleTime, formatMoment, isScheduleRunning } from './schedule-time';
+import type { ScheduleRecord, ScheduleRun } from '@/api';
 import { Button } from '@/components/ui/button';
-import {
-	Drawer,
-	DrawerContent,
-	DrawerDescription,
-	DrawerFooter,
-	DrawerHeader,
-	DrawerTitle,
-} from '@/components/ui/drawer';
-import { Separator } from '@/components/ui/separator';
-import { useAgents } from '@/hooks/useAgents';
+import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from '@/components/ui/drawer';
+import { useScheduleRuns } from '@/hooks/useSchedules';
 import { useTranslation } from '@/i18n/useI18n';
+import { plainError } from '@/lib/plainError';
+import { isBuiltinCredential, officialModelName } from '@/lib/tochatModels';
+import { cn } from '@/lib/utils';
 
-interface ScheduleDetailDrawerProps {
-	schedule: ScheduleRecord | null;
-	open: boolean;
-	onOpenChange: (open: boolean) => void;
-	onDelete: (scheduleId: string) => Promise<void>;
+function RunRow({ run, onOpen }: { run: ScheduleRun; onOpen: (sessionId: string) => void }) {
+	const { t } = useTranslation();
+	const { session_id: sessionId, status = 'completed' } = run;
+	const note = run.trigger === 'manual' ? t('schedule.trigger.manual') : run.trigger === 'late' ? t('schedule.trigger.late') : '';
+	return (
+		<li>
+			<button type="button" disabled={!sessionId} onClick={() => sessionId && onOpen(sessionId)} data-testid="schedule-run"
+				className={cn('flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring', sessionId && 'transition-colors hover:bg-muted')}>
+				<span className="min-w-0 flex-1">
+					<span className="block truncate text-[13px]">
+						{formatMoment(status === 'missed' && run.scheduled_for ? run.scheduled_for : run.at)}
+						{note && <span className="text-muted-foreground"> · {note}</span>}
+					</span>
+					{status === 'failed' && run.error && <span className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{plainError(run.error, 'model')}</span>}
+				</span>
+				<RunStatus status={status} className="shrink-0" />
+				<ChevronRight className={cn('size-3.5 shrink-0 text-muted-foreground', !sessionId && 'invisible')} />
+			</button>
+		</li>
+	);
 }
 
-export function ScheduleDetailDrawer({
-	schedule,
-	open,
-	onOpenChange,
-	onDelete,
-}: ScheduleDetailDrawerProps) {
+interface Props extends Omit<ScheduleActions, 'onOpen' | 'onToggle'> {
+	schedule: ScheduleRecord | null;
+	onClose: () => void;
+	onOpenChat: (agentId: string, sessionId: string) => void;
+}
+
+export function ScheduleDetailDrawer({ schedule, onClose, onOpenChat, onEdit, onRun, onDelete }: Props) {
 	const { t } = useTranslation();
-	const { agents } = useAgents();
-	const navigate = useNavigate();
-	const [openDeleteDialog, setOpenDeleteDialog] = React.useState(false);
-	const [sessions, setSessions] = React.useState<SessionRecord[]>([]);
-	const [sessionsLoading, setSessionsLoading] = React.useState(false);
-
-	React.useEffect(() => {
-		if (!schedule || !open) {
-			setSessions([]);
-			return;
-		}
-		setSessionsLoading(true);
-		scheduleApi
-			.listSessions(schedule.id)
-			.then((res) => setSessions(res.sessions))
-			.catch(() => setSessions([]))
-			.finally(() => setSessionsLoading(false));
-	}, [schedule, open]);
-
-	const handleDelete = async () => {
-		if (!schedule) return;
-		await onDelete(schedule.id);
-		onOpenChange(false);
-	};
-
+	const { runs, loading } = useScheduleRuns(schedule?.id ?? null);
 	if (!schedule) return null;
 
-	const { data } = schedule;
-	const parsed = parseCronExpression(data.cron_expression, data.started_at);
-	const agentName =
-		agents.find((a) => a.id === schedule.agent_id)?.data.name ?? schedule.agent_id;
-
-	const weekdayNames = [
-		t('schedule.sunday'),
-		t('schedule.monday'),
-		t('schedule.tuesday'),
-		t('schedule.wednesday'),
-		t('schedule.thursday'),
-		t('schedule.friday'),
-		t('schedule.saturday'),
+	const { data } = schedule, model = data.chat_model_config;
+	const facts = [
+		[t('schedule.triggerTime'), describeScheduleTime(data, t)],
+		...(model ? [[t('common.model'), isBuiltinCredential(model.credential_id) ? officialModelName(model.model) ?? model.model : model.model]] : []),
+		...(data.brief ? [] : [[t('schedule.permissionMode'), t(`permission-mode.${data.permission_mode}`)]]),
 	];
-
-	let triggerTimeDisplay = parsed.time;
-	switch (parsed.frequency) {
-		case 'weekly':
-			triggerTimeDisplay = `${weekdayNames[parsed.weekday ?? 0]} ${parsed.time}`;
-			break;
-		case 'monthly':
-			triggerTimeDisplay = `${parsed.dayOfMonth ?? 1}${t('schedule.dayOfMonthSuffix')} ${parsed.time}`;
-			break;
-		case 'once':
-			triggerTimeDisplay = parsed.date
-				? `${parsed.date.toLocaleDateString()} ${parsed.time}`
-				: parsed.time;
-			break;
-	}
-	triggerTimeDisplay += ` (${data.timezone})`;
-
-	const scheduleInfoItems = [
-		{
-			title: t('schedule.frequency'),
-			content: getFrequencyLabel(parsed, t),
-		},
-		{
-			title: t('schedule.triggerTime'),
-			content: triggerTimeDisplay,
-		},
-		{
-			title: t('schedule.createdAt'),
-			content: new Date(schedule.created_at).toLocaleString(),
-		},
-		{
-			title: t('schedule.end_at'),
-			content: data.ended_at ? new Date(data.ended_at).toLocaleString() : t('common.noData'),
-		},
-		{
-			title: t('common.agent'),
-			content: agentName,
-		},
-		{
-			title: t('schedule.permissionMode'),
-			content: data.permission_mode,
-		},
-		{
-			title: t('schedule.stateful'),
-			content: data.stateful ? t('common.yes') : t('common.no'),
-		},
-	];
-
 	return (
-		<>
-			<Drawer open={open} onOpenChange={onOpenChange} direction="right">
-				<DrawerContent className="max-h-full h-full min-w-[30rem] ml-auto border-none ring-none! shadow-none!">
-					<DrawerHeader>
-						<DrawerTitle>{data.name}</DrawerTitle>
-						<DrawerDescription>{data.description}</DrawerDescription>
-					</DrawerHeader>
-					<div className="flex flex-1 flex-col overflow-hidden gap-y-4 p-4">
-						<div className="flex flex-col space-y-2">
-							<h3 className="text-sm font-semibold text-secondary-foreground">
-								{t('common.information')}
-							</h3>
-							<div className="flex flex-col gap-2">
-								{scheduleInfoItems.map((item) => (
-									<div
-										key={item.title}
-										className="flex flex-row justify-between text-xs px-2.5 py-2 font-mono rounded-md ring ring-border items-center"
-									>
-										<span className="font-medium">
-											{item.title.toUpperCase()}
-										</span>
-										<span className="ml-auto text-muted-foreground">
-											{item.content}
-										</span>
-									</div>
-								))}
-							</div>
-						</div>
-						<Separator />
-						<div className="space-y-2 flex flex-col flex-1 overflow-hidden">
-							<h3 className="text-sm font-semibold">
-								{t('schedule.executionHistory')}
-							</h3>
-							<div className="flex-1 overflow-y-auto space-y-1">
-								{sessionsLoading && (
-									<div className="text-center py-4 text-muted-foreground text-sm">
-										{t('common.loading')}
-									</div>
-								)}
-								{!sessionsLoading && sessions.length === 0 && (
-									<div className="text-center py-4 text-muted-foreground text-sm">
-										{t('common.noData')}
-									</div>
-								)}
-								{!sessionsLoading &&
-									sessions.map((session) => (
-										<div
-											key={session.id}
-											className="flex flex-row justify-between text-xs px-2.5 py-2 font-mono rounded-md ring ring-border items-center cursor-pointer hover:bg-muted transition-colors"
-											onClick={() => {
-												navigate(
-													`/chat/${schedule.agent_id}/${session.id}`,
-												);
-												onOpenChange(false);
-											}}
-										>
-											<span className="text-muted-foreground">
-												{new Date(session.created_at).toLocaleString()}
-											</span>
-											<StatusBadge status="completed" />
-										</div>
-									))}
-							</div>
-						</div>
+		<Drawer open onOpenChange={(open) => !open && onClose()} direction="right">
+			<DrawerContent className="ms-auto h-full max-h-full min-w-[28rem] border-none">
+				<DrawerHeader>
+					<DrawerTitle className="truncate">{data.name}</DrawerTitle>
+					<DrawerDescription asChild><div className="flex h-5 items-center gap-3 text-xs">
+						{schedule.next_run_at && !schedule.waiting && <span>{t('schedule.nextRun', { time: formatMoment(schedule.next_run_at) })}</span>}
+						<ScheduleStatus schedule={schedule} /></div></DrawerDescription>
+				</DrawerHeader>
+				<div className="flex min-h-0 flex-1 flex-col gap-5 px-4 pb-4">
+					<div className="flex gap-2">
+						<Button size="sm" disabled={isScheduleRunning(schedule)} onClick={() => onRun(schedule)}><Play />{t('schedule.runNow')}</Button>
+						<Button size="sm" variant="outline" onClick={() => onEdit(schedule)}><Pencil />{t('common.edit')}</Button>
+						<Button size="icon-sm" variant="ghost" className="ms-auto" aria-label={t('common.delete')} tooltip={t('common.delete')} onClick={() => onDelete(schedule)}><Trash2 /></Button>
 					</div>
-					<DrawerFooter>
-						<Button
-							variant="destructive"
-							size="sm"
-							onClick={(e) => {
-								e.preventDefault();
-								setOpenDeleteDialog(true);
-							}}
-						>
-							<Trash2 className="size-3" />
-							{t('common.delete')}
-						</Button>
-					</DrawerFooter>
-				</DrawerContent>
-			</Drawer>
-
-			<DeleteDialog
-				open={openDeleteDialog}
-				onOpenChange={setOpenDeleteDialog}
-				title={t('common.deleteTitle', {
-					entity: t('schedule.deleteSchedule.entity'),
-					name: data.name,
-				})}
-				description={t('common.deleteDescription')}
-				onConfirm={handleDelete}
-			/>
-		</>
+					<p className="max-h-40 shrink-0 overflow-y-auto text-[13px] leading-5 whitespace-pre-wrap select-text">{data.brief ? data.brief.topics.join('\n') : data.description}</p>
+					<dl className="grid shrink-0 grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-[13px]">
+						{facts.map(([label, value]) => (
+							<div key={label} className="contents">
+								<dt className="text-muted-foreground">{label}</dt>
+								<dd className="text-end">{value}</dd>
+							</div>
+						))}
+					</dl>
+					<section className="flex min-h-0 flex-1 flex-col gap-1">
+						<h3 className="text-sm font-medium">{t('schedule.executionHistory')}</h3>
+						{!loading && runs.length === 0 && <p className="py-2 text-[13px] text-muted-foreground">{t('schedule.noRuns')}</p>}
+						<ul className="-mx-2.5 min-h-0 flex-1 overflow-y-auto">
+							{runs.map((run) => <RunRow key={run.id ?? run.at} run={run} onOpen={(sessionId) => onOpenChat(schedule.agent_id, sessionId)} />)}
+						</ul>
+					</section>
+				</div>
+			</DrawerContent>
+		</Drawer>
 	);
 }

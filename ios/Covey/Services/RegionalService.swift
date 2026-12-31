@@ -1,9 +1,5 @@
 import Foundation
 
-enum RegionConsentPage: Hashable {
-    case cloudflareNotice, mainlandTransfer, globalTransfer, declined
-}
-
 enum CoveyServiceEdition: String, Codable, CaseIterable, Sendable {
     case china, global
 
@@ -121,5 +117,30 @@ enum CoveyServiceEdition: String, Codable, CaseIterable, Sendable {
             }
             return nil
         }
+    }
+}
+
+/// Whether Covey may be used where the phone is. The account service decides by address and account. Nil when nobody answers:
+/// then everything stays as it was, so being offline closes nothing.
+enum RegionAccess {
+    struct Answer: Decodable, Sendable {
+        let restricted: Bool
+        /// The country, when it is closed.
+        var region: String?
+        /// Whether the account has to pass the age reminder. Missing while that is switched off.
+        var ageCheck: Bool?
+        /// The account is on hold until its age is verified.
+        var ageHold: Bool?
+    }
+
+    /// The address without a relay comes first: it sees where the phone is now, while the relay chosen at launch may be the
+    /// wrong one after a journey.
+    static func ask(serviceBases: [String], token: String?, client: HTTPClient) async -> Answer? {
+        for base in serviceBases {
+            guard !Task.isCancelled, let url = try? CoveyServiceEdition.serviceBaseURL(base) else { continue }
+            let answer: Answer? = try? await client.json(at: url.appending(path: "mobile/region-access"), token: token, timeout: 6)
+            if let answer { return answer }
+        }
+        return nil
     }
 }

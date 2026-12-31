@@ -1,4 +1,5 @@
 import type { PriceSchedule } from './priceSchedule';
+import { remoteContent } from './remoteContentState';
 import {isRetiredDoubao} from '../../../../core/src/retired-doubao.js';
 /** Public model metadata only; credentials and upstream routing live in the Worker. */
 export const TOCHAT_MODELS = [
@@ -10,9 +11,12 @@ export const TOCHAT_MODELS = [
 ] as const;
 /** Official models with an explanation beside their name. */
 export const hasModelInfo = (id: string) => id === 'deepseek-flash';
-/** Desktop display names win over the server's catalog names (the API model ID is unchanged). */
-export const officialModelName = (id: string) => TOCHAT_MODELS.find(model => model.id === id)?.name;
-const isOfficialModel = (id: string) => TOCHAT_MODELS.some(model => model.id === id);
+/** Desktop display names win over the server's catalog names (the API model ID is unchanged); the console can change them. */
+export const officialModelName = (id: string): string | undefined => remoteContent().models[id] ?? TOCHAT_MODELS.find(model => model.id === id)?.name;
+/** Core lets a Claude model this version does not know through only while the service has it on sale. */
+const isOfficialModel = (id: string) => TOCHAT_MODELS.some(model => model.id === id) || id.startsWith('claude-');
+/** The place in the picker: the models known here in their order, newer ones after them. */
+export const officialModelOrder = (id: string) => { const at = TOCHAT_MODELS.findIndex(model => model.id === id); return at < 0 ? TOCHAT_MODELS.length : at; };
 export type ToChatModelId = string;
 export const modelAllowedInMode = (id: string, mode: string, models?: ToChatModelAvailability[]) =>
  isOfficialModel(id) && (!models || models.some(model => model.id === id && !isRetiredDoubao(model.provider) && (model.modes?.includes(mode) ?? true)));
@@ -27,7 +31,7 @@ export function withCurrentOfficialModel<T extends { credential_id?: string; mod
 export const isBuiltinCredential = (id?: string) => id === BUILTIN_CREDENTIAL_ID || id === 'tora-tochat-official';
 export type AgentQuota = { remainingPercent: number; canUseAgent: boolean; /** One allowance for every official model; `windows` then holds it, for accounts without a plan too. */ sharedPool?: boolean; /** Set while the shared allowance is used up: the one official model that still answers, without thinking and without charge. */ usedUp?: { model: string; thinking: boolean; /** Today's free answers are used up as well, until then. */ until?: string }; chatUnlimited?: boolean; subscription: { planId: string; name: string; expiresAt: string } | null; windows: { key: 'fiveHour' | 'week' | 'month'; remainingPercent: number; resetAt: string | null }[] };
 export type ModelTrial = {model:string;total:number;used:number;remaining:number};
-export type PlanLimits = { contextTokens: number; maxAttachments: number; maxFileBytes: number; memories: number | null };
+export type PlanLimits = { contextTokens: number; maxAttachments: number; maxFileBytes: number };
 /** Covey 模式额度：Free / Chat+ 为月额度（每月 1 日重置），Pro 及以上沿用订阅窗口。服务端是唯一权威。 */
 export type CoveyAllowance =
  | { source: 'subscription'; exhausted: boolean }
@@ -43,7 +47,7 @@ export function officialModels(models?: ToChatModelAvailability[]) {
 export function toChatModel(id?: string, models?: ToChatModelAvailability[]) {
  const fallback=TOCHAT_MODELS.find(model=>model.id===id);
  const model=models?.find(model=>model.id===id);
- return {id:id||'deepseek-flash',name:fallback?.name||model?.name||id||TOCHAT_MODELS[0].name,efforts:model?.efforts||fallback?.efforts||['low','medium','high'],context:model?.context,provider:model?.provider};
+ return {id:id||'deepseek-flash',name:id&&officialModelName(id)||model?.name||id||officialModelName(TOCHAT_MODELS[0].id)||TOCHAT_MODELS[0].name,efforts:model?.efforts||fallback?.efforts||['low','medium','high'],context:model?.context,provider:model?.provider};
 }
 export const modelAvailable = (id: string, models?: ToChatModelAvailability[], mode = 'chat') => isOfficialModel(id) && (models ? models.some(model => model.id === id && model.enabled && model.allowed !== false && modelAllowedInMode(id,mode,models) && (mode === 'chat' || model.workAllowed !== false)) : isOfficialModel(id));
 export type ToChatEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
@@ -77,7 +81,7 @@ export function modelRequiredPlan(id: string, models: ToChatModelAvailability[] 
  const info=models?.find(model=>model.id===id);
  const minimum=mode!=='chat'&&info?.workAllowed===false?info.minimumWorkPlan:info?.allowed===false?info.minimumPlan:null;
  if(!minimum)return '';
- const plan=({plus:'Chat+',pro:'Pro',max5:'Max',max20:'Max+',ultra:'Ultra',ultrax:'Ultra x'} as Record<string,string>)[minimum]||minimum;
+ const plan=remoteContent().plans.names[minimum]||({plus:'Chat+',pro:'Pro',max5:'Max',max20:'Max+',ultra:'Ultra',ultrax:'Ultra x'} as Record<string,string>)[minimum]||minimum;
  return plan;
 }
 export function modelRequirementLabel(id: string, models: ToChatModelAvailability[] | undefined, t: (key:string,params?:Record<string,unknown>)=>string, mode = 'tocode'){

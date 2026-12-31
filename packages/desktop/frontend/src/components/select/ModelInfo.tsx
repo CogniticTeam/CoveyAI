@@ -3,6 +3,7 @@ import { CircleAlert } from 'lucide-react';
 import { useRef, useState } from 'react';
 
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { formatLocale } from '@/i18n';
 import { useTranslation } from '@/i18n/useI18n.ts';
 import { localWindows, schedulePeriod, type PriceSchedule } from '@/lib/priceSchedule';
 import { cn } from '@/lib/utils';
@@ -20,7 +21,7 @@ export function ModelInfo({ name, schedule, className }: { name: string; schedul
 		if (next && button.current) setSide(window.innerWidth - button.current.getBoundingClientRect().right >= WIDTH ? 'right' : 'top');
 		setOpen(next);
 	};
-	const now = open ? schedulePeriod(schedule) : null, hours = now && schedule ? localWindows(schedule, i18n.language) : null;
+	const now = open ? schedulePeriod(schedule) : null, hours = now && schedule ? localWindows(schedule, formatLocale(i18n.language)) : null;
 	return (
 		<Tooltip delayDuration={120} open={open} onOpenChange={show}>
 			<TooltipTrigger asChild>
@@ -44,7 +45,7 @@ export function ModelInfo({ name, schedule, className }: { name: string; schedul
 						<span className="font-medium" data-testid="model-info-period">{t(now.peak ? 'llm-select.info.peakNow' : 'llm-select.info.offPeakNow')}</span>
 						<span>{t('llm-select.info.multiple', { multiple: now.multiple })}</span>
 						<span>{t(hours.sameClock ? 'llm-select.info.hours' : 'llm-select.info.hoursLocal', { hours: hours.windows.join(t('llm-select.info.separator')) })}</span>
-						{now.nextChangeAt && <span>{t(now.peak ? 'llm-select.info.untilOffPeak' : 'llm-select.info.untilPeak', { time: now.nextChangeAt.toLocaleString(i18n.language, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) })}</span>}
+						{now.nextChangeAt && <span>{t(now.peak ? 'llm-select.info.untilOffPeak' : 'llm-select.info.untilPeak', { time: now.nextChangeAt.toLocaleString(formatLocale(i18n.language), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) })}</span>}
 					</span>
 				)}
 			</TooltipContent>

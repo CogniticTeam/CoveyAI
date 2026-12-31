@@ -47,9 +47,9 @@ try {
       await dialog.waitFor({ state: 'visible' });
       const search = dialog.getByRole('searchbox', { name: expected.languageDialog.search });
       assert.equal(await search.isVisible(), true);
-      assert.equal(await dialog.locator('button[aria-pressed]').count(), 6, '5 种语言加「自动检测」');
+      assert.equal(await dialog.locator('button[aria-pressed]').count(), 38, '37 种语言加「自动检测」');
       await search.fill('日本語');
-      assert.equal(await dialog.locator('button[aria-pressed]').count(), 0, `${language} 的跨语言搜索失效`);
+      assert.equal(await dialog.locator('button[aria-pressed]').count(), 1, `${language} 的跨语言搜索失效`);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true,
         `${language} 出现横向溢出`);
       assert.deepEqual(errors, [], `${language} 页面脚本错误：${errors.join(' | ')}`);
@@ -66,7 +66,7 @@ try {
         localStorage.setItem('tora:first-run:intro:v1', '1');
         localStorage.setItem('tora:first-run:tour:v1', '1');
         localStorage.setItem('tora:first-use-consent:v1', JSON.stringify({ terms: true, privacy: true, crossBorder: true }));
-        if (!localStorage.getItem('tora_language_preference')) localStorage.setItem('tora_language_preference', 'fr');
+        if (!localStorage.getItem('tora_language_preference')) localStorage.setItem('tora_language_preference', 'xx');
         localStorage.removeItem('tora_auth_token');
         window.toraWindow = {
           isMaximized: () => false, onMaximizeChange: () => {},
@@ -85,7 +85,7 @@ try {
       assert.equal(await page.evaluate(() => localStorage.getItem('tora_language_preference')), 'zh-HK');
       await page.reload({ waitUntil: 'domcontentloaded' });
       await page.waitForFunction(() => document.documentElement.lang === 'zh-HK');
-      console.log('旧法语偏好回退到英语，从英语切换到繁体中文并在重启后保持：通过');
+      console.log('不支持的语言偏好回退到英语，从英语切换到繁体中文并在重启后保持：通过');
     } finally {
       await context.close();
     }

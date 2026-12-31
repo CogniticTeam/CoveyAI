@@ -1,19 +1,20 @@
 // ASAPI HTTP 服务（多模型列表 + SPA fallback 全量改造版本）
 // - 完整实现：/health /agent /sessions(/messages /stream /interrupt) /chat /credential /model /workspace
 // - 空态 stub：/hub/mcp（MCP 市场尚未接上游）
-// - 定时任务：/schedule CRUD + /schedule/:id/sessions（见 asapi/schedules.js）
+// - 定时任务：/schedule CRUD、立即运行、执行记录和日历（见 asapi/schedules.js）
 // - Covey 扩展：/admin/reset /admin/config /admin/workspace-recents /admin/models /admin/models-config
 // - 静态托管 desktop/frontend/dist（SPA fallback 收紧到页面导航）
 import { createServer } from 'node:http';
 import { isDeepStrictEqual } from 'node:util';
-import { loadConfig } from '../config.js';
-import { getAgent, createSessionRecord, listSessionRecords, loadSessionRecord, saveSessionRecord } from './store.js';
+import { listSessionRecords, loadSessionRecord, saveSessionRecord } from './store.js';
 import { accessBlockReason, setAccessBlock } from './access.js';
-import { startChatRun, isRunning, hasActiveRuns, interrupt, notifySession } from './bridge.js';
+import { isRunning, hasActiveRuns, interrupt, notifySession } from './bridge.js';
 import { configureMessageQueue, sweepQueued } from './message-queue.js';
-import { briefPrompt, briefSessionName, previousBriefText } from './briefs.js';
 import { importCouncilHistory } from './council-history.js';
-import { listRuns, startScheduler, setScheduleFireHandler, setSchedulePauseProvider, evaluateSchedules } from './schedules.js';
+import { configureScheduleRuns } from './schedule-runs.js';
+import { startScheduler, evaluateSchedules } from './schedules.js';
+import { configureProjects, occupiedBy } from '../projects/manager.js';
+import { routeProjects } from './routes/projects.js';
 import { routeAdmin } from './routes/admin.js';
 import { routeHooks } from './routes/hooks.js';
 import { routeCodeIndex } from './routes/code-index.js';
@@ -25,6 +26,9 @@ import { routeModelsAndAgents } from './routes/models-and-agents.js';
 import { routeSessions } from './routes/sessions.js';
 import { routeChat, steerMessage, submitMessage } from './routes/chat.js';
 import { routeQueue } from './routes/queue.js';
+import { routeCommands } from './routes/commands.js';
+import { onBackgroundChange } from '../tools/background.js';
+import { onAgentsChange } from '../harness/agents.js';
 import { routeCredentials } from './routes/credentials.js';
 import { routeModels } from './routes/models.js';
 import { routeWorkspace } from './routes/workspace.js';
@@ -50,14 +54,16 @@ const API_PREFIXES = [
   '/health', '/tts-model', '/embedding-model', '/permission', '/commands',
   // 旧 /traces 仍需走 API 的 404，不能误落到 SPA 静态首页。
   '/tools', '/hooks', '/traces', '/admin', '/memories', '/memory-config', '/terminal', '/git', '/automations', '/notifications',
-  '/teams',
+  '/teams', '/projects',
 ];
 
 export { accessBlockReason };
+export { setHost } from '../host.js';
 export { onRunAttention } from './run-attention.js';
 export { describeSession } from './run-content.js';
 export { onRunActivity, activeRuns } from './run-activity.js';
 export { closeTerminals, terminalCommandRunning } from './terminal.js';
+export { backgroundRunning, stopAllJobs } from '../tools/background.js';
 // 桌面端「停止电脑控制」按钮用：中止某个会话正在进行的回复。
 export { interrupt as interruptRun, closeTemporarySessions } from './bridge.js';
 
@@ -69,7 +75,6 @@ export { interrupt as interruptRun, closeTemporarySessions } from './bridge.js';
 export function createService({
   uiResources, desktopMemory = false, desktopPlugins = null, desktopHarness = false, accessToken = '',
 } = {}) {
-  setSchedulePauseProvider(()=>uiUpdatePaused);
   const handle = async (req, res) => {
     try { await route(req, res, uiResources, { desktopMemory, desktopPlugins, desktopHarness, accessToken }); }
     catch (e) { apiError(res, 500, e?.message || String(e)); }
@@ -77,6 +82,7 @@ export function createService({
   // 排队的消息轮到时，走与直接发送相同的流程；用它自己的模型，工作目录取当前值。
   configureMessageQueue({
     isRunning,
+    mustWait: (id) => Boolean(occupiedBy(id)),
     notify: (id) => notifySession(id, 'queue_updated'),
     steer: (id, item) => steerMessage(id, item, { desktopMemory, desktopPlugins, desktopHarness }),
     dispatch: (id, item, onRejected) => {
@@ -93,38 +99,10 @@ export function createService({
       }, { desktopMemory, desktopPlugins, desktopHarness, queued: true, onRejected }).error ?? null;
     },
   });
-  // 定时任务到点：建一个归属该 agent 的会话，用任务描述当首条消息跑一轮。
-  // 无人值守，权限模式取任务配置（默认 dont_ask），失败由调度器记入执行历史。
-  setScheduleFireHandler((sched, { catchUpFrom = null, now = new Date() } = {}) => {
-    if (accessBlockReason()) throw new Error(accessBlockReason());
-    const agent = getAgent(sched.agent_id);
-    if (!agent) throw new Error('agent 不存在');
-    const record = createSessionRecord({
-      agent_id: sched.agent_id,
-      chat_model_config: sched.data?.chat_model_config || null,
-      fallback_chat_model_config: null,
-      coveyCfg: loadConfig(),
-      cwd: null,
-    });
-    const brief = sched.data?.brief;
-    let userText = sched.data?.description || sched.data?.name || '';
-    if (brief) {
-      // 定时简报：只读（explore + 禁用本机工具，见 briefs.js），按期命名，带上一期用于去重。
-      const timeZone = sched.data.timezone || 'UTC';
-      const lastSession = listRuns(sched.id).map(run => run.session_id && loadSessionRecord(run.session_id)).find(Boolean);
-      userText = briefPrompt(brief, { now, timeZone, previous: previousBriefText(lastSession), catchUpFrom });
-      record.config.name = briefSessionName(brief, now, timeZone);
-      record.config.naming = { auto: false };
-      record.config.brief = { schedule_id: sched.id, ...(catchUpFrom ? { catch_up: true } : {}) };
-      record.state.permission_mode = 'explore';
-    } else {
-      record.state.permission_mode = sched.data?.permission_mode || 'dont_ask';
-    }
-    saveSessionRecord(record);
-    startChatRun(record.id, agent, { userText },
-      { desktopMemory, desktopHarness, scheduled: true });
-    return record.id;
-  });
+  onBackgroundChange((id) => notifySession(id, 'commands_updated'));
+  onAgentsChange((id) => notifySession(id, 'agents_updated'));
+  configureScheduleRuns({ desktopMemory, desktopPlugins, desktopHarness, paused: () => uiUpdatePaused });
+  configureProjects({ desktopMemory, desktopPlugins, desktopHarness, paused: () => uiUpdatePaused });
   sweepTemporaryCheckpoints();
   sweepQueued();
   importCouncilHistory(); // 旧议会记录 → 普通对话；没有时只看一眼目录
@@ -161,7 +139,7 @@ export function acquireUIUpdateLock(){
 
 // 路由按功能拆成独立的处理函数，按顺序尝试；某个函数没有处理就返回 NEXT，交给下一个。
 // 顺序与拆分前的 if 链完全一致（前面的匹配优先），新增端点放进对应的功能函数里。
-const ROUTES = [routeAdmin, routeHooks, routeCodeIndex, routePermissionRules, routeMemory, routeAttachments, routeTerminal, routeModelsAndAgents, routeSessions, routeQueue, routeChat, routeCredentials, routeModels, routeWorkspace, routeSchedules, routeSkillHubs, routeKnowledge, routeSuggest];
+const ROUTES = [routeAdmin, routeHooks, routeCodeIndex, routePermissionRules, routeMemory, routeAttachments, routeTerminal, routeModelsAndAgents, routeProjects, routeSessions, routeQueue, routeCommands, routeChat, routeCredentials, routeModels, routeWorkspace, routeSchedules, routeSkillHubs, routeKnowledge, routeSuggest];
 
 /** 技能的编号可以含点（如 `next.js`），所以 /hub/skill/ 下面没有静态文件。 */
 const looksLikeFile = (p) => /\.[a-zA-Z0-9]+$/.test(p) && !p.startsWith('/hub/skill/');
@@ -178,7 +156,8 @@ async function route(req, res, uiResources, { desktopMemory, desktopPlugins, des
   const refused = isApi ? localAccessReason(req.headers, method === 'OPTIONS' ? '' : accessToken) : foreignRequestReason(req.headers);
   if (refused) return apiError(res, 403, `Forbidden: ${refused}`);
 
-  const uiBootstrapWrite=uiUpdatePaused&&!accessBlockReason('ui-update')&&['/admin/tochat-config','/admin/models-config'].includes(p);
+  // Signing in while the region is closed still sets the account up, so that Covey works once it opens again.
+  const uiBootstrapWrite=(uiUpdatePaused&&!accessBlockReason('ui-update')||!accessBlockReason('region'))&&['/admin/tochat-config','/admin/models-config'].includes(p);
   if (accessBlockReason() && !uiBootstrapWrite && method !== 'GET' && method !== 'OPTIONS' && !p.endsWith('/interrupt')) {
     return apiError(res, 403, accessBlockReason());
   }
@@ -204,6 +183,8 @@ async function route(req, res, uiResources, { desktopMemory, desktopPlugins, des
   // 带文件扩展名的 GET（favicon、资源文件）优先走静态，避免 /agent 等前缀误吞
   // 技能来源页的地址带点（/skill/clawhub.ai）或与 /skill/:id 同形，刷新页面时要回到界面。
   if (method === 'GET' && /^\/skill\/[^/]+$/.test(p) && isPageNavigation(req)) return serveStatic('/', res, uiResources);
+  // 项目页面的地址与接口相同，刷新页面时同样回到界面。
+  if (method === 'GET' && /^\/projects(?:\/[^/]+)?\/?$/.test(p) && isPageNavigation(req)) return serveStatic('/', res, uiResources);
   if (method === 'GET' && looksLikeFile(p)) {
     return serveStatic(p, res, uiResources);
   }

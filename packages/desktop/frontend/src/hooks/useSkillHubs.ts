@@ -1,6 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
+import { useMemo } from 'react';
 
 import { hubApi } from '@/api';
+import { useTranslation } from '@/i18n/useI18n';
+
+const IN_CHINESE = new Set(['skillhub.cn', 'modelscope.cn']);
 
 /**
  * The skill hubs registered on the server.
@@ -16,8 +20,12 @@ export function useSkillHubs() {
 		staleTime: Infinity,
 	});
 
+	// Two of the markets describe their skills only in Chinese: elsewhere the others come first.
+	const chinese = useTranslation().i18n.language.startsWith('zh');
+	const ordered = useMemo(() => (chinese || !data ? data ?? [] : [...data].sort((a, b) => Number(IN_CHINESE.has(a.hub_id)) - Number(IN_CHINESE.has(b.hub_id)))), [data, chinese]);
+
 	return {
-		hubs: data ?? [],
+		hubs: ordered,
 		loading: isPending,
 		error: error as Error | null,
 		refetch: () => void refetch(),

@@ -55,6 +55,7 @@ import type { ReplyPhase } from '@/hooks/useMessages';
 import { useSecretDraft } from '@/hooks/useSecretDraft';
 import { useTranslation } from '@/i18n/useI18n.ts';
 import { attachmentName, attachmentSummary, MAX_CHAT_ATTACHMENTS, type AttachmentBlock } from '@/lib/chatFileAttachments';
+import { isForComposer, useIsBeside } from '@/lib/conversationScope';
 import {
 	INSERT_CHAT_TEXT_EVENT,
 	INSERT_ELEMENT_REF_EVENT,
@@ -62,7 +63,7 @@ import {
 } from '@/lib/insertChatText';
 import { useSmartCompletion } from '@/lib/smartCompletion';
 import { SuggestionEngine, type SuggestRequest, type Suggestion } from '@/lib/smartInput';
-import {restoreUIState,useUICheckpoint} from '@/lib/uiCheckpoint';
+import {restoreUIState,UNSAVABLE_DRAFT,useUICheckpoint} from '@/lib/uiCheckpoint';
 import { cn } from '@/lib/utils';
 
 /**
@@ -93,6 +94,8 @@ interface TextInputProps {
 	placeholder?: string;
 	/** Status displayed inside the composer without replacing a draft. */
 	notice?: string;
+	/** One thing to do about the notice, beside it. */
+	noticeAction?: { label: string; run: () => void };
 	/**
 	 * Smart input (ghost text). `scope` names the conversation, `contextKey` changes with
 	 * every new message, `predict` allows a suggestion in an empty box (right after a reply),
@@ -189,6 +192,7 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 			research,
 			placeholder,
 			notice,
+			noticeAction,
 			variant = 'default',
 			smartInput,
 			disabled = false,
@@ -216,11 +220,13 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 		const noticeId = useId();
 		const secretId = useId();
 		// Applies to one message: the next one is an ordinary question again.
-		const [researchChosen, setResearchChosen] = useState(()=>restoreUIState('draft-research',false));
+		// Beside another conversation the draft is kept apart, and the ids belong to the first one.
+		const isBeside = useIsBeside(), beside = isBeside ? ':beside' : '';
+		const [researchChosen, setResearchChosen] = useState(()=>restoreUIState(`draft-research${beside}`,false));
 		const researching = researchChosen && !!research;
 		const researchNoteId = useId();
 		const defaultPlaceholder = researching ? t('research.placeholder') : placeholder || t('chat.inputPlaceholder');
-		const [value, setValue] = useState(()=>restoreUIState('draft-text',''));
+		const [value, setValue] = useState(()=>restoreUIState(`draft-text${beside}`,''));
 		const [files, setFiles] = useState<ProcessedFile[]>([]);
 		const [isFocused, setIsFocused] = useState(false);
 		const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -272,7 +278,7 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 		// a chip row above the textarea, then send with all of them at once.
 		// `slashOpen` is derived rather than stored, so closing the menu is just a
 		// matter of emptying the trigger character.
-		const [selectedCommands, setSelectedCommands] = useState<SlashItem[]>(()=>restoreUIState('draft-commands',[]));
+		const [selectedCommands, setSelectedCommands] = useState<SlashItem[]>(()=>restoreUIState(`draft-commands${beside}`,[]));
 		useEffect(() => {
 			if (!skillCatalogReady) return;
 			const available = new Set(commandItems?.map(item => item.id));
@@ -305,11 +311,12 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 
 		// 从浏览器面板「选择元素」投递来的元素引用：以 chip 附加，不占 textarea。
 		// 发送时拼回内联文本（见 handleSend），对模型与历史消息保持纯文本可读。
-		const [elementRefs, setElementRefs] = useState<ElementRef[]>(()=>restoreUIState('draft-elements',[]));
-		useUICheckpoint('draft-text',value,()=>files.length>0||voiceBusy||voiceRecording||composing.current||phase!=='idle');
-		useUICheckpoint('draft-commands',selectedCommands);
-		useUICheckpoint('draft-elements',elementRefs);
-		useUICheckpoint('draft-research',researchChosen);
+		const [elementRefs, setElementRefs] = useState<ElementRef[]>(()=>restoreUIState(`draft-elements${beside}`,[]));
+		useUICheckpoint(`draft-text${beside}`,value,()=>files.length>0||voiceBusy||voiceRecording||composing.current||phase!=='idle');
+		useUICheckpoint(`draft-commands${beside}`,selectedCommands);
+		useUICheckpoint(`draft-elements${beside}`,elementRefs);
+		useUICheckpoint(`draft-research${beside}`,researchChosen);
+		useUICheckpoint(UNSAVABLE_DRAFT,files.length>0||voiceRecording);
 
 		useImperativeHandle(ref, () => ({
 			focus: () => textareaRef.current?.focus(),
@@ -320,14 +327,14 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 		// 跨组件不走 props。
 		useEffect(() => {
 			const onInsert = (e: Event) => {
-				const text = (e as CustomEvent<{ text?: string }>).detail?.text;
-				if (!text) return;
+				const { text, conversation } = (e as CustomEvent<{ text?: string; conversation?: string }>).detail ?? {};
+				if (!text || (conversation ? textareaRef.current?.closest<HTMLElement>('[data-conversation]')?.dataset.conversation !== conversation : !isForComposer(textareaRef.current))) return;
 				setValue((prev) => (prev.trim() ? `${prev}\n${text}` : text));
 				textareaRef.current?.focus();
 			};
 			const onElementRef = (e: Event) => {
 				const ref = (e as CustomEvent<ElementRef>).detail;
-				if (!ref?.selector) return;
+				if (!ref?.selector || !isForComposer(textareaRef.current)) return;
 				setElementRefs((prev) => [...prev, ref]);
 				textareaRef.current?.focus();
 			};
@@ -497,12 +504,13 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 			// Safari can finish composition before the candidate-confirming Enter,
 			// with isComposing already false. 229 covers legacy IME key events.
 			if (composing.current || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
-			if (e.key === 'Enter' && performance.now() - compositionEndedAt.current < 80) {
+			// A Tab that confirms a candidate must not take the suggestion either.
+			if ((e.key === 'Enter' || (e.key === 'Tab' && ghostText)) && performance.now() - compositionEndedAt.current < 80) {
 				e.preventDefault();
 				return;
 			}
 			if (secret.handleUndo(e)) return;
-			// Ghost text: Tab takes all of it, Esc hides it. The slash menu keeps its own keys.
+			// Ghost text: plain Tab is the only way to take it, Esc hides it. The slash menu keeps its own keys.
 			if (ghostText && !slashMenuOpen && !e.altKey && !e.ctrlKey && !e.metaKey) {
 				if (e.key === 'Tab' && !e.shiftKey) {
 					e.preventDefault();
@@ -773,6 +781,7 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 				event.preventDefault();
 				depth = 0;
 				setDragging(false);
+				if (!isForComposer(textareaRef.current, event.target)) return;
 				addFiles(Array.from(event.dataTransfer?.files ?? []));
 				textareaRef.current?.focus();
 			};
@@ -795,6 +804,7 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 				inlineNotice ? 'px-2 py-1 [overflow-wrap:anywhere]' : 'px-6 pb-2 pt-3',
 			)}>
 				{notice}
+				{noticeAction && <button type="button" className="ms-2 font-medium text-foreground underline-offset-4 hover:underline" onClick={noticeAction.run}>{noticeAction.label}</button>}
 			</p>
 		);
 
@@ -821,7 +831,7 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 							<Badge
 								key={c.id}
 								variant="glass"
-								className="h-7 gap-1 rounded-rect pl-1 pr-1.5 text-[12px]"
+								className="h-7 gap-1 rounded-rect ps-1 pe-1.5 text-[12px]"
 							>
 								<Avatar className="size-5 rounded">
 									<AvatarImage src={c.icon_url ?? undefined} alt={c.display_name || c.name} loading="lazy" />
@@ -835,7 +845,7 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 									type="button"
 									onClick={() => handleRemoveCommand(c.id)}
 									aria-label={t('textInput.removeSkill', { name: c.display_name || c.name })}
-									className="-mr-1 ml-0.5 flex size-5 items-center justify-center rounded-rect-sm text-muted-foreground hover:bg-surface-muted hover:text-foreground motion-safe:transition-colors"
+									className="-me-1 ms-0.5 flex size-5 items-center justify-center rounded-rect-sm text-muted-foreground hover:bg-surface-muted hover:text-foreground motion-safe:transition-colors"
 								>
 									<XIcon className="size-3" />
 								</button>
@@ -853,14 +863,14 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 						{elementRefs.map((ref, index) => (
 							<Tooltip key={`${ref.selector}:${index}`}>
 								<TooltipTrigger asChild>
-									<Badge variant="glass" className="h-7 gap-1 rounded-rect pl-1.5 pr-1 text-[12px]">
+									<Badge variant="glass" className="h-7 gap-1 rounded-rect ps-1.5 pe-1 text-[12px]">
 										<MousePointer2 className="size-3 text-primary" />
 										<span className="font-medium">{ref.tag}</span>
 										<button
 											type="button"
 											onClick={() => handleRemoveElement(index)}
 											aria-label={t('textInput.removeElement', { tag: ref.tag })}
-											className="-mr-1 ml-0.5 flex size-5 items-center justify-center rounded-rect-sm text-muted-foreground hover:bg-surface-muted hover:text-foreground motion-safe:transition-colors"
+											className="-me-1 ms-0.5 flex size-5 items-center justify-center rounded-rect-sm text-muted-foreground hover:bg-surface-muted hover:text-foreground motion-safe:transition-colors"
 										>
 											<XIcon className="size-3" />
 										</button>
@@ -896,7 +906,7 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 					{voiceRecording && (
 						<div
 							ref={voiceWaveformRef}
-							className="voice-waveform pointer-events-none absolute left-5 right-5 top-2 z-0 flex h-7 items-center justify-between gap-[3px] overflow-hidden px-2"
+							className="voice-waveform pointer-events-none absolute start-5 end-5 top-2 z-0 flex h-7 items-center justify-between gap-[3px] overflow-hidden px-2"
 							aria-hidden
 						>
 							{Array.from({ length: VOICE_WAVE_BAR_COUNT }, (_, index) => (
@@ -983,7 +993,8 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 							{/* ``block`` — inline-block would sit on the text baseline and
 							    leave a descender gap that makes the wrapper taller. */}
 							<textarea
-								id="tour-chat-textarea"
+								id={isBeside ? undefined : 'tour-chat-textarea'}
+								data-composer-input
 								ref={textareaRef}
 								value={display}
 								{...secret.fieldProps}
@@ -1021,15 +1032,15 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 							/>
 
 							{/* Ghost text: a mirror with the textarea's font, padding, wrapping and scroll,
-							    so the suggestion starts exactly at the caret. Only the suggestion itself
-							    takes clicks (click = accept); everything else falls through. */}
+							    so the suggestion starts exactly at the caret. It takes no clicks: a click
+							    lands in the textarea, and only Tab accepts. */}
 							{ghostText && (
 								<div
 									ref={ghostMirrorRef}
 									aria-hidden
 									data-testid="composer-ghost"
 									data-wrap={singleLineGhost ? 'false' : 'true'}
-									className="composer-ghost pointer-events-none absolute left-0 top-0 overflow-hidden border-0 border-solid border-transparent text-[15px]"
+									className="composer-ghost pointer-events-none absolute start-0 top-0 overflow-hidden border-0 border-solid border-transparent text-[15px]"
 									style={{
 										lineHeight: `${LINE_HEIGHT_PX}px`,
 										paddingInlineStart: `${variant === 'capsule' ? 8 : TEXTAREA_PADDING_X_PX}px`,
@@ -1048,10 +1059,9 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 										<span
 											key={ghostAnimationKey}
 											data-testid="composer-ghost-text"
-											className={cn('composer-ghost-text pointer-events-auto cursor-text text-muted-foreground/55', singleLineGhost && 'min-w-0 overflow-hidden text-ellipsis')}
-											onMouseDown={(event) => { event.preventDefault(); acceptGhost(); }}
+											className={cn('composer-ghost-text text-muted-foreground/55', singleLineGhost && 'min-w-0 overflow-hidden text-ellipsis')}
 										>{ghostText}</span>
-										<kbd className="composer-ghost-tab ml-1.5 inline-flex h-[17px] shrink-0 items-center self-center rounded-[4px] border border-border px-1 align-[1px] font-sans text-[10.5px] font-medium leading-none text-muted-foreground/70">Tab</kbd>
+										<kbd className="composer-ghost-tab ms-1.5 inline-flex h-[17px] shrink-0 items-center self-center rounded-[4px] border border-border px-1 align-[1px] font-sans text-[10.5px] font-medium leading-none text-muted-foreground/70">Tab</kbd>
 									</div>
 								</div>
 							)}
@@ -1118,7 +1128,7 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 								<Tooltip>
 									<TooltipTrigger asChild>
 										{sendButton.mode === 'send' ? (
-											<Button id="tour-send-button" type="button" onClick={sendButton.onClick}
+											<Button id={isBeside ? undefined : 'tour-send-button'} data-composer-send type="button" onClick={sendButton.onClick}
 												disabled={sendButton.disabled} size="icon-lg" aria-label={sendButton.tooltip}
 												className="btn-brand size-[30px] shrink-0 rounded-full border-0">
 												<ArrowUp className="size-4" />

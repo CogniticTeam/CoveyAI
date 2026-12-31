@@ -67,9 +67,9 @@ export function LivePreviewPanel({ items, focus, onFocus, sessionId, agentId }: 
 	// The dock pads its tools by 1rem; a page runs to the edge.
 	return (
 		<div data-live-preview-panel className="-m-4 flex min-h-0 flex-1 flex-col">
-			<div className="flex h-10 shrink-0 items-center gap-1 border-b border-border pr-1.5 pl-3">
+			<div className="flex h-10 shrink-0 items-center gap-1 border-b border-border pe-1.5 ps-3">
 				<h2 className="min-w-0 flex-1 truncate text-sm font-medium" title={item.entry ?? name}>{name}</h2>
-				{item.live && <LoaderCircle className="mr-1 size-3.5 shrink-0 animate-spin text-muted-foreground" role="img" aria-label={t('livePreview.writing')} />}
+				{item.live && <LoaderCircle className="me-1 size-3.5 shrink-0 animate-spin text-muted-foreground" role="img" aria-label={t('livePreview.writing')} />}
 				{items.length > 1 && (
 					<div className="flex shrink-0 items-center text-xs text-muted-foreground tabular-nums">
 						<Button variant="ghost" size="icon-sm" disabled={at === 0} aria-label={t('livePreview.previous')} title={t('livePreview.previous')} onClick={() => go(at - 1)}><ChevronLeft /></Button>

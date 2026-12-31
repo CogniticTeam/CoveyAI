@@ -69,5 +69,5 @@ test('Desktop wires every trigger to the shared signals', () => {
 	assert.match(models, /addEventListener\(QUOTA_CHANGED, quotaChanged\)/);
 	assert.match(models, /addEventListener\(SUBSCRIPTION_CHANGED, changed\)/);
 	const composer = read('../pages/chat/ChatViewport.tsx');
-	assert.match(composer, /if\(!builtinBlocked\|\|modelNotInMode\|\|phase!=='idle'\)return;/);
+	assert.match(composer, /if\(!builtinBlocked\|\|phase!=='idle'\)return;/);
 });

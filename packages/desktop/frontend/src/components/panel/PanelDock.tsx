@@ -1,5 +1,5 @@
 import {AnimatePresence,motion,useIsPresent} from 'framer-motion';
-import { Fragment, lazy, Suspense, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useState, type ReactNode } from 'react';
 
 import {
 	ResizableHandle,
@@ -7,6 +7,7 @@ import {
 } from '@/components/ui/resizable.tsx';
 import {useMotionSettings} from '@/hooks/useMotionSettings';
 import { useTranslation } from '@/i18n/useI18n';
+import { rightToLeft } from '@/lib/direction';
 import { nextPanelAfterClose } from '@/lib/panelTabs';
 
 /**
@@ -72,7 +73,18 @@ interface PanelDockProps {
 
 function DockMotion({mode,duration,children}:{mode:string;duration:number;children:ReactNode}) {
 	const present=useIsPresent();
-	return <motion.div data-dock-motion={mode} data-dock-exiting={!present} className={`flex h-full min-h-0 min-w-0 flex-col ${present?'':'pointer-events-none'}`} initial={{opacity:mode==='off'?1:0,x:mode==='off'?0:10}} animate={{opacity:1,x:0}} exit={{opacity:0,x:mode==='off'?0:8}} transition={mode==='off'?{duration:0}:{duration,ease:[0.22,1,0.36,1]}}>{children}</motion.div>;
+	return <motion.div data-dock-motion={mode} data-dock-exiting={!present} className={`flex h-full min-h-0 min-w-0 flex-col ${present?'':'pointer-events-none'}`} initial={{opacity:mode==='off'?1:0,x:mode==='off'?0:rightToLeft()?-10:10}} animate={{opacity:1,x:0}} exit={{opacity:0,x:mode==='off'?0:rightToLeft()?-10:10}} transition={mode==='off'?{duration:0}:{duration,ease:[0.22,1,0.36,1]}}>{children}</motion.div>;
+}
+
+/** Stays mounted until the exit ends. `data-dock-leaving` lets index.css run the width back to zero with the opening's timing. */
+function DockColumn({mode,duration,children}:{mode:string;duration:number;children:ReactNode}) {
+	const present=useIsPresent();
+	return <>
+		<ResizableHandle withHandle disabled={!present} className="w-1.5 bg-transparent" />
+		<ResizablePanel id="tool-dock" data-dock-leaving={present?undefined:''} minSize="17rem" maxSize="54%" defaultSize="26rem" className="min-w-0">
+			<DockMotion mode={mode} duration={duration}>{children}</DockMotion>
+		</ResizablePanel>
+	</>;
 }
 
 const BuiltinBrowser = lazy(async () => ({default:(await import('./BrowserPanel')).BrowserPanel}));
@@ -92,17 +104,12 @@ export const PanelDock = ({ layout, panels, onClosePanel, onOpenPanel, onCloseDo
 	const motionMode=clickEnabled?effective:'off';
 	const duration=motionMode==='off'?0:motionMode==='fast'?0.15:motionMode==='gentle'?0.3:0.22;
 	return <AnimatePresence initial={false}>
-		{(web ? layout.flat().length > 0 : keys.length > 0) && <Fragment key="tool-dock">
-			<ResizableHandle withHandle className="w-1.5 bg-transparent" />
-			<ResizablePanel id="tool-dock" minSize="17rem" maxSize="54%" defaultSize="26rem" className="min-w-0">
-				<DockMotion mode={motionMode} duration={duration}>
-					<Suspense fallback={<div role="status" className="p-4 text-sm text-muted-foreground">{t('common.loading')}</div>}>
-						<BuiltinBrowser web={web} toolTabs={keys.map(key => ({key,...panels[key]!}))} activeTool={active} onSelectTool={select} onCloseTool={close}
-							availableTools={TOOL_MENU.filter(key => panels[key]).map(key => ({key,...panels[key]!}))} onOpenTool={key => {onOpenPanel?.(key);select(key);}}
-							onClose={onCloseDock ?? (() => onClosePanel('browser'))} />
-					</Suspense>
-				</DockMotion>
-			</ResizablePanel>
-		</Fragment>}
+		{(web ? layout.flat().length > 0 : keys.length > 0) && <DockColumn key="tool-dock" mode={motionMode} duration={duration}>
+			<Suspense fallback={<div role="status" className="p-4 text-sm text-muted-foreground">{t('common.loading')}</div>}>
+				<BuiltinBrowser web={web} toolTabs={keys.map(key => ({key,...panels[key]!}))} activeTool={active} onSelectTool={select} onCloseTool={close}
+					availableTools={TOOL_MENU.filter(key => panels[key]).map(key => ({key,...panels[key]!}))} onOpenTool={key => {onOpenPanel?.(key);select(key);}}
+					onClose={onCloseDock ?? (() => onClosePanel('browser'))} />
+			</Suspense>
+		</DockColumn>}
 	</AnimatePresence>;
 };

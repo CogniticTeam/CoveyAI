@@ -71,6 +71,7 @@
 
     const focused = document.activeElement?.dataset?.act || (document.activeElement?.classList?.contains('primary') ? 'primary' : '');
     document.documentElement.lang = state.language || 'zh';
+    document.documentElement.dir = /^ar\b/.test(state.language || '') ? 'rtl' : 'ltr';
     document.documentElement.classList.toggle('dark', !!state.dark);
     guide.dataset.done = String(state.done);
     $('title').textContent = state.title;

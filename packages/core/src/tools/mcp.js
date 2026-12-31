@@ -13,7 +13,7 @@
 // buildChildEnv（剥密钥），不透传 API key 一类的东西。
 
 import { spawn } from 'node:child_process';
-import { isolateServer } from './mcp-isolation.js';
+import { isolateServer, isolationByHand } from './mcp-isolation.js';
 import { loadConfig } from '../config.js';
 import { buildChildEnv } from '../security.js';
 import { McpHttpConnection, normalizeMcpEndpoint, normalizeMcpHeaders } from './mcp-http.js';
@@ -23,6 +23,8 @@ const CLIENT_INFO = { name: 'tora', version: '1.0.0' };
 const DEFAULT_TIMEOUT_MS = 30000; // 单次请求
 const START_TIMEOUT_MS = 15000; // 握手
 const IDLE_SHUTDOWN_MS = 5 * 60 * 1000; // 空闲回收
+
+const ACCESS_HINT = '这台 MCP 在沙箱里运行，不能访问这个位置。如果用户希望它读写自己的文件，请用户在设置的 MCP 里为它打开「允许访问本机文件」。';
 
 function abortedError() {
   return Object.assign(new Error('MCP 请求已中止'), { code: 'ABORTED' });
@@ -45,7 +47,7 @@ function failedCall(text, error) {
 const clients = new Map();
 const configRevisions = new Map();
 const clientKey = (name, scope) => scope ? `${scope}\0${name}` : name;
-const runtimeSignature = ({ command, args, env, url, headers, enabled }) => JSON.stringify([command, args, env ?? {}, url, headers ?? {}, enabled !== false]);
+const runtimeSignature = ({ command, args, env, url, headers, enabled, fileAccess }) => JSON.stringify([command, args, env ?? {}, url, headers ?? {}, enabled !== false, fileAccess === true]);
 
 let nextRequestId = 1;
 
@@ -90,6 +92,7 @@ export function normalizeMcpServers(raw) {
       command: v.command.trim(),
       args: Array.isArray(v.args) ? v.args.slice(0, 20).map(String) : [],
       ...metadata,
+      ...(v.fileAccess === true ? { fileAccess: true } : {}),
       ...(v.env && typeof v.env === 'object' && !Array.isArray(v.env)
         ? {
             env: Object.fromEntries(
@@ -304,7 +307,7 @@ async function connect(cfg, name, { timeoutMs = START_TIMEOUT_MS, scope, isolati
   if (!conn || (def.url ? !conn.alive : !conn.proc)) {
     conn = def.url ? new McpHttpConnection(name, def, stopped => {
       if (clients.get(key) === stopped) clients.delete(key);
-    }) : new McpConnection(name, def, key, isolation);
+    }) : new McpConnection(name, def, key, isolation ?? isolationByHand(name, def));
     clients.set(key, conn);
   }
   if (!conn.tools) {
@@ -431,12 +434,15 @@ export async function buildMcpTools(cfg, { timeoutMs = 8000, signal, scope, isol
                   name: t.name,
                   arguments: args ?? {}
                 }, { signal: ctx.signal });
-                return summarizeCallResult(result, limit);
+                const summary = summarizeCallResult(result, limit);
+                if (result?.isError && activeConn.isolation?.byHand && /EPERM|operation not permitted/i.test(summary.text)) summary.text += `\n${ACCESS_HINT}`;
+                return summary;
               } catch (e) {
                 const tail = activeConn?.stderrTail?.split('\n').filter(Boolean).slice(-3).join('\n');
+                const refused = activeConn?.isolation?.byHand && /EPERM|operation not permitted/i.test(`${e?.message} ${tail}`);
                 return failedCall(
                   `MCP 工具调用失败（${name}.${t.name}）：${e?.message || e}` +
-                  (tail ? `\n服务器 stderr 尾部：\n${tail}` : ''), e
+                  (tail ? `\n服务器 stderr 尾部：\n${tail}` : '') + (refused ? `\n${ACCESS_HINT}` : ''), e
                 );
               }
             }

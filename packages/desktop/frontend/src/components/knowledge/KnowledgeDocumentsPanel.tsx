@@ -22,6 +22,7 @@ import type { UploadPhase, UploadTask } from '@/context/uploadTypes';
 import { useDocumentStatusPolling } from '@/hooks/useDocumentStatusPolling';
 import { useKnowledgeDocuments } from '@/hooks/useKnowledgeDocuments';
 import { useKnowledgeSupportedContentTypes } from '@/hooks/useKnowledgeSupportedContentTypes';
+import { plainError } from '@/lib/plainError';
 import { cn } from '@/lib/utils';
 
 interface KnowledgeDocumentsPanelProps {
@@ -148,7 +149,7 @@ function RowView({ row, onCancel, onDismiss, onDelete, onOpen }: RowViewProps) {
 		}
 	})();
 
-	const error = row.kind === 'local' ? row.task.error : row.doc.error;
+	const failure = row.kind === 'local' ? row.task.error : row.doc.error, error = failure && plainError(failure);
 	const chunkCount = row.kind === 'server' ? row.doc.chunk_count : row.task.documentId ? 0 : 0;
 
 	const taskIdForCancel =

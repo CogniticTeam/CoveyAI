@@ -89,7 +89,7 @@ function Sample({ marked }: { marked: boolean }) {
 				<path d="M0 94C40 40 70 65 110 90S170 73 200 86V132H0Z" fill="currentColor" opacity=".08" />
 				<path d="M200 109C160 75 130 90 90 106S30 96 0 103V132H200Z" fill="currentColor" opacity=".14" />
 			</svg>
-			<span className={cn('absolute right-1.5 bottom-1.5 rounded-[4px] bg-black/65 px-1.5 py-0.5 text-[9px] leading-3 font-semibold text-white transition-opacity duration-300 motion-reduce:transition-none', !marked && 'opacity-0')}>{t('images.aiGenerated')}</span>
+			<span className={cn('absolute end-1.5 bottom-1.5 rounded-[4px] bg-black/65 px-1.5 py-0.5 text-[9px] leading-3 font-semibold text-white transition-opacity duration-300 motion-reduce:transition-none', !marked && 'opacity-0')}>{t('images.aiGenerated')}</span>
 		</div>
 	);
 }

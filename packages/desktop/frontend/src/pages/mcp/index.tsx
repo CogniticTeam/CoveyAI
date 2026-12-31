@@ -46,6 +46,7 @@ import { useMCPHubCards } from '@/hooks/useMCPHubCards.ts';
 import { useMCPHubs } from '@/hooks/useMCPHubs.ts';
 import { useMCPs } from '@/hooks/useMCPs.ts';
 import { useResourceDrawer } from '@/hooks/useResourceDrawer.ts';
+import { currentFormat } from '@/i18n';
 import { useTranslation } from '@/i18n/useI18n';
 import { timeAgo } from '@/lib/skillText';
 import { cn } from '@/lib/utils';
@@ -93,11 +94,11 @@ function CardItem({ card, installed, now, onInstall, onOpen }: CardItemProps) {
 	return (
 		<Item
 			className={cn(
-				'cursor-pointer items-start rounded-none border-l-2 py-[13px] pr-[18px] pl-4 hover:bg-row-hover',
+				'cursor-pointer items-start rounded-none border-s-2 py-[13px] pe-[18px] ps-4 hover:bg-row-hover',
 				// The left rule is the "installed" marker. Only the icon
 				// dims with it — fading the whole row would drop the
 				// description to a 2.4:1 contrast ratio.
-				installed ? 'border-l-foreground' : 'border-l-transparent',
+				installed ? 'border-s-foreground' : 'border-s-transparent',
 			)}
 			onClick={onOpen}
 		>
@@ -158,7 +159,7 @@ function CardItem({ card, installed, now, onInstall, onOpen }: CardItemProps) {
 					{card.installs != null && (
 						<span className="inline-flex items-center gap-1 font-mono text-[10px] text-text-data">
 							<Download className="size-3" />
-							{card.installs.toLocaleString()}
+							{card.installs.toLocaleString(currentFormat())}
 						</span>
 					)}
 					{installed ? (

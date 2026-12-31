@@ -25,11 +25,13 @@ export function PushToTalkSection() {
 	const [recording, setRecording] = useState(false);
 	const [problem, setProblem] = useState<{ status: PushToTalkProblem; shortcut: string } | null>(null);
 	const [quickOpen, setQuickOpen] = useState<string | null>(null);
+	const [quickAsk, setQuickAsk] = useState<string | null>(null);
 	const mac = platform === 'darwin';
 
 	useEffect(() => {
 		void bridge()?.getQuickAccess?.().then(state => {
 			if (state?.settings.shortcutEnabled) setQuickOpen(state.settings.shortcut);
+			if (state?.settings.askEnabled) setQuickAsk(state.settings.askShortcut ?? null);
 		}).catch(() => {});
 	}, [recording]);
 
@@ -42,19 +44,19 @@ export function PushToTalkSection() {
 			const accelerator = acceleratorFromEvent(event, platform);
 			if (!accelerator) return;
 			setRecording(false);
-			const status = pushToTalkProblem(accelerator, platform, quickOpen);
+			const status = pushToTalkProblem(accelerator, platform, quickOpen, quickAsk);
 			if (status) { setProblem({ status, shortcut: accelerator }); return; }
 			setProblem(null);
 			writePushToTalk({ enabled: true, shortcut: accelerator });
 		};
 		window.addEventListener('keydown', onKey, true);
 		return () => window.removeEventListener('keydown', onKey, true);
-	}, [recording, platform, quickOpen]);
+	}, [recording, platform, quickOpen, quickAsk]);
 
 	if (!hasVoice()) return null;
 	const fallback = defaultShortcut(platform);
 	// The quick-open shortcut may have been changed to this one after it was chosen.
-	const clash = settings.enabled && !problem && pushToTalkProblem(settings.shortcut, platform, quickOpen);
+	const clash = settings.enabled && !problem && pushToTalkProblem(settings.shortcut, platform, quickOpen, quickAsk);
 	const shown = problem ?? (clash ? { status: clash, shortcut: settings.shortcut } : null);
 
 	return (

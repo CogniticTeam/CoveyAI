@@ -6,8 +6,9 @@
 //          allowed it. Credentials are masked. Kept for six months.
 //
 // Temporary conversations leave neither. A log that cannot be written never stops a run.
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { clearExcept } from '../asapi/clear-except.js';
 import { TORA_DIR } from '../config.js';
 import { excerptChars } from '../context.js';
 import { maskSecrets } from '../secret-text.js';
@@ -90,8 +91,16 @@ export function readAudit({ sessionId, limit = 200 } = {}) {
 }
 
 /** 清空所有数据时调用。 */
-export function clearRunLogs() {
-  for (const dir of [TRACES, AUDIT_DIR]) rmSync(dir, { recursive: true, force: true });
+/** @param {Set<string>} [kept] conversations whose records stay */
+export function clearRunLogs(kept) {
+  clearExcept(TRACES, kept);
+  if (!kept?.size) return rmSync(AUDIT_DIR, { recursive: true, force: true });
+  let names = [];
+  try { names = readdirSync(AUDIT_DIR); } catch { return; }
+  for (const name of names) {
+    const path = join(AUDIT_DIR, name), lines = readLines(path).filter(entry => kept.has(entry.session)).map(entry => JSON.stringify(entry) + '\n');
+    if (lines.length) writeFileSync(path, lines.join(''), { mode: 0o600 }); else rmSync(path, { force: true });
+  }
 }
 
 export function deleteTrace(sessionId) {

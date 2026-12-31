@@ -137,7 +137,7 @@ function McpRow({ mcp, installed, onDelete }: McpRowProps) {
 							>
 								{t('panel.mcp.tools', { count: mcp.tools.length })}
 								<ChevronRight
-									className={`shrink-0 transition-transform ${open ? 'rotate-90' : ''}`}
+									className={`shrink-0 transition-transform ${open ? 'rotate-90 rtl:-rotate-90' : ''}`}
 								/>
 							</Button>
 						</CollapsibleTrigger>

@@ -1,4 +1,4 @@
-import type {PanelKey} from '@/components/panel/PanelDock';
+import type {PanelOpenDetail} from '@/lib/openPanel';
 
 /** Only local conversation routes can receive browser tool navigation. */
 export function browserConversationPath(value:unknown):string|null {
@@ -14,9 +14,9 @@ export function browserRecommendations(openTabs:{url:string;title:string}[],defa
 	}).slice(0,4);
 }
 
-let pending:{path:string;key:PanelKey;created:number}|null=null;
-export function queueBrowserPanel(path:string,key:PanelKey){pending={path,key,created:Date.now()};}
-export function takeBrowserPanel(path:string):PanelKey|null {
+let pending:{path:string;key:PanelOpenDetail;created:number}|null=null;
+export function queueBrowserPanel(path:string,key:PanelOpenDetail){pending={path,key,created:Date.now()};}
+export function takeBrowserPanel(path:string):PanelOpenDetail|null {
 	if(!pending)return null;
 	if(Date.now()-pending.created>5000){pending=null;return null;}
 	if(pending.path!==path)return null;

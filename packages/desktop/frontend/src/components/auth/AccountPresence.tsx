@@ -139,6 +139,7 @@ export function AccountPresence({ children,pollOnly=false }: { children: React.R
             if (event.type === 'images-watermark-changed') { window.dispatchEvent(new Event('covey-images-watermark-changed')); return; }
             if (event.type === 'images-changed') { window.dispatchEvent(new Event('covey-images-changed')); return; }
             const change = accountEventChange(event.type);
+            if (event.type === 'account-changed') window.dispatchEvent(new Event('covey-account-changed'));
             if (change) announceAccountChange(change);
             // Credits spent on another device change nothing /auth/me reports.
             if (change === 'quota') return;

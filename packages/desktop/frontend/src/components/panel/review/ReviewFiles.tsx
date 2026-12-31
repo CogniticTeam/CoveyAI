@@ -1,6 +1,7 @@
 import { MessageSquare } from 'lucide-react';
 
 import type { ReviewFile } from '@/api';
+import { currentFormat } from '@/i18n';
 import { useTranslation } from '@/i18n/useI18n';
 import { splitPath } from '@/lib/review/diffRows';
 import { cn } from '@/lib/utils';
@@ -18,8 +19,8 @@ export function FileCounts({ file, className }: { file: Pick<ReviewFile, 'added'
 	if (!file.added && !file.removed) return null;
 	return (
 		<span className={cn('flex shrink-0 gap-1.5 text-xs tabular-nums', className)}>
-			{file.added > 0 && <span className="text-emerald-700 dark:text-emerald-400">+{file.added.toLocaleString()}</span>}
-			{file.removed > 0 && <span className="text-red-700 dark:text-red-400">−{file.removed.toLocaleString()}</span>}
+			{file.added > 0 && <span className="text-emerald-700 dark:text-emerald-400">+{file.added.toLocaleString(currentFormat())}</span>}
+			{file.removed > 0 && <span className="text-red-700 dark:text-red-400">−{file.removed.toLocaleString(currentFormat())}</span>}
 		</span>
 	);
 }
@@ -42,7 +43,7 @@ export function ReviewFiles({ files, selected, counts, onSelect }: { files: Revi
 				return (
 					<li key={file.path} className="[contain-intrinsic-size:auto_44px] [content-visibility:auto]">
 						<button type="button" aria-current={file.path === selected || undefined} onClick={() => onSelect(file.path)} title={file.old_path ? `${file.old_path} → ${file.path}` : file.path}
-							className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left outline-none hover:bg-accent focus-visible:bg-accent aria-current:bg-accent">
+							className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-start outline-none hover:bg-accent focus-visible:bg-accent aria-current:bg-accent">
 							<span className="min-w-0 flex-1">
 								<span className={cn('block truncate text-[13px] leading-4.5', file.status === 'deleted' && 'line-through decoration-muted-foreground/60')}>{name}</span>
 								{(dir || file.old_path) && <span className="block truncate text-[11px] leading-4 text-muted-foreground">{file.old_path ? t('review.renamedFrom', { path: file.old_path }) : dir}</span>}

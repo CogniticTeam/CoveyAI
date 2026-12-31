@@ -12,6 +12,8 @@ import { checkKind, projectChecks } from './project-checks.js';
 const MAX_COMPLETION_CHECKS = 10;
 const MAX_FAILING_ASKS = 3;
 const MAX_RECORDED_CHECKS = 12;
+/** Commands that run the project's own code. Not a check by name, but somebody has looked at what the change does. */
+const RUNS_CODE = /(?:^|[;&|(]\s*|\s)(?:(?:npm|pnpm|yarn|bun)\s+(?:run\s+\S+|start)|(?:node|python3?|deno|bun|ruby|php|tsx)\s+(?!-v\b|--version\b)\S+|go\s+run|cargo\s+run|swift\s+run|curl\s[^\n]*(?:localhost|127\.0\.0\.1))/;
 // The person decided that nothing is to be run; reminding the model would argue with them.
 const NO_CHECKS_WANTED = /(?:不用|不要|别|无需|不必|先不|勿)[^，。；！？\n]{0,6}(?:测试|验证|运行|跑|编译|构建|检查)|\b(?:don'?t|do not|no need to|without|skip(?:ping)?)\s+(?:\w+\s+){0,2}(?:run|test|build|verif|check|compil)\w*|\bno tests?\b/i;
 
@@ -77,7 +79,8 @@ export function createVerification({ enabled, asksAtEnd, context, metrics, holde
     }
     const cwd = context.cwd;
     const ranBash = name === 'Bash' && /^exit_code: -?\d+\n/.test(res.result);
-    const interruptedBash = name === 'Bash' && /^(?:命令超时|命令已被用户中止|命令执行结果未知|exit_code: null\n)/.test(res.result);
+    // Still running in the background: no result yet, until BackgroundCommand reports one.
+    const interruptedBash = name === 'Bash' && /^(?:命令超时|命令在 .*已转到后台|已在后台运行|命令已被用户中止|命令执行结果未知|exit_code: null\n)/.test(res.result);
     const check = ranBash || interruptedBash ? verificationCommand(args.command) : null;
     const isTest = isTestCommand(check);
     const observed = name === 'Bash' ? observedTestRun(args?.command, res.result, res.ok) : null;
@@ -106,7 +109,8 @@ export function createVerification({ enabled, asksAtEnd, context, metrics, holde
     }
     const kind = ranBash || interruptedBash ? observed || isTest ? 'test' : checkKind(args.command) : null;
     if (kind) recordCheck(kind, args.command, interruptedBash ? 'incomplete' : emptyTest ? 'no-tests' : fileOnly ? 'file-only' : (observed ? observed.status === 'passed' : res.ok) ? 'passed' : 'failed');
-    addNote({ name, args, res, appliedEdit, check, isTest, emptyTest, fileOnly });
+    if (ranBash && res.ok && RUNS_CODE.test(observedCommand(args))) checkedAt = metrics.appliedEdits;
+    addNote({ name, args, res, appliedEdit, check: interruptedBash ? null : check, isTest, emptyTest, fileOnly });
     return Boolean(isTest && ranBash);
   }
 

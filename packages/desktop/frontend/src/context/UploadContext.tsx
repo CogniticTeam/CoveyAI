@@ -12,6 +12,7 @@ import {
 import { MAX_CONCURRENT_UPLOADS, isTerminal, type UploadTask } from './uploadTypes';
 import { knowledgeBaseApi } from '@/api';
 import type { KnowledgeDocumentStatus } from '@/api';
+import i18n from '@/i18n';
 
 /**
  * Public contract the surrounding app sees. Exposed via the React
@@ -240,7 +241,7 @@ export function UploadProvider({ children }: UploadProviderProps) {
 					// Already handled by the cancel() path.
 					return;
 				}
-				const message = err instanceof Error ? err.message : 'Upload failed.';
+				const message = err instanceof Error ? err.message : i18n.t('common.error');
 				dispatch({
 					type: 'UPLOAD_FAILED',
 					taskId: task.taskId,

@@ -137,7 +137,7 @@ export function DiffLines({ session, patch, rows, placed, onComment, target, lab
 	const drawn: number[] = [];
 	items.forEach((item, i) => { if ((i >= first && i < last) || item.comments?.some(comment => comment.draft !== undefined)) drawn.push(i); });
 	return (
-		<div ref={view} tabIndex={0} role="group" aria-label={label} onKeyDown={onKeyDown} data-testid="review-lines"
+		<div ref={view} dir="ltr" tabIndex={0} role="group" aria-label={label} onKeyDown={onKeyDown} data-testid="review-lines"
 			className="group/lines min-h-0 flex-1 overflow-auto overscroll-contain font-code text-xs outline-none">
 			<div className="relative" style={{ height: offsets[items.length], minWidth: `max(100%, calc(${columns + digits + 2}ch + 2.5rem))` }}>
 				{drawn.map(i => {
@@ -196,8 +196,8 @@ function Thread({ session, row, comments, top, width, onHeight, onClose }: { ses
 		return () => observer.disconnect();
 	}, [row, onHeight]);
 	return (
-		<div className="absolute inset-x-0" style={{ top }}>
-			<div ref={block} className="sticky left-0 border-y border-border bg-background px-3 py-2 font-sans" style={{ width: width || undefined }}>
+		<div dir={document.documentElement.dir} className="absolute inset-x-0" style={{ top }}>
+			<div ref={block} className="sticky start-0 border-y border-border bg-background px-3 py-2 font-sans" style={{ width: width || undefined }}>
 				<div className="flex flex-col gap-1.5">
 					{comments.map(comment => <CommentItem key={comment.id} session={session} comment={comment} onClose={onClose} />)}
 				</div>

@@ -210,6 +210,10 @@ final class HTTPClient: @unchecked Sendable {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if body != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        // The language chosen in the app, which the account service writes its emails in. The system would name its own.
+        if let host = url.host?.lowercased(), ["cogniticteam.com", "cogniticteam.com.cn"].contains(where: { host == $0 || host.hasSuffix("." + $0) }) {
+            request.setValue(L10n.language.localeIdentifier, forHTTPHeaderField: "Accept-Language")
+        }
         return request
     }
 

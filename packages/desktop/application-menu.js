@@ -43,7 +43,7 @@ export function applicationMenuTemplate({ language = 'zh', workspaceMode = 'corv
       { label: label('切换全屏', 'Toggle Full Screen'), role: 'togglefullscreen' },
     ] },
     { label: label('工具', 'Tools'), submenu: [
-      command('模型设置…', 'Models…', 'models'), command('自动化', 'Automations', 'automations'),
+      command('模型设置…', 'Models…', 'models'), command('定时任务', 'Scheduled Tasks', 'automations'),
       command('技能中心', 'Skills', 'skills'), command('消息', 'Messages', 'messages'),
       { type: 'separator' }, { label: label('打开日志文件夹', 'Open Logs Folder'), click: openLogs },
     ] },

@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import type { MessageQueueState } from '@/hooks/useMessageQueue';
 import { useSecretDraft } from '@/hooks/useSecretDraft';
 import { useTranslation } from '@/i18n/useI18n';
+import { plainError } from '@/lib/plainError';
 import { cn } from '@/lib/utils';
 
 type DataBlock = Extract<ContentBlock, { type: 'data' }>;
@@ -139,7 +140,7 @@ function QueueRow({ item, editing, running, canSteer, canSend, movable, model, o
 					))}
 					<span className="min-w-0 flex-1">
 						<span className={cn('block truncate', (item.held || !text) && 'text-muted-foreground')}>{text || t('messageQueue.attachmentsOnly')}</span>
-						{item.error && <span className="block truncate pb-1 text-xs text-destructive" title={item.error}>{item.error}</span>}
+						{item.error && <span className="block truncate pb-1 text-xs text-destructive" title={plainError(item.error, 'model')}>{plainError(item.error, 'model')}</span>}
 					</span>
 					{item.research && (
 						<span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground"><Telescope className="size-3 shrink-0" />{t('research.title')}</span>

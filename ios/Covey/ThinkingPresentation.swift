@@ -243,22 +243,32 @@ private struct ThinkingOverlay: View {
         .accessibilityAction(.escape, dismiss)
     }
 
+    private var titleLabel: some View {
+        HStack(spacing: 5) {
+            Text(modelName).fontWeight(.semibold).truncationMode(.middle)
+            Text(steps[index].title).foregroundStyle(CoveyColor.inputHint).layoutPriority(1)
+                .contentTransition(.opacity)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: index)
+                .accessibilityIdentifier("thinking-current-label")
+            Image(systemName: "chevron.forward").font(.system(size: 14, weight: .bold)).foregroundStyle(CoveyColor.inputHint)
+        }
+        .font(.system(size: 22))
+        .lineLimit(1)
+    }
+
     private var title: some View {
         Button { chooseModel() } label: {
-            HStack(spacing: 5) {
-                Text(modelName).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
-                Text(steps[index].title).foregroundStyle(CoveyColor.inputHint).fixedSize()
-                    .contentTransition(.opacity)
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: index)
-                    .accessibilityIdentifier("thinking-current-label")
-                Image(systemName: "chevron.forward").font(.system(size: 14, weight: .bold)).foregroundStyle(CoveyColor.inputHint)
+            // Long names of a level, as in Russian, shrink instead of running off a small phone.
+            ViewThatFits(in: .horizontal) {
+                titleLabel.fixedSize()
+                titleLabel.minimumScaleFactor(0.6)
             }
-            .font(.system(size: 22))
-            .frame(maxWidth: 360, minHeight: 44)
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .fixedSize()
+        .padding(.horizontal, 12)
+        .fixedSize(horizontal: false, vertical: true)
         .accessibilityHint(L10n.text("选择模型"))
         .accessibilityIdentifier("thinking-choose-model")
     }
@@ -267,7 +277,7 @@ private struct ThinkingOverlay: View {
         let stride = (width - Self.edge * 2) / CGFloat(max(1, steps.count - 1))
         let thumbX = Self.edge + CGFloat(index) * stride
         return ZStack(alignment: .leading) {
-            Color.clear.glassEffect(.regular, in: Capsule())
+            Color.clear.coveyGlass(.regular, in: Capsule())
             Capsule().fill(CoveyColor.action)
                 .frame(width: thumbX + 24.5 - 12, height: 49)
                 .padding(.leading, 12)
@@ -367,7 +377,7 @@ struct ComposerModelSheet: View {
             .padding(.top, 18)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .safeAreaBar(edge: .bottom, spacing: 0) {
+        .coveySafeAreaBar(edge: .bottom, fade: Color(uiColor: .systemBackground)) {
             Button { dismiss() } label: {
                 Text(L10n.text("完成")).font(.body.weight(.medium)).foregroundStyle(CoveyColor.controlFace)
                     .frame(maxWidth: .infinity, minHeight: 48)
@@ -386,7 +396,7 @@ struct ComposerModelSheet: View {
 
     private func lockReason(_ option: ChatModel) -> String {
         if option.source == .custom { return L10n.text("已停用") }
-        guard let plan = option.minimumPlan.flatMap({ id in SubscriptionOffer.catalog.first { $0.id == id }?.name }) else { return L10n.text("当前账号不可用") }
+        guard let plan = option.minimumPlan.flatMap({ id in SubscriptionOffer.catalog.first { $0.id == id }?.title }) else { return L10n.text("当前账号不可用") }
         return L10n.text("\(plan) 及以上套餐可用")
     }
 

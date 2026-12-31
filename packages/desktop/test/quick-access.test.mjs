@@ -10,7 +10,8 @@ import { readLocale } from '../../../scripts/lib/locales.mjs';
 
 const require = createRequire(new URL('../frontend/package.json', import.meta.url));
 const ts = require('typescript');
-const source = readFileSync(new URL('../frontend/src/lib/quickAccess.ts', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../frontend/src/lib/quickAccess.ts', import.meta.url), 'utf8')
+	.replace("import i18n from '@/i18n';", "const i18n = { t: key => key.replace('common.key', '') };");
 const renderer = await import('data:text/javascript,' + encodeURIComponent(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText));
 
 function fakes({ taken = [] } = {}) {
@@ -60,11 +61,13 @@ test('启动时注册默认快捷键并显示菜单栏模板图标；按快捷�
 	assert.equal(f.trays.length, 1);
 	assert.equal(f.trays[0].image.path, '/assets/tray/trayTemplate.png');
 	assert.equal(f.trays[0].image.template, true);
-	assert.deepEqual(f.trays[0].menu.items.filter(item => item.label).map(item => item.label), ['新对话', '显示 Covey', '退出 Covey']);
+	assert.deepEqual(f.trays[0].menu.items.filter(item => item.label).map(item => item.label), ['新对话', '快捷提问', '显示 Covey', '退出 Covey']);
 	f.registered.get('CommandOrControl+Shift+Space')();
 	f.trays[0].menu.items[0].click();
 	f.trays[0].menu.items[1].click();
-	assert.deepEqual(f.actions, ['toggle', 'new-chat', 'show']);
+	f.trays[0].menu.items[2].click();
+	f.registered.get('Alt+Shift+Space')();
+	assert.deepEqual(f.actions, ['toggle', 'new-chat', 'ask', 'show', 'ask']);
 	assert.equal(qa.keepsRunningWithoutWindows(), false, 'macOS 关窗口本来就不退出');
 });
 
@@ -79,7 +82,7 @@ test('冲突时报告并保留原来的快捷键，不写入设置', () => {
 	assert.equal(qa.update({ shortcut: 'Shift+A' }).rejected.status, 'invalid');
 	const ok = qa.update({ shortcut: 'Control+Alt+C' });
 	assert.equal(ok.rejected, undefined);
-	assert.deepEqual([...f.registered.keys()], ['Control+Alt+C']);
+	assert.deepEqual([...f.registered.keys()].sort(), ['Alt+Shift+Space', 'Control+Alt+C']);
 	assert.equal(JSON.parse(readFileSync(join(dir, 'quick-access.json'), 'utf8')).shortcut, 'Control+Alt+C');
 	rmSync(dir, { recursive: true, force: true });
 });
@@ -92,9 +95,9 @@ test('关掉快捷键和图标；重启后保持；Windows 托盘让关窗口不
 	f.trays[0].on_click();
 	assert.deepEqual(f.actions, ['show'], 'Windows 单击托盘显示窗口');
 	qa.setLanguage('en-US');
-	assert.equal(f.trays[0].menu.items[3].label, 'Quit Covey');
-	f.trays[0].menu.items[3].click();
-	qa.update({ shortcutEnabled: false, trayEnabled: false });
+	assert.equal(f.trays[0].menu.items[4].label, 'Quit Covey');
+	f.trays[0].menu.items[4].click();
+	qa.update({ shortcutEnabled: false, askEnabled: false, trayEnabled: false });
 	assert.equal(f.registered.size, 0);
 	assert.equal(f.trays[0].destroyed, true);
 	assert.equal(qa.keepsRunningWithoutWindows(), false);
@@ -106,6 +109,18 @@ test('关掉快捷键和图标；重启后保持；Windows 托盘让关窗口不
 	assert.equal(state.shortcutStatus, 'off');
 	assert.equal(again.f.trays.length, 0);
 	assert.equal(trayText('zh-TW').newChat, '新對話');
+	rmSync(dir, { recursive: true, force: true });
+});
+
+test('快捷提问的快捷键：单独开关，不能和唤起重复，新选时避开切换输入法的组合', () => {
+	const { qa, f, dir } = make('darwin');
+	assert.equal(qa.start().askStatus, 'ok');
+	assert.deepEqual(qa.update({ askShortcut: 'CommandOrControl+Shift+Space' }).rejected, { shortcut: 'CommandOrControl+Shift+Space', status: 'duplicate', ask: true });
+	assert.equal(qa.update({ askShortcut: 'Control+Alt+Space' }).rejected.status, 'reserved');
+	assert.equal(qa.state().settings.askShortcut, 'Alt+Shift+Space');
+	assert.ok(f.registered.has('Alt+Shift+Space'), '原快捷键仍然可用');
+	assert.equal(qa.update({ askEnabled: false }).askStatus, 'off');
+	assert.deepEqual([...f.registered.keys()], ['CommandOrControl+Shift+Space']);
 	rmSync(dir, { recursive: true, force: true });
 });
 

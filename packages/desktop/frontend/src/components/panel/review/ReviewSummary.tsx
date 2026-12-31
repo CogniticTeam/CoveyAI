@@ -32,7 +32,7 @@ export function ReviewSummary({ session, comments, note, blocked, hint, onBack, 
 			<div className="flex h-10 shrink-0 items-center gap-1 border-b border-border px-1.5">
 				<Button variant="ghost" size="icon-sm" aria-label={t('review.back')} title={t('review.back')} onClick={onBack}><ArrowLeft /></Button>
 				<h2 className="text-sm font-medium">{t('review.summary.title', { count: comments.length })}</h2>
-				<Button variant="ghost" size="xs" className="ml-auto text-muted-foreground" onClick={() => { reviewComments.clear(session); onBack(); }}>{t('review.summary.clear')}</Button>
+				<Button variant="ghost" size="xs" className="ms-auto text-muted-foreground" onClick={() => { reviewComments.clear(session); onBack(); }}>{t('review.summary.clear')}</Button>
 			</div>
 			<div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
 				{outdated > 0 && <p className="mb-3 text-xs leading-5 text-muted-foreground">{t('review.summary.outdated', { count: outdated })}</p>}
@@ -43,7 +43,7 @@ export function ReviewSummary({ session, comments, note, blocked, hint, onBack, 
 							{comments.filter(comment => comment.path === path).sort((a, b) => a.line - b.line).map(comment => (
 								<li key={comment.id} className="px-2.5 py-2">
 									<button type="button" disabled={comment.outdated} onClick={() => onOpen(comment)} title={comment.outdated ? undefined : t('review.summary.open')}
-										className="mb-1 flex w-full min-w-0 items-center gap-2 rounded-sm text-left text-xs text-muted-foreground outline-none enabled:cursor-pointer enabled:hover:text-foreground focus-visible:text-foreground">
+										className="mb-1 flex w-full min-w-0 items-center gap-2 rounded-sm text-start text-xs text-muted-foreground outline-none enabled:cursor-pointer enabled:hover:text-foreground focus-visible:text-foreground">
 										<span className="shrink-0 tabular-nums">{t(comment.side === 'old' ? 'review.lineRemoved' : 'review.line', { line: comment.line })}</span>
 										{comment.outdated && <span className="shrink-0 text-amber-700 dark:text-amber-400">{t('review.outdated')}</span>}
 										<code className="min-w-0 truncate font-code"><SecretText text={comment.text.trim()} /></code>

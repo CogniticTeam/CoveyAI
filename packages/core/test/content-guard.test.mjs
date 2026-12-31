@@ -89,7 +89,7 @@ test('the shell cannot read credentials by glob, script or link; an approved com
   for (const command of ['cat $HOME/.s*h/id_test', 'cd $HOME && cat .ssh/id_test', 'ln -s $HOME/.ssh/id_test k; cat k', 'cp -R $HOME/.ssh ./copy; cat copy/id_test', '/usr/bin/perl -e \'open F,"$ENV{HOME}/.ssh/id_test";print <F>\'', 'tar cf - $HOME/.ssh 2>&1 | strings']) assert.ok(!inSandbox(command).includes('FIXTURE-PRIVATE'), command);
   writeFileSync(join(process.env.TORA_HOME, 'secret.json'), 'FIXTURE-APP'); assert.ok(!inSandbox(`cat ${process.env.TORA_HOME}/secret.json`).includes('FIXTURE-APP'));
   assert.match(inSandbox('cat $HOME/.ssh/id_test', { credentialAccess: true }), /FIXTURE-PRIVATE/);
-  assert.match(inSandbox('cat $HOME/Documents/diary.txt'), /FIXTURE-DIARY/, 'ordinary files are as before'); assert.match(inSandbox('echo ok > f && cat f'), /ok/);
+  assert.ok(!inSandbox('cat $HOME/Documents/diary.txt').includes('FIXTURE-DIARY'), 'personal files need an OK, see sandbox-boundary.test.mjs'); assert.match(inSandbox('echo ok > f && cat f'), /ok/);
   const own = prepareShellSandbox(join(home, '.ssh'), { enabled: true, roots: [join(home, '.ssh')], networkAccess: false, home });
   assert.match(spawnSync(own.executable, [...own.args, '/bin/cat', 'id_test'], { cwd: join(home, '.ssh'), encoding: 'utf8' }).stdout, /FIXTURE/, 'a project the person opened stays readable'); own.cleanup();
 });

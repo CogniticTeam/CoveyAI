@@ -57,7 +57,7 @@ struct JumpToLatestButton: View {
             configuration.label
                 .foregroundStyle(CoveyColor.ink)
                 .frame(width: JumpToLatest.size, height: JumpToLatest.size)
-                .glassEffect(.regular, in: Circle())
+                .coveyGlass(.regular, in: Circle())
                 .frame(width: JumpToLatest.hitArea, height: JumpToLatest.hitArea)
                 .contentShape(Rectangle())
                 .opacity(configuration.isPressed ? 0.65 : 1)

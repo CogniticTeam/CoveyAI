@@ -34,7 +34,8 @@ enum CoveyShortcutError: LocalizedError {
 struct NewCoveyConversationIntent: AppIntent {
     static var title: LocalizedStringResource = "新建 Covey 对话"
     static var description = IntentDescription("打开 Covey 并开始一个新对话。")
-    static var supportedModes: IntentModes = .foreground
+    static var openAppWhenRun: Bool { true }
+    @available(iOS 26.0, *) static var supportedModes: IntentModes { .foreground }
     static var authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
     static var isDiscoverable: Bool { true }
     @MainActor func perform() async throws -> some IntentResult {
@@ -47,7 +48,8 @@ struct NewCoveyConversationIntent: AppIntent {
 struct AskCoveyIntent: AppIntent {
     static var title: LocalizedStringResource = "问 Covey"
     static var description = IntentDescription("打开 Covey，把文字放进新对话的输入框，确认后再发送。")
-    static var supportedModes: IntentModes = .foreground
+    static var openAppWhenRun: Bool { true }
+    @available(iOS 26.0, *) static var supportedModes: IntentModes { .foreground }
     static var authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
     static var isDiscoverable: Bool { true }
     @Parameter(title: "问题", requestValueDialog: "想问 Covey 什么？") var text: String
@@ -99,7 +101,8 @@ struct CoveyConversationQuery: EntityQuery {
 struct OpenCoveyConversationIntent: AppIntent {
     static var title: LocalizedStringResource = "打开 Covey 对话"
     static var description = IntentDescription("打开 Covey 中的一个对话。")
-    static var supportedModes: IntentModes = .foreground
+    static var openAppWhenRun: Bool { true }
+    @available(iOS 26.0, *) static var supportedModes: IntentModes { .foreground }
     static var authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
     static var isDiscoverable: Bool { true }
     @Parameter(title: "对话") var conversation: CoveyConversationEntity

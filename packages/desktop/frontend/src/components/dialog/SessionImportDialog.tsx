@@ -9,6 +9,7 @@ import type {ImportCandidate,ImportPreview,ImportSource} from '@/api/session-imp
 import {Button} from '@/components/ui/button';
 import {Dialog,DialogContent,DialogDescription,DialogFooter,DialogHeader,DialogTitle} from '@/components/ui/dialog';
 import {useAgents} from '@/hooks/useAgents';
+import {formatLocale} from '@/i18n';
 import {useTranslation} from '@/i18n/useI18n';
 
 export function SessionImportDialog({onClose}:{onClose:()=>void}){
@@ -35,7 +36,7 @@ export function SessionImportDialog({onClose}:{onClose:()=>void}){
  };
  const previewSelected=async()=>{if(!selected.size)return;setBusy('preview');setError('');try{show(await sessionImportApi.preview({selection_ids:[...selected]},request()));}catch(caught){report(caught);}finally{setBusy(null);}};
  const commit=async()=>{if(!preview||!selected.size||!agentId)return;setBusy('import');setError('');try{const result=await sessionImportApi.commit({preview_id:preview.preview_id,entry_ids:[...selected],agent_id:agentId,application_mode:mode});await query.invalidateQueries({queryKey:['sessions']});toast.success(label('success',{count:result.imported,skipped:result.skipped}));onClose();if(result.session_ids[0])navigate('/chat/'+agentId+'/'+result.session_ids[0]);}catch(caught){report(caught);}finally{setBusy(null);}};
- const stamp=(value:string|null)=>{if(!value)return label('unknownDate');const date=new Date(value);return Number.isNaN(date.getTime())?label('unknownDate'):new Intl.DateTimeFormat(i18n.language==='lzh'?'zh':i18n.language,{dateStyle:'medium',timeStyle:'short'}).format(date);};
+ const stamp=(value:string|null)=>{if(!value)return label('unknownDate');const date=new Date(value);return Number.isNaN(date.getTime())?label('unknownDate'):new Intl.DateTimeFormat(formatLocale(i18n.language),{dateStyle:'medium',timeStyle:'short'}).format(date);};
  return <Dialog open onOpenChange={open=>{if(!open&&busy!=='import')onClose();}}><DialogContent data-testid="session-import-dialog" showCloseButton={false} className="flex max-h-[85dvh] flex-col gap-4 sm:max-w-3xl">
   <Button type="button" variant="ghost" size="icon-sm" className="absolute end-3 top-3" disabled={busy==='import'} aria-label={label('close')} onClick={onClose}><X/></Button>
   <DialogHeader><DialogTitle>{label(preview?'previewTitle':'title')}</DialogTitle><DialogDescription>{label(preview?'previewHint':'description')}</DialogDescription></DialogHeader>

@@ -1,7 +1,7 @@
 import type { ToolCallBlock } from '@agentscope-ai/agentscope/message';
 import type { ReactNode } from 'react';
 
-import { getResultText, toolArgClass, toolLabelClass } from './_shared';
+import { getShownText, toolArgClass, toolLabelClass } from './_shared';
 import { ToolText } from './ToolText';
 import type { TFunction, ToolCallWithResult } from './types';
 import { getToolDisplayName } from '@/lib/toolDisplayName';
@@ -50,7 +50,7 @@ export function defaultRenderBody(pair: ToolCallWithResult, t: TFunction): React
 		);
 	}
 	if (result.state === 'interrupted') {
-		const result = getResultText(pair.result);
+		const result = getShownText(pair);
 		return (
 			<div className="flex flex-col rounded-sm bg-muted/40">
 				<div className="px-2 py-1 whitespace-nowrap overflow-x-auto">{result}</div>
@@ -59,9 +59,7 @@ export function defaultRenderBody(pair: ToolCallWithResult, t: TFunction): React
 	}
 
 	// Images, audio and files are shown under the row by ToolResultMedia; the body keeps the text.
-	const text = typeof result.output === 'string'
-		? result.output
-		: result.output.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('\n');
+	const text = getShownText(pair);
 	if (!text.trim()) return null;
 
 	return (

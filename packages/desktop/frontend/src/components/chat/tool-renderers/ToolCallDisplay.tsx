@@ -19,6 +19,7 @@ import {
 	Search,
 	Sparkles,
 	SquareTerminal,
+	Waypoints,
 	Wrench,
 	X,
 	type LucideIcon,
@@ -26,7 +27,7 @@ import {
 import { useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
-import { appliedChanges, getResultDiff, getResultDiffStats, getResultText, parseInput } from './_shared';
+import { appliedChanges, getResultDiff, getResultDiffStats, getResultText, getShownText, parseInput } from './_shared';
 import { DiffPreview } from './DiffPreview';
 import { ToolText } from './ToolText';
 import type { TFunction, ToolCallWithResult } from './types';
@@ -34,6 +35,7 @@ import i18n from '@/i18n';
 import { isMaskedUrl, useMaskedText } from '@/lib/secretScope';
 import { useSubagentStatus } from '@/lib/subagentStatus';
 import { getToolDisplayName } from '@/lib/toolDisplayName';
+import { runsInBackground } from '@/lib/toolOutput';
 import { cn } from '@/lib/utils';
 import { formatNumber } from '@/utils/common.ts';
 
@@ -63,6 +65,7 @@ export type ToolKind =
 	| 'office'
 	| 'agent'
 	| 'changes'
+	| 'thread'
 	| 'other';
 
 export type ToolStatus = 'running' | 'asking' | 'success' | 'error' | 'interrupted' | 'denied';
@@ -93,7 +96,10 @@ export function toolKind(pair: ToolCallWithResult): ToolKind {
 	if (name === 'Word' || name === 'Excel' || name === 'PowerPoint') return 'office';
 	if (name === 'Git' || name === 'Checkpoint') return 'git';
 	if (name === 'Subagent') return 'agent';
-	if (name === 'ApplyChanges') return 'changes';
+	if (name === 'ApplyChanges' || name === 'DeliverChanges') return 'changes';
+	if (name === 'StartThread' || name === 'ThreadControl') return 'thread';
+	if (name === 'ProjectMemory') return 'memory';
+	if (name === 'ProjectFiles') return 'read';
 	return 'other';
 }
 
@@ -117,6 +123,7 @@ const KIND_ICONS: Record<ToolKind, LucideIcon> = {
 	office: FileText,
 	agent: Bot,
 	changes: GitMerge,
+	thread: Waypoints,
 	other: Wrench,
 };
 
@@ -398,9 +405,11 @@ const scrollBox = 'max-h-72 overflow-auto overscroll-contain';
 export function ShellBody({ pair, status, t }: { pair: ToolCallWithResult; status: ToolStatus; t: TFunction }) {
 	const command = str(inputOf(pair).command) ?? pair.call.input;
 	const raw = getResultText(pair.result);
-	const output = shellOutput(raw);
+	const output = shellOutput(getShownText(pair));
+	// The result says that the command goes on, not how it ended.
+	const inBackground = status === 'success' && runsInBackground(raw);
 	return (
-		<DetailCard title={<span>{t('tool.display.shell')}</span>} actions={<CopyButton text={command} t={t} />} footer={<StatusFooter status={status} exitCode={shellExitCode(raw)} t={t} />}>
+		<DetailCard title={<span>{t('tool.display.shell')}</span>} actions={<CopyButton text={command} t={t} />} footer={inBackground ? <span>{t('tool.display.status.background')}</span> : <StatusFooter status={status} exitCode={shellExitCode(raw)} t={t} />}>
 			<div className={cn('px-3 py-2 font-code leading-5', scrollBox)}>
 				<pre className="whitespace-pre-wrap break-words text-foreground"><span className="select-none text-muted-foreground">$ </span><ToolText text={command} /></pre>
 				{output && <pre className="mt-2 whitespace-pre-wrap break-words text-muted-foreground" data-shell-output><ToolText text={output} /></pre>}
@@ -577,7 +586,7 @@ export function TextBlock({ text, label, t }: { text: string; label?: string; t:
 export function GenericBody({ pair, status, t }: { pair: ToolCallWithResult; status: ToolStatus; t: TFunction }) {
 	const args = parseInput(pair.call.input);
 	const hasArgs = Object.keys(args).length > 0;
-	const text = getResultText(pair.result).trim();
+	const text = getShownText(pair).trim();
 	const json = prettyJson(text);
 	if (!hasArgs && !text) {
 		return status === 'running' ? null : <div className="py-1 text-xs text-muted-foreground">{t('tool.display.noOutput')}</div>;

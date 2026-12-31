@@ -12,6 +12,7 @@ import { ReviewSummary } from '@/components/panel/review/ReviewSummary';
 import { useReview, type LoadedPatch } from '@/components/panel/review/useReview';
 import { Button } from '@/components/ui/button';
 import { Skeleton, SkeletonGroup } from '@/components/ui/skeleton';
+import { formatLocale } from '@/i18n';
 import { useTranslation } from '@/i18n/useI18n';
 import { canOpenOfficeFiles, officeAction } from '@/lib/officeFiles';
 import { reviewComments, type ReviewComment } from '@/lib/review/comments';
@@ -202,14 +203,14 @@ function Review({ sessionId, cwd, running, focus, onClearFocus, blocked = '', on
 		body = (
 			<div className="flex min-h-0 flex-1">
 				{showList && (
-					<div className={cn('flex min-h-0 flex-col', wide ? 'w-56 shrink-0 border-r border-border' : 'flex-1')}>
+					<div className={cn('flex min-h-0 flex-col', wide ? 'w-56 shrink-0 border-e border-border' : 'flex-1')}>
 						<ListHeader files={files} total={history || focused?.length ? files.length : data?.total ?? files.length} counts={history || focused?.length ? undefined : data} fetching={list.isFetching} onRefresh={history ? undefined : () => void list.refetch()} />
 						{focus && (history || focused?.length) ? (
 							<div className="flex items-center gap-2 px-3 pb-1.5 text-xs text-muted-foreground">
 								<span className="min-w-0 flex-1">{t(history ? 'review.focus.past' : 'review.focus.reply')}</span>
 								<button type="button" className="shrink-0 cursor-pointer rounded-sm text-foreground underline-offset-4 outline-none hover:underline focus-visible:underline" onClick={() => { select(null); onClearFocus?.(); }}>{t('review.focus.all')}</button>
 							</div>
-						) : <p className="px-3 pb-1.5 text-xs text-muted-foreground">{t(`review.source.${data?.source ?? 'git'}`, { time: data?.base_at ? new Date(data.base_at).toLocaleString(i18n.language, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '' })}</p>}
+						) : <p className="px-3 pb-1.5 text-xs text-muted-foreground">{t(`review.source.${data?.source ?? 'git'}`, { time: data?.base_at ? new Date(data.base_at).toLocaleString(formatLocale(i18n.language), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '' })}</p>}
 						<div className="min-h-0 flex-1 overflow-y-auto">
 							<ReviewFiles files={files} selected={wide ? selected : null} counts={counts} onSelect={select} />
 							{!history && data && data.total > data.files.length && !focused?.length && <p className="px-3 pb-3 text-xs text-muted-foreground">{t('review.listCut', { count: data.files.length })}</p>}
@@ -221,7 +222,7 @@ function Review({ sessionId, cwd, running, focus, onClearFocus, blocked = '', on
 					<div className="flex min-h-0 min-w-0 flex-1 flex-col">
 						<div className="flex h-10 shrink-0 items-center gap-2 border-b border-border px-1.5">
 							{!wide && files.length > 1 && <Button variant="ghost" size="icon-sm" aria-label={t('review.backToFiles')} title={t('review.backToFiles')} onClick={() => select(null)}><ArrowLeft /></Button>}
-							<span className="flex min-w-0 flex-1 items-baseline gap-1.5 pl-1.5" title={file.path}>
+							<span className="flex min-w-0 flex-1 items-baseline gap-1.5 ps-1.5" title={file.path}>
 								<span className="min-w-0 shrink truncate text-[13px] font-medium">{splitPath(file.path).name}</span>
 								<span className="min-w-0 flex-[0_1000_auto] truncate text-[11px] text-muted-foreground">{file.old_path ? t('review.renamedFrom', { path: file.old_path }) : splitPath(file.path).dir}</span>
 							</span>
@@ -289,10 +290,10 @@ function ListHeader({ files, total, counts, fetching, onRefresh }: { files: Revi
 	const { t } = useTranslation();
 	const sum = counts ?? { added: files.reduce((n, file) => n + (file.added ?? 0), 0), removed: files.reduce((n, file) => n + (file.removed ?? 0), 0) };
 	return (
-		<div className="flex h-10 shrink-0 items-center gap-2 pr-1.5 pl-3">
+		<div className="flex h-10 shrink-0 items-center gap-2 pe-1.5 ps-3">
 			<h2 className="truncate text-sm font-medium">{t('review.fileCount', { count: total })}</h2>
 			<FileCounts file={sum} />
-			{onRefresh && <Button variant="ghost" size="icon-sm" className="ml-auto text-muted-foreground" disabled={fetching} aria-label={t('review.refresh')} title={t('review.refresh')} onClick={onRefresh}><RotateCw className={cn(fetching && 'animate-spin')} /></Button>}
+			{onRefresh && <Button variant="ghost" size="icon-sm" className="ms-auto text-muted-foreground" disabled={fetching} aria-label={t('review.refresh')} title={t('review.refresh')} onClick={onRefresh}><RotateCw className={cn(fetching && 'animate-spin')} /></Button>}
 		</div>
 	);
 }

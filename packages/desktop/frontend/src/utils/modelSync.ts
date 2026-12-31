@@ -1,5 +1,6 @@
 import { getToken } from './authStore';
 import { authBaseURL } from '@/lib/coveyService';
+import { languageHeader } from '@/lib/requestLanguage';
 // 模型列表的云端同步工具。
 //
 // 模型列表（设置→模型板块）以云端 auth-worker 为权威存储，一账号一列表、
@@ -56,6 +57,7 @@ export async function cloudFetch(path: string, init?: RequestInit): Promise<Resp
 		...init,
 		headers: {
 			'content-type': 'application/json',
+			...languageHeader(),
 			authorization: `Bearer ${getToken() ?? ''}`,
 			...init?.headers,
 		},

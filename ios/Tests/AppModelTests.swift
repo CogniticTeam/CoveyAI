@@ -49,11 +49,35 @@ final class AppModelTests: XCTestCase {
         })
     }
 
+    /// The note for the memory comes with the reply, in one request, and leaves nothing in the conversation but an id.
+    @MainActor
+    func testAReplySavesWhatThePersonSaidAndShowsNoTraceOfTheNote() async throws {
+        TestURLProtocol.installAccountResponses { _ in
+            .stream([try fixtureDelta(text: "你好小明！\n\n<covey_"), try fixtureDelta(text: "memory>[{\"text\":\"用户叫小明\",\"quote\":\"我叫小明\"}]</covey_memory>", finish: "stop"), "[DONE]"])
+        }
+        let fixture = try await makeModel(verifiedSession: true), model = fixture.model, custom = customModel()
+        try model.saveCustomModel(custom, apiKey: "memory-fixture-key")
+        var chat = Conversation(owner: model.owner, title: "你好", modelID: custom.id)
+        chat.messages = [ChatMessage(role: .user, text: "你好"), ChatMessage(role: .assistant, text: "你好！")]
+        try await fixture.store.save(chat)
+        await model.openConversation(chat.id)
+        model.draft = "我叫小明"
+        model.sendDraft()
+        try await fixtureWaitUntil { !model.isGenerating && model.conversation?.messages.last?.status == .complete }
+        let reply = try XCTUnwrap(model.conversation?.messages.last), item = try XCTUnwrap(model.personalMemory.items.first)
+        XCTAssertEqual(reply.text, "你好小明！")
+        XCTAssertEqual(item.text, "用户叫小明")
+        XCTAssertEqual(reply.memoryChanges, [ReplyMemoryChange(id: item.id)])
+        let loaded = try await fixture.store.load(id: XCTUnwrap(model.conversation?.id), owner: model.owner)
+        XCTAssertEqual(loaded?.messages.last?.memoryChanges, reply.memoryChanges)
+        XCTAssertEqual(TestURLProtocol.requests.filter { $0.url?.path.hasSuffix("/chat/completions") == true }.count, 1)
+    }
+
     @MainActor
     func testLegacyWritingConversationContinuesAsRegularChat() async throws {
         TestURLProtocol.installAccountResponses { request in
             let body = try fixtureRequestBody(request), rows = try XCTUnwrap(body["messages"] as? [[String: Any]])
-            XCTAssertEqual(rows.first?["content"] as? String, CoveyPrompt.render(identity: ModelIdentity.configured(model: "fixture-model", baseURL: "https://custom.fixture.invalid/v1")))
+            XCTAssertEqual(rows.first?["content"] as? String, CoveyPrompt.render(memory: .automatic, identity: ModelIdentity.configured(model: "fixture-model", baseURL: "https://custom.fixture.invalid/v1")))
             XCTAssertEqual(rows.dropFirst().first?["content"] as? String, "原有对话")
             XCTAssertEqual(rows.last?["content"] as? String, "继续聊天")
             return .stream([try fixtureDelta(text: "新回复", finish: "stop"), "[DONE]"])
@@ -227,7 +251,6 @@ final class AppModelTests: XCTestCase {
         let fixture = try await makeModel(verifiedSession: true)
         let origin = CoveyServiceEdition.defaultOrigin
         fixture.preferences.serviceURL = origin
-        fixture.preferences.acceptedGlobalTransfer = true
         try fixture.credentials.set(fixture.credentials.string(for: fixtureSessionKey()), for: fixtureSessionKey(serviceURL: origin))
         let grantKey = "mobile-model-grant." + ChatPreferences.scope(origin + "|" + fixtureSessionToken)
         let grant = try JSONSerialization.data(withJSONObject: ["grant": "fixture-model-grant", "expiresAt": Date().timeIntervalSince1970 * 1000 + 60000])
@@ -375,7 +398,7 @@ final class AppModelTests: XCTestCase {
         TestURLProtocol.install { request in
             XCTAssertEqual(request.url?.path, "/v1/chat/completions")
             let messages = try XCTUnwrap(fixtureRequestBody(request)["messages"] as? [[String: String]])
-            XCTAssertEqual(messages.first, ["role": "system", "content": CoveyPrompt.render(identity: ModelIdentity.configured(model: "fixture-model", baseURL: "https://custom.fixture.invalid/v1"))])
+            XCTAssertEqual(messages.first, ["role": "system", "content": CoveyPrompt.render(memory: .automatic, identity: ModelIdentity.configured(model: "fixture-model", baseURL: "https://custom.fixture.invalid/v1"))])
             XCTAssertEqual(messages.dropFirst().map { $0 }, [["role": "user", "content": "重试问题"]])
             return .stream([try fixtureDelta(text: "重新生成成功", finish: "stop"), "[DONE]"])
         }
@@ -1008,7 +1031,7 @@ final class AppModelTests: XCTestCase {
             XCTAssertEqual(request.url?.host, "custom.fixture.invalid")
             XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer custom-search-key")
             let rows = try XCTUnwrap(body["messages"] as? [[String: Any]])
-            XCTAssertEqual(rows.first?["content"] as? String, CoveyPrompt.render(providedSearchResults: true, identity: ModelIdentity.configured(model: "fixture-model", baseURL: "https://custom.fixture.invalid/v1")))
+            XCTAssertEqual(rows.first?["content"] as? String, CoveyPrompt.render(providedSearchResults: true, memory: .automatic, identity: ModelIdentity.configured(model: "fixture-model", baseURL: "https://custom.fixture.invalid/v1")))
             XCTAssertTrue((rows.last?["content"] as? String)?.contains("https://example.com/fact") == true)
             XCTAssertNil(body["tools"])
             return .stream([try fixtureDelta(text: "结合资料的回答", finish: "stop"), "[DONE]"])
@@ -1033,7 +1056,6 @@ final class AppModelTests: XCTestCase {
         let saved = try fixture.credentials.string(for: fixtureSessionKey())
         fixture.preferences.serviceURL = CoveyServiceEdition.defaultOrigin
         fixture.preferences.serviceEdition = .global
-        fixture.preferences.acceptedGlobalTransfer = true
         try fixture.credentials.set(saved, for: fixtureSessionKey(serviceURL: old))
         TestURLProtocol.install { request in
             if request.url?.path.hasSuffix("/geo") == true { return try .json(["country": "US"]) }
@@ -1050,7 +1072,7 @@ final class AppModelTests: XCTestCase {
     }
 
     @MainActor
-    func testMainlandConsentGatesAccountRequestsAndKeepsTheLocalAccountScope() async throws {
+    func testMainlandStartupKeepsTheLocalAccountScope() async throws {
         TestURLProtocol.installAccountResponses()
         let fixture = try await makeModel(verifiedSession: true)
         let saved = try fixture.credentials.string(for: fixtureSessionKey())
@@ -1078,23 +1100,8 @@ final class AppModelTests: XCTestCase {
         }
         let model = reopen(fixture, regionalRouting: true)
         await model.bootstrap()
-        XCTAssertEqual(model.regionConsentPage, .cloudflareNotice)
-        XCTAssertThrowsError(try model.authenticationService())
-
-        await model.continueRegionConsent(.cloudflareNotice)
-        XCTAssertEqual(model.regionConsentPage, .mainlandTransfer)
-        XCTAssertFalse(model.canUseAccount)
-        await model.continueRegionConsent(.mainlandTransfer)
-        XCTAssertEqual(model.regionConsentPage, .globalTransfer)
-        XCTAssertFalse(model.requiresAuthentication)
-        XCTAssertThrowsError(try model.authenticationService())
-        let requested = Set(TestURLProtocol.requests.compactMap { $0.url?.path })
-        XCTAssertTrue(requested.isSubset(of: ["/geo", "/cn/geo", "/app-api/auth/check", "/auth/check", "/app-api/health", "/health"]))
-        XCTAssertTrue(requested.contains("/health"))
-
-        await model.continueRegionConsent(.globalTransfer)
-        XCTAssertTrue(model.canUseAccount)
-        XCTAssertNil(model.regionConsentPage)
+        XCTAssertTrue(TestURLProtocol.requests.contains { $0.url?.path == "/health" })
+        XCTAssertTrue(model.canUseAccount, "A saved login opens without any agreement about sending data abroad")
         XCTAssertEqual(model.activeServiceURL, CoveyServiceEdition.china.origin)
         XCTAssertEqual(model.serviceEdition, .china)
         XCTAssertTrue(model.isSpecialEdition)
@@ -1106,43 +1113,10 @@ final class AppModelTests: XCTestCase {
         XCTAssertNil(model.reasoningEffort)
         XCTAssertFalse(model.models.contains { $0.model == "gpt-6.2-sol" })
         XCTAssertTrue(model.owner.hasPrefix(CoveyServiceEdition.defaultOrigin + "|"))
-        XCTAssertFalse(fixture.preferences.hidesCloudflareNotice)
 
-        await model.refreshAccount()
-        XCTAssertNil(model.regionConsentPage)
         let reopened = reopen(fixture, regionalRouting: true)
         await reopened.bootstrap()
-        XCTAssertEqual(reopened.regionConsentPage, .cloudflareNotice)
-        await reopened.continueRegionConsent(.cloudflareNotice, hideCloudflareNotice: true)
-        XCTAssertNil(reopened.regionConsentPage, "Previously accepted agreements do not reappear")
         XCTAssertTrue(reopened.canUseAccount)
-
-        let silent = reopen(fixture, regionalRouting: true)
-        await silent.bootstrap()
-        XCTAssertNil(silent.regionConsentPage)
-        XCTAssertTrue(silent.canUseAccount)
-    }
-
-    @MainActor
-    func testRejectingGlobalTransferKeepsTheAppLockedUntilRelaunch() async throws {
-        let fixture = try await makeModel()
-        TestURLProtocol.install { _ in try .json(["country": "US"]) }
-        let model = reopen(fixture, regionalRouting: true)
-        await model.bootstrap()
-        XCTAssertEqual(model.regionConsentPage, .globalTransfer)
-        let startupRequests = TestURLProtocol.requests.count
-        XCTAssertGreaterThan(startupRequests, 0)
-        model.declineRegionConsent()
-        XCTAssertEqual(model.regionConsentPage, .declined)
-        await model.bootstrap()
-        await model.continueRegionConsent(.globalTransfer)
-        XCTAssertEqual(model.regionConsentPage, .declined)
-        XCTAssertFalse(fixture.preferences.acceptedGlobalTransfer)
-        XCTAssertEqual(TestURLProtocol.requests.count, startupRequests)
-        XCTAssertTrue(TestURLProtocol.requests.allSatisfy { $0.url?.path.hasSuffix("/geo") == true || $0.url?.query == "tora_startup=1" })
-        let reopened = reopen(fixture, regionalRouting: true)
-        await reopened.bootstrap()
-        XCTAssertEqual(reopened.regionConsentPage, .globalTransfer)
     }
 
     @MainActor
@@ -1196,9 +1170,6 @@ final class AppModelTests: XCTestCase {
     func testChinaStartupReusesTheVerifiedPostRouteEvenIfGeoGetTimesOut() async throws {
         let fixture = try await makeModel()
         fixture.preferences.serviceURL = CoveyServiceEdition.defaultOrigin
-        fixture.preferences.hidesCloudflareNotice = true
-        fixture.preferences.acceptedMainlandTransfer = true
-        fixture.preferences.acceptedGlobalTransfer = true
         TestURLProtocol.install { request in
             if request.url?.path.hasSuffix("/geo") == true {
                 var overseas = try HTTPFixture.json(["country": "ZZ"])
@@ -1229,9 +1200,6 @@ final class AppModelTests: XCTestCase {
         let origin = CoveyServiceEdition.defaultOrigin
         fixture.preferences.serviceURL = origin
         try fixture.credentials.set(fixture.credentials.string(for: fixtureSessionKey()), for: fixtureSessionKey(serviceURL: origin))
-        fixture.preferences.hidesCloudflareNotice = true
-        fixture.preferences.acceptedMainlandTransfer = true
-        fixture.preferences.acceptedGlobalTransfer = true
         TestURLProtocol.install { request in
             if request.url?.query == "tora_startup=1" {
                 return try .json(["country": request.url?.host == "cogniticteam.com.cn" ? "CN" : "ZZ"])
@@ -1258,9 +1226,6 @@ final class AppModelTests: XCTestCase {
     func testChinaStartupUsesBackupWhenTheCloudflareLoginRouteIsUnavailable() async throws {
         let fixture = try await makeModel()
         fixture.preferences.serviceURL = CoveyServiceEdition.defaultOrigin
-        fixture.preferences.hidesCloudflareNotice = true
-        fixture.preferences.acceptedMainlandTransfer = true
-        fixture.preferences.acceptedGlobalTransfer = true
         TestURLProtocol.install { request in
             switch request.url?.path {
             case "/geo", "/cn/geo": return try .json(["country": "CN"])
@@ -1282,6 +1247,7 @@ final class AppModelTests: XCTestCase {
         let session = try await service.signIn(account: "test", password: "fixture")
         try await model.acceptSession(session, from: service.baseURL)
         XCTAssertTrue(model.canUseAccount)
+        XCTAssertNotNil(fixture.preferences.signInAgreementDate)
         XCTAssertTrue(model.owner.hasPrefix(CoveyServiceEdition.defaultOrigin + "|"))
     }
 
@@ -1289,9 +1255,6 @@ final class AppModelTests: XCTestCase {
     func testChinaLoginConnectionFailureSwitchesWithoutReplayingTheLogin() async throws {
         let fixture = try await makeModel()
         fixture.preferences.serviceURL = CoveyServiceEdition.defaultOrigin
-        fixture.preferences.hidesCloudflareNotice = true
-        fixture.preferences.acceptedMainlandTransfer = true
-        fixture.preferences.acceptedGlobalTransfer = true
         TestURLProtocol.install { request in
             if request.url?.path.hasSuffix("/geo") == true { throw URLError(.timedOut) }
             if request.url?.query == "tora_startup=1" {
@@ -1351,13 +1314,12 @@ final class AppModelTests: XCTestCase {
         await model.refreshAccount()
         await model.bootstrap()
         XCTAssertTrue(model.canUseAccount)
-        XCTAssertNil(model.regionConsentPage)
         XCTAssertFalse(TestURLProtocol.requests.contains { $0.url?.path.hasSuffix("/geo") == true })
 
         let reopened = reopen(fixture, regionalRouting: true)
         await reopened.bootstrap()
-        XCTAssertEqual(reopened.regionConsentPage, .cloudflareNotice)
-        XCTAssertFalse(reopened.canUseAccount)
+        XCTAssertFalse(reopened.networkRegionUnverified)
+        XCTAssertTrue(reopened.canUseAccount)
     }
 
     @MainActor
@@ -1468,9 +1430,6 @@ final class AppModelTests: XCTestCase {
         let storedSession = try XCTUnwrap(fixture.credentials.string(for: fixtureSessionKey()))
         try fixture.credentials.set(storedSession, for: fixtureSessionKey(serviceURL: base))
         fixture.preferences.serviceURL = base
-        fixture.preferences.hidesCloudflareNotice = true
-        fixture.preferences.acceptedMainlandTransfer = true
-        fixture.preferences.acceptedGlobalTransfer = true
         let owner = base + "|account:42"
         let firstCustom = customModel()
         var sameService = customModel()

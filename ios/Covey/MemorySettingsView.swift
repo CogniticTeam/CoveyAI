@@ -16,6 +16,15 @@ struct MemorySettingsView: View {
                     Toggle(L10n.text("使用记忆"), isOn: $memory.enabled)
                         .tint(.green)
                         .accessibilityIdentifier("memory-enabled")
+                    Toggle(isOn: $memory.savesAutomatically) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(L10n.text("自动记忆"))
+                            Text(L10n.text("从对话中自动保存有用的信息")).font(.footnote).foregroundStyle(CoveyColor.settingsSecondary)
+                        }
+                    }
+                    .tint(.green)
+                    .disabled(!memory.enabled)
+                    .accessibilityIdentifier("memory-automatic")
                 } footer: {
                     Text(L10n.text("这些内容会随对话发给你选择的模型。")).settingsCaption()
                 }
@@ -55,14 +64,14 @@ struct MemorySettingsView: View {
                             .onSubmit(add)
                             .accessibilityIdentifier("memory-new-item")
                         Button(L10n.text("添加"), action: add)
-                            .disabled(newItem.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || memory.items.count >= model.memoryItemLimit)
+                            .disabled(newItem.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                             // Otherwise the tap closes the keyboard first, the row moves and nothing is added.
                             .background(KeyboardDismissExclusion())
                     }
                 } header: {
                     Text(L10n.text("记住的事")).settingsCaption()
                 } footer: {
-                    Text(L10n.text("长按你发出的消息也可添加，最多 \(model.memoryItemLimit) 条。")).settingsCaption()
+                    Text(L10n.text("长按你发出的消息也可添加。")).settingsCaption()
                 }
 
                 if !memory.isEmpty {
@@ -90,7 +99,7 @@ struct MemorySettingsView: View {
         .confirmationDialog(L10n.text("清除全部记忆？"), isPresented: $confirmsClear, titleVisibility: .visible) {
             Button(L10n.text("清除全部记忆"), role: .destructive) {
                 CoveyHaptics.play(.deleted)
-                memory = PersonalMemory(enabled: memory.enabled)
+                memory = PersonalMemory(enabled: memory.enabled, automatic: memory.automatic)
             }
             Button(L10n.text("取消"), role: .cancel) {}
         } message: {
@@ -106,12 +115,12 @@ struct MemorySettingsView: View {
 
     private func add() {
         var next = memory
-        switch next.remember(newItem, limit: model.memoryItemLimit) {
+        switch next.remember(newItem) {
         case .saved: memory = next; newItem = ""
         case .duplicate: model.banner = L10n.text("记忆中已有这条内容")
-        case .full: model.banner = model.memoryFullMessage
         case .empty: break
         case .secret: model.banner = L10n.text("这段内容像是密钥或密码，没有保存到记忆")
+        case .identity: model.banner = L10n.text("这段内容像是证件号或卡号，没有保存到记忆")
         }
     }
 

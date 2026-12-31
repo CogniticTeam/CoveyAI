@@ -1,6 +1,6 @@
 // Claude 原生 Messages API 适配器。Agent 内部仍使用 OpenAI 风格消息，
 // 仅在边界转换输入、流式事件和工具调用；其他模型不经过此文件。
-import { contextLengthError, emptyResponseError, invalidToolCallError, markRefusal, outputLimitError, unsupportedToolsError, modelFetch, modelConnectionError, readModelResponse } from './model-transport.js';
+import { brokenReplyError, streamFault, contextLengthError, emptyResponseError, invalidToolCallError, markRefusal, outputLimitError, unsupportedToolsError, modelFetch, modelConnectionError, readModelResponse } from './model-transport.js';
 
 import { modelCapabilities } from './model-capabilities.js';
 
@@ -123,7 +123,7 @@ async function readNativeMessage(response, { signal, onDelta, onThinking }) {
   const blocks = new Map(), pendingTools = new Set();
   const usage = {};
   for await (const { format, data: event } of readModelResponse(response, signal)) {
-    if (event.type === 'error') throw new Error(`Claude 流式错误：${event.error?.message || event.error?.type || '未知错误'}`);
+    if (event.type === 'error') throw streamFault(`Claude 流式错误：${event.error?.message || event.error?.type || '未知错误'}`, event.error);
     if (format === 'json') {
       checkStopReason(event.stop_reason);
       return nativeResult(event.content || [], event.usage, { onDelta, onThinking });
@@ -169,7 +169,7 @@ async function readNativeMessage(response, { signal, onDelta, onThinking }) {
       }
     }
   }
-  throw new Error('Claude 流式响应意外中断');
+  throw brokenReplyError('Claude 流式响应意外中断');
 }
 
 export function anthropicThinkingParameters(model) {

@@ -257,7 +257,9 @@ struct SubscriptionOffersView: View {
     private static let paidOffers = SubscriptionOffer.catalog.filter {
         $0.monthlyProductID != nil || $0.yearlyProductID != nil
     }
-    private static let recommendedPlanID = "pro"
+    private static var recommendedPlanID: String {
+        RemoteContent.current.plans.recommended.flatMap { id in paidOffers.contains { $0.id == id } ? id : nil } ?? "pro"
+    }
 
     private let contentWidth: CGFloat = 820
 
@@ -468,7 +470,7 @@ struct SubscriptionOffersView: View {
 
     private func title(_ offer: SubscriptionOffer, current: Bool, recommended: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(offer.name)
+            Text(offer.title)
                 .font(.title3.weight(.semibold))
                 .lineLimit(1)
                 .fixedSize()
@@ -489,9 +491,8 @@ struct SubscriptionOffersView: View {
             VStack(alignment: .leading, spacing: 8) {
                 allowanceRow("text.alignleft", L10n.text("1M 上下文"))
                 allowanceRow("paperclip", L10n.text("每条消息 20 个附件，单个 30 MB"))
-                allowanceRow("brain.head.profile", L10n.text("记忆不限条数"))
             }
-            Text(L10n.text("Free：基础额度、128K 上下文、每条 5 个附件（单个 10 MB）、20 条记忆。"))
+            Text(L10n.text("Free：基础额度、128K 上下文、每条 5 个附件（单个 10 MB）、记忆不限条数。"))
                 .font(.caption)
                 .foregroundStyle(CoveyColor.settingsSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -548,17 +549,17 @@ struct SubscriptionOffersView: View {
     private func allowance(for offer: SubscriptionOffer) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             if let text = allowanceComparison(for: offer) { allowanceRow("gauge.with.dots.needle.67percent", text) }
-            if let credits = offer.credits, credits["fiveHour"] == nil { allowanceRow("clock", L10n.text("无 5 小时限制")) }
+            if let credits = offer.allowance, credits["fiveHour"] == nil { allowanceRow("clock", L10n.text("无 5 小时限制")) }
             allowanceRow("sparkles", claudeModels(for: offer))
         }
     }
 
-    /// Haiku is open to everyone, Sonnet and Opus start at Pro, Fable at Max+. In mainland China the app itself only has DeepSeek.
+    /// Haiku is open to everyone, Sonnet and Opus start at Pro, Fable at Max. In mainland China the app itself only has DeepSeek.
     private func claudeModels(for offer: SubscriptionOffer) -> String {
         if model.isSpecialEdition { return offer.id == "plus" ? L10n.text("桌面端可用 Claude Haiku") : L10n.text("桌面端可用更多 Claude 模型") }
         return switch offer.id {
         case "plus": L10n.text("可用 Claude Haiku")
-        case "pro", "max5": L10n.text("可用 Claude Haiku、Sonnet 和 Opus")
+        case "pro": L10n.text("可用 Claude Haiku、Sonnet 和 Opus")
         default: L10n.text("可用全部 Claude 模型")
         }
     }
@@ -566,8 +567,8 @@ struct SubscriptionOffersView: View {
     /// Plans are compared by how much more they include, worked out from the real limits. Exact Credits stay out of the interface.
     private func allowanceComparison(for offer: SubscriptionOffer) -> String? {
         let comparesWithPro = ["max5", "max20", "ultra"].contains(offer.id)
-        guard let limits = offer.credits,
-              let base = SubscriptionOffer.catalog.first(where: { $0.id == (comparesWithPro ? "pro" : "free") })?.credits,
+        guard let limits = offer.allowance,
+              let base = SubscriptionOffer.catalog.first(where: { $0.id == (comparesWithPro ? "pro" : "free") })?.allowance,
               let multiple = AllowanceMultiple(of: limits, over: base) else { return nil }
         let times = String(multiple.times)
         return switch (comparesWithPro, multiple.isExact) {
@@ -591,10 +592,10 @@ struct SubscriptionOffersView: View {
         switch offer.id {
         case "plus": L10n.text("更长上下文，更多附件")
         case "pro": L10n.text("解锁 Claude Sonnet 和 Opus")
-        case "max5": L10n.text("面向重度工作")
-        case "max20": L10n.text("解锁 Claude Fable")
+        case "max5": L10n.text("解锁 Claude Fable")
+        case "max20": L10n.text("面向重度工作")
         case "ultra": L10n.text("构建大型项目")
-        default: offer.name
+        default: offer.title
         }
     }
 
@@ -628,7 +629,7 @@ struct SubscriptionOffersView: View {
     }
 
     private func checkout(_ offer: SubscriptionOffer, cycle: BillingCycle, product: Product?) -> some View {
-        let title = L10n.text("订阅 \(offer.name)")
+        let title = L10n.text("订阅 \(offer.title)")
         let displayedPrice = product.map { cycle.label(for: $0.displayPrice) }
         let hasCycles = offer.monthlyProductID != nil && offer.yearlyProductID != nil
         return VStack(spacing: 10) {
@@ -667,7 +668,7 @@ struct SubscriptionOffersView: View {
             }
             .buttonStyle(InkButtonStyle())
             .disabled(model.isSigningOut || store.transactionInProgress || (model.canUseAccount && store.loading))
-            .accessibilityLabel(displayedPrice.map { L10n.text("订阅 \(offer.name) \($0)") } ?? title)
+            .accessibilityLabel(displayedPrice.map { L10n.text("订阅 \(offer.title) \($0)") } ?? title)
             .accessibilityIdentifier(cycle.productID(for: offer).map { "purchase-" + $0 } ?? "subscription-purchase")
             Text(L10n.text("按所选周期自动续订，可在 App Store 管理或取消。"))
                 .font(.caption)

@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useTranslation } from '@/i18n/useI18n';
 import type { ImageRecipient } from '@/lib/images/consent';
+import { coveyLink } from '@/lib/remoteContentState';
 
 function AskDialog({ title, children, cancel, confirm, destructive = false, onCancel, onConfirm }: {
 	title: string; children: ReactNode; cancel: string; confirm: string; destructive?: boolean; onCancel: () => void; onConfirm: () => void;
@@ -31,7 +32,7 @@ export function ConsentDialog({ recipients, onCancel, onAgree }: { recipients: I
 	return (
 		<AskDialog title={t('images.consent.title')} cancel={t('common.cancel')} confirm={t('images.consent.agree')} onCancel={onCancel} onConfirm={onAgree}>
 			{recipients.map(company => <p key={`${company.role}.${company.id}`}>{t(`images.consent.${company.role}`, { name: company.name })}</p>)}
-			<p><a className="underline underline-offset-3 hover:text-foreground" href="https://cogniticteam.com/privacy/" target="_blank" rel="noopener noreferrer">{t('images.consent.policy')}</a></p>
+			<p><a className="underline underline-offset-3 hover:text-foreground" href={coveyLink('privacy')} target="_blank" rel="noopener noreferrer">{t('images.consent.policy')}</a></p>
 		</AskDialog>
 	);
 }

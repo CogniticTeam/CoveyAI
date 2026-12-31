@@ -74,7 +74,7 @@ Apple Sandbox 验收应使用实际 App Store Connect 商品、签名后的测�
 
 ## 限时免费权益（2026 节日 Pro）
 
-2026-12-25 00:00 至 2027-01-01 00:00（纽约时间，即 UTC 2026-12-25 05:00 至 2027-01-01 05:00），所有账号（含活动期间新注册的账号）免费获得 Pro 权益：官方工作模型和 Pro 的 5 小时、7 天窗口。活动配置在 `subscription_promotions` 表（迁移 `0019_subscription_promotions.sql`，ID `holiday-2026-pro`），作为来源 `promotion` 进入 `account_subscription_entitlements`，开始与结束时间都由服务器时间判定，不依赖客户端。
+2026-12-25 00:00（纽约时间）至 2027-01-15 23:59:59（北京时间，原为纽约时间 2027-01-01 00:00，2026-12-30 延长），所有账号（含活动期间新注册的账号）免费获得 Pro 权益：官方工作模型和 Pro 的 5 小时、7 天窗口。活动配置在 `subscription_promotions` 表（迁移 `0019_subscription_promotions.sql`，ID `holiday-2026-pro`），作为来源 `promotion` 进入 `account_subscription_entitlements`，开始与结束时间都由服务器时间判定，不依赖客户端。
 
 - 已有 Pro 或更高档订阅的账号继续使用自己的订阅与额度，不受影响。
 - Plus 和免费账号在活动期间按 Pro 计算。活动权益产生的用量记入 `promotion_usage`，活动结束后不占用原有付费套餐的滚动窗口；付费订阅自身的用量照常计算。

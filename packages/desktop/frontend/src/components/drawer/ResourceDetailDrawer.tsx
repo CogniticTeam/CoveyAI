@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/drawer.tsx';
 import { Separator } from '@/components/ui/separator.tsx';
 import { Spinner } from '@/components/ui/spinner.tsx';
+import { currentFormat } from '@/i18n';
 import { useTranslation } from '@/i18n/useI18n';
 
 /**
@@ -61,7 +62,7 @@ function Fact({ label, children }: FactProps) {
 	return (
 		<div className="flex items-baseline justify-between gap-x-4 py-0.5">
 			<span className="text-xs text-muted-foreground shrink-0">{label}</span>
-			<span className="text-xs text-right break-words min-w-0">{children}</span>
+			<span className="text-xs text-end break-words min-w-0">{children}</span>
 		</div>
 	);
 }
@@ -122,7 +123,7 @@ export function ResourceDetailDrawer({
 						{skill?.updated_at && (
 							<Fact label={t('skill.updatedLabel')}>
 								{/* Reported in seconds; Date wants millis. */}
-								{new Date(skill.updated_at * 1000).toLocaleDateString()}
+								{new Date(skill.updated_at * 1000).toLocaleDateString(currentFormat())}
 							</Fact>
 						)}
 						{/* Explicit null check: a hub that counts installs and
@@ -130,12 +131,12 @@ export function ResourceDetailDrawer({
 						    count them at all is not. */}
 						{skill?.installs != null && (
 							<Fact label={t('skill.installsLabel')}>
-								{skill.installs.toLocaleString()}
+								{skill.installs.toLocaleString(currentFormat())}
 							</Fact>
 						)}
 						{skill?.downloads != null && (
 							<Fact label={t('skill.downloadsLabel')}>
-								{skill.downloads.toLocaleString()}
+								{skill.downloads.toLocaleString(currentFormat())}
 							</Fact>
 						)}
 						{skill?.url && (

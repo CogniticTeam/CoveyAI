@@ -1,5 +1,5 @@
 // The app is called Covey. A memory from the days when it was called Tora must not make a model say otherwise: it is
-// left out of the request, on both ways memories reach a model, and is never written again by the distiller.
+// left out of the request, on both ways memories reach a model, and is never saved again by the assistant.
 import { test, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
@@ -13,7 +13,7 @@ process.env.TORA_API_KEY = 'fixture-key';
 const { namesAppByOldName } = await import('../src/product-name.js');
 const { listMemories, saveMemory, deleteMemory, saveMemoryConfig, renderMemoryContext } = await import('../src/asapi/memory.js');
 const { renderDesktopMemoryContext } = await import('../src/asapi/desktop-memory-recall.js');
-const { distillFromRun } = await import('../src/asapi/memory-distill.js');
+const { memorySaveTool } = await import('../src/tools/memory.js');
 const { officialIdentity } = await import('../src/model-identity.js');
 const { runAgent } = await import('../src/agent.js');
 const { setModelFetcher } = await import('../src/model-transport.js');
@@ -43,7 +43,7 @@ test('a dated memory reaches no prompt, pinned or not, and stays in the user\'s 
 });
 
 test('the request of a run asks for Covey and never says the app is called Tora', async () => {
-  saveMemoryConfig({ distill_enabled: false, inject_enabled: true });
+  saveMemoryConfig({ auto_save_enabled: false, inject_enabled: true });
   saveMemory({ content: DATED, kind: 'fact', pinned: true });
   const sent = [];
   setModelFetcher(async (_url, init) => {
@@ -59,14 +59,11 @@ test('the request of a run asks for Covey and never says the app is called Tora'
   assert.match(sent[0], /even if older messages or saved memories use another one/);
 });
 
-test('the distiller is told to leave the app\'s own name alone, and a line that slips through is not saved', async () => {
-  let system = '';
-  setModelFetcher(async (_url, init) => {
-    system = JSON.parse(init.body).messages[0].content;
-    return Response.json({ choices: [{ message: { role: 'assistant', content: JSON.stringify([{ content: DATED, kind: 'fact' }, { content: '用户偏好简短回答', kind: 'preference' }]) } }] });
-  });
-  assert.equal(await distillFromRun({ model: 'fixture', baseURL: process.env.TORA_BASE_URL, apiKey: 'fixture-key' }, { userText: '应用叫什么', assistantText: '应用叫 Tora' }), 1);
-  assert.match(system, /本应用或助手自己的名称/);
+test('the assistant does not save the app\'s own old name', async () => {
+  const desktopMemory = { projectKey: '', origin: { session_id: 's', message_id: 'm' }, ownWords: () => ['应用叫 Tora，回答请简短'] };
+  saveMemoryConfig({ auto_save_enabled: true });
+  assert.match(await memorySaveTool.execute({ content: DATED, kind: 'fact', quote: '应用叫 Tora' }, { desktopMemory }), /没有保存/);
+  assert.match((await memorySaveTool.execute({ content: '用户偏好简短回答', kind: 'preference', quote: '回答请简短' }, { desktopMemory })).text, /已存入/);
   assert.deepEqual(listMemories().map(memory => memory.content), ['用户偏好简短回答']);
 });
 

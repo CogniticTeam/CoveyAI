@@ -1,0 +1,53 @@
+/* Right-to-left interface (Arabic). Components use start and end; here is only what those cannot say. */
+
+/* Arrows and the panel icon point along the reading direction. */
+[dir="rtl"] :is(.lucide-chevron-left, .lucide-chevron-right, .lucide-chevrons-left, .lucide-chevrons-right, .lucide-arrow-left, .lucide-arrow-right, .lucide-arrow-up-right, .lucide-corner-down-right, .lucide-panel-left, .lucide-panel-right, .lucide-log-out, .lucide-list, .lucide-external-link):not([dir="ltr"] *) {
+	scale: -1 1;
+}
+
+/* Code, commands and terminals always run from left to right. */
+[dir="rtl"] :is(pre, .xterm, [data-streamdown="code-block"], [data-streamdown="mermaid-block"], .katex, .katex-display) {
+	direction: ltr;
+	text-align: left;
+}
+[dir="rtl"] :is(code, kbd, samp, .katex) {
+	direction: ltr;
+	unicode-bidi: isolate;
+}
+
+/* What the user types is in any language: each paragraph takes the direction of its first letters. */
+textarea,
+input:is([type="text"], [type="search"], [type="url"], [type="email"], :not([type])) {
+	unicode-bidi: plaintext;
+}
+
+/* Arabic letters are joined: any extra space between them tears words apart. */
+[dir="rtl"] *:not(input, code, pre, pre *) {
+	letter-spacing: 0 !important;
+}
+
+/* A block with a direction of its own sits in a box without a size, which the usual gap between blocks does not reach. */
+.cn-markdown > [dir]:not(:last-child) > * {
+	margin-block-end: 1rem;
+}
+/* A quotation has its line where it starts. */
+.cn-markdown blockquote:dir(rtl) {
+	border-left: 0;
+	border-right: 4px solid var(--border);
+	padding: 0 1rem 0 0;
+}
+
+@layer base {
+	/* Names and paths in one line: in their own order, but at the edge where the interface has them. */
+	[dir="rtl"] :is(.truncate, .font-code) {
+		unicode-bidi: plaintext;
+		text-align: right;
+	}
+}
+
+/* The window buttons of macOS lie over the page, not over the sidebar. */
+[dir="rtl"] [data-window-lights]:not([data-chat]) [data-slot="sidebar-inset"] { padding-top: 2.25rem; }
+[dir="rtl"] [data-window-lights][data-chat] [data-window-drag-region].app-drag { padding-inline-end: 6rem; }
+[dir="rtl"] [data-window-lights][data-chat]:has(#tool-dock) [data-window-drag-region].app-drag { padding-inline-end: 1.25rem; }
+[dir="rtl"] [data-window-lights][data-chat] [data-pane]:has(> aside) > [data-project-chat] [data-window-drag-region].app-drag { padding-inline-end: 0.75rem; }
+[dir="rtl"] [data-window-lights][data-chat] #tool-dock .browser-tab-bar { padding-inline-end: 6rem; }

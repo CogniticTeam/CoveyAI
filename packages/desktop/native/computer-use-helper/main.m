@@ -24,7 +24,7 @@
 #import <sys/un.h>
 #import <unistd.h>
 
-static NSString *const kVersion = @"1.0.0";
+static NSString *const kVersion = @"1.1.0";
 static NSString *gSocketPath;
 static NSString *gTokenFile;
 static NSString *gOwnTeam;
@@ -158,6 +158,67 @@ static NSDictionary *WindowTable(void) {
   NSRunningApplication *front = NSWorkspace.sharedWorkspace.frontmostApplication;
   id frontInfo = front ? @{ @"app": front.localizedName ?: @"", @"bundle": front.bundleIdentifier ?: @"", @"pid": @(front.processIdentifier) } : [NSNull null];
   return @{ @"front": frontInfo, @"windows": wins };
+}
+
+static NSString *SelectionOf(AXUIElementRef element) {
+  CFTypeRef value = NULL;
+  NSString *text = nil;
+  if (AXUIElementCopyAttributeValue(element, kAXSelectedTextAttribute, &value) == kAXErrorSuccess && value) {
+    if (CFGetTypeID(value) == CFStringGetTypeID()) text = [(__bridge NSString *)value copy];
+    CFRelease(value);
+  }
+  if (text.length) return text;
+  // Web pages (WebKit, Chromium) describe what is selected as a range between two text markers.
+  CFTypeRef range = NULL;
+  if (AXUIElementCopyAttributeValue(element, CFSTR("AXSelectedTextMarkerRange"), &range) != kAXErrorSuccess || !range) return nil;
+  value = NULL;
+  if (AXUIElementCopyParameterizedAttributeValue(element, CFSTR("AXStringForTextMarkerRange"), range, &value) == kAXErrorSuccess && value) {
+    if (CFGetTypeID(value) == CFStringGetTypeID()) text = [(__bridge NSString *)value copy];
+    CFRelease(value);
+  }
+  CFRelease(range);
+  return text;
+}
+
+/**
+ * The text selected in the app in front, as that app reports it, or "" when it reports none. Only reads: it presses no
+ * keys and leaves the pasteboard alone, so an app that does not describe its text gives nothing. Never reads password fields.
+ */
+static id Selection(void) {
+  if (!HasAccessibility()) return NeedAccessibility();
+  NSRunningApplication *front = NSWorkspace.sharedWorkspace.frontmostApplication;
+  if (!front) return @{ @"text": @"", @"app": @"" };
+  const NSUInteger limit = 20000;
+  const CFAbsoluteTime deadline = CFAbsoluteTimeGetCurrent() + 2.5;
+  AXUIElementRef app = AXUIElementCreateApplication(front.processIdentifier);
+  AXUIElementSetMessagingTimeout(app, 1.0);
+  // Browsers start describing their pages once something asks for the role of the app.
+  CFTypeRef role = NULL;
+  if (AXUIElementCopyAttributeValue(app, kAXRoleAttribute, &role) == kAXErrorSuccess && role) CFRelease(role);
+  NSString *text = nil;
+  CFTypeRef element = NULL;
+  if (AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute, &element) != kAXErrorSuccess) element = NULL;
+  // The selection of a page belongs to the page, not to the paragraph or button inside it that has the focus.
+  for (int depth = 0; element && depth < 16 && CFAbsoluteTimeGetCurrent() < deadline; depth++) {
+    AXUIElementRef current = (AXUIElementRef)element;
+    AXUIElementSetMessagingTimeout(current, 1.0);
+    CFTypeRef subrole = NULL;
+    BOOL secure = AXUIElementCopyAttributeValue(current, kAXSubroleAttribute, &subrole) == kAXErrorSuccess && subrole
+        && CFEqual(subrole, kAXSecureTextFieldSubrole);
+    if (subrole) CFRelease(subrole);
+    if (secure) break;
+    text = SelectionOf(current);
+    if ([text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length) break;
+    text = nil;
+    CFTypeRef parent = NULL;
+    if (AXUIElementCopyAttributeValue(current, kAXParentAttribute, &parent) != kAXErrorSuccess) parent = NULL;
+    CFRelease(element);
+    element = parent;
+  }
+  if (element) CFRelease(element);
+  CFRelease(app);
+  if (text.length > limit) text = [text substringToIndex:[text rangeOfComposedCharacterSequenceAtIndex:limit].location];
+  return @{ @"text": text ?: @"", @"app": front.localizedName ?: @"" };
 }
 
 static NSArray *Apps(void) {
@@ -390,6 +451,7 @@ static id HandleRequest(NSDictionary *req) {
   if ([op isEqualToString:@"screens"]) return Screens();
   if ([op isEqualToString:@"windows"]) return WindowTable();
   if ([op isEqualToString:@"apps"]) return Apps();
+  if ([op isEqualToString:@"selection"]) return Selection();
   if ([op isEqualToString:@"position"]) return Position();
   if ([op isEqualToString:@"screenshot"]) return Screenshot(req);
   if ([op isEqualToString:@"click"]) return Click(req);

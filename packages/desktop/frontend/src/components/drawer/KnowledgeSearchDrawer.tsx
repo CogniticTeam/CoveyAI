@@ -115,7 +115,7 @@ export function KnowledgeSearchDrawer({
 							/>
 						</div>
 						<Button
-							className="ml-auto"
+							className="ms-auto"
 							size="sm"
 							onClick={handleSearch}
 							disabled={loading || !query.trim()}
@@ -183,7 +183,7 @@ function ResultCard({ hit, index }: { hit: VectorSearchResult; index: number }) 
 				<Badge variant="outline" className="font-mono">
 					{t('knowledge.test.score')}: {hit.score.toFixed(4)}
 				</Badge>
-				<span className="ml-auto truncate" title={hit.chunk.source}>
+				<span className="ms-auto truncate" title={hit.chunk.source}>
 					{hit.chunk.source}
 				</span>
 			</div>

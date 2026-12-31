@@ -26,6 +26,7 @@ import * as mime from 'mime-types';
 import { createContext, lazy, memo, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
+import { MemoryNote } from './MemoryNote';
 import type { MessageAction } from './MessageBranchActions';
 import { ReportActions } from './research/ReportActions';
 import { ResearchPanel } from './research/ResearchPanel';
@@ -54,11 +55,12 @@ import type { TFunction, ToolCallWithResult } from './tool-renderers/types';
 import type { SkillView } from '@/api';
 import { ImageAttachmentTile, imageBlockSrc } from '@/components/chat/ImageAttachmentTile';
 import { LivePreviewCard } from '@/components/chat/LivePreviewCard';
-import { ReplyActionBar, type ReplyDelete } from '@/components/chat/ReplyActions';
+import { LiveReadingStop, ReplyActionBar, type ReplyDelete } from '@/components/chat/ReplyActions';
 import {WebPreviewCard} from '@/components/chat/WebPreviewCard';
 import { InkText } from '@/components/markdown/InkText';
 import { useReplyOpening } from '@/components/markdown/useReplyFade';
 import { OfficeFileCard } from '@/components/office/OfficeFileCard';
+import { OpenedThreads, ProjectMessage, projectMessage } from '@/components/project/ProjectMessage';
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import {
 	Attachment,
@@ -85,8 +87,10 @@ import i18n from '@/i18n';
 import { useTranslation } from '@/i18n/useI18n';
 import { attachmentSummary, type AttachmentBlock } from '@/lib/chatFileAttachments';
 import { canPreview, messagePreviews, NONE as NO_PREVIEWS } from '@/lib/livePreview';
+import { memoryChanges } from '@/lib/memoryChanges';
 import { attachmentRuns, mergeToolRounds, orderedUserContent } from '@/lib/messageOrder';
 import { collectOfficeFiles } from '@/lib/officeFiles';
+import { plainError } from '@/lib/plainError';
 import { canResearch, isResearchQuestion, reportTitle } from '@/lib/research';
 import { isMaskedUrl, SecretScopeContext, useMaskedCalls, useMaskedText, useSecretScope } from '@/lib/secretScope';
 import { cn } from '@/lib/utils';
@@ -100,7 +104,7 @@ const Markdown = lazy(async () => ({
 }));
 
 function MarkdownFallback({ children, className }: { children: string; className?: string }) {
-	return <div className={cn('whitespace-pre-wrap break-words', className)}>{children}</div>;
+	return <div dir="auto" className={cn('whitespace-pre-wrap break-words', className)}>{children}</div>;
 }
 
 /** 这条回复是否还在生成。旧记录里的块可能没有 finished_at，不能只看它来判断文字还会不会增长。 */
@@ -328,7 +332,7 @@ function AudioInlineControl({ block }: { block: DataBlock }) {
 	}, [interruptCount]);
 
 	if (isStreaming) {
-		return <AudioWave isPlaying className="ml-1" />;
+		return <AudioWave isPlaying className="ms-1" />;
 	}
 
 	if (!src) return null;
@@ -357,7 +361,7 @@ function AudioInlineControl({ block }: { block: DataBlock }) {
 				aria-label={
 					isPlaying ? t('messageBubble.pauseAudio') : t('messageBubble.playAudio')
 				}
-				className="ml-1 inline-flex cursor-pointer items-center transition-opacity hover:opacity-70"
+				className="ms-1 inline-flex cursor-pointer items-center transition-opacity hover:opacity-70"
 			>
 				{isPlaying ? (
 					<AudioWave isPlaying className="size-3" />
@@ -542,7 +546,7 @@ function formatProcessDuration(seconds: number, t: TFunction) {
 }
 
 /** 秒表单独更新，避免长任务每秒重新渲染整段过程与 Markdown。 */
-function ProcessDurationLabel({ message, finished, stage }: { message: Msg; finished: boolean; stage?: RunStage }) {
+function ProcessDurationLabel({ message, finished, stage, planStep }: { message: Msg; finished: boolean; stage?: RunStage; planStep?: string }) {
 	const { t } = useTranslation();
 	const [now, setNow] = useState(() => Date.now());
 	useEffect(() => {
@@ -559,7 +563,8 @@ function ProcessDurationLabel({ message, finished, stage }: { message: Msg; fini
 	const title = duration
 		? t(finished ? 'messageBubble.taskProcess.finished' : 'messageBubble.taskProcess.running', { duration })
 		: t('messageBubble.taskProcess.title');
-	return <span>{title}{stage && !finished && <span data-run-stage={stage}> · {t(`messageBubble.taskProcess.stage.${stage}`)}</span>}</span>;
+	return <span className="min-w-0 truncate">{title}{stage && !finished && <span data-run-stage={stage}> · {t(`messageBubble.taskProcess.stage.${stage}`)}</span>}
+		{planStep && !finished && <span data-plan-step title={planStep}> · <bdi>{planStep}</bdi></span>}</span>;
 }
 
 /** The message format has no such block of its own, so it is told apart here. */
@@ -567,10 +572,18 @@ const steerOf = (block: ExtendedContentBlock) => ((block as { type: string }).ty
 
 /** What the user added while the task ran, at the point where the task took it up. */
 function SteerMessage({ block }: { block: SteerBlock }) {
+	const { t } = useTranslation();
+	// Passed on by the project's coordinator while the thread was at work.
+	if (block.from === 'coordinator') return (
+		<div className="my-1 w-full rounded-xl border border-border px-3 py-2 text-sm" data-steer-message>
+			<span className="text-xs text-muted-foreground">{t('projects.fromCoordinator')}</span>
+			<p dir="auto" className="mt-0.5 break-words whitespace-pre-wrap"><SecretText text={block.text} /></p>
+		</div>
+	);
 	return (
 		<div className="my-1 flex flex-col items-end gap-1.5" data-steer-message>
 			{block.files.length > 0 && <AttachmentGroup className="max-w-full">{block.files.map((file) => <ASBlock block={file} key={file.id} />)}</AttachmentGroup>}
-			{block.text && <Bubble variant="tinted" className="self-end"><BubbleContent><SecretText text={block.text} /></BubbleContent></Bubble>}
+			{block.text && <Bubble variant="tinted" className="self-end"><BubbleContent dir="auto"><SecretText text={block.text} /></BubbleContent></Bubble>}
 		</div>
 	);
 }
@@ -584,11 +597,12 @@ function ProcessSteps({ blocks, finished }: { blocks: ExtendedContentBlock[]; fi
 }
 
 /** 一轮任务的轨迹只折叠一次，结语与改动摘要始终留在外面。 */
-function AssistantTaskProcess({ message, blocks, finished, stage }: {
+function AssistantTaskProcess({ message, blocks, finished, stage, planStep }: {
 	message: Msg;
 	blocks: ExtendedContentBlock[];
 	finished: boolean;
 	stage?: RunStage;
+	planStep?: string;
 }) {
 	const [open, setOpen] = useState(() => !finished);
 	const wasFinished = useRef(finished);
@@ -599,9 +613,9 @@ function AssistantTaskProcess({ message, blocks, finished, stage }: {
 
 	return <Collapsible open={open} onOpenChange={setOpen} className="mb-2 w-full" data-task-process>
 		<CollapsibleTrigger asChild>
-			<button type="button" className="group/process flex min-h-8 w-full items-center gap-2 text-left text-sm font-normal text-muted-foreground transition-colors hover:text-foreground focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-				<ProcessDurationLabel message={message} finished={finished} stage={stage} />
-				<ChevronRight className="size-4 shrink-0 transition-transform group-data-[state=open]/process:rotate-90" />
+			<button type="button" className="group/process flex min-h-8 w-full items-center gap-2 text-start text-sm font-normal text-muted-foreground transition-colors hover:text-foreground focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+				<ProcessDurationLabel message={message} finished={finished} stage={stage} planStep={planStep} />
+				<ChevronRight className="size-4 shrink-0 transition-transform group-data-[state=open]/process:rotate-90 group-data-[state=open]/process:rtl:-rotate-90" />
 			</button>
 		</CollapsibleTrigger>
 		<CollapsibleContent className="flex flex-col gap-1.5 pt-3" data-task-process-content>
@@ -688,6 +702,8 @@ interface MessageBubbleProps {
 	isGenerating?: boolean;
 	/** Shown next to the running time when the task is not simply working. */
 	stage?: RunStage;
+	/** The step of the plan under way, such as "3/7 Update the tests". */
+	planStep?: string;
 	/** 由消息列表统一读取，避免长对话中每个气泡各自订阅技能查询。 */
 	skillLibrary: SkillView[];
 	/** 首个 assistant 内容块到达前，在 AI 回复区域展示等待状态。 */
@@ -734,6 +750,7 @@ function ASMessageBubbleComponent({
 	resumeAction,
 	isGenerating = false,
 	stage,
+	planStep,
 	skillLibrary,
 	showThinking = false,
 	showTimestamp = false,
@@ -791,6 +808,10 @@ function ASMessageBubbleComponent({
 		);
 	}
 
+	// Written by the project's coordinator, or news of its threads: not the person's words, so not in their bubble.
+	const fromProject = projectMessage(message);
+	if (fromProject) return <ProjectMessage message={message} about={fromProject} />;
+
 	// Audio data blocks are rendered in the footer;
 	// every other data block stays at its position in the message.
 	const audioBlocks = message.content.filter(
@@ -815,6 +836,7 @@ function ASMessageBubbleComponent({
 	const skillCalls = isUser ? [] : blocks.flatMap((b) => (b.type === 'tool_call_group' ? b.calls : []))
 		.filter((pair) => pair.call.name === 'Skill');
 	const officeFiles = !isUser && replyFinished ? collectOfficeFiles(blocks.flatMap((b) => (b.type === 'tool_call_group' ? b.calls : []))) : [];
+	const memories = isUser ? [] : memoryChanges(blocks.flatMap((b) => (b.type === 'tool_call_group' ? b.calls : [])));
 	const webPreview = message.metadata?.web_preview as {entry?:unknown} | undefined;
 	const htmlFile = changedFiles.find(file=>/\.html?$/i.test(file.path));
 	// Pages and charts that run beside the conversation; anything else opens in the built-in browser.
@@ -855,7 +877,7 @@ function ASMessageBubbleComponent({
 			animate={{ opacity: 1, y: 0 }}
 			transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
 		>
-			<Message align={isUser ? 'end' : 'start'} data-role={message.role} className="outline-none" {...secrets.areaProps}
+			<Message align={isUser ? 'end' : 'start'} data-role={message.role} data-reply={isUser ? undefined : message.id} className="outline-none" {...secrets.areaProps}
 				onPointerDown={event => {
 					// Touch has no persistent hover: tapping the message reveals its metadata.
 					if (event.pointerType === 'mouse' || (event.target as Element).closest('button,a,input,textarea,[role="button"]')) return;
@@ -873,7 +895,7 @@ function ASMessageBubbleComponent({
 							<Badge
 								key={s.id}
 								variant="glass"
-								className="h-7 gap-1 rounded-rect pl-1 pr-3 text-[12px]"
+								className="h-7 gap-1 rounded-rect ps-1 pe-3 text-[12px]"
 								aria-label={t('messageBubble.skillAttached', { name: s.display_name || s.name })}
 							>
 								<Avatar className="size-5 rounded">
@@ -905,7 +927,7 @@ function ASMessageBubbleComponent({
 						renderText={text => <LazyMarkdown block={{}} className="text-[13px] leading-[1.65]">{text}</LazyMarkdown>}
 					/>
 				) : !isUser && processBlocks.length > 0 && (
-					<AssistantTaskProcess message={message} blocks={processBlocks} finished={replyFinished} stage={stage} />
+					<AssistantTaskProcess message={message} blocks={processBlocks} finished={replyFinished} stage={stage} planStep={planStep} />
 				)}
 				{finalBlocks.map((block, index) => (
 					<Bubble key={index} variant="ghost">
@@ -940,9 +962,11 @@ function ASMessageBubbleComponent({
 						verification={(message.metadata?.harness as { verification?: unknown } | undefined)?.verification}
 					/>
 				)}
+				{!isUser && replyFinished && <OpenedThreads calls={blocks.flatMap((b) => (b.type === 'tool_call_group' ? b.calls : []))} />}
 				{officeFiles.length > 0 && <OfficeFileCard files={officeFiles} />}
 				{previews.length > 0 && <LivePreviewCard items={previews} />}
 				{!isUser && replyFinished && (webPreview || htmlFile) && !previews.some(item => item.kind === 'site') && <WebPreviewCard replyId={message.id} entry={typeof webPreview?.entry === 'string' ? webPreview.entry : htmlFile?.path} />}
+				{memories.length > 0 && <MemoryNote changes={memories} />}
 				{message.finished_reason === ReplyFinishedReason.ERROR && (
 					<Alert
 						variant="destructive"
@@ -952,8 +976,10 @@ function ASMessageBubbleComponent({
 						<AlertTitle>{t(String(message.error?.type) === 'blocked' ? 'messageBubble.error.blockedTitle' : 'messageBubble.error.title')}</AlertTitle>
 						<AlertDescription>
 							{(() => {
+								if (['content_filter', 'silent'].includes(String(message.error?.type))) return t(`messageBubble.error.${message.error?.type}`);
 								const raw = message.error?.message?.trim();
-								if (raw) return <SecretText text={raw} />;
+								// A rule is the person's own text; everything else is worded by the core or the provider.
+								if (raw) return <SecretText text={String(message.error?.type) === 'blocked' ? raw : plainError(raw, 'model')} />;
 								return t(`messageBubble.error.${message.error?.type ?? 'unknown'}`, {
 									defaultValue: t('messageBubble.error.unknown'),
 								});
@@ -967,7 +993,7 @@ function ASMessageBubbleComponent({
 					<MessageFooter className="-mt-2 gap-1.5 py-0">
 						{timestamp}
 						{(plainText || deleteAction || extraActions) && (
-							<span className="message-actions" data-visibility="hover" dir="ltr" onPointerDown={event=>event.stopPropagation()}>
+							<span className="message-actions" data-visibility="hover" onPointerDown={event=>event.stopPropagation()}>
 								{deleteAction}
 								{plainText && <CopyButton text={plainText} />}
 								{extraActions}
@@ -990,6 +1016,7 @@ function ASMessageBubbleComponent({
 								))}
 							</div>
 						)}
+						{!replyFinished && <LiveReadingStop id={message.id} />}
 						{/* 流式中的半截回复不可复制；旧会话只存 finished_at 时仍要显示。 */}
 						{replyFinished && (replyText || replyDelete || replyActions?.length || rateable) && (
 							<ReplyActionBar messageId={message.id} text={replyText} question={question} rateable={rateable}
@@ -1072,7 +1099,7 @@ function ThinkingBlockView({ block }: { block: ThinkingBlock }) {
 							{ duration: elapsedText },
 						)}
 					</span>
-					<ChevronRight className="hidden group-hover:flex group-data-[state=open]:flex size-3 shrink-0 transition-transform group-data-[state=open]:rotate-90" />
+					<ChevronRight className="hidden group-hover:flex group-data-[state=open]:flex size-3 shrink-0 transition-transform group-data-[state=open]:rotate-90 group-data-[state=open]:rtl:-rotate-90" />
 				</div>
 			</CollapsibleTrigger>
 			{/* 正文直接落在对话背景上，左缘与标题对齐；靠次要字色、小一号的字和上下留白
@@ -1254,7 +1281,7 @@ export function ASBlock({ block, inline = false, ...props }: ASBlockProps) {
 							<span className={cn(!block.finished_at && 'shimmer')}>
 								{hintLabel + (hintSublabel ? ` - ${hintSublabel}` : '')}
 							</span>
-							<ChevronRight className="size-3 shrink-0 transition-transform group-data-[state=open]:rotate-90" />
+							<ChevronRight className="size-3 shrink-0 transition-transform group-data-[state=open]:rotate-90 group-data-[state=open]:rtl:-rotate-90" />
 						</div>
 					</CollapsibleTrigger>
 					<CollapsibleContent className="bg-muted p-2 rounded text-sm">
@@ -1305,13 +1332,13 @@ function ToolCallGroup({ calls: source }: { calls: ToolCallWithResult[] }) {
 						{/* 折叠行是运行中唯一可见的东西，所以它必须自己说明状态：
 						    有工具在跑时图标转圈，失败的数量直接写出来。不要在这一行挂
 						    shimmer —— 它会把整行文字刷成透明，只剩一个箭头。 */}
-						<button type="button" className="group flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md text-left text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+						<button type="button" className="group flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md text-start text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
 							<KindIcon kind={leadKind} status={running ? 'running' : undefined} />
 							<span className="min-w-0 truncate"><InkText text={title} reveal={live} /></span>
 							{awaiting && <span className="shrink-0 text-xs text-amber-600 dark:text-amber-400" data-tool-awaiting>{t('tool.awaitingConfirm')}</span>}
 							{failed > 0 && <span className="shrink-0 text-xs text-red-600 dark:text-red-400" data-tool-failed>{t('tool.display.group.failed', { count: failed })}</span>}
 							{(insertions > 0 || deletions > 0) && <LineStats insertions={insertions} deletions={deletions} className="text-xs" />}
-							<ChevronDown aria-hidden="true" className="size-3.5 shrink-0 -rotate-90 transition-transform duration-200 group-data-[state=open]:rotate-0" />
+							<ChevronDown aria-hidden="true" className="size-3.5 shrink-0 -rotate-90 rtl:rotate-90 transition-transform duration-200 group-data-[state=open]:rotate-0 group-data-[state=open]:rtl:rotate-0" />
 						</button>
 					</CollapsibleTrigger>
 					<CollapsibleContent className="ms-[0.4375rem] mt-0.5 flex w-full min-w-0 flex-col gap-y-0.5 border-s border-border ps-4 pb-1 text-sm text-muted-foreground" data-tool-call-details>

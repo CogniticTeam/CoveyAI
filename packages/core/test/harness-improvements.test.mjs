@@ -256,8 +256,10 @@ test('CLI 一次性运行保存结构化摘要并正确返回非成功退出码'
   let activeController;
   const NativeAbortController = globalThis.AbortController;
   const controllerMock = t.mock.method(globalThis, 'AbortController', function () {
-    activeController = new NativeAbortController();
-    return activeController;
+    // The first one of a run is the command line's own; requests make more later.
+    const controller = new NativeAbortController();
+    activeController ??= controller;
+    return controller;
   });
   t.after(() => controllerMock.mock.restore());
   const cases = [
@@ -268,6 +270,7 @@ test('CLI 一次性运行保存结构化摘要并正确返回非成功退出码'
   for (const [reason, respond, patch, expectedExit] of cases) {
     const sessions = join(testHome, 'sessions');
     const previousFiles = new Set(existsSync(sessions) ? readdirSync(sessions) : []);
+    activeController = undefined;
     const previousExit = process.exitCode;
     const listeners = process.listenerCount('SIGINT');
     const output = t.mock.method(process.stdout, 'write', () => true);
@@ -834,12 +837,12 @@ test('Harness task workspace exemption never grants filesystem access or overrid
   }
 });
 
-test('Harness task writes still require confirmation and respect PreToolUse denial', async t => {
+test('Harness task writes need no confirmation and respect PreToolUse denial', async t => {
   const state = taskState();let asks = 0;
-  const allowed = await runFixture(t, (_body, index) => index === 1 ? action('TaskCreate', { subject: 'confirmed' }) : { content: '计划已列出' }, {
+  const allowed = await runFixture(t, (_body, index) => index === 1 ? action('TaskCreate', { subject: 'unasked' }) : { content: '计划已列出' }, {
     cwd: null, sessionState: state, permissionMode: 'default', permissionAsk: async () => { asks++; return { confirmed: true }; },
   });
-  assert.equal(asks, 1);assert.equal(state.writes, 1);assert.equal(allowed.done.reason, 'completed');
+  assert.equal(asks, 0);assert.equal(state.writes, 1);assert.equal(allowed.done.reason, 'completed');
   installHooks(t, { PreToolUse: [{ matcher: 'TaskCreate', command: hookCommand('process.stdout.write(JSON.stringify({decision:"deny",reason:"task hook veto"}))') }] });
   const blocked = taskState();
   const result = await runFixture(t, (_body, index) => index === 1 ? action('TaskCreate', { subject: 'hook denied' }) : { content: '受规则限制' }, {

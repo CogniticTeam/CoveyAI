@@ -167,7 +167,7 @@ export const SlashCommandMenu = forwardRef<SlashCommandMenuHandle, SlashCommandM
 				aria-label={t('textInput.slashMenu.selectedLabel')}
 				aria-multiselectable="true"
 				className={cn(
-					'absolute left-0 right-0 bottom-full mb-2 z-50',
+					'absolute start-0 end-0 bottom-full mb-2 z-50',
 					// Glass card: matches the input pill aesthetic so the menu
 					// reads as part of the input surface, not a separate dialog.
 					'overflow-hidden rounded-2xl border bg-popover shadow-xl',
@@ -308,7 +308,7 @@ function SlashRow({
 				aria-selected={selected}
 				onClick={onToggle}
 				className={cn(
-					'flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm',
+					'flex w-full items-center gap-2.5 px-3 py-2 text-start text-sm',
 					'motion-safe:transition-colors',
 					highlighted ? 'bg-surface-muted' : 'hover:bg-surface-muted',
 					selected && 'bg-primary-soft',
@@ -431,7 +431,7 @@ export function commandsToSlashItems(commands: UserCommand[]): SlashItem[] {
 		argument_hint: c.argument_hint || '',
 		body: c.body,
 		kind: 'command',
-		tags: [c.source === 'plugin' ? i18n.t('desktopPlugins.title') : c.source === 'project' ? (i18n.language.startsWith('zh') ? '项目' : 'Project') : (i18n.language.startsWith('zh') ? '用户' : 'User')],
+		tags: [c.source === 'plugin' ? i18n.t('desktopPlugins.title') : i18n.t(c.source === 'project' ? 'slashCommand.project' : 'slashCommand.user')],
 	}));
 }
 

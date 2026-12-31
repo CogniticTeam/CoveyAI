@@ -13,6 +13,7 @@ import { ModelSection } from './settings/ModelSection';
 import { apiUrl, Disclosure, Group, PageHeader, Row } from './settings/shared';
 import { SoundDetails, SoundToggle, SystemNotificationSection } from './settings/SoundSection';
 import { ShareLinksSection } from './ShareLinksSection';
+import { extractError } from '@/api/client';
 import { getDesktopPluginBridge } from '@/api/desktopPlugins';
 import { AccountSection } from '@/components/dialog/AccountSection';
 import { DesktopPluginSection } from '@/components/dialog/DesktopPluginSection';
@@ -26,17 +27,21 @@ import { NotificationPreferencesSection } from '@/components/settings/Notificati
 import { PowerSection } from '@/components/settings/PowerSection';
 import { PushToTalkSection } from '@/components/settings/PushToTalkSection';
 import { QuickAccessSection } from '@/components/settings/QuickAccessSection';
+import { ReadAloudSection } from '@/components/settings/ReadAloudSection';
 import { Button } from '@/components/ui/button';
 import { DropdownSelect } from '@/components/ui/dropdown-select';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
+import { useRestartToUpdate } from '@/components/updates/RestartToUpdate';
 import { CHAT_WIDTHS, type ChatWidth, useChatWidth } from '@/hooks/useChatWidth';
 import { useImageWatermark } from '@/hooks/useImages';
 import { useMotionSettings } from '@/hooks/useMotionSettings';
 import { useTheme } from '@/hooks/useTheme';
 import type { ThemePreference } from '@/hooks/useTheme';
 import { useTranslation } from '@/i18n/useI18n';
+import { downloadUpdate, useAppUpdate } from '@/lib/appUpdate';
 import { resolveSettingsTarget, type SettingsSection, type SettingsTarget } from '@/lib/openSettings';
+import { plainError } from '@/lib/plainError';
 import { offers } from '@/lib/runtime';
 import { useSmartCompletion } from '@/lib/smartCompletion';
 import { loadSoundSettings } from '@/lib/sound';
@@ -67,8 +72,6 @@ type UpdateResult = {
 	status: 'available' | 'development' | 'downloading' | 'error' | 'ready' | 'unavailable' | 'up-to-date';
 	version?: string;
 	message?: string;
-	/** Found while a task is running: the update page waits for it to finish. */
-	deferred?: boolean;
 };
 
 type UpdateBridge = { checkForUpdates: () => Promise<UpdateResult>; getAppVersion?: () => string };
@@ -98,7 +101,7 @@ const SECTIONS: { key: Section; label: string; icon: typeof Settings2; group: nu
 	{ key: 'account', label: 'settings.sections.account', icon: UserRound, group: 0, keywords: ['settings.account.manager.changePassword', 'settings.account.manager.changeEmail', 'settings.account.logout'] },
 	{ key: 'subscription', label: 'subscription.pageTitle', icon: CreditCard, group: 0, keywords: ['subscription.manage'] },
 	{ key: 'quota', label: 'quotaSettings.title', icon: Gauge, group: 0, keywords: ['quotaSettings.viewQuota', 'settings.sections.usage'] },
-	{ key: 'general', label: 'settings.sections.general', icon: Settings2, group: 1, keywords: ['settings.general.language.title', 'settings.general.smartCompletion.title', 'settings.general.systemNotifications.title', 'settings.general.sound.title', 'alertSettings.quiet.title', 'quickAccess.shortcutTitle', 'quickAccess.menuBarTitle', 'pushToTalk.title', 'power.preventSleepTitle'] },
+	{ key: 'general', label: 'settings.sections.general', icon: Settings2, group: 1, keywords: ['settings.general.language.title', 'settings.general.smartCompletion.title', 'settings.general.systemNotifications.title', 'settings.general.sound.title', 'alertSettings.quiet.title', 'quickAccess.shortcutTitle', 'quickAsk.title', 'quickAccess.menuBarTitle', 'pushToTalk.title', 'power.preventSleepTitle'] },
 	{ key: 'appearance', label: 'settings.sections.appearance', icon: Palette, group: 1, keywords: ['settings.theme.modeTitle', 'settings.general.chatWidth.title', 'settings.general.streamMotion.title'] },
 	{ key: 'model', label: 'settings.sections.model', icon: Cpu, group: 1, keywords: ['modelSection.addModel'] },
 	{ key: 'personalization', label: 'settings.sections.personalization', icon: Brain, group: 1, keywords: ['settings.memory.title', 'settings.memory.inject', 'settings.memory.distill'] },
@@ -199,6 +202,8 @@ export function SettingsDialog({ open, onOpenChange, initialTab = 'general', onI
 	const [showLicenses, setShowLicenses] = useState(false);
 	const [checkingUpdate, setCheckingUpdate] = useState(false);
 	const [updateMessage, setUpdateMessage] = useState<string | null>(null);
+	const appUpdate = useAppUpdate();
+	const restartToUpdate = useRestartToUpdate();
 	const { preference: themePref, setPreference: setThemePref } = useTheme();
 	const pluginBridge = !!getDesktopPluginBridge();
 
@@ -233,14 +238,9 @@ export function SettingsDialog({ open, onOpenChange, initialTab = 'general', onI
 		setUpdateMessage(null);
 		try {
 			const result = await bridge.checkForUpdates();
-			if (result.deferred) {
-				setUpdateMessage(t('settings.about.update.deferred', { version: result.version || '' }));
-			} else if (result.status === 'available') {
-				setUpdateMessage(t('settings.about.update.available', { version: result.version || '' }));
-			} else if (result.status === 'downloading') {
-				setUpdateMessage(t('settings.about.update.downloading', { version: result.version || '' }));
-			} else if (result.status === 'ready') {
-				setUpdateMessage(t('settings.about.update.ready', { version: result.version || '' }));
+			// A newer version speaks for itself: the row shows it and what to do next.
+			if (result.status === 'available' || result.status === 'downloading' || result.status === 'ready') {
+				setUpdateMessage(null);
 			} else if (result.status === 'up-to-date') {
 				setUpdateMessage(t('settings.about.update.upToDate'));
 			} else if (result.status === 'development') {
@@ -248,10 +248,10 @@ export function SettingsDialog({ open, onOpenChange, initialTab = 'general', onI
 			} else if (result.status === 'unavailable') {
 				setUpdateMessage(t('settings.about.update.unavailable'));
 			} else {
-				setUpdateMessage(t('settings.about.update.failed', { error: result.message || 'Unknown error' }));
+				setUpdateMessage(t('settings.about.update.failed', { error: result.message ? plainError(result.message) : t('common.error') }));
 			}
 		} catch (error) {
-			setUpdateMessage(t('settings.about.update.failed', { error: error instanceof Error ? error.message : String(error) }));
+			setUpdateMessage(t('settings.about.update.failed', { error: plainError(error instanceof Error ? error.message : String(error)) }));
 		} finally {
 			setCheckingUpdate(false);
 		}
@@ -300,8 +300,8 @@ export function SettingsDialog({ open, onOpenChange, initialTab = 'general', onI
 				body: JSON.stringify(patch)
 			});
 			if (!r.ok) {
-				const responseText = await r.text().catch(() => '');
-				throw new Error(t('settings.errors.runtimeSave', { status: r.status, text: responseText || r.statusText }));
+				const { detail } = await extractError(r);
+				throw new Error(t('settings.errors.runtimeSave', { status: r.status, text: plainError(detail) }));
 			}
 			const next = await r.json();
 			setRuntime(next);
@@ -324,7 +324,10 @@ export function SettingsDialog({ open, onOpenChange, initialTab = 'general', onI
 		setWipeError(null);
 		try {
 			const res = await fetch(apiUrl('/admin/reset'), { method: 'POST' });
-			if (!res.ok) throw new Error(t('settings.errors.backend', { status: res.status }));
+			if (!res.ok) {
+				const { code } = await res.json().catch(() => ({})) as { code?: string };
+				throw new Error(code === 'RESET_INCOMPLETE' ? t('settings.data.wipe.partial') : t('settings.errors.backend', { status: res.status }));
+			}
 			setTimeout(() => window.location.reload(), 400);
 		} catch (e) {
 			setWipeError(e instanceof Error ? e.message : String(e));
@@ -406,7 +409,7 @@ export function SettingsDialog({ open, onOpenChange, initialTab = 'general', onI
 									data-settings-nav={key}
 									title={t(label)}
 									className={
-										'flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-sm transition-colors duration-150 ' +
+										'flex min-h-8 w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm transition-colors duration-150 ' +
 										(section === key
 											? 'bg-accent text-foreground'
 											: 'text-foreground/90 hover:bg-accent/70')
@@ -415,7 +418,7 @@ export function SettingsDialog({ open, onOpenChange, initialTab = 'general', onI
 									onClick={() => { setSection(key); setAnchor(undefined); }}
 								>
 									<Icon className="size-4 shrink-0 text-foreground/75" strokeWidth={1.75} />
-									<span className="min-w-0 truncate text-start">{t(label)}</span>
+									<span className="line-clamp-2 min-w-0 text-start">{t(label)}</span>
 								</button>
 							</div>
 						));
@@ -453,6 +456,7 @@ export function SettingsDialog({ open, onOpenChange, initialTab = 'general', onI
 									<QuickAccessSection />
 									<PushToTalkSection />
 								</Group>
+								<ReadAloudSection />
 								{offers('thisComputer') && <Group title={t('power.title')}>
 									<PowerSection />
 								</Group>}
@@ -563,12 +567,17 @@ export function SettingsDialog({ open, onOpenChange, initialTab = 'general', onI
 								<PageHeader title={t('settings.sections.about')} />
 								<Group>
 									<Row title="Covey" description={offers('updates') ? t('settings.about.version', { version: getUpdateBridge()?.getAppVersion?.() || '—' }) : t('settings.about.web')} />
-									{offers('updates') && <Row title={t('settings.about.update.title')} description={updateMessage ?? undefined}>
-										<Button variant="outline" size="sm" onClick={handleCheckForUpdates} disabled={checkingUpdate}>
+									{offers('updates') && <Row title={t('settings.about.update.title')} description={appUpdate ? t(`settings.about.update.${appUpdate.status}`, { version: appUpdate.version }) : updateMessage ?? undefined}>
+										{!appUpdate ? <Button variant="outline" size="sm" onClick={handleCheckForUpdates} disabled={checkingUpdate}>
 											{checkingUpdate && <Loader2 className="animate-spin" />}
 											{checkingUpdate ? t('settings.about.update.checking') : t('settings.about.update.check')}
 										</Button>
+										: appUpdate.status === 'ready' ? <Button size="sm" onClick={restartToUpdate.restart}>{t('appUpdate.restart')}</Button>
+										: <Button variant="outline" size="sm" disabled={appUpdate.status === 'downloading' || appUpdate.status === 'installing'} onClick={downloadUpdate}>
+											{appUpdate.status === 'downloading' ? `${appUpdate.percent}%` : t(appUpdate.status === 'installing' ? 'appUpdate.installing' : appUpdate.status === 'error' ? 'appUpdate.retry' : 'appUpdate.download')}
+										</Button>}
 									</Row>}
+									{restartToUpdate.dialog}
 									<Row title={t('settings.about.support')}>
 										<Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setSponsors('list')}>{t('sponsors.title')}</Button>
 										<Button variant="outline" size="sm" onClick={() => setSponsors('donate')}>{t('sponsors.donate')}</Button>

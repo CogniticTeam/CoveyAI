@@ -72,6 +72,7 @@ struct InboxView: View {
             let page = try await model.accountDataService().messages(offset: offset)
             messages = reset ? page.messages : messages + page.messages.filter { item in !messages.contains { $0.id == item.id } }
             nextOffset = page.nextOffset
+            model.noteInboxLanguages(page)
             failed = false
             if model.unreadMessages != page.unread { model.unreadMessages = page.unread }
         } catch {

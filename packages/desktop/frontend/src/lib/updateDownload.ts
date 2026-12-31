@@ -7,19 +7,6 @@ export type DownloadProgress = {
 
 const nonnegative = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 
-export function downloadMetrics(progress: DownloadProgress, now: number) {
-  // 没有新的字节进度时停止展示旧网速，也不继续倒数一个虚假的完成时间。
-  const stalled = nonnegative(progress.progressAt) && now - progress.progressAt >= 5_000;
-  const speed = nonnegative(progress.bytesPerSecond) ? (stalled ? 0 : progress.bytesPerSecond) : null;
-  let seconds: number | null = null;
-  if (speed !== null && speed > 0 && nonnegative(progress.totalBytes) && progress.totalBytes > 0
-    && nonnegative(progress.transferredBytes) && progress.transferredBytes <= progress.totalBytes) {
-    const estimate = Math.ceil((progress.totalBytes - progress.transferredBytes) / speed);
-    if (Number.isSafeInteger(estimate)) seconds = estimate;
-  }
-  return { speed, seconds };
-}
-
 function numberLocale(language: string) {
   const locale = language.replace(/-Neko$/i, '');
   if (locale === 'lzh') return 'zh';

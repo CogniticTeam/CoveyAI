@@ -1,5 +1,5 @@
 // Codex uses Responses, not Chat Completions. Keep the Agent's existing result contract.
-import { contextLengthError, emptyResponseError, invalidToolCallError, markRefusal, outputLimitError, modelFetch, modelConnectionError, readModelResponse } from './model-transport.js';
+import { brokenReplyError, streamFault, contextLengthError, emptyResponseError, invalidToolCallError, markRefusal, outputLimitError, modelFetch, modelConnectionError, readModelResponse } from './model-transport.js';
 import { sanitizeLoneSurrogates, normalizeUsage } from './model-utils.js';
 import { hoistToolImages } from './tool-images.js';
 import { CODEX_BASE_URL, CODEX_PROVIDER, getCodexAuth, codexHeaders, codexHttpError, assertCodexConnection } from './codex-auth.js';
@@ -142,7 +142,8 @@ export async function codexCompletion(client, { messages, tools, signal, onDelta
       completed = true;
     } else if (['response.failed', 'response.incomplete', 'error'].includes(event.type)) {
       if (event.response?.incomplete_details?.reason === 'max_output_tokens') throw outputLimitError('Codex 回复达到输出上限，未完整生成');
-      throw streamError('Codex 回复失败或未完成，请重试或检查订阅额度');
+      const fault = streamFault('Codex 回复失败或未完成，请重试或检查订阅额度', event.error ?? event.response?.error ?? '');
+      throw fault.code ? fault : streamError(fault.message);
     }
   };
   try {
@@ -157,7 +158,7 @@ export async function codexCompletion(client, { messages, tools, signal, onDelta
       if (completed) break;
     }
     if (signal?.aborted) throw aborted();
-    if (!completed) throw streamError('Codex 流式响应中断，回复未完成');
+    if (!completed) throw brokenReplyError('Codex 流式响应中断，回复未完成');
     assertCodexConnection(client.codexConnectionId);
     if (calls.size) message.tool_calls = [...calls.values()].map(call => {
       try {
@@ -171,6 +172,7 @@ export async function codexCompletion(client, { messages, tools, signal, onDelta
     return { message, usage };
   } catch (error) {
     if (signal?.aborted) throw aborted();
+    if (error.code === 'REPLY_BROKEN') throw brokenReplyError('Codex 流式响应中断，回复未完成');
     if (['OUTPUT_TRUNCATED', 'INVALID_TOOL_CALL', 'EMPTY_RESPONSE'].includes(error.code) || error.code === 'CODEX_STREAM_ERROR' || error.code === 'CODEX_REAUTH_REQUIRED') throw error;
     throw streamError('Codex 流式响应中断，回复未完成');
   }

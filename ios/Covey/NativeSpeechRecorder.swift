@@ -5,14 +5,22 @@ import AVFoundation
 @MainActor
 final class NativeSpeechAssets: ObservableObject {
     static let shared = NativeSpeechAssets()
-    @Published private(set) var supported = SpeechTranscriber.isAvailable
+    @Published private(set) var supported = NativeSpeechAssets.isAvailable
     @Published private(set) var locales: [Locale] = []
     @Published private(set) var readyLocale: String?
     @Published private(set) var preparing = false
     @Published private(set) var error: String?
-    func loadLocales() async { locales = await SpeechTranscriber.supportedLocales }
+    private static var isAvailable: Bool {
+        if #available(iOS 26.0, *) { return SpeechTranscriber.isAvailable }
+        return false
+    }
+    func loadLocales() async { if #available(iOS 26.0, *) { locales = await SpeechTranscriber.supportedLocales } }
+    func supportedIdentifier(matching identifier: String) async -> String? {
+        guard #available(iOS 26.0, *) else { return nil }
+        return await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: identifier))?.identifier
+    }
     func prepare(locale identifier: String) async {
-        guard supported, !preparing else { return }
+        guard #available(iOS 26.0, *), supported, !preparing else { return }
         preparing = true; error = nil; defer { preparing = false }
         do {
             guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: identifier)) else { throw ChatError.invalidResponse(L10n.text("本地识别不支持此语言。")) }
@@ -23,6 +31,7 @@ final class NativeSpeechAssets: ObservableObject {
     }
 }
 
+@available(iOS 26.0, *)
 @MainActor
 final class NativeSpeechRecorder: MobileAudioRecording {
     private(set) var recording = false
@@ -146,8 +155,38 @@ final class NativeSpeechRecorder: MobileAudioRecording {
     }
 }
 
+/// Recognizes a finished recording on the device. A failed attempt can be repeated with the same file.
+@available(iOS 26.0, *)
+enum NativeSpeechFile {
+    static func transcribe(_ recording: URL, locale identifier: String) async throws -> String {
+        guard SpeechTranscriber.isAvailable, let locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: identifier)) else {
+            throw ChatError.invalidResponse(L10n.text("本地识别不支持此语言。"))
+        }
+        let module = SpeechTranscriber(locale: locale, preset: .transcription)
+        if let installation = try await AssetInventory.assetInstallationRequest(supporting: [module]) { try await installation.downloadAndInstall() }
+        // Quiet speech is raised as it is for the online service.
+        let prepared = FileManager.default.temporaryDirectory.appending(path: "tora-voice-" + UUID().uuidString + ".wav")
+        defer { try? FileManager.default.removeItem(at: prepared) }
+        try VoiceAudioPreparation.forTranscription(Data(contentsOf: recording)).write(to: prepared, options: .completeFileProtection)
+        let analyzer = SpeechAnalyzer(modules: [module])
+        let words = Task {
+            var text = ""
+            for try await result in module.results where result.isFinal { text += String(result.text.characters) }
+            return text
+        }
+        return try await withTaskCancellationHandler {
+            do {
+                if let end = try await analyzer.analyzeSequence(from: AVAudioFile(forReading: prepared)) { try await analyzer.finalizeAndFinish(through: end) }
+                else { await analyzer.cancelAndFinishNow() }
+                return try await words.value
+            } catch { words.cancel(); await analyzer.cancelAndFinishNow(); throw error }
+        } onCancel: { words.cancel(); Task { await analyzer.cancelAndFinishNow() } }
+    }
+}
+
 /// AVAudioEngine invokes a tap serially. Every yielded buffer is newly allocated,
 /// so the analyzer never observes the engine's reused mutable capture buffer.
+@available(iOS 26.0, *)
 private final class SpeechAudioSink: @unchecked Sendable {
     let converter: AVAudioConverter
     let output: AVAudioFormat

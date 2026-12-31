@@ -33,6 +33,25 @@ export const IDEAS: readonly Idea[] = [
 	{ id: "plate-pattern", category: "design", aspectRatio: "1:1", title: ["手绘餐盘", "手繪餐盤", "Hand-painted plate"], prompt: ["一只手绘蓝色植物花纹的瓷盘，正上方俯拍，白色桌布，柔和的影子。", "一隻手繪藍色植物花紋的瓷盤，正上方俯拍，白色桌布，柔和的影子。", "A porcelain plate with hand-painted blue plants, shot from straight above, white tablecloth, soft shadows."] },
 ];
 
+/**
+ * The templates of the service in the words it sends for English. It has no texts in other languages, so the app
+ * brings its own (`images.ideas.<id>`), but only while the service still sends exactly these words.
+ */
+export const SERVICE_IDEAS: Readonly<Record<string, readonly [title: string, prompt: string]>> = {
+	"film-look": ["Film look", "Give this photo a film look: soft natural light, fine grain, slightly warm tones, gentle highlights. Keep the subject, framing and details as they are."],
+	"clean-background": ["Clear background", "Remove passers-by and clutter from the background and fill in what they covered. Keep the subject, framing, light and color as they are."],
+	"pet-storybook": ["Storybook pet", "Draw the pet in this photo as a storybook illustration: colored pencil lines, soft watercolor washes, a simple background. Keep its coat, markings and expression."],
+	"first-snow": ["Make it snow", "Turn this photo into a morning after snow: fresh snow on roofs, ground and branches, pale blue sky, soft light. Keep the buildings, road and camera angle as they are."],
+	"watercolor-town": ["Watercolor town", "A watercolor of a seaside town at dawn: a cobbled lane down to the harbor, a few small boats at the quay, light mist, plenty of white space, visible paper grain."],
+	"tiny-room": ["Tiny room", "An isometric miniature study: wooden desk, lamp, plants and a wall of books, modeled in clay, soft light from the side, plain background."],
+	"picture-book": ["Storybook page", "A page from a children’s book: a fox carrying a lantern through a snowy forest, warm light on the snow, colored pencil texture, room for text at the top."],
+	"night-train": ["Night train", "A vintage travel poster: a train crossing a valley at night, warm light in the windows, deep blue sky, simple blocks of color, no text."],
+	"logo-draft": ["Logo draft", "A logo for a neighborhood café: a simple shape combining a cup and a street corner, one color on white, crisp edges, no text."],
+	"product-shot": ["Product shot", "A product shot of a ceramic mug: light gray background, soft light from the left, natural shadow, matte finish, clean frame, no text or props."],
+	"event-poster": ["Event poster", "A poster for a spring plant market: lots of white space, one hand-drawn flower lying across the center, room for a title at the top, three colors at most, no text."],
+	"sticker-set": ["Sticker set", "Six stickers in two rows: one ginger cat with six expressions, bold outlines, white borders, one consistent style, pale background."],
+};
+
 /** The order of the page: subjects, colors and shapes take turns. Anything unknown follows at the end. */
 export const ORDER: readonly string[] = [
 	'cloud-library', 'film-look', 'owl-dusk', 'sneaker', 'origami-forest', 'desert-road',
@@ -48,11 +67,19 @@ const LARGE = new Set(['film-look', 'origami-forest', 'reading-nook', 'clean-bac
 export type DiscoverIdea = ImageTemplate & { /** Height ÷ width of its picture, when the picture comes with the app. */ ratio?: number; large?: boolean };
 
 /** `pictures`: file and shape of the pictures in the app, by id. An idea of ours without one is not shown. */
-export function discoverIdeas(catalog: ImageTemplateCatalog, language: string, pictures: Readonly<Record<string, { src: string; ratio: number }>>): DiscoverIdea[] {
+export function discoverIdeas(catalog: ImageTemplateCatalog, language: string, pictures: Readonly<Record<string, { src: string; ratio: number }>>,
+	/** The app's own words for `<id>.title` and `<id>.prompt` in languages other than Chinese and English; `fallback` when it has none. */
+	words: (key: string, fallback: string) => string = (_key, fallback) => fallback): DiscoverIdea[] {
 	const text = /^zh-(?:tw|hk|hant|mo)/i.test(language) ? 1 : /^zh/i.test(language) ? 0 : 2;
+	const own = !/^(?:en|zh)/i.test(language);
+	const speak = (template: ImageTemplate): ImageTemplate => {
+		const sent = SERVICE_IDEAS[template.id];
+		if (!own || (sent && (sent[0] !== template.title || sent[1] !== template.prompt)) || (!sent && known.has(template.id))) return template;
+		return { ...template, title: words(`${template.id}.title`, template.title), prompt: words(`${template.id}.prompt`, template.prompt) };
+	};
 	const dress = (template: ImageTemplate): DiscoverIdea => {
-		const own = pictures[template.id];
-		return own ? { ...template, thumb: own.src, image: own.src, ratio: own.ratio, large: LARGE.has(template.id) } : template;
+		const picture = pictures[template.id];
+		return picture ? { ...template, thumb: picture.src, image: picture.src, ratio: picture.ratio, large: LARGE.has(template.id) } : template;
 	};
 	const known = new Set(catalog.templates.map(template => template.id)), categories = new Set(catalog.categories.map(category => category.id));
 	const place = (id: string) => { const at = ORDER.indexOf(id); return at < 0 ? ORDER.length : at; };
@@ -60,5 +87,5 @@ export function discoverIdeas(catalog: ImageTemplateCatalog, language: string, p
 		...catalog.templates,
 		...IDEAS.filter(idea => pictures[idea.id] && !known.has(idea.id) && categories.has(idea.category))
 			.map(({ id, category, aspectRatio, title, prompt }): ImageTemplate => ({ id, category, aspectRatio, title: title[text], prompt: prompt[text], needsPhoto: false, thumb: null, image: null })),
-	].map(dress).sort((a, b) => place(a.id) - place(b.id));
+	].map(speak).map(dress).sort((a, b) => place(a.id) - place(b.id));
 }

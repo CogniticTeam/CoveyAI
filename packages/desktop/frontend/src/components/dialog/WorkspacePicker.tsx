@@ -111,7 +111,7 @@ export function WorkspacePicker({ value, onChange, disabled, className, composer
 								<button
 									key={dir}
 									type="button"
-									className="flex w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-2 text-left hover:bg-muted"
+									className="flex w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-2 text-start hover:bg-muted"
 									onClick={() => void handlePick(dir)}
 								>
 									<Folder className="size-4 shrink-0 text-muted-foreground" />
@@ -128,7 +128,7 @@ export function WorkspacePicker({ value, onChange, disabled, className, composer
 					<div className="border-t p-1.5">
 						<button
 							type="button"
-							className="flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left hover:bg-muted"
+							className="flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-start hover:bg-muted"
 							onClick={async () => {
 								// Electron shell: system folder picker (NSOpenPanel / IFileOpenDialog)
 								const bridge = (window as unknown as { toraWindow?: { openFolderDialog: () => Promise<string | null> } }).toraWindow;

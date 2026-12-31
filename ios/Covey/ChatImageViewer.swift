@@ -119,7 +119,7 @@ struct ChatImageViewer: View {
             if let notice {
                 Text(notice).font(.subheadline.weight(.medium)).multilineTextAlignment(.center).foregroundStyle(CoveyColor.ink)
                     .padding(.horizontal, 18).padding(.vertical, 12)
-                    .glassEffect(.regular, in: Capsule())
+                    .coveyGlass(.regular, in: Capsule())
                     .frame(maxWidth: 320).frame(maxHeight: .infinity, alignment: .top).padding(.top, 72)
                     .allowsHitTesting(false).transition(.opacity).accessibilityIdentifier("image-viewer-notice")
             }
@@ -226,7 +226,7 @@ struct ChatImageViewer: View {
 
     /// Sharing under one thumb, saving under the other, changing the picture in between.
     private var toolbar: some View {
-        GlassEffectContainer(spacing: 12) {
+        CoveyGlassContainer(spacing: 12) {
             HStack(spacing: 12) {
                 round(L10n.text("分享图片"), "image-viewer-share", busy: work == .sharing, action: share) { Image(systemName: "square.and.arrow.up") }
                 Spacer(minLength: 0)
@@ -241,9 +241,9 @@ struct ChatImageViewer: View {
                             .accessibilityIdentifier("image-viewer-edit")
                         }
                     }
-                    .lineLimit(1).dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                    .lineLimit(1).minimumScaleFactor(0.75).dynamicTypeSize(...DynamicTypeSize.accessibility1)
                     .buttonStyle(ComposerButtonStyle())
-                    .glassEffect(.regular.interactive(), in: Capsule())
+                    .coveyGlass(.regular.interactive(), in: Capsule())
                 } else if let found, let page = found.pageURL {
                     Button { openURL(page) } label: {
                         Label { Text(found.siteName).font(.body.weight(.medium)) } icon: { Image(systemName: "safari") }
@@ -251,7 +251,7 @@ struct ChatImageViewer: View {
                     }
                     .lineLimit(1).dynamicTypeSize(...DynamicTypeSize.accessibility1)
                     .buttonStyle(ComposerButtonStyle())
-                    .glassEffect(.regular.interactive(), in: Capsule())
+                    .coveyGlass(.regular.interactive(), in: Capsule())
                     .accessibilityLabel(L10n.text("打开来源网页：\(found.siteName)")).accessibilityRemoveTraits(.isButton).accessibilityAddTraits(.isLink)
                     .accessibilityIdentifier("image-viewer-source")
                 }
@@ -270,7 +270,7 @@ struct ChatImageViewer: View {
                 .font(.system(size: 19)).frame(width: 48, height: 48).contentShape(Circle())
         }
         .buttonStyle(ComposerButtonStyle())
-        .glassEffect(.regular.interactive(), in: Circle())
+        .coveyGlass(.regular.interactive(), in: Circle())
         .disabled(work != nil && work != .saved)
         .accessibilityLabel(label).accessibilityIdentifier(id)
     }
@@ -310,7 +310,7 @@ struct ChatImageViewer: View {
             }
         } label: {
             Image(systemName: "ellipsis").font(.system(size: 18)).frame(width: CoveyLayout.headerControlSize, height: CoveyLayout.headerControlSize)
-                .contentShape(Circle()).glassEffect(.regular.interactive(), in: Circle())
+                .contentShape(Circle()).coveyGlass(.regular.interactive(), in: Circle())
         }
         .buttonStyle(.plain)
         .disabled(work != nil && work != .saved)

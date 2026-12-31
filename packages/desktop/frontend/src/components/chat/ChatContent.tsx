@@ -14,6 +14,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } fro
 import { toast } from 'sonner';
 
 
+import { ConversationClosed } from './ConversationClosed';
 import {DeletableMessage, type DeleteMessage} from './DeletableMessage';
 import { AnswerSwitcher, BranchMarker, MessageActionButtons, MessageEditor, RegenerateDialog, type MessageAction } from './MessageBranchActions';
 import {
@@ -33,6 +34,7 @@ import { ConfirmCard } from '@/components/chat/ConfirmCard.tsx';
 import { ContextRing } from '@/components/chat/ContextRing';
 import { TextInput } from '@/components/chat/TextInput.tsx';
 import { WorkspacePicker } from '@/components/dialog/WorkspacePicker';
+import { NewYearNote } from '@/components/season/NewYear';
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert.tsx';
 import {
 	MessageScroller,
@@ -44,6 +46,7 @@ import {
 } from '@/components/ui/message-scroller.tsx';
 import { Skeleton, SkeletonGroup } from '@/components/ui/skeleton';
 import { CHAT_WIDTH_MAX, useChatWidth } from '@/hooks/useChatWidth';
+import { useLiveReading } from '@/hooks/useLiveReading';
 import type { MessageBranches } from '@/hooks/useMessageBranches';
 import type { ReplyPhase, RunStatus } from '@/hooks/useMessages';
 import { useSkills } from '@/hooks/useSkills';
@@ -178,6 +181,8 @@ interface ChatContentProps {
 	/** Called when the user clicks the stop button. */
 	onInterrupt?: () => void;
 	run?: RunStatus | null;
+	/** The step of the plan under way; shown next to the running time. */
+	planStep?: string;
 	onPause?: (paused: boolean) => void;
 	onResume?: (replyId: string) => Promise<void>;
 	/**
@@ -193,7 +198,14 @@ interface ChatContentProps {
 	 * briefly. Permission cards (first-party or subagent) appear instantly.
 	 */
 	footerSlotKey?: string | null;
+	/** What the empty composer says; without it the usual words. */
+	composerPlaceholder?: string;
+	/** Stands where the composer would. */
+	composerInstead?: React.ReactNode;
 	composerNotice?: string;
+	composerNoticeAction?: { label: string; run: () => void };
+	/** Set in a conversation that takes no more messages: what is left is to read it or start a new one. */
+	closed?: { onNew: () => void };
 	/** @see TextInputProps.allowedInputTypes */
 	allowedInputTypes: string[];
 	/** @see TextInputProps.fileProcessor */
@@ -251,11 +263,16 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 	className,
 	onInterrupt,
 	run,
+	planStep,
 	onPause,
 	onResume,
 	footerSlot,
 	footerSlotKey,
+	composerPlaceholder,
+	composerInstead,
 	composerNotice,
+	composerNoticeAction,
+	closed,
 	allowedInputTypes,
 	fileProcessor,
 	cwd,
@@ -271,16 +288,18 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 }) => {
 	useEffect(()=>restoreUIScroll(),[]);
 	const { t } = useTranslation();
-	// Hide retired model-switch notices without modifying saved conversation history.
-	const msgs = useMemo(() => allMessages.filter(message => !(message.role === 'system' && message.metadata?.kind === 'model_switch')), [allMessages]);
+	// Hide retired model-switch notices without modifying saved conversation history. The answer that was never written
+	// because the conversation closed is explained where the composer was.
+	const msgs = useMemo(() => allMessages.filter(message => !(message.role === 'system' && message.metadata?.kind === 'model_switch')
+		&& !(String(message.error?.type) === 'conversation_closed' && !message.content.length)), [allMessages]);
 	const latestReply = msgs.at(-1);
 	const interrupted = latestReply?.finished_reason === ReplyFinishedReason.INTERRUPTED;
 	// A reply cut off by closing the app says so; one the user stopped was announced by a toast and only offers to go on.
 	const cutOff = interrupted && latestReply?.metadata?.interrupted_by === 'restart';
 	const limitReached = latestReply?.finished_reason === ReplyFinishedReason.EXCEED_MAX_ITERS;
-	// A task stopped by an error keeps its finished steps, so it can go on from there.
+	// A task stopped by an error keeps its finished steps and what was written, so it can go on from there.
 	const failedMidway = latestReply?.finished_reason === ReplyFinishedReason.ERROR && String(latestReply.error?.type) !== 'blocked'
-		&& latestReply.content.some(block => block.type === 'tool_result');
+		&& (String(latestReply.error?.type) === 'silent' || latestReply.content.some(block => block.type === 'tool_result' || (block.type === 'text' && !!block.text.trim())));
 	// 空态没有消息视口；进入会话后跟随新消息，手动上滑时暂停。
 	const isEmpty = !loading && msgs.length === 0;
 	const { viewportRef, contentRef, onScroll, onWheel, onKeyDown, onPointerDown, pause, resume: resumeAutoScroll, detached } = useChatAutoScroll(!loading && !isEmpty);
@@ -541,6 +560,7 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 	// 但还没有可渲染内容。仅看最后一条消息，避免历史里旧的 assistant 回复
 	// 错误地遮住当前轮的占位提示。
 	const tailMessage = msgs[msgs.length - 1];
+	useLiveReading(tailMessage, phase === 'streaming');
 	const hasFirstAssistantContent =
 		tailMessage?.role === 'assistant' && tailMessage.content.length > 0;
 	const isWaitingForFirstResponse =
@@ -593,7 +613,7 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 	// On an empty session the prompt and the input centre together, so every box
 	// down to the message list shrinks to its content instead of filling.
 	const { width: chatWidth } = useChatWidth();
-	const resumeButton = (replyId: string, variant: 'default' | 'outline' = 'default') => (
+	const resumeButton = (replyId: string, variant: 'default' | 'outline' = 'default') => closed ? null : (
 		<Button
 			variant={variant}
 			size={'xs'}
@@ -650,7 +670,7 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 		const isLastTurn = index >= lastQuestionAt;
 		const running = phase !== 'idle' && index === shown.length - 1;
 		const actions: MessageAction[] = [];
-		if (!viewed.has(message.id) && !(running && !isUser)) {
+		if (!closed && !viewed.has(message.id) && !(running && !isUser)) {
 			if (isUser && !branches.inPlaceOnly) actions.push({ key: 'edit', label: t('messageBubble.branch.edit'), disabled: cannotRun, run: () => setEditing(message.id) });
 			// A question left without an answer can be answered too.
 			if (user && (isUser ? !next : endsTurn) && (isLastTurn || !branches.inPlaceOnly)) actions.push({
@@ -701,6 +721,7 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 				<div className="relative flex w-full max-w-[46rem] flex-col items-center gap-3 px-4 text-center">
 					<Greeting key={greeting} text={greeting} />
 					{greetingNote && <p data-testid="greeting-note" className="max-w-[34rem] text-[13px] leading-5 text-pretty text-muted-foreground motion-safe:animate-fade-up">{greetingNote}</p>}
+					{!greetingNote && <NewYearNote />}
 				</div>
 			) : (
 				<MessageScrollerProvider autoScroll={false} defaultScrollPosition={'end'}>
@@ -735,6 +756,7 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 												resumeAction={interrupted && !cutOff && onResume && phase === 'idle' && message === latestReply ? resumeButton(message.id, 'outline') : undefined}
 												isGenerating={phase !== 'idle' && message.role === 'assistant' && index === shown.length - 1}
 											stage={phase !== 'idle' && index === shown.length - 1 && message.role === 'assistant' ? runStage(run) : undefined}
+											planStep={phase !== 'idle' && index === shown.length - 1 && message.role === 'assistant' ? planStep : undefined}
 											skillLibrary={allSkills}
 											onUserConfirm={onUserConfirm}
 											showThinking={message === waitingAssistantMessage}
@@ -754,7 +776,7 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 										<AssistantThinkingMessage />
 									</MessageScrollerItem>
 								)}
-								{latestReply && (limitReached || (cutOff && onResume)) && phase === 'idle' && (
+								{latestReply && (limitReached || (cutOff && onResume)) && phase === 'idle' && !closed && (
 										<Alert
 											variant={'default'}
 											className="border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-50"
@@ -797,7 +819,7 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 			{/* In a conversation the composer and the messages share the width chosen in settings; the new-chat page keeps it centered. */}
 			<div className={cn('relative mx-auto w-[calc(100%-var(--chat-gutter)*2)] pb-1.5', isEmpty ? 'max-w-[46rem]' : 'max-w-(--chat-max)')}>
 					{/* 权限确认卡没有任何动画：直接出现、直接消失；问题卡只做一次很短的淡入。 */}
-					<div className="absolute bottom-full left-0 right-0 z-50 mx-auto mb-2 max-w-[46rem]">
+					<div className="absolute bottom-full start-0 end-0 z-50 mx-auto mb-2 max-w-[46rem]">
 						{toConfirmedToolCalls.length > 0 ? (
 							<ConfirmCard
 								key={`${toConfirmedToolCalls[0].replyId}:${toConfirmedToolCalls[0].toolCall.id}`}
@@ -820,15 +842,16 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 					</div>
 					{/* 新聊天保留项目入口；已创建的会话直接显示输入卡片。 */}
 					{queueSlot}
-					<TextInput
+					{closed ? <ConversationClosed onNew={closed.onNew} /> : composerInstead ?? <TextInput
 						autoFocus={autoFocusInput}
 						notice={composerNotice}
+						noticeAction={composerNoticeAction}
 						variant={composerVariant}
 						className="w-full"
 						onSend={handleSend}
 						onQueue={onQueue ? handleQueue : undefined}
 						research={research}
-						placeholder={onQueue ? t('messageQueue.placeholder') : undefined}
+						placeholder={onQueue ? t('messageQueue.placeholder') : composerPlaceholder}
 						commandItems={slashItems}
 						skillCatalogReady={!library.loading && !library.error && (!getDesktopPluginBridge() || plugins !== undefined)}
 						disabled={disabled}
@@ -851,7 +874,7 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 								/>
 							</div>
 						) : undefined}
-					/>
+					/>}
 				</div>
 		</div>
 	);

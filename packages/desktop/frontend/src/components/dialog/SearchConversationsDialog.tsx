@@ -8,6 +8,7 @@ import { sessionHistoryKind } from '../../../../../core/src/session-mode.js';
 import type { SessionView } from '@/api';
 import { sessionApi } from '@/api/session';
 import { Kbd } from '@/components/ui/kbd';
+import { formatLocale } from '@/i18n';
 import { useTranslation } from '@/i18n/useI18n';
 import { maskTitle } from '@/lib/secretScope';
 import { pinnedAt } from '@/lib/sessionPins';
@@ -169,8 +170,8 @@ export function ConversationSearchPalette({ open, onOpenChange, conversations, s
 		onPick(row.id, trimmed ? { query: trimmed, messageId: row.messageId ?? null } : undefined);
 	};
 
-	const dateFormat = useMemo(() => new Intl.DateTimeFormat(i18n.language, { month: 'short', day: 'numeric' }), [i18n.language]);
-	const timeFormat = useMemo(() => new Intl.DateTimeFormat(i18n.language, { hour: '2-digit', minute: '2-digit' }), [i18n.language]);
+	const dateFormat = useMemo(() => new Intl.DateTimeFormat(formatLocale(i18n.language), { month: 'short', day: 'numeric' }), [i18n.language]);
+	const timeFormat = useMemo(() => new Intl.DateTimeFormat(formatLocale(i18n.language), { hour: '2-digit', minute: '2-digit' }), [i18n.language]);
 	const stamp = (value: string) => {
 		const time = Date.parse(value);
 		if (!Number.isFinite(time)) return '';

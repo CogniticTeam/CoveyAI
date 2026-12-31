@@ -7,7 +7,7 @@ import { PLAN_RANKS } from '../../../../../core/src/model-access.js';
 import { useAccountPresence, type AccountSubscriptionStatus } from '@/components/auth/AccountPresence';
 import { useMotionSettings } from '@/hooks/useMotionSettings';
 import { useTranslation } from '@/i18n/useI18n';
-import { subscriptionTiers } from '@/lib/coveySubscriptions';
+import { planTitle } from '@/lib/coveySubscriptions';
 import { openSettings } from '@/lib/openSettings';
 import './subscription-celebration.css';
 
@@ -44,12 +44,12 @@ function AccountSubscriptionCelebration({ accountKey, planId, source }: AccountS
 		const previous = previousSummary(key, lastObserved.current);
 		lastObserved.current = next;
 		try { localStorage.setItem(key, JSON.stringify(next)); } catch { /* In-memory baseline remains valid. */ }
-		const tier = subscriptionTiers.find(candidate => candidate.id === planId);
-		if (tier && hasActivated(next, previous)) {
-			setCelebration({ plan: tier.name, id: crypto.randomUUID() });
+		const plan = planId ? planTitle(planId) : undefined;
+		if (plan && hasActivated(next, previous)) {
+			setCelebration({ plan, id: crypto.randomUUID() });
 			window.dispatchEvent(new Event('tora-subscription-changed'));
 		} else {
-			setCelebration(current => BOUGHT.has(source ?? '') && current?.plan === tier?.name ? current : null);
+			setCelebration(current => BOUGHT.has(source ?? '') && current?.plan === plan ? current : null);
 		}
 	}, [accountKey, planId, source]);
 

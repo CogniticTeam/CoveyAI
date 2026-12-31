@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getBaseUrl, getUserId } from '@/api/client';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { formatLocale } from '@/i18n';
 import { useTranslation } from '@/i18n/useI18n';
 
 type MilestoneStatus = { totalTokens: number; pending: number[] };
@@ -76,13 +77,13 @@ export function TokenMilestoneDialog() {
 
 	const levelKey = milestone === null ? null : LEVEL_KEYS[milestone];
 	const level = levelKey ? t(`usageMilestone.levels.${levelKey}`) : '';
-	const total = new Intl.NumberFormat(i18n.language).format(status?.totalTokens ?? 0);
+	const total = new Intl.NumberFormat(formatLocale(i18n.language)).format(status?.totalTokens ?? 0);
 	return (
 		<Dialog open={milestone !== null} onOpenChange={(open) => { if (!open) void acknowledge(); }}>
 			<DialogContent showCloseButton={false} className="overflow-hidden p-0 sm:max-w-[26rem]">
 				<div className="relative overflow-hidden bg-gradient-to-br from-amber-50 via-background to-orange-100 px-7 pb-7 pt-9 text-center dark:from-amber-950/40 dark:via-background dark:to-orange-900/20">
-					<div aria-hidden="true" className="absolute -right-10 -top-12 size-36 rounded-full border border-amber-500/15" />
-					<div aria-hidden="true" className="absolute -bottom-20 -left-10 size-40 rounded-full border border-amber-500/15" />
+					<div aria-hidden="true" className="absolute -end-10 -top-12 size-36 rounded-full border border-amber-500/15" />
+					<div aria-hidden="true" className="absolute -bottom-20 -start-10 size-40 rounded-full border border-amber-500/15" />
 					<div className="relative mx-auto mb-5 grid size-16 place-items-center rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
 						<Trophy className="size-8" strokeWidth={1.7} />
 					</div>

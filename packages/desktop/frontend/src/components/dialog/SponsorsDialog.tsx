@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { formatLocale } from '@/i18n';
 import { useTranslation } from '@/i18n/useI18n';
 import { cloudFetch } from '@/utils/modelSync';
 
@@ -54,7 +55,7 @@ export function SponsorsDialog({ mode, onClose }: { mode: 'list' | 'donate'; onC
     window.open(SPONSOR_URL, '_blank', 'noopener,noreferrer');
     onClose();
   };
-  const monthLabel = month ? new Date(`${month}-01T12:00:00+08:00`).toLocaleDateString(i18n.resolvedLanguage || i18n.language, { year: 'numeric', month: 'long', timeZone: 'Asia/Shanghai' }) : '';
+  const monthLabel = month ? new Date(`${month}-01T12:00:00+08:00`).toLocaleDateString(formatLocale(i18n.language), { year: 'numeric', month: 'long', timeZone: 'Asia/Shanghai' }) : '';
 
   return <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
     <DialogContent className="max-h-[85vh] min-w-0 overflow-y-auto sm:max-w-lg" showCloseButton={!confirming} onEscapeKeyDown={event => event.stopPropagation()}>
@@ -68,7 +69,7 @@ export function SponsorsDialog({ mode, onClose }: { mode: 'list' | 'donate'; onC
       </> : <>
         <DialogHeader><DialogTitle>{t('sponsors.title')}</DialogTitle><DialogDescription>{t('sponsors.description')}</DialogDescription></DialogHeader>
         <div className="flex items-center justify-between text-xs text-muted-foreground"><span>{page === 0 ? t('sponsors.loading') : `${monthLabel} ${t(hasMore ? 'sponsors.loaded' : 'sponsors.total', { count: supporters.length })}`}</span><span>{t('sponsors.source')}</span></div>
-        <div className="grid max-h-[45vh] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+        <div className="grid max-h-[45vh] grid-cols-1 gap-2 overflow-y-auto pe-1 sm:grid-cols-2">
           {supporters.map((supporter, index) => <div key={`${page}-${index}-${supporter.name}`} className="min-w-0 rounded-rect border border-border px-3 py-2 text-sm [overflow-wrap:anywhere]">{supporter.name}</div>)}
         </div>
         {!loading && !error && supporters.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">{t(hasMore ? 'sponsors.emptyMore' : 'sponsors.empty')}</p>}

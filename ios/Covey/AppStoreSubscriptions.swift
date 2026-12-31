@@ -12,6 +12,10 @@ struct SubscriptionOffer: Decodable, Identifiable {
     let monthlyProductID: String?
     let yearlyProductID: String?
 
+    /// The service can rename a plan and always knows what it includes now; the App Store alone knows its price.
+    var title: String { RemoteContent.current.plans.names[id] ?? name }
+    var allowance: [String: Int]? { RemoteContent.current.plans.credits[id] ?? credits }
+
     static let catalog: [Self] = {
         guard let url = Bundle.main.url(forResource: "CoveySubscriptionPlans", withExtension: "json"),
               let data = try? Data(contentsOf: url) else { return [] }
@@ -23,8 +27,8 @@ struct SubscriptionOffer: Decodable, Identifiable {
     })
 
     static func name(for subscription: AccountQuotaOverview.Subscription?) -> String {
-        guard let subscription else { return "Free" }
-        return catalog.first(where: { $0.id == subscription.planId })?.name ?? subscription.name ?? subscription.planId
+        guard let subscription else { return RemoteContent.current.plans.names["free"] ?? "Free" }
+        return catalog.first(where: { $0.id == subscription.planId })?.title ?? subscription.name ?? subscription.planId
     }
 }
 

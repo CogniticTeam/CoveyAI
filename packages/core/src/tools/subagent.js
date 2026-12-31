@@ -15,11 +15,13 @@
 //  · **过程不上屏**：子代理的文字流/工具调用不进主会话的事件流，只有最终
 //    结果作为工具结果回来（工具卡片上显示"运行中"就是它活着的样子）。
 
+import { projectFolders } from './shell-sandbox.js';
 import { toolFailure } from './registry.js';
 import { ROLES, ROLE_NAMES } from '../harness/roles.js';
 import { applyChanges, changeSet, collectChanges, createCopy, dropCopy } from '../harness/isolated-workspace.js';
 import { auditTarget } from '../harness/run-log.js';
 import { excerptChars } from '../context.js';
+import { agentsOf, describeAgent, findAgent, openAgents, startAgent, steerAgent, stopAgent, takeResult, waitForAgents } from '../harness/agents.js';
 
 const DEFAULT_CHILD_TURNS = 30;
 // One sub-agent that wanders must not use up the task: past this it hands back what it has.
@@ -57,6 +59,7 @@ export const subagentTool = {
     'role 选分工：explorer 找代码、architect 分析结构、reviewer 审查、security 安全审计、researcher 查资料，这些只读；' +
     'developer 实现、debugger 定位修复、tester 测试、ui 界面、performance 性能，这些在项目的独立副本里改代码和运行检查，改动以变更编号交回，用 ApplyChanges 合入。不填 role 为只读。' +
     '只有能真正并行，或需要独立判断时才派；一两步就能完成的事自己做。' +
+    '自己还有别的事可做时用 background=true：立即返回编号，你继续工作，之后用 SubagentControl 等结果、补充要求或停止；下一步就要用到结果时不要用。' +
     'prompt 必须自包含：子代理看不到主对话，把背景、目标、验收标准一次写清。',
   parameters: {
     type: 'object',
@@ -66,7 +69,8 @@ export const subagentTool = {
       prompt: {
         type: 'string',
         description: '给子代理的完整任务书：背景 + 目标 + 验收标准。它看不到主对话的任何内容。'
-      }
+      },
+      background: { type: 'boolean', description: 'true = 在后台工作，立即返回编号' }
     },
     required: ['prompt']
   },
@@ -85,11 +89,23 @@ export const subagentTool = {
     if (ctx.children && ctx.children.started >= MAX_CHILDREN) {
       return toolFailure(options, 'unavailable', `这次任务已经派出 ${MAX_CHILDREN} 个子代理，不能再派。请用已有的结果继续，剩下的自己完成。`);
     }
+    const background = args?.background === true && Boolean(ctx.agentRun);
     const isolated = role?.access === 'copy';
     if (isolated && !ctx.cwd) return toolFailure(options, 'requires-workspace', '这个分工需要工作目录。请先让用户选择文件夹。');
     if (ctx.children) ctx.children.started++;
+    if (background) {
+      const agent = startAgent({ name, role: args?.role ?? null, run: ctx.agentRun, sessionId: ctx.sessionId ?? null, callId: ctx.callId ?? null, official: cfg.provider === 'tochat-official', paused: ctx.paused },
+        how => runChild({ prompt, role, roleName: args?.role ?? null, name, isolated, background }, { ...ctx, signal: how.signal }, options, how.controls), ctx.signal);
+      return { text: `${agent.status === 'queued' ? '已排队，有空位就开始' : '已在后台开始'}：子代理「${name}」，编号 ${agent.id}。你可以继续做别的事；它有结果时会提示你。用 SubagentControl 等待、补充要求或停止。`, meta: { agent: { id: agent.id, status: agent.status } } };
+    }
+    return runChild({ prompt, role, roleName: args?.role ?? null, name, isolated }, ctx, options);
+  }
+};
+
+async function runChild({ prompt, role, roleName, name, isolated, background = false }, ctx, options, controls) {
+    const cfg = ctx.cfg;
     const startedAt = Date.now(), id = ctx.callId ?? null;
-    const report = (type, detail = {}) => ctx.emit?.({ type, id, name, role: args?.role ?? null, ...detail });
+    const report = (type, detail = {}) => ctx.emit?.({ type, id, name, role: roleName, ...(background ? { background } : {}), ...detail });
     let copy = null;
     if (isolated) {
       try { copy = await createCopy({ root: ctx.sandboxRoots?.[0] ?? ctx.cwd, sessionId: ctx.sessionId, name, signal: ctx.signal }); }
@@ -101,7 +117,8 @@ export const subagentTool = {
 
     // 权限只降不升：explore 是硬性只读契约；bypass 的主人已经明确授权，才跟着 bypass。
     const parentMode = ctx.readPermissionMode?.() ?? ctx.permissionMode;
-    const childMode = isolated ? 'auto' : parentMode === 'bypass' && !role ? 'bypass' : 'explore';
+    // While the main agent works on as well, only a copy may be written to: two writers in one folder would undo each other's edits.
+    const childMode = isolated ? 'auto' : parentMode === 'bypass' && !role && !background ? 'bypass' : 'explore';
     const readRules = () => (ctx.readPermissionRules?.() ?? ctx.permissionRules ?? [])
       .filter(rule => ['deny', 'ask'].includes(rule?.behavior));
     const events = [];
@@ -116,12 +133,15 @@ export const subagentTool = {
         messages: [{ role: 'user', content: prompt }],
         desktopMemory: ctx.desktopMemory ? { query: prompt } : null,
         signal: ctx?.signal ?? null,
-        computerConsent: role ? null : ctx?.computerConsent ?? null,
+        ...(controls ? { controls } : {}),
+        computerConsent: role || background ? null : ctx?.computerConsent ?? null,
         contentGuard: ctx?.contentGuard,
         permissionMode: childMode,
         readPermissionMode: () => isolated ? 'auto' : childMode === 'bypass' && (ctx.readPermissionMode?.() ?? ctx.permissionMode) === 'bypass' ? 'bypass' : 'explore',
         permissionRules: readRules(),
         confined: isolated,
+        // The copy links to the project's installed packages.
+        shellReadable: isolated ? projectFolders(ctx.sandboxRoots?.[0] ?? ctx.cwd).concat(ctx.sandboxRoots?.[0] ?? ctx.cwd) : [],
         readPermissionRules: readRules,
         maxTurns: Math.min(cfg.maxTurns ?? DEFAULT_CHILD_TURNS, role?.turns ?? DEFAULT_CHILD_TURNS),
         spawnDepth: 1,
@@ -157,7 +177,55 @@ export const subagentTool = {
     if (!text && !changes) return toolFailure(options, 'child-failed', `子代理「${name}」没有产出文本结果。${stats}`);
     const answer = `「${name}」的结果：\n${text}\n${stats}${changes}`;
     return copy && changeSet(copy.id, ctx.sessionId) ? { text: answer, meta: { change_set: copy.id } } : answer;
-  }
+}
+
+const MAX_WAIT_MS = 10 * 60_000;
+const asResult = value => typeof value === 'string' ? { ok: true, text: value } : { ok: value.ok !== false, text: value.text, meta: value.meta };
+
+export const subagentControlTool = {
+  name: 'SubagentControl',
+  requiresWorkspace: false,
+  description: '管理在后台工作的子代理。action：wait 等结果并取回（不填 id 时，哪个先完成就先取回哪个；all=true 等全部）；message 给还在工作的子代理补充要求，它在下一步就会看到；stop 停止一个不再需要的；list 查看状态。',
+  parameters: {
+    type: 'object',
+    properties: {
+      action: { type: 'string', enum: ['wait', 'message', 'stop', 'list'], description: '默认 wait' },
+      id: { type: 'string', description: '子代理编号，如 agent_1a2b3c。message 和 stop 必填' },
+      message: { type: 'string', description: 'action=message 时要补充的话。它看不到主对话，写清楚' },
+      all: { type: 'boolean', description: 'action=wait 且不填 id 时，true = 等全部完成' },
+      wait_ms: { type: 'integer', minimum: 0, maximum: MAX_WAIT_MS, description: '最多等多久，默认 300000；0 = 只取已有的结果' },
+    },
+  },
+  async execute({ action = 'wait', id, message, all = false, wait_ms = 300_000 } = {}, ctx = {}, options) {
+    const run = ctx.agentRun, known = run ? agentsOf(run) : [];
+    const listing = () => known.length ? known.map(agent => `- ${describeAgent(agent)}`).join('\n') : '没有在后台工作的子代理。';
+    if (action === 'list') return listing();
+    const agent = id ? findAgent(run, id) : null;
+    if ((id || action !== 'wait') && !agent) return toolFailure(options, 'not-found', `没有编号为 ${id ?? '（未填）'} 的子代理。它们随这次任务结束。\n${listing()}`, { retryable: false });
+    if (action === 'message') {
+      if (!String(message ?? '').trim()) return toolFailure(options, 'invalid-arguments', '需要 message。');
+      if (agent.over) return toolFailure(options, 'unavailable', `「${agent.name}」已经结束，收不到补充的话。${agent.handedOver ? '' : '先用 action=wait 取回结果；'}还有事要做就重新派一个。`);
+      steerAgent(agent, String(message).trim());
+      return `已转告「${agent.name}」，它${agent.status === 'queued' ? '开始后' : '在下一步'}会看到。`;
+    }
+    if (action === 'stop') {
+      if (agent.over) return `「${agent.name}」已经结束。${agent.handedOver ? '' : '用 action=wait 取回结果。'}`;
+      await stopAgent(agent);
+      takeResult(agent);
+      return `已停止「${agent.name}」，它没有交回结果，副本里的改动也已丢弃。`;
+    }
+    const wanted = agent ? [agent] : openAgents(run);
+    if (!wanted.length) return known.length ? `所有结果都已取回。\n${listing()}` : listing();
+    if (agent?.handedOver) return `「${agent.name}」的结果已经取回过，见前面的内容。`;
+    await waitForAgents(wanted, wait_ms, { signal: ctx.signal, all });
+    if (ctx.signal?.aborted) return toolFailure(options, 'aborted', '已中止。');
+    const ready = wanted.filter(item => item.over);
+    if (!ready.length) return `还没有结果：\n${wanted.map(item => `- ${describeAgent(item)}`).join('\n')}\n可以先做别的事，稍后再取。`;
+    const results = ready.map(item => asResult(takeResult(item))), left = openAgents(run);
+    const sets = results.map(result => result.meta?.change_set).filter(Boolean);
+    return { ok: results.some(result => result.ok), text: results.map(result => result.text).join('\n\n---\n\n') + (left.length ? `\n\n其余：\n${left.map(item => `- ${describeAgent(item)}`).join('\n')}` : ''),
+      ...(sets.length ? { meta: { change_set: sets[0] } } : {}) };
+  },
 };
 
 function describeChanges(id, changes) {
@@ -202,4 +270,4 @@ export const applyChangesTool = {
   },
 };
 
-export const subagentTools = [subagentTool, applyChangesTool];
+export const subagentTools = [subagentTool, subagentControlTool, applyChangesTool];

@@ -46,7 +46,7 @@ test('building and probing MCP honours persisted app switches and revokes old to
       process.stdout.write(JSON.stringify({jsonrpc:'2.0',id,result})+'\\n');
     });
   `);
-  const def = marker => ({ command: process.execPath, args: [fixture, marker], env: { FIXTURE_TOKEN: 'fixture-only' } });
+  const def = marker => ({ command: process.execPath, args: [fixture, marker], env: { FIXTURE_TOKEN: 'fixture-only' }, fileAccess: true }); // it writes a marker outside its own folder
   saveConfig({ mcpServers: { legacy: def(otherStarted) } });
   const initial = await request('/mcp-workshop/servers').then(response => response.json());
   assert.equal(initial.servers[0].enabled, true);

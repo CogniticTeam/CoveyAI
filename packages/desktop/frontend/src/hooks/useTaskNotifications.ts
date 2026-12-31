@@ -47,6 +47,7 @@ export function useTaskNotifications(): void {
 /** 告诉主进程界面正显示哪个任务：用户正看着的任务不再弹系统通知。 */
 export function useReportVisibleSession(sessionId: string | null | undefined): void {
 	useEffect(() => {
+		if (sessionId === undefined) return; // someone else on the page says it
 		const bridge = getBridge();
 		bridge?.reportVisibleSession?.(sessionId || null);
 		return () => bridge?.reportVisibleSession?.(null);

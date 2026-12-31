@@ -1,11 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo } from 'react';
 
-import { credentialApi, memoryApi, modelApi } from '@/api';
+import { credentialApi, modelApi } from '@/api';
 import type { ChatModelConfig, CredentialView, ModelCard } from '@/api';
 import { QUOTA_CHANGED, SUBSCRIPTION_CHANGED } from '@/lib/accountSync';
 import { queryClient } from '@/lib/query-client';
-import { TOCHAT_MODELS, isBuiltinCredential, officialModelName, toChatModel, type BuiltinQuota, type ToChatModelAvailability } from '@/lib/tochatModels';
+import { isBuiltinCredential, officialModelName, officialModelOrder, toChatModel, type BuiltinQuota, type ToChatModelAvailability } from '@/lib/tochatModels';
 import { fetchBuiltinQuota, syncBuiltinModelAuth } from '@/utils/modelSync';
 
 export interface CredentialWithModels {
@@ -81,7 +81,6 @@ async function fetchGroups(includeBuiltin = true): Promise<Record<string, Creden
 					const response = await fetchBuiltinQuota(AbortSignal.timeout(15000));
 					if (!response.ok) throw new Error('Built-in models unavailable');
 					quota = await response.json() as BuiltinQuota;
-					if (quota.limits) void syncPlanMemoryLimit(quota.limits.memories);
 					if(quota.catalogRevision!==undefined && quota.models)models=quotaModelCards(quota.models);
 				}
 				// Reverse-alphabetical, which is how the providers' naming
@@ -91,7 +90,7 @@ async function fetchGroups(includeBuiltin = true): Promise<Record<string, Creden
 					credential,
 					quota,
 					models: [...models].sort((a, b) =>
-						isBuiltinCredential(credential.id) ? TOCHAT_MODELS.findIndex(model => model.id === a.name) - TOCHAT_MODELS.findIndex(model => model.id === b.name) : b.name.localeCompare(a.name, undefined, { numeric: true }),
+						isBuiltinCredential(credential.id) ? officialModelOrder(a.name) - officialModelOrder(b.name) : b.name.localeCompare(a.name, undefined, { numeric: true }),
 					),
 				});
 			} catch {
@@ -101,16 +100,6 @@ async function fetchGroups(includeBuiltin = true): Promise<Record<string, Creden
 	);
 
 	return result;
-}
-
-let syncedMemoryLimit: number | null | undefined;
-/** Tells core how many memories this account's plan keeps (free: 20, Chat+ and higher: no cap). */
-async function syncPlanMemoryLimit(limit: number | null) {
-	if (syncedMemoryLimit === limit) return;
-	syncedMemoryLimit = limit;
-	try {
-		await memoryApi.saveConfig({ plan_memory_limit: limit });
-	} catch { syncedMemoryLimit = undefined; }
 }
 
 /**
@@ -124,7 +113,7 @@ export function modelGroupsWithQuota(groups: Record<string, CredentialWithModels
 	return Object.fromEntries(Object.entries(groups).map(([type,items]) => [type,items.map(item => !isBuiltinCredential(item.credential.id) ? item : {
 		...item,quota,unavailable,
 		credential:quota?.models?{...item.credential,data:{...item.credential.data,model_providers:Object.fromEntries(quota.models.map(model=>[model.id,model.provider]))}}:item.credential,
-		models:quota?.catalogRevision!==undefined&&quota.models?quotaModelCards(quota.models):item.models.filter(model=>unavailable||!quota?.models||quota.models.some(info=>info.id===model.name&&info.enabled)).sort((a,b)=>TOCHAT_MODELS.findIndex(model=>model.id===a.name)-TOCHAT_MODELS.findIndex(model=>model.id===b.name)),
+		models:quota?.catalogRevision!==undefined&&quota.models?quotaModelCards(quota.models):item.models.filter(model=>unavailable||!quota?.models||quota.models.some(info=>info.id===model.name&&info.enabled)).sort((a,b)=>officialModelOrder(a.name)-officialModelOrder(b.name)),
 	})]));
 }
 

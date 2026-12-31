@@ -46,16 +46,15 @@
 		"more": "加載更多",
 		"back": "返回消息列表",
 		"loadError": "消息加載失敗",
-		"blocked": "賬户已被封禁",
-		"blockedReason": "此賬户暫時無法使用 Covey。",
+		"blocked": "賬戶已被封禁",
+		"blockedReason": "此賬戶暫時無法使用 Covey。",
 		"unbanHint": "管理員解封后將自動恢復，無需重新登錄。",
 		"signOut": "退出登錄"
 	},
-	"requiredUpdate": {
-		"description": "新版本 {{version}} 已發佈，更新後即可繼續使用。",
-		"download": "打開官網下載頁",
-		"install": "重啓並安裝",
-		"installAfterDownload": "重啓並安裝"
+	"appUpdate": {
+		"lose": {
+			"tasks": "仍有任務在執行，重新啟動會停止它們。"
+		}
 	},
 	"sponsors": {
 		"source": "數據來自愛發電",
@@ -154,7 +153,8 @@
 		"error": {
 			"permission": "請求被拒絕 —— 當前憑證沒有訪問該模型或端點的權限。",
 			"connection": "無法連接模型服務 —— 網絡錯誤或超時。",
-			"setup": "會話準備失敗 —— 請檢查該智能體的模型、工具和知識庫配置。"
+			"setup": "會話準備失敗 —— 請檢查該智能體的模型、工具和知識庫配置。",
+			"content_filter": "這條回答未通過內容安全檢查，請調整問題後重試。"
 		}
 	},
 	"chat": {
@@ -337,14 +337,49 @@
 	"schedule": {
 		"subtitle": "讓 Covey 按計劃自動運行任務",
 		"createSchedule": {
-			"description": "設置定時或一次性的自動化任務，讓智能體按計劃執行工作流。",
-			"title": "創建自動化任務"
+			"title": "新增定時任務"
 		},
 		"permissionMode": "權限模式",
-		"createdAt": "創建時間",
-		"statefulDesc": "開啓後，每次觸發複用同一個會話以累積上下文；關閉則每次觸發都創建新會話。",
+		"statefulDesc": "每次運行都接在同一個對話裏；關閉則每次新增對話。",
 		"brief": {
-			"note": "只連網搜尋，不碰本機文件；重點附來源，略過上期內容。錯過時 12 小時內補發。"
+			"note": "只連網搜尋，不碰本機文件；重點附來源，略過上期內容。錯過時 12 小時內補發。",
+			"kinds": {
+				"task": "任務"
+			}
+		},
+		"title": "定時任務",
+		"editTitle": "編輯定時任務",
+		"instructions": "要 Covey 做甚麼？",
+		"instructionsPlaceholder": "例如：找出本週上映的電影，挑三部值得看的",
+		"namePlaceholder": "可留空",
+		"noSchedules": "還沒有定時任務",
+		"noSchedulesDescription": "寫下要 Covey 做的事，選好時間就行。",
+		"deleteSchedule": {
+			"entity": "定時任務"
+		},
+		"deleteNote": "以前運行產生的對話會保留。",
+		"runNow": "立即運行",
+		"nextRun": "下次運行：{{time}}",
+		"noRuns": "還沒有運行過",
+		"pastTime": "請選擇一個將來的時間。",
+		"monthlyShort": "沒有這一天的月份，在最後一天運行。",
+		"freqCustom": "自訂",
+		"permissionNote": "風險操作會等你確認，並發送通知提醒你。",
+		"whenOpen": "任務在 Covey 開啟、電腦未休眠時運行。",
+		"whenMissed": "錯過的任務會在 Covey 恢復後補運行一次，最多遲 12 小時，超過就略過。",
+		"stateful": "接續同一個對話",
+		"status": {
+			"needsAction": "等你處理",
+			"interrupted": "運行途中 Covey 關閉了",
+			"missed": "已錯過",
+			"paused": "已暫停",
+			"ended": "已結束",
+			"waitingBusy": "等前面的任務運行完",
+			"waitingOffline": "等待網絡連線"
+		},
+		"trigger": {
+			"manual": "手動運行",
+			"late": "補運行"
 		}
 	},
 	"model-parameters": {
@@ -357,17 +392,17 @@
 	},
 	"setup": {
 		"title": "連接到服務器",
-		"description": "請輸入服務器地址和用户名以開始使用。",
+		"description": "請輸入服務器地址和用戶名以開始使用。",
 		"serverUrl": "服務器地址",
-		"username": "用户名",
-		"usernamePlaceholder": "請輸入用户名",
+		"username": "用戶名",
+		"usernamePlaceholder": "請輸入用戶名",
 		"checking": "連接中...",
 		"errorUnreachable": "無法連接到該服務器。請檢查地址是否正確、服務是否已啓動，以及是否允許跨域請求。",
 		"errorTimeout": "服務器已建立連接，但在超時時間內沒有響應。可能負載過高或啓動卡住了。",
 		"errorNotAgentScope": "地址可以訪問，但它不是 AgentScope 服務。請檢查地址，或升級尚未提供健康檢查接口的舊版本後端。",
-		"errorUnauthorized": "服務器拒絕了該用户名，請填寫有效的用户名。",
+		"errorUnauthorized": "服務器拒絕了該用戶名，請填寫有效的用戶名。",
 		"errorNotReady": "服務器可以連接，但尚未就緒。以下子系統啓動失敗：",
-		"hint": "此應用僅提供前端服務，所有數據均來自填寫的服務器地址，用户名僅用於服務端鑑權。"
+		"hint": "此應用僅提供前端服務，所有數據均來自填寫的服務器地址，用戶名僅用於服務端鑑權。"
 	},
 	"panel": {
 		"plan": {
@@ -504,8 +539,7 @@
 		},
 		"general": {
 			"language": {
-				"desc": "界面顯示語言",
-				"it": "意大利語"
+				"desc": "界面顯示語言"
 			},
 			"searchEngine": {
 				"title": "搜索引擎",
@@ -557,10 +591,6 @@
 			"runtimeTitle": "運行方式",
 			"update": {
 				"title": "軟件更新",
-				"desc": "後台下載，完成後提示重新啟動安裝",
-				"downloading": "發現 Covey {{version}}，正在後台下載。",
-				"deferred": "發現 Covey {{version}}，等任務、終端機指令和輸入停下後會提示更新。",
-				"ready": "Covey {{version}} 已下載，等待重啓安裝。",
 				"development": "開發環境無法檢測正式發佈版本。",
 				"unavailable": "此平台暫不支持自動更新。"
 			},
@@ -619,7 +649,7 @@
 		},
 		"account": {
 			"homeTitle": "登錄 Covey",
-			"homeDesc": "輸入用户名或郵箱，我們來看看你是要登錄還是註冊",
+			"homeDesc": "輸入用戶名或郵箱，我們來看看你是要登錄還是註冊",
 			"continue": "登錄/註冊",
 			"otherWays": "使用其他方式登錄",
 			"emailTitle": "登錄或註冊",
@@ -632,16 +662,16 @@
 			"errors": {
 				"alreadyRegistered": "該郵箱已註冊，請直接登錄",
 				"avatarInvalid": "頭像格式不支持",
-				"invalidUsername": "用户名需為 2-32 位字母、數字、下劃線、連字符或中文",
-				"usernameTaken": "該用户名已被使用",
+				"invalidUsername": "用戶名需為 2-32 位字母、數字、下劃線、連字符或中文",
+				"usernameTaken": "該用戶名已被使用",
 				"codeTooFrequent": "發送過於頻繁，請稍後再試",
 				"codeSendFailed": "驗證碼發送失敗，請稍後重試"
 			},
 			"networkWarning": "認證服務暫時無法連接，請檢查網絡後重試",
 			"networkRetryHint": "登錄信息已保留。請在網絡恢復後重試驗證。",
 			"manager": {
-				"description": "管理你的個人資料與賬户安全。",
-				"securityTitle": "賬户安全",
+				"description": "管理你的個人資料與賬戶安全。",
+				"securityTitle": "賬戶安全",
 				"emailPasswordHint": "輸入當前密碼以確認是你本人操作",
 				"savePassword": "保存密碼",
 				"saveEmail": "保存郵箱",
@@ -649,9 +679,9 @@
 				"logoutConfirmDescription": "退出後，你需要重新登錄才能繼續使用 Covey。",
 				"save": "保存"
 			},
-			"accountLabel": "用户名或郵箱",
-			"accountPlaceholder": "用户名或郵箱",
-			"usernameLabel": "用户名（2-32 位字母、數字或中文）",
+			"accountLabel": "用戶名或郵箱",
+			"accountPlaceholder": "用戶名或郵箱",
+			"usernameLabel": "用戶名（2-32 位字母、數字或中文）",
 			"sendCode": "發送驗證碼"
 		}
 	},
@@ -768,7 +798,7 @@
 			"batch_too_large": "本批文件超過總大小限制。",
 			"too_many_files": "一次最多選擇 100 個文件。",
 			"unsupported_format": "該文件不是支持的 Codex 或 Claude Code 記錄。",
-			"no_chat_messages": "沒有可導入的用户或助手文字消息。",
+			"no_chat_messages": "沒有可導入的用戶或助手文字消息。",
 			"invalid_format": "文件不是有效的 JSON 或 JSONL。",
 			"source_mismatch": "選擇的來源與文件格式不符。",
 			"expired_selection": "選擇已過期，請重新掃描。",
@@ -781,7 +811,7 @@
 			"too_many_entries": "記錄條目過多，請分批導入。"
 		},
 		"missingTime": "{{count}} 條消息缺少時間，將顯示導入時間。",
-		"user": "用户"
+		"user": "用戶"
 	},
 	"applicationModes": {
 		"codeDescription": "構建、調試與執行項目任務",
@@ -802,7 +832,7 @@
 		"missingSession": "會話不存在"
 	},
 	"authFlow": {
-		"signupTitle": "創建賬户",
+		"signupTitle": "創建賬戶",
 		"createPasswordTitle": "創建密碼",
 		"resetTitle": "設置新密碼",
 		"passwordDescription": "你將使用此密碼登錄 Covey。",
@@ -866,7 +896,6 @@
 		"coveyDesc": "聊天與工作",
 		"corvo": "Corvo",
 		"corvoDesc": "建置與寫程式碼",
-		"claudeCoveyOnly": "官方 Claude 模型只能在 Covey 模式使用，請換一個模型",
 		"chatOnly": "本月 Covey 額度已用完，仍可一般聊天；工具和操作將於 {{date}} 恢復",
 		"quotaTitle": "Covey 額度",
 		"quotaResets": "{{time}} 重置"
@@ -955,5 +984,44 @@
 			"拼貼風的旅行手帳",
 			"凍在冰川裏的時鐘"
 		]
+	},
+	"regionNotice": {
+		"title": "Covey 暫不向中國大陸提供服務",
+		"body": "你仍可以查看和匯出本機對話、管理訂閱、申請退款或刪除帳戶。離開中國大陸後，Covey 會恢復正常使用。",
+		"view": "查看對話和帳戶"
+	},
+	"reminder": {
+		"region1": "你所在地位於不支援地區名單裡，為此我們想提醒你幾件事情。",
+		"region2": "你剛才暴露了你的 IP 地址，看起來你像是在{{place}}，而這個地區不屬於我們支援的地區。",
+		"region3": "你之前的 IP 並不符合你現在的 IP，但不管是用 VPN 連線，還是你旅遊到達了此處，又或者你的 VPN 失效了，我們的支援地區政策必須要求你在支援的地區使用，否則你將在這段時間無法使用，直至你到達支援的地區使用。",
+		"region4": "現在你將被禁止使用，直至你下次開啟 Covey，我們將再次偵測你的地區，核查你是否在支援的地區。",
+		"mainland": "中國大陸",
+		"age1": "你看似是一位年齡低於 18 歲的用戶，為此我們想提醒你幾件事情。",
+		"age2": "根據 Covey 的使用條款，我們僅向年滿 18 歲的用戶提供服務。我們系統偵測到你的行為疑似是一位未成年人，為遵守使用條款，我們需要停下來先驗證你的年齡。",
+		"age3": "現在，你需要拍一張自拍照，DeepSeek 會辨識你的照片並判斷你的年齡，若你的年齡疑似低於 18 歲，你的帳戶將面臨封禁。但 DeepSeek 難免會有誤判的時候，如果你對封禁後的結果不滿，你可以進行申訴，提交有力的證明你是成年人的證據能夠幫助我們更快審核你的申訴。",
+		"consent": "照片會傳送給 DeepSeek（伺服器位於中國）估測年齡，Covey 不儲存照片。是否使用由你決定，也可以換一種方式證明。",
+		"agree": "同意並拍照",
+		"other": "換一種方式",
+		"checking": "正在估測年齡…",
+		"retry": "這張照片無法判斷。請在光線充足的地方重拍，畫面裡只有你一個人的臉。",
+		"cleared": "謝謝，年齡驗證已完成。",
+		"review": "這次無法確定你的年齡，我們會人工核查。核查期間，你可以繼續使用 Covey。",
+		"held": "照片顯示你可能未滿 18 歲，你的帳戶已暫停使用。如果有誤判，你可以申訴。",
+		"failed": "現在無法完成檢查。你可以先繼續使用，我們稍後再請你驗證。",
+		"explain": "請說明你如何證明自己已年滿 18 歲，不要填寫證件號碼。",
+		"later": "稍後驗證",
+		"verify": "驗證年齡",
+		"onHold": "驗證年齡後才能繼續使用"
+	},
+	"serviceError": {
+		"forbidden": "目前帳戶沒有使用權限。請檢查帳戶和方案，或稍後再試。",
+		"timedOut": "請求逾時。網絡較慢或服務繁忙，請稍後再試。",
+		"confirmIdentity": "無法確認帳戶身分。請使用已連結的帳戶重新確認刪除。",
+		"imageOutput": "生成的圖片未通過安全檢查。請再試一次，或修改圖片描述。",
+		"imageTimeout": "生成圖片逾時。請再試一次。",
+		"imageInterrupted": "圖片生成中斷了。請再試一次。",
+		"imageQueue": "正在生成的圖片較多。請等其中一張完成後再試。",
+		"imageOff": "圖片生成暫未開放。請稍後再試。",
+		"imageFailed": "圖片沒有生成。請重試。如果持續發生，請聯絡支援。"
 	}
 }

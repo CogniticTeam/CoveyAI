@@ -1,0 +1,4 @@
+/* Static app localization; edit via the localization manifest and translation data. */
+"NSCameraUsageDescription" = "تُستخدم لالتقاط صور لمرفقات المحادثة ومراجع الصور، ولمسح رموز QR لتسجيل الدخول إلى Covey. وبموافقتك تُستخدم أيضًا لتقدير عمرك.";
+"NSPhotoLibraryAddUsageDescription" = "يُستخدم لحفظ الصور التي تختارها في مكتبة الصور.";
+"NSMicrophoneUsageDescription" = "يُستخدم للإدخال الصوتي. تُرسل التسجيلات افتراضيًا إلى DeepSeek لتحويلها إلى نص؛ ويمكنك الانتقال إلى التعرف على الجهاز من إعدادات الصوت.";

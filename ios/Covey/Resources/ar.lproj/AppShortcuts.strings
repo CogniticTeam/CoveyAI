@@ -1,0 +1,6 @@
+/* Static app localization; edit via the localization manifest and translation data. */
+"打开 ${applicationName} 对话" = "فتح محادثة ${applicationName}";
+"新建 ${applicationName} 对话" = "محادثة ${applicationName} جديدة";
+"问 ${applicationName}" = "اسأل ${applicationName}";
+"在 ${applicationName} 开始新对话" = "بدء محادثة جديدة في ${applicationName}";
+"用 ${applicationName} 提问" = "طرح سؤال باستخدام ${applicationName}";

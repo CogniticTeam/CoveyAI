@@ -12,15 +12,16 @@ const ASAPI_DIR = join(TORA_DIR, 'asapi');
 const MEMORY_PATH = join(ASAPI_DIR, 'memories.json');
 const CONFIG_PATH = join(ASAPI_DIR, 'memory-config.json');
 
-export const MEMORY_LIMIT = 500;    // 每个 scope（global 一份 / 每个 project_key 一份）容量上限
 export const CONTENT_MAX = 2000;    // 单条 content 字符上限
 export const CONTEXT_BUDGET = 6000; // 注入系统提示的字符预算（≈1500 token）
 
-export const MEMORY_KINDS = ['preference', 'fact', 'pitfall', 'convention'];
+// 'profile' is about the person (name, place, age …). It always reaches the model, whatever the question is.
+export const MEMORY_KINDS = ['profile', 'preference', 'fact', 'pitfall', 'convention'];
 export const MEMORY_SCOPES = ['global', 'project'];
+// 'distill': saved by the assistant on its own; 'tool': saved because the person asked for it in a chat.
 export const MEMORY_SOURCES = ['tool', 'distill', 'manual'];
 
-const DEFAULT_CONFIG = { distill_enabled: false, inject_enabled: true, plan_memory_limit: null };
+const DEFAULT_CONFIG = { auto_save_enabled: true, inject_enabled: true };
 const DEDUP_THRESHOLD = 0.85; // 字符 bigram Jaccard 相似度阈值，≥ 视为同一条
 
 const now = () => new Date().toISOString();
@@ -87,19 +88,6 @@ function similarity(a, b) {
 
 const scopeKeyOf = (m) => (m.scope === 'project' ? `project:${m.project_key || ''}` : 'global');
 
-/** 每 scope 上限淘汰：updated_at 最旧的非置顶先走（全置顶时允许略超）。 */
-function enforceLimit(list, scope, projectKey) {
-  const key = scope === 'project' ? `project:${projectKey || ''}` : 'global';
-  const inScope = list.filter((m) => scopeKeyOf(m) === key);
-  if (inScope.length <= MEMORY_LIMIT) return list;
-  const over = inScope.length - MEMORY_LIMIT;
-  const candidates = inScope
-    .filter((m) => !m.pinned)
-    .sort((a, b) => String(a.updated_at).localeCompare(String(b.updated_at)));
-  const kill = new Set(candidates.slice(0, over).map((m) => m.id));
-  return kill.size ? list.filter((m) => !kill.has(m.id)) : list;
-}
-
 /** query 分词：空白切分后，CJK 连续段取 2-gram，其余整词（中英混合均可命中）。 */
 function tokenize(query) {
   const out = new Set();
@@ -143,6 +131,7 @@ function assertContent(text) {
   const t = text.trim();
   if (t.length > CONTENT_MAX) throw new MemoryValidationError(`content 超长（${t.length} > ${CONTENT_MAX} 字符），请精简为自包含的短句`);
   if (looksSecret(t)) throw new MemoryValidationError('内容疑似包含密钥、令牌或密码，没有保存。记忆里不要放凭证。');
+  if (looksLikeIdentityNumber(t)) throw new MemoryValidationError('内容疑似包含证件号码或银行卡号，没有保存。');
   return t;
 }
 
@@ -162,6 +151,23 @@ const SECRET_PATTERNS = [
 export function looksSecret(text) {
   const value = String(text || '');
   return SECRET_PATTERNS.some(pattern => pattern.test(value));
+}
+
+const luhn = (digits) => [...digits].reverse().reduce((sum, digit, index) => {
+  const value = Number(digit) * (index % 2 ? 2 : 1);
+  return sum + (value > 9 ? value - 9 : value);
+}, 0) % 10 === 0;
+const chineseId = (id) => '10X98765432'[[...id.slice(0, 17)].reduce((sum, digit, index) => sum + digit * [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2][index], 0) % 11] === id[17].toUpperCase();
+const iban = (value) => [...(value.slice(4) + value.slice(0, 4))].reduce((rest, char) => Number(String(rest) + parseInt(char, 36)) % 97, 0) === 1;
+const LABELLED_NUMBER = /(?:身份证|身分證|护照|護照|驾照|駕照|驾驶证|社保|银行卡|銀行卡|信用卡|卡号|卡號|passport|social security|\bssn\b|driver'?s licen[cs]e|national id|identity card|aadhaar|credit card|debit card|card number|bank account)[^\d\n]{0,16}[A-Z]{0,3}\d(?:[ -]?\d){4,}|\b(?:cvv|cvc)2?\b[^\d\n]{0,8}\d{3,4}/i;
+
+/** Identity documents and payment cards: by their own check digits, or by the word in front of the number. */
+export function looksLikeIdentityNumber(text) {
+  const value = String(text || '').normalize('NFKC');
+  return LABELLED_NUMBER.test(value) || /\b\d{3}-\d{2}-\d{4}\b/.test(value)
+    || (value.match(/(?<!\d)\d{17}[\dXx](?![\dA-Za-z])/g) ?? []).some(chineseId)
+    || (value.match(/(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)/g) ?? []).some(number => luhn(number.replace(/\D/g, '')))
+    || (value.match(/\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b/g) ?? []).some(number => iban(number.replaceAll(' ', '')));
 }
 
 // ---------- CRUD ----------
@@ -229,9 +235,6 @@ export function saveMemory({ content, kind = 'fact', scope, project_key = '', so
     } else if (text !== best.content || kind !== best.kind) delete memory.origin;
     list[list.indexOf(best)] = memory;
   } else {
-    // The account's plan may cap how many memories are kept (free: 20; Chat+ and higher: none).
-    const planLimit = loadMemoryConfig().plan_memory_limit;
-    if (planLimit && list.length >= planLimit) throw new MemoryValidationError(`免费版最多保存 ${planLimit} 条记忆，升级 Chat+ 可保存更多`);
     memory = {
       id: uid(),
       created_at: now(),
@@ -247,12 +250,12 @@ export function saveMemory({ content, kind = 'fact', scope, project_key = '', so
     };
     list.push(memory);
   }
-  writeAll(enforceLimit(list, memory.scope, memory.project_key));
+  writeAll(list);
   return { memory, deduped };
 }
 
-/** 局部更新；id 不存在返回 null。可改 content/kind/scope/project_key/pinned。 */
-export function updateMemory(id, patch = {}, { desktop = false } = {}) {
+/** 局部更新；id 不存在返回 null。可改 content/kind/scope/project_key/pinned。`source` 与 `origin` 说明是谁改的（默认用户本人）。 */
+export function updateMemory(id, patch = {}, { desktop = false, source = 'manual', origin } = {}) {
   const list = readAll();
   const idx = list.findIndex((m) => m.id === id);
   if (idx === -1) return null;
@@ -271,13 +274,16 @@ export function updateMemory(id, patch = {}, { desktop = false } = {}) {
   if (desktop && next.scope === 'project' && (patch.scope !== undefined || patch.project_key !== undefined)
       && !isAbsolute(next.project_key || '')) throw new MemoryValidationError('项目记忆需要指定绝对路径');
   if (patch.pinned !== undefined) next.pinned = !!patch.pinned;
+  // New words from a chat stand until said otherwise, unless they came with an end of their own.
+  if (patch.expires_at) next.expires_at = patch.expires_at; else if (desktop && source !== 'manual') delete next.expires_at;
   if (['content', 'kind', 'scope', 'project_key'].some(key => next[key] !== list[idx][key])) {
-    if (desktop) next.source = 'manual';
+    if (desktop) next.source = source;
     delete next.origin;
+    if (desktop && origin) next.origin = origin;
   }
   next.updated_at = now();
   list[idx] = next;
-  writeAll(enforceLimit(list, next.scope, next.project_key));
+  writeAll(list);
   return next;
 }
 
@@ -324,21 +330,25 @@ export function loadMemoryConfig() {
   const cfg = readJson(CONFIG_PATH, null);
   if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) return { ...DEFAULT_CONFIG };
   return {
-    distill_enabled: !!cfg.distill_enabled,
+    // Older files hold `distill_enabled: false` for everyone, chosen or not, so it says nothing about this switch.
+    auto_save_enabled: cfg.auto_save_enabled === undefined ? true : !!cfg.auto_save_enabled,
     inject_enabled: cfg.inject_enabled === undefined ? true : !!cfg.inject_enabled,
-    plan_memory_limit: Number.isInteger(cfg.plan_memory_limit) && cfg.plan_memory_limit > 0 ? cfg.plan_memory_limit : null,
   };
 }
 
 export function saveMemoryConfig(patch = {}) {
   const next = { ...loadMemoryConfig() };
   if (patch && typeof patch === 'object') {
-    if ('distill_enabled' in patch) next.distill_enabled = !!patch.distill_enabled;
+    if ('auto_save_enabled' in patch) next.auto_save_enabled = !!patch.auto_save_enabled;
     if ('inject_enabled' in patch) next.inject_enabled = !!patch.inject_enabled;
-    if ('plan_memory_limit' in patch) next.plan_memory_limit = Number.isInteger(patch.plan_memory_limit) && patch.plan_memory_limit > 0 ? patch.plan_memory_limit : null;
   }
   writeJson(CONFIG_PATH, next);
   return next;
+}
+
+/** Whether the assistant may save on its own. Without the use of memories there is nothing to save them for. */
+export function autoSaveEnabled() {
+  try { const { auto_save_enabled, inject_enabled } = loadMemoryConfig(); return auto_save_enabled && inject_enabled; } catch { return false; }
 }
 
 // ---------- 系统提示注入 ----------

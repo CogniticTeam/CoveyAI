@@ -11,8 +11,9 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useMotionSettings } from '@/hooks/useMotionSettings';
+import { formatLocale } from '@/i18n';
 import { useTranslation } from '@/i18n/useI18n';
-import { subscriptionTiers } from '@/lib/coveySubscriptions';
+import { planTitle } from '@/lib/coveySubscriptions';
 import { useImageHint } from '@/lib/images/hints';
 import { usePicture } from '@/lib/images/pictures';
 import { cn } from '@/lib/utils';
@@ -27,7 +28,7 @@ const LINE = 24, PADDING = 6, MAX_LINES = 6;
 
 /** "Seedream 5.0 Flash" → "Flash". */
 const shortModelName = (name: string) => name.trim().split(/\s+/).at(-1) ?? name;
-export const planName = (id?: string | null) => subscriptionTiers.find(tier => tier.id === id)?.name ?? id ?? '';
+export const planName = (id?: string | null) => (id && planTitle(id)) || id || '';
 
 export function ImageComposer({ fieldRef, prompt, onPrompt, pictures, onRemovePicture, onFiles, onPickFiles, models, model, options, onOptions, onLocked, sending, disabled, covered, promptLimit, onSend, status }: {
 	fieldRef: RefObject<HTMLTextAreaElement | null>;
@@ -193,7 +194,7 @@ function ModelMenu({ models, model, options, onOptions, onLocked, disabled }: {
 	/** Only said when a size uses more of the allowance than the usual one. */
 	const more = (multiple?: number | null) => {
 		const base = usual?.usage?.multiple;
-		return base && multiple && multiple > base ? t('images.model.usage', { times: new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 1 }).format(multiple / base) }) : null;
+		return base && multiple && multiple > base ? t('images.model.usage', { times: new Intl.NumberFormat(formatLocale(i18n.language), { maximumFractionDigits: 1 }).format(multiple / base) }) : null;
 	};
 	const aspectName = (value: string) => (value === 'auto' ? t('images.model.auto') : value);
 	return (
@@ -212,7 +213,7 @@ function ModelMenu({ models, model, options, onOptions, onLocked, disabled }: {
 						const text = (
 							<span className="flex min-w-0 flex-1 flex-col">
 								<span className="truncate text-[13px] leading-5">{item.name}</span>
-								<span className="truncate text-xs leading-4 text-muted-foreground">{item.allowed ? item.tagline : t('images.model.requires', { plan: planName(item.minimumPlan) })}</span>
+								<span className="truncate text-xs leading-4 text-muted-foreground">{item.allowed ? t(`images.model.about.${item.id.replace(/^.*-/, '')}`, { defaultValue: item.tagline ?? '' }) : t('images.model.requires', { plan: planName(item.minimumPlan) })}</span>
 							</span>
 						);
 						return item.allowed

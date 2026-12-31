@@ -14,7 +14,6 @@ import { useTranslation } from '@/i18n/useI18n.ts';
 import { OPEN_SETTINGS_EVENT, openSettings } from '@/lib/openSettings';
 import { hasModelInfo, isBuiltinCredential, modelAllowedInMode, modelAvailable, modelRequiredPlan, toChatModel } from '@/lib/tochatModels';
 import { cn } from '@/lib/utils';
-import { modelAllowedIn, type WorkspaceMode } from '@/lib/workspaceMode';
 import { credentialLabel } from '@/utils/common';
 
 /** One row of the flattened picker: a model plus where it came from. */
@@ -100,8 +99,6 @@ interface Props extends Omit<React.ComponentPropsWithoutRef<typeof Button>, 'onC
 	includeBuiltin?: boolean;
 	builtinMode?: 'tocode' | 'work' | 'chat';
 	modelFilter?: (name: string) => boolean;
-	/** Leaves out the official models that this mode does not offer. */
-	workspaceMode?: WorkspaceMode;
 }
 
 /** How many models sit directly in the menu (all official ones always do); the rest live under "More models". */
@@ -119,7 +116,6 @@ export function LlmSelect({
 	includeBuiltin = false,
 	builtinMode = 'tocode',
 	modelFilter,
-	workspaceMode,
 	disabled = false,
 	className,
 	...props
@@ -141,7 +137,6 @@ export function LlmSelect({
 	// Two groups: official models first, then the user's own (custom) models.
 	const entries: ModelEntry[] = allEntries
 		.filter(entry => !isBuiltinCredential(entry.credential.id) || modelAllowedInMode(entry.model.name,builtinMode,builtinQuota?.models))
-		.filter(entry => !workspaceMode || modelAllowedIn(workspaceMode, { credential_id: entry.credential.id, model: entry.model.name }))
 		.sort((a, b) => Number(isBuiltinCredential(b.credential.id)) - Number(isBuiltinCredential(a.credential.id)));
 	const customSources = new Set(entries.filter(entry => !isBuiltinCredential(entry.credential.id)).map(entry => entry.credential.id)).size;
 	const hasOptions = entries.length > 0;
@@ -245,13 +240,14 @@ export function LlmSelect({
 		return () => document.removeEventListener('pointerdown', onDocPointerDown, true);
 	}, [popOpen]);
 
+	const [backKey, forwardKey] = submenuSide === 'left' ? ['ArrowRight', 'ArrowLeft'] : ['ArrowLeft', 'ArrowRight'];
 	const onMenuKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
 		if (/^[1-9]$/.test(event.key) && !submenu && !(event.target instanceof HTMLInputElement)) {
 			const entry = primary[Number(event.key) - 1];
 			if (entry) { event.preventDefault(); selectEntry(entry); }
 			return;
 		}
-		if (event.key === 'ArrowLeft' && submenu) { event.preventDefault(); closeSubmenu(true); return; }
+		if (event.key === backKey && submenu) { event.preventDefault(); closeSubmenu(true); return; }
 		if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
 		// The arrows stay in the submenu while the focus is there, and skip it otherwise.
 		const inSubmenu = !!submenuRef.current?.contains(document.activeElement);
@@ -264,14 +260,14 @@ export function LlmSelect({
 		items[next].focus();
 	};
 
-	const itemClass = 'flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[14px] text-foreground outline-none motion-safe:transition-colors hover:bg-accent focus-visible:bg-accent disabled:cursor-not-allowed disabled:opacity-50';
+	const itemClass = 'flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-start text-[14px] text-foreground outline-none motion-safe:transition-colors hover:bg-accent focus-visible:bg-accent disabled:cursor-not-allowed disabled:opacity-50';
 	const separator = <div role="separator" className="mx-2.5 my-1.5 h-px bg-border" />;
 	// Beside the menu where there is room, its bottom level with the row that opens it; on a narrow window, under that row.
 	const submenuClass = submenuSide === 'inline'
 		? 'py-1 ps-3'
 		: cn(
 			'absolute bottom-0 z-10 w-72 overflow-y-auto rounded-2xl border border-border bg-popover p-1.5 text-popover-foreground shadow-[0_8px_28px_-6px_rgba(0,0,0,0.18),0_2px_6px_rgba(0,0,0,0.06)] dark:shadow-[0_12px_32px_-8px_rgba(0,0,0,0.6)]',
-			submenuSide === 'right' ? 'left-full ms-3' : 'right-full me-3',
+			submenuSide === 'right' ? 'left-full ml-3' : 'right-full mr-3',
 		);
 	const submenuRow = (key: 'effort' | 'more', label: string, trailing: React.ReactNode, content: React.ReactNode) => (
 		<div className="relative">
@@ -285,12 +281,12 @@ export function LlmSelect({
 				onMouseLeave={keepSubmenu}
 				// Beside the menu a press never closes what hovering opened. Space moves into the submenu.
 				onClick={event => { if (submenu === key && submenuSide === 'inline') closeSubmenu(); else openSubmenu(key, event.detail === 0); }}
-				onKeyDown={event => { if (event.key === 'ArrowRight' || event.key === 'Enter') { event.preventDefault(); openSubmenu(key, true); } }}
+				onKeyDown={event => { if (event.key === forwardKey || event.key === 'Enter') { event.preventDefault(); openSubmenu(key, true); } }}
 				className={cn(itemClass, submenu === key && 'bg-accent')}
 			>
 				<span className="min-w-0 flex-1 truncate">{label}</span>
 				{trailing && <span className="shrink-0 text-[13px] text-muted-foreground">{trailing}</span>}
-				<ChevronRight className={cn('size-4 shrink-0 text-muted-foreground', submenu === key && submenuSide === 'inline' && 'rotate-90')} />
+				<ChevronRight className={cn('size-4 shrink-0 text-muted-foreground', submenu === key && submenuSide === 'inline' && 'rotate-90 rtl:-rotate-90')} />
 			</button>
 			{submenu === key && (
 				<div

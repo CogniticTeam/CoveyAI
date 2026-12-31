@@ -1,0 +1,6 @@
+/* Static app localization; edit via the localization manifest and translation data. */
+"在 ${applicationName} 开始新对话" = "Начать новый чат в ${applicationName}";
+"打开 ${applicationName} 对话" = "Открыть чат ${applicationName}";
+"新建 ${applicationName} 对话" = "Новый чат ${applicationName}";
+"用 ${applicationName} 提问" = "Задать вопрос в ${applicationName}";
+"问 ${applicationName}" = "Спросить ${applicationName}";

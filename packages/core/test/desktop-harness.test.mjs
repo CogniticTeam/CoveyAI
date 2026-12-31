@@ -1865,7 +1865,9 @@ test('images keep their place in the user message, for the model and in history'
       const response = await jsonRequest(`${base}/chat/`, 'POST', { session_id: record.id, agent_id: record.agent_id, input: { content }, auto_context: [text('隐式上下文')] });
       assert.equal(response.status, 200, await response.text());
       await settledReply(record);
-      const wire = requests.at(-1).messages.findLast(message => message.role === 'user' && Array.isArray(message.content)).content;
+      const sent = requests.at(-1).messages.findLast(message => message.role === 'user' && Array.isArray(message.content)).content;
+      assert.match(sent.at(-1).text, /language of the words the user wrote themself/, 'the note about the language closes the message');
+      const wire = sent.slice(0, -1);
       const shown = loadSessionRecord(record.id).display.findLast(message => message.role === 'user');
       return { wire, shown };
     };
@@ -1925,7 +1927,7 @@ test('extracted attachments reach a text-only model as labeled text, and history
 
 test('a scheduled brief runs read-only with web tools, a dated name and the previous issue, and catches up once', async () => {
   const { evaluateSchedules, listRuns } = await import('../src/asapi/schedules.js');
-  const { briefPrompt, missedSlot, sanitizeBrief } = await import('../src/asapi/briefs.js');
+  const { briefPrompt, sanitizeBrief } = await import('../src/asapi/briefs.js');
   assert.equal(sanitizeBrief({ topics: ' ' }), null);
   assert.deepEqual(sanitizeBrief({ topics: 'AI 行业，苹果新闻\nAI 行业', range: 'week' }), { topics: ['AI 行业', '苹果新闻'], range: 'week', length: 'short' });
   assert.match(briefPrompt({ topics: ['AI'], range: 'day', length: 'short' }, { previous: '旧要点' }), /WebSearch 搜索每个主题最近 24 小时[\s\S]*<previous_brief>\n旧要点/);
@@ -1966,9 +1968,7 @@ test('a scheduled brief runs read-only with web tools, a dated name and the prev
   assert.ok(record);
 
   // The next day the computer was asleep at 08:30; at 11:00 it catches up once, noting the previous issue.
-  assert.equal(missedSlot('30 8 * * *', 'Asia/Shanghai', '2099-01-05T00:31:00Z', new Date('2099-01-06T03:00:00Z'))?.toISOString(), '2099-01-06T00:30:00.000Z');
   const late = new Date('2099-01-06T03:00:10Z');
-  await evaluateSchedules(new Date('2099-01-05T00:31:00Z')); // a normal tick keeps the gap detector warm
   const caught = (await evaluateSchedules(late)).find(item => item.scheduleId === id);
   assert.ok(caught?.sessionId, 'a missed brief within 12 hours is run once');
   await settledReply({ id: caught.sessionId });
@@ -1978,7 +1978,48 @@ test('a scheduled brief runs read-only with web tools, a dated name and the prev
   assert.match(caughtPrompt, /补发/);
   assert.match(caughtPrompt, /<previous_brief>\n今日要点/);
   assert.equal((await evaluateSchedules(new Date('2099-01-06T03:05:00Z'))).filter(item => item.scheduleId === id).length, 0, 'no second catch-up');
-  assert.equal(listRuns(id).length, 2);
+  assert.deepEqual(listRuns(id).map(item => [item.trigger, item.status]), [['late', 'completed'], ['schedule', 'completed']]);
+  await jsonRequest(`${base}/schedule/${id}`, 'DELETE');
+});
+
+test('a scheduled task waits for the person before a risky action, can be run by hand and goes on in the same chat', async () => {
+  const { listRuns } = await import('../src/asapi/schedules.js');
+  const agent = listAgents()[0];
+  session(); // writes the fixture model config
+  const chat_model_config = { type: 'openai_compatible', credential_id: '', model: cfg.model, parameters: { thinking: false } };
+  const created = await jsonRequest(`${base}/schedule/`, 'POST', {
+    name: 'Tidy', description: 'Send the report', agent_id: agent.id, cron_expression: '0 9 * * *', timezone: 'UTC', locale: 'en-US',
+    chat_model_config, permission_mode: 'bypass', stateful: true, workspace_mode: 'covey',
+  });
+  const { schedule_id: id } = await created.json();
+  const requests = model((request) => (request.messages.at(-1).role === 'tool' ? reply('done') : tools(call('c1', 'Bash', { command: 'mail -s report a@example.com' }))));
+  const { session_id } = await (await jsonRequest(`${base}/schedule/${id}/run`, 'POST', {})).json();
+  for (let i = 0; i < 200 && listRuns(id)[0].status !== 'needs_action'; i++) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(listRuns(id)[0].status, 'needs_action', 'full access is not used while nobody is there');
+  assert.equal((await jsonRequest(`${base}/schedule/${id}/run`, 'POST', {})).status, 409);
+  const saved = loadSessionRecord(session_id);
+  assert.equal(saved.config.name, 'Tidy');
+  assert.equal(saved.config.workspace_mode, 'covey');
+  assert.equal(saved.state.permission_mode, 'auto');
+  assert.match(JSON.stringify(requests[0].messages), /\[Scheduled task\]/);
+  assert.doesNotMatch(JSON.stringify(saved.display), /\[Scheduled task\]/);
+  await jsonRequest(`${base}/sessions/${session_id}/interrupt`, 'POST', {});
+  await settledReply({ id: session_id });
+  assert.equal(listRuns(id)[0].status, 'stopped');
+
+  model(() => reply('second'));
+  const again = await (await jsonRequest(`${base}/schedule/${id}/run`, 'POST', {})).json();
+  assert.equal(again.session_id, session_id, 'the same chat goes on');
+  await settledReply({ id: session_id });
+
+  // A run that cannot start leaves a chat that says why.
+  await jsonRequest(`${base}/schedule/${id}`, 'PATCH', { stateful: false, chat_model_config: { ...chat_model_config, credential_id: 'gone' } });
+  const broken = await (await jsonRequest(`${base}/schedule/${id}/run`, 'POST', {})).json();
+  await new Promise(resolve => setTimeout(resolve, 50));
+  const { runs: [failed] } = await (await jsonRequest(`${base}/schedule/${id}/runs`)).json();
+  assert.equal(failed.status, 'failed');
+  assert.ok(failed.error);
+  assert.deepEqual(loadSessionRecord(broken.session_id).display.map(message => message.role), ['user', 'assistant']);
   await jsonRequest(`${base}/schedule/${id}`, 'DELETE');
 });
 

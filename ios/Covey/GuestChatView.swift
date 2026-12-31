@@ -74,7 +74,7 @@ struct GuestChatView: View {
                 Image(systemName: "square.and.pencil").font(.system(size: 24, weight: .medium))
                     .frame(width: headerControlSize, height: headerControlSize)
                     .contentShape(Circle())
-                    .glassEffect(.regular.interactive(), in: Circle())
+                    .coveyGlass(.regular.interactive(), in: Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(L10n.text("新对话"))
@@ -97,7 +97,7 @@ struct GuestChatView: View {
                 .foregroundStyle(.primary)
                 .frame(width: headerControlSize, height: headerControlSize)
                 .contentShape(Circle())
-                .glassEffect(.regular.interactive(), in: Circle())
+                .coveyGlass(.regular.interactive(), in: Circle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(settings == nil ? L10n.text("设置") : L10n.text("关闭"))
@@ -121,7 +121,7 @@ struct GuestChatView: View {
                     } else if row.content.isEmpty {
                         ProgressView().frame(maxWidth: .infinity, alignment: .leading)
                     } else {
-                        VStack(alignment: .leading, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 4) {
                             Text(row.content).font(.body).textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             if currentReply != row.id { replyActions(row.content) }
@@ -138,26 +138,26 @@ struct GuestChatView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    /// Guest chats are not stored anywhere, so the conversation itself is handed on instead of a link.
+    private var transcriptText: String {
+        messages.filter { !$0.content.isEmpty }
+            .map { $0.role == .user ? L10n.text("你：\($0.content)") : "Covey: " + $0.content }
+            .joined(separator: "\n\n")
+    }
+
     private func replyActions(_ text: String) -> some View {
         HStack(spacing: 0) {
-            Button { UIPasteboard.general.string = text } label: { actionIcon("square.on.square") }
+            Button { UIPasteboard.general.string = text } label: { ReplyActionLabel(name: .copy) }
                 .accessibilityLabel(L10n.text("复制回答"))
-            Button(action: onLogin) { actionIcon("speaker.wave.2") }.accessibilityLabel(L10n.text("朗读回答"))
-            ShareLink(item: text) { actionIcon("square.and.arrow.up") }.accessibilityLabel(L10n.text("分享"))
+            Button(action: onLogin) { ReplyActionLabel(name: .speak) }.accessibilityLabel(L10n.text("朗读回答"))
+            ShareLink(item: transcriptText) { ReplyActionLabel(name: .share) }.accessibilityLabel(L10n.text("分享"))
             Menu {
                 Button(L10n.text("新对话"), systemImage: "square.and.pencil") { clearConversation() }
-            } label: { actionIcon("ellipsis") }
+            } label: { ReplyActionLabel(name: .more) }
             .accessibilityLabel(L10n.text("更多选项"))
         }
         .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
-        .offset(x: -5)
-    }
-
-    private func actionIcon(_ name: String) -> some View {
-        Image(systemName: name).font(.system(size: 15, weight: .medium))
-            .frame(width: 30, height: 36)
-            .contentShape(Rectangle())
+        .padding(.leading, ReplyActionLabel.inset)
     }
 
     private var composer: some View {
@@ -263,10 +263,7 @@ struct GuestChatView: View {
         .buttonStyle(.plain)
     }
 
-    private var languageName: String {
-        guard let code = L10n.locale.language.languageCode?.identifier else { return model.language.resolved().nativeName }
-        return L10n.locale.localizedString(forLanguageCode: code) ?? model.language.resolved().nativeName
-    }
+    private var languageName: String { model.language.resolved().nativeName }
 
     private func send() {
         guard canSend, let endpoint = try? model.authenticationService() else { return }

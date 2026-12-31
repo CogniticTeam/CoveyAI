@@ -17,6 +17,7 @@ import { fileToAvatar } from '@/lib/avatarImage';
 import { formatReturnCode, openInBrowser, RETURN_CODE } from '@/lib/browserHandoff';
 import { nativePasskeysAvailable, runPasskeyFlow, suggestPasskeyAfterSignIn } from '@/lib/passkeys';
 import { knownProviders, leaveForProvider, providersInBrowser, returningSignIn, signInInBrowser, type ProviderResult, type WebProvider } from '@/lib/providerSignIn';
+import { coveyLink } from '@/lib/remoteContentState';
 import { signInClient } from '@/lib/signInPlatform';
 import { getToken, type AuthCommitOperation } from '@/utils/authStore';
 import './login-surface.css';
@@ -243,11 +244,11 @@ export function AuthFlow({ onAuthenticated }: { onAuthenticated: (profile: AuthP
 	// ---- What each step shows ----
 
 	const badge = (method: Method) => lastMethod === method ? copy('lastUsed') : undefined;
-	const external = (href: string, label: string) => <a href={SITE + href} target="_blank" rel="noopener noreferrer">{label}</a>;
-	const legal = <>{copy('legal')} {external('/terms/', copy('terms'))}{copy('listSeparator')}{external('/privacy/', copy('privacy'))} {copy('and')} {external('/#cross-border', copy('crossBorder'))}</>;
+	const external = (href: string, label: string) => <a href={href} target="_blank" rel="noopener noreferrer">{label}</a>;
+	const legal = <>{copy('legal')} {external(coveyLink('terms'), copy('terms'))}{copy('listSeparator')}{external(coveyLink('privacy'), copy('privacy'))} {copy('and')} {external(SITE + '/#cross-border', copy('crossBorder'))}</>;
 	const errorKey = error === 'network' && !navigator.onLine ? 'offline' : error;
 	const message = <>
-		{errorKey && <p className="tora-auth-error" role="alert">{copy(`errors.${errorKey}`, { defaultValue: copy('errors.request_failed') })}{errorKey === 'account_unavailable' && <> {external('/appeal/', copy('appeal'))}</>}</p>}
+		{errorKey && <p className="tora-auth-error" role="alert">{copy(`errors.${errorKey}`, { defaultValue: copy('errors.request_failed') })}{errorKey === 'account_unavailable' && <> {external(coveyLink('appeal'), copy('appeal'))}</>}</p>}
 		{notice && <p role="status" className="tora-auth-notice">{notice}</p>}
 	</>;
 	const identity = <p className="tora-auth-identity"><span dir="auto">{account.trim()}</span><button type="button" className="tora-auth-link" onClick={leave}>{copy('edit')}</button></p>;

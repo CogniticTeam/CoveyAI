@@ -10,6 +10,7 @@ import { DropdownSelect } from '@/components/ui/dropdown-select';
 import { Input } from '@/components/ui/input';
 import { useTranslation } from '@/i18n/useI18n';
 import { checkModelConnection, type ConnectionFailure } from '@/lib/modelConnection';
+import { serviceMessage } from '@/lib/serviceError';
 import { cloudFetch, localModelProtocol, rememberModelProtocol } from '@/utils/modelSync';
 
 type Vision = 'auto' | 'on' | 'off';
@@ -133,8 +134,8 @@ export function ModelForm({ provider, item, baseURL: presetURL, items, onBack, o
 		catch { throw new Error(t('modelSection.errors.offlineSave')); }
 		if (response.ok) return;
 		if (response.status === 401) throw new Error(t('modelSection.errors.sessionExpired'));
-		const body = await response.json().catch(() => null) as { detail?: string } | null;
-		throw new Error(t('modelSection.errors.submitFailed', { error: body?.detail || t('modelSection.errors.backend', { status: response.status }) }));
+		const body = await response.json().catch(() => null) as { code?: string; detail?: string } | null;
+		throw new Error(t('modelSection.errors.submitFailed', { error: body?.detail ? serviceMessage({ code: body.code, status: response.status, detail: body.detail }) : t('modelSection.errors.backend', { status: response.status }) }));
 	}
 
 	async function submit() {

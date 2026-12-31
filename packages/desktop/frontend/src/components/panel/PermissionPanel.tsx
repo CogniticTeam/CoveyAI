@@ -72,7 +72,7 @@ function TruncatedCode({ value }: { value: string }) {
 	return (
 		<Tooltip>
 			<TooltipTrigger asChild>
-				<span ref={ref} className="min-w-0 flex-1 truncate text-left font-code text-xs">
+				<span ref={ref} className="min-w-0 flex-1 truncate text-start font-code text-xs">
 					{value}
 				</span>
 			</TooltipTrigger>
@@ -101,7 +101,7 @@ function ToolRuleCard({ toolName, rules, onDelete }: { toolName: string; rules: 
 		<div className="rounded-md border">
 			<div className="flex items-center gap-x-2 border-b px-2 py-1.5 text-sm font-medium">
 				{getToolDisplayName(toolName, t)}
-				<Badge variant="secondary" className="ml-auto">
+				<Badge variant="secondary" className="ms-auto">
 					{rules.length}
 				</Badge>
 			</div>

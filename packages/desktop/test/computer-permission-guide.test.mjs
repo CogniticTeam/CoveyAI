@@ -35,7 +35,8 @@ test('文案：三种语言的键完全一致，占位都能填上', () => {
   const zh = shape(guideStrings('zh'));
   for (const lang of ['zh-TW', 'zh-HK', 'zh-Hant', 'en-US', 'en-GB', 'fr']) assert.deepEqual(shape(guideStrings(lang)), zh, lang);
   assert.equal(guideStrings('zh-HK'), guideStrings('zh-TW'));
-  assert.equal(guideStrings('fr'), guideStrings('en'));
+  assert.notEqual(guideStrings('fr').title, guideStrings('en').title);
+  assert.equal(guideStrings('pl'), guideStrings('en'));
   for (const lang of ['zh', 'zh-TW', 'en']) {
     const all = JSON.stringify(fillText(guideStrings(lang), { app: 'A', pane: 'P', master: 'M' }));
     assert.ok(!/\{\w+\}/.test(all), `${lang} 还有没填的占位`);

@@ -179,11 +179,14 @@ export function registerSecrets(list) {
   for (const v of list ?? []) registerSecret(v);
 }
 
-/** 从配置对象里自动搜集密钥（apiKey / modelList[].apiKey / 凭证） */
+/** 本机服务常填 lm-studio、not-needed 这类占位词，登记后会把正文里的普通单词也打码。 */
+const looksRandom = key => typeof key === 'string' && key.length >= 16 && /\d/.test(key) && /[a-z]/i.test(key);
+
+/** 从配置对象里自动搜集密钥（apiKey / modelList[].apiKey），每次运行开始时调用 */
 export function registerSecretsFromConfig(cfg) {
   if (!cfg || typeof cfg !== 'object') return;
-  registerSecret(cfg.apiKey);
-  for (const m of Array.isArray(cfg.modelList) ? cfg.modelList : []) registerSecret(m?.apiKey);
+  const keys = [cfg.apiKey, ...(Array.isArray(cfg.modelList) ? cfg.modelList : []).map(m => m?.apiKey)];
+  for (const key of keys) if (looksRandom(key)) registerSecret(key);
 }
 
 export function resetSecrets() { registry.clear(); }

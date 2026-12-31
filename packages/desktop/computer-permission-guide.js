@@ -95,6 +95,7 @@ export function createPermissionGuide({
   let progress = null;
   let copied = false;
   let forTask = false;
+  let only = null;             // 只要其中一项时（快捷提问的截图、读取选中文字），引导不提另一项
 
   const alive = () => !!win && !win.isDestroyed();
   const freshProgress = () => ({ opened: false, openedAt: 0, stuck: false, settingsFailed: false });
@@ -108,8 +109,16 @@ export function createPermissionGuide({
     } catch (error) { log.warn?.('[permission-guide] icon failed:', error?.message || error); }
   }
 
-  function snapshot() {
+  /** 这次引导涉及的那几项的状态。 */
+  function wanted() {
     const state = access.snapshot();
+    if (!only) return state;
+    const steps = state.steps.filter((s) => s.id === only);
+    return { ...state, steps, ready: steps.every((s) => s.state === 'granted'), current: steps.find((s) => s.state !== 'granted')?.id ?? null };
+  }
+
+  function snapshot() {
+    const state = wanted();
     const text = fillText(guideStrings(getLanguage()), { app: appName });
     const steps = state.steps.map((s) => ({ id: s.id, state: s.state, title: text.steps[s.id].title }));
     const step = state.steps.find((s) => s.id === shown);
@@ -130,7 +139,7 @@ export function createPermissionGuide({
 
   function sync() {
     if (!alive()) return;
-    const state = access.snapshot();
+    const state = wanted();
     if (state.waiting.length) forTask = true;
     if (state.ready) {
       shown = null;
@@ -145,7 +154,7 @@ export function createPermissionGuide({
         nextTimer = setTimeout(() => {
           nextTimer = null;
           if (!alive()) return;
-          select(access.snapshot().current);
+          select(wanted().current);
           push();
           // 用户已经在系统设置里了，直接带到下一项的那一页。
           if (engaged && shown) void openSettings();
@@ -221,13 +230,15 @@ export function createPermissionGuide({
     doneTimer = stuckTimer = nextTimer = null;
   }
 
-  /** 打开引导（已经打开就带到前面）。都开好了也能打开，显示完成。返回是否显示了。 */
-  async function open() {
+  /** 打开引导（已经打开就带到前面）。都开好了也能打开，显示完成。step：只引导这一项。返回是否显示了。 */
+  async function open(step = null) {
     if (!helper()) return false;
+    // 已经在带用户开全部权限时，不因为又有人只要一项就缩小范围。
+    if (!alive() || only) only = ACCESS_STEPS.includes(step) ? step : null;
     await Promise.all([access.refresh({ force: true }), loadIcon()]);
     if (!alive()) {
       forTask = false;
-      select(access.snapshot().current);
+      select(wanted().current);
       ensureWindow();
       release = access.hold('guide');
       unsubscribe = access.subscribe(sync);

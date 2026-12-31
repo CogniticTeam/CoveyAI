@@ -166,7 +166,9 @@ struct AppErrorText: Equatable, Sendable {
         case "github_email_required": AppErrorText(L10n.text("邮箱尚未验证"), L10n.text("请先验证 GitHub 账号的邮箱。"))
         case "apple_link_required": AppErrorText(L10n.text("还不能用此 Apple 账号登录"), L10n.text("请先登录现有账号，再到账号管理中绑定 Apple。"))
         case "apple_already_linked": AppErrorText(L10n.text("无法绑定 Apple 账号"), L10n.text("此 Apple 账号或当前账号已有其他绑定。"))
-        case "passkey_failed", "invalid_challenge", "passkey_expired", "invalid_origin", "passkey_not_found":
+        case "passkey_expired", "invalid_challenge": AppErrorText(L10n.text("通行密钥请求已过期"), L10n.text("请重试。"))
+        case "passkey_limit": AppErrorText(L10n.text("通行密钥数量已达上限"), L10n.text("请先移除不再使用的通行密钥。"))
+        case "passkey_failed", "invalid_origin", "passkey_not_found":
             AppErrorText(L10n.text("通行密钥验证失败"), L10n.text("请重试，或使用其他方式登录。"))
         case "passkey_unavailable": AppErrorText(L10n.text("通行密钥暂不可用"), L10n.text("请使用其他方式登录。"))
 
@@ -191,6 +193,8 @@ struct AppErrorText: Equatable, Sendable {
         case "content_filter": AppErrorText(L10n.text("内容未通过安全检查"), L10n.text("请调整内容后重试。"))
         case "moderation_unavailable": AppErrorText(L10n.text("安全检查暂不可用"), L10n.text("消息尚未发送给模型，请稍后重试。"), canRetry: true)
         case "model_retired": AppErrorText(L10n.text("此模型已下架"), L10n.text("请在模型菜单中重新选择。"))
+        case "age_check_required": AppErrorText(L10n.text("验证年龄后才能继续使用"), L10n.text("账号已暂停使用。你仍可以查看和导出对话、管理订阅或注销账号。"))
+        case "region_unavailable": AppErrorText(L10n.text("Covey 暂不向中国大陆提供服务"), L10n.text("你仍可以查看和导出本机对话、管理订阅、申请退款或注销账号。离开中国大陆后，Covey 会恢复正常使用。"))
         case "mobile_region_unavailable": AppErrorText(L10n.text("当前地区无法使用此模型"), L10n.text("请改选其他模型。"))
         case "mobile_attestation_unavailable", "invalid_app_attestation", "mobile_model_grant_required":
             AppErrorText(L10n.text("无法验证此 App"), L10n.text("请重试。如果仍然失败，请将 Covey 更新到最新版本。"), canRetry: true)

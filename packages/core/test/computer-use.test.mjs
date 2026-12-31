@@ -489,3 +489,21 @@ test('缺权限时停下来等用户开启，开好了接着做；选稍后就�
     assert.ok(!ops.includes('screenshot'));
   } finally { cu.setComputerPermissionHandler(null); cu.setComputerHelper(null); }
 });
+
+test('an app made by the task is opened only with an OK for that one time, and says why', { skip: process.platform !== 'darwin' }, async () => {
+  const { opensTaskApp } = await import('../src/tools/computer.js');
+  const { mkdtempSync, mkdirSync, rmSync } = await import('node:fs'), { join } = await import('node:path');
+  const root = mkdtempSync(join(tmpdir(), 'covey-own-app-')), app = join(root, 'Runner.app'); mkdirSync(app);
+  try {
+    assert.equal(opensTaskApp({ action: 'open', app }, [root]), app);
+    assert.equal(opensTaskApp({ action: 'open', app: 'Runner' }, [root]), 'Runner');
+    assert.equal(opensTaskApp({ action: 'batch', actions: [{ action: 'wait' }, { action: 'open', app: 'runner.app' }] }, [root]) !== '', true);
+    for (const other of ['/System/Applications/Notes.app', 'Notes']) assert.equal(opensTaskApp({ action: 'open', app: other }, [root]), '');
+    assert.equal(opensTaskApp({ action: 'click', app }, [root]), '');
+    const asked = [];
+    const rule = { tool_name: 'Computer', rule_content: `app:${app}`, behavior: 'allow' };
+    await runComputerCalls([{ action: 'open', app }, { action: 'open', app, text: 'again' }], { permissionRules: [rule], permissionAsk: async (q) => { asked.push(q); return { confirmed: false }; } });
+    assert.equal(asked.length, 2, 'a standing permission does not cover it');
+    assert.deepEqual(asked[0].caution, { code: 'taskApp', source: 'Runner.app' }); assert.deepEqual(asked[0].suggestedRules, []);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

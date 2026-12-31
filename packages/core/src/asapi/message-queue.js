@@ -25,6 +25,7 @@ let runtime = null;
 /**
  * @param {{ isRunning: (id: string) => boolean, notify: (id: string) => void,
  *   steer?: (id: string, item: any) => string | null,
+ *   mustWait?: (id: string) => boolean,
  *   dispatch: (id: string, item: any, onRejected: (message: string) => void) => string | null }} next
  *   dispatch 同步返回错误说明；开始之后、写入历史之前才失败的，走 onRejected。
  */
@@ -166,13 +167,17 @@ export function sweepQueued() {
   for (const name of names) if (!sessionExists(name.split('.')[0])) rmSync(join(QUEUE_DIR, name), { force: true });
 }
 
+/** 对话清空之后：没有对话的队列都不留。 */
 export function clearAllQueued() {
-  queues.clear();
-  rmSync(QUEUE_DIR, { recursive: true, force: true });
+  for (const id of queues.keys()) if (isTemporarySessionId(id) || !sessionExists(id)) queues.delete(id);
+  sweepQueued();
 }
 
+/** mustWait 的原因消失后，由知道原因的一方叫醒（项目线程等文件夹空出来）。 */
+export function wakeQueue(id) { dispatchNext(id); }
+
 function dispatchNext(id) {
-  if (!runtime || runtime.isRunning(id)) return;
+  if (!runtime || runtime.isRunning(id) || runtime.mustWait?.(id)) return;
   const items = load(id);
   const next = items.find((item) => !item.held);
   if (!next || next.editing) return;

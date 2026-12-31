@@ -70,7 +70,7 @@ struct ReplyFeedbackView: View {
                     Button { dismiss() } label: { Image(systemName: "xmark") }
                         .buttonStyle(ChromeButtonStyle()).accessibilityLabel(L10n.text("关闭")).disabled(submitting)
                 }
-                .sharedBackgroundVisibility(.hidden)
+                .withoutSharedGlass()
             }
             .coveyFeedback()
         }

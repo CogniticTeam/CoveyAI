@@ -1,5 +1,6 @@
 /** Signed-in devices of the account, shared with the iOS app (`/mobile/devices`). */
 import { IN_BROWSER } from '@/lib/runtime';
+import { serviceMessage } from '@/lib/serviceError';
 import { cloudFetch } from '@/utils/modelSync';
 
 export interface AccountDevice {
@@ -12,7 +13,7 @@ export interface AccountDevice {
 
 const DEVICE_KEY = 'covey_desktop_device_id';
 
-function platform(): 'macos' | 'windows' | 'linux' {
+export function platform(): 'macos' | 'windows' | 'linux' {
 	const bridge = (window as unknown as { toraWindow?: { platform?: string } }).toraWindow;
 	const value = bridge?.platform ?? navigator.platform;
 	if (/darwin|mac/i.test(value)) return 'macos';
@@ -36,8 +37,8 @@ function deviceName(): string {
 
 async function expectOk(response: Response) {
 	if (response.ok) return;
-	const body = await response.json().catch(() => ({})) as { detail?: string; message?: string };
-	throw new Error(body.detail || body.message || `HTTP ${response.status}`);
+	const body = await response.json().catch(() => ({})) as { code?: string; detail?: string; message?: string };
+	throw new Error(serviceMessage({ code: body.code, status: response.status, detail: body.detail || body.message }));
 }
 
 /** Records this install against the current session; ties "sign out this device" to its token. */

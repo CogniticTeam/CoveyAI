@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react';
 
 import type { ToolCallWithResult } from './types';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { shownToolOutput } from '@/lib/toolOutput';
 import { cn } from '@/lib/utils';
 import { formatNumber } from '@/utils/common.ts';
 
@@ -34,6 +35,10 @@ export function getResultText(result?: ToolResultBlock): string {
 	}
 	return '';
 }
+
+/** The same for reading: the core's own sentences in the interface language. Anything that parses a result uses `getResultText`. */
+export const getShownText = (pair: ToolCallWithResult): string =>
+	shownToolOutput(getResultText(pair.result), { tool: pair.call.name, failed: pair.result?.state === 'error' });
 
 /**
  * Shared class for the *leading label* of a tool-call trigger line — the verb
@@ -97,7 +102,7 @@ export function ToolCallRow({
 			type={expandable ? 'button' : undefined}
 			data-tool-call-id={pair.call.id}
 			className={cn(
-				'group flex min-h-7 w-full min-w-0 flex-row items-center gap-x-2 rounded-md text-left',
+				'group flex min-h-7 w-full min-w-0 flex-row items-center gap-x-2 rounded-md text-start',
 				expandable && 'cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
 			)}
 		>
@@ -107,7 +112,7 @@ export function ToolCallRow({
 			{expandable && (
 				<ChevronDown
 					aria-hidden="true"
-					className="size-3.5 shrink-0 -rotate-90 text-transparent transition-[transform,color] duration-200 group-hover:text-current group-focus-visible:text-current group-data-[state=open]:rotate-0 group-data-[state=open]:text-current"
+					className="size-3.5 shrink-0 -rotate-90 rtl:rotate-90 text-transparent transition-[transform,color] duration-200 group-hover:text-current group-focus-visible:text-current group-data-[state=open]:rotate-0 group-data-[state=open]:rtl:rotate-0 group-data-[state=open]:text-current"
 				/>
 			)}
 		</Row>
@@ -263,7 +268,7 @@ export function appliedChanges(result?: ToolResultBlock): AppliedChange[] {
 export function collectChangedFiles(calls: ToolCallWithResult[]): ChangedFileEntry[] {
 	const byPath = new Map<string, ChangedFileEntry>();
 	for (const { call, result } of calls) {
-		if (call.name === 'ApplyChanges') {
+		if (call.name === 'ApplyChanges' || call.name === 'DeliverChanges') {
 			for (const { path, added, removed, diff } of appliedChanges(result)) {
 				const prev = byPath.get(path);
 				byPath.set(path, { path, ...splitPath(path), added: (prev?.added ?? 0) + (added || 0), removed: (prev?.removed ?? 0) + (removed || 0), diff: diff ?? '' });

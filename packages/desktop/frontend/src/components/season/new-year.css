@@ -1,0 +1,24 @@
+.new-year { position: fixed; inset: 0; z-index: 150; display: grid; place-items: center; overflow: hidden; background: var(--background); color: #0d0d0d; cursor: default; pointer-events: auto; user-select: none; animation: new-year-in 420ms ease-out both; }
+.dark .new-year { color: #fff; }
+.new-year[data-leaving] { opacity: 0; transition: opacity 300ms ease-in; animation: none; }
+.new-year-scene { box-sizing: border-box; width: min(100%, 720px); padding: 24px clamp(24px, 7vw, 64px) 5vh; text-align: center; }
+.new-year-mark { display: block; width: min(100%, 520px); height: auto; margin: 0 auto; overflow: visible; }
+.new-year-cuts { stroke: var(--background); }
+.new-year-words { display: grid; align-items: start; min-height: 136px; margin-top: clamp(32px, 6vh, 52px); }
+.new-year-words p { margin: 0; }
+.new-year-seconds { color: var(--muted-foreground); font-size: 28px; font-weight: 500; line-height: 36px; font-variant-numeric: tabular-nums; }
+.new-year-greeting { font-size: clamp(22px, 4.4vw, 28px); font-weight: 600; line-height: 1.3; letter-spacing: -0.01em; overflow-wrap: anywhere; text-wrap: balance; }
+.new-year-thanks { padding-top: 10px; color: var(--text-secondary); font-size: 15px; line-height: 1.6; text-wrap: balance; }
+.new-year-gift { padding-top: 6px; color: var(--muted-foreground); font-size: 13px; line-height: 1.6; text-wrap: balance; }
+[dir='rtl'] .new-year-greeting { letter-spacing: 0; }
+.new-year-close { position: absolute; inset-inline-end: 16px; top: 36px; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 999px; color: var(--muted-foreground); outline: none; }
+.new-year-close:hover { background: var(--row-hover); color: var(--foreground); }
+.new-year-close:focus-visible { box-shadow: 0 0 0 2px var(--ring); }
+.new-year:not([data-still]) :is(.new-year-greeting, .new-year-thanks, .new-year-gift) { animation: new-year-words 700ms cubic-bezier(.22, 1, .36, 1) both; }
+.new-year:not([data-still]) .new-year-greeting { animation-delay: 2100ms; }
+.new-year:not([data-still]) .new-year-thanks { animation-delay: 2350ms; }
+.new-year:not([data-still]) .new-year-gift { animation-delay: 2600ms; }
+.new-year[data-still] { animation: none; }
+@keyframes new-year-in { from { opacity: 0; } }
+@keyframes new-year-words { from { opacity: 0; transform: translateY(8px); } }
+@media (max-height: 420px) { .new-year-mark { width: min(100%, 300px); } .new-year-words { margin-top: 20px; min-height: 110px; } }

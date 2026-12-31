@@ -88,14 +88,14 @@ body.active { opacity: 1; }
 #pill .label { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0.9; }
 #pill.stopped .dot { background: var(--stop); animation: none; }
 #stop {
-  display: inline-flex; align-items: center; gap: 6px; flex: none; margin-left: 4px;
+  display: inline-flex; align-items: center; gap: 6px; flex: none; margin-inline-start: 4px;
   padding: 5px 10px 5px 9px; border: 0; border-radius: 999px; cursor: pointer;
   background: rgba(239, 68, 68, 0.16); color: #fecaca; font: inherit; font-weight: 600;
   transition: background 120ms ease;
 }
 #stop:hover { background: var(--stop); color: #fff; }
 #stop .square { width: 9px; height: 9px; border-radius: 2px; background: currentColor; }
-#stop kbd { font: 11px/1 -apple-system, BlinkMacSystemFont, sans-serif; opacity: 0.7; padding-left: 2px; }
+#stop kbd { font: 11px/1 -apple-system, BlinkMacSystemFont, sans-serif; opacity: 0.7; padding-inline-start: 2px; }
 #pill.stopped #stop { display: none; }
 
 @media (prefers-reduced-motion: reduce) {

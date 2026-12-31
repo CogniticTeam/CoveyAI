@@ -1,6 +1,6 @@
 {
   "name": "@tora/desktop",
-  "version": "1.1.13",
+  "version": "1.2.1",
   "type": "module",
   "description": "Covey 桌面版（Electron 壳：启动本地 ASAPI 服务并托管 agentscope 风格前端）",
   "main": "main.js",
@@ -35,6 +35,7 @@
       "*.js",
       "*.cjs",
       "*.json",
+      "native-texts/*.json",
       "assets/**/*",
       "native/build/*.node"
     ],
@@ -78,6 +79,10 @@
         {
           "from": "../../node_modules/electron/dist/LICENSES.chromium.html",
           "to": "licenses/LICENSES.chromium.html"
+        },
+        {
+          "from": "assets/mac-texts",
+          "to": "."
         }
       ],
       "target": [

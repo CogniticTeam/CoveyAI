@@ -7,8 +7,8 @@ Covey 只申请它真正用到的权限。首次打开（登录后）会弹出�
 | --- | --- | --- | --- | --- |
 | 通知 | macOS | 任务完成 / 失败 / 需要处理、账户消息 | 能（UNUserNotificationCenter，原生插件 `covey_permissions.node`） | 首启引导里请求；拒绝后只给「打开系统设置」 |
 | 麦克风 | macOS | 语音输入 | 能（`systemPreferences.askForMediaAccess`） | 首启引导里请求；用语音输入时也会按需请求 |
-| 辅助功能 | macOS | 授给电脑控制助手「Covey Computer Use」（没有助手的开发运行时授给 Covey）。让 Covey 操作电脑（Computer 工具：点击、输入、按键；工具用 `AXIsProcessTrusted` 检测，不发 Apple 事件） | 不能。系统只弹一次提示，开关必须由用户在系统设置里打开 | 见下面「电脑控制的引导」 |
-| 屏幕录制 | macOS | 同样授给「Covey Computer Use」。Computer 工具截屏 | 不能。`CGRequestScreenCaptureAccess` 只弹一次提示 | 同上 |
+| 辅助功能 | macOS | 授给电脑控制助手「Covey Computer Use」（没有助手的开发运行时授给 Covey）。让 Covey 操作电脑（Computer 工具：点击、输入、按键；工具用 `AXIsProcessTrusted` 检测，不发 Apple 事件）；快捷提问读取选中的文字 | 不能。系统只弹一次提示，开关必须由用户在系统设置里打开 | 见下面「电脑控制的引导」 |
+| 屏幕录制 | macOS | 同样授给「Covey Computer Use」。Computer 工具截屏、快捷提问的「截图」 | 不能。`CGRequestScreenCaptureAccess` 只弹一次提示 | 同上 |
 | 自动化 → System Events | macOS | Computer 工具的 windows / window_*（列出、聚焦、移动、调整窗口） | 能，但只有一次（`AEDeterminePermissionToAutomateTarget`，原生插件）；拒绝后只能去设置 | 只在设置里列出；没问过时弹系统窗，拒绝过就打开「隐私与安全性 → 自动化」 |
 | 通知、麦克风 | Windows | 同上 | 不能（Windows 没有请求接口，一般默认开启） | 只在设置里列出，打开 `ms-settings:` 对应页 |
 

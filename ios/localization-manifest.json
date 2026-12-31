@@ -23,7 +23,8 @@
     "最多 80 个字符。": {
       "source": "最多 80 个字符。",
       "file": "Covey/SessionsView.swift",
-      "line": 84
+      "line": 84,
+      "retired": true
     },
     "删除这段对话？": {
       "source": "删除这段对话？",
@@ -33,7 +34,8 @@
     "删除对话": {
       "source": "删除对话",
       "file": "Covey/SessionsView.swift",
-      "line": 87
+      "line": 87,
+      "retired": true
     },
     "「%1$@」将从此设备删除，无法撤销。%2$@": {
       "source": "「%1$@」将从此设备删除，无法撤销。%2$@",
@@ -48,7 +50,8 @@
     "搜索对话内容…": {
       "source": "搜索对话内容…",
       "file": "Covey/SessionsView.swift",
-      "line": 109
+      "line": 109,
+      "retired": true
     },
     "搜索对话内容": {
       "source": "搜索对话内容",
@@ -58,17 +61,20 @@
     "关闭智能检索": {
       "source": "关闭智能检索",
       "file": "Covey/SessionsView.swift",
-      "line": 130
+      "line": 130,
+      "retired": true
     },
     "开启智能检索": {
       "source": "开启智能检索",
       "file": "Covey/SessionsView.swift",
-      "line": 130
+      "line": 130,
+      "retired": true
     },
     "在本机按标题与摘要的含义查找对话": {
       "source": "在本机按标题与摘要的含义查找对话",
       "file": "Covey/SessionsView.swift",
-      "line": 131
+      "line": 131,
+      "retired": true
     },
     "清除搜索": {
       "source": "清除搜索",
@@ -78,12 +84,14 @@
     "正在搜索…": {
       "source": "正在搜索…",
       "file": "Covey/SessionsView.swift",
-      "line": 167
+      "line": 167,
+      "retired": true
     },
     "正在读取记录…": {
       "source": "正在读取记录…",
       "file": "Covey/SessionsView.swift",
-      "line": 167
+      "line": 167,
+      "retired": true
     },
     "删除": {
       "source": "删除",
@@ -98,37 +106,44 @@
     "正在读取…": {
       "source": "正在读取…",
       "file": "Covey/SessionsView.swift",
-      "line": 221
+      "line": 221,
+      "retired": true
     },
     "加载更多": {
       "source": "加载更多",
       "file": "Covey/SessionsView.swift",
-      "line": 221
+      "line": 221,
+      "retired": true
     },
     "没有找到聊天记录": {
       "source": "没有找到聊天记录",
       "file": "Covey/SessionsView.swift",
-      "line": 252
+      "line": 252,
+      "retired": true
     },
     "暂无对话": {
       "source": "暂无对话",
       "file": "Covey/SessionsView.swift",
-      "line": 252
+      "line": 252,
+      "retired": true
     },
     "试试其他关键词，或清除搜索查看全部记录。": {
       "source": "试试其他关键词，或清除搜索查看全部记录。",
       "file": "Covey/SessionsView.swift",
-      "line": 257
+      "line": 257,
+      "retired": true
     },
     "你与Covey的对话将展示在这里": {
       "source": "你与Covey的对话将展示在这里",
       "file": "Covey/SessionsView.swift",
-      "line": 257
+      "line": 257,
+      "retired": true
     },
     "正在新建…": {
       "source": "正在新建…",
       "file": "Covey/SessionsView.swift",
-      "line": 269
+      "line": 269,
+      "retired": true
     },
     "开启新对话": {
       "source": "开启新对话",
@@ -138,17 +153,20 @@
     "打开这段对话，也可长按管理": {
       "source": "打开这段对话，也可长按管理",
       "file": "Covey/SessionsView.swift",
-      "line": 326
+      "line": 326,
+      "retired": true
     },
     "打开登录": {
       "source": "打开登录",
       "file": "Covey/SessionsView.swift",
-      "line": 358
+      "line": 358,
+      "retired": true
     },
     "打开账号设置": {
       "source": "打开账号设置",
       "file": "Covey/SessionsView.swift",
-      "line": 358
+      "line": 358,
+      "retired": true
     },
     "设置": {
       "source": "设置",
@@ -168,12 +186,14 @@
     "设置或开始新对话": {
       "source": "设置或开始新对话",
       "file": "Covey/SessionsView.swift",
-      "line": 386
+      "line": 386,
+      "retired": true
     },
     "智能检索结果": {
       "source": "智能检索结果",
       "file": "Covey/SessionsView.swift",
-      "line": 482
+      "line": 482,
+      "retired": true
     },
     "今天": {
       "source": "今天",
@@ -183,17 +203,20 @@
     "昨天": {
       "source": "昨天",
       "file": "Covey/SessionsView.swift",
-      "line": 497
+      "line": 497,
+      "retired": true
     },
     "过去 7 天": {
       "source": "过去 7 天",
       "file": "Covey/SessionsView.swift",
-      "line": 500
+      "line": 500,
+      "retired": true
     },
     "过去 30 天": {
       "source": "过去 30 天",
       "file": "Covey/SessionsView.swift",
-      "line": 503
+      "line": 503,
+      "retired": true
     },
     "账户": {
       "source": "账户",
@@ -233,7 +256,8 @@
     "%1$@ 个自定义": {
       "source": "%1$@ 个自定义",
       "file": "Covey/SettingsView.swift",
-      "line": 45
+      "line": 45,
+      "retired": true
     },
     "关于": {
       "source": "关于",
@@ -268,7 +292,8 @@
     "更改界面语言不会翻译你的聊天内容。": {
       "source": "更改界面语言不会翻译你的聊天内容。",
       "file": "localization",
-      "line": 0
+      "line": 0,
+      "retired": true
     },
     "请先停止当前回答，再更改账号设置。": {
       "source": "请先停止当前回答，再更改账号设置。",
@@ -278,7 +303,8 @@
     "尚未确认账号连接。请刷新账号；若登录已过期，请重新登录。": {
       "source": "尚未确认账号连接。请刷新账号；若登录已过期，请重新登录。",
       "file": "Covey/SettingsView.swift",
-      "line": 219
+      "line": 219,
+      "retired": true
     },
     "重新登录": {
       "source": "重新登录",
@@ -298,12 +324,14 @@
     "未登录身份": {
       "source": "未登录身份",
       "file": "Covey/SettingsView.swift",
-      "line": 286
+      "line": 286,
+      "retired": true
     },
     "只清除当前服务与身份的本机记录，不影响模型配置或登录状态。其他身份与服务的记录不受影响。": {
       "source": "只清除当前服务与身份的本机记录，不影响模型配置或登录状态。其他身份与服务的记录不受影响。",
       "file": "Covey/SettingsView.swift",
-      "line": 296
+      "line": 296,
+      "retired": true
     },
     "正在重试保存…": {
       "source": "正在重试保存…",
@@ -338,7 +366,8 @@
     "请先停止当前回答，再添加、编辑或启用模型。仍可查看 ChatGPT 账户并显式断开连接。": {
       "source": "请先停止当前回答，再添加、编辑或启用模型。仍可查看 ChatGPT 账户并显式断开连接。",
       "file": "Covey/SettingsView.swift",
-      "line": 363
+      "line": 363,
+      "retired": true
     },
     "移除": {
       "source": "移除",
@@ -348,7 +377,8 @@
     "配置仅存本机，密钥保存在钥匙串中。发送消息时，对话内容会发送至所选服务商。": {
       "source": "配置仅存本机，密钥保存在钥匙串中。发送消息时，对话内容会发送至所选服务商。",
       "file": "Covey/SettingsView.swift",
-      "line": 417
+      "line": 417,
+      "retired": true
     },
     "ChatGPT 账户额度": {
       "source": "ChatGPT 账户额度",
@@ -358,7 +388,8 @@
     "使用 ChatGPT 订阅额度，非 API 余额。由你在 OpenAI 页面完成真实授权，无需连接电脑。": {
       "source": "使用 ChatGPT 订阅额度，非 API 余额。由你在 OpenAI 页面完成真实授权，无需连接电脑。",
       "file": "Covey/SettingsView.swift",
-      "line": 437
+      "line": 437,
+      "retired": true
     },
     "移除自定义模型？": {
       "source": "移除自定义模型？",
@@ -373,7 +404,8 @@
     "需重新授权": {
       "source": "需重新授权",
       "file": "Covey/SettingsView.swift",
-      "line": 474
+      "line": 474,
+      "retired": true
     },
     "未连接": {
       "source": "未连接",
@@ -383,12 +415,14 @@
     "使用 ChatGPT 订阅额度，非 API 余额；不需要填写 API Key。": {
       "source": "使用 ChatGPT 订阅额度，非 API 余额；不需要填写 API Key。",
       "file": "Covey/SettingsView.swift",
-      "line": 539
+      "line": 539,
+      "retired": true
     },
     "当前身份或模型记录已改变。请返回并重新打开模型管理，不会把旧页面的配置写入当前身份。": {
       "source": "当前身份或模型记录已改变。请返回并重新打开模型管理，不会把旧页面的配置写入当前身份。",
       "file": "Covey/SettingsView.swift",
-      "line": 561
+      "line": 561,
+      "retired": true
     },
     "请先登录 Covey 并确认账号连接，再管理模型。": {
       "source": "请先登录 Covey 并确认账号连接，再管理模型。",
@@ -423,77 +457,92 @@
     "独立聊天": {
       "source": "独立聊天",
       "file": "Covey/SettingsView.swift",
-      "line": 638
+      "line": 638,
+      "retired": true
     },
     "新建聊天会建立独立对话，可从历史记录继续之前的聊天。切换模型后，下一次发送会将当前对话交给新选择的模型。": {
       "source": "新建聊天会建立独立对话，可从历史记录继续之前的聊天。切换模型后，下一次发送会将当前对话交给新选择的模型。",
       "file": "Covey/SettingsView.swift",
-      "line": 639
+      "line": 639,
+      "retired": true
     },
     "三种模型来源": {
       "source": "三种模型来源",
       "file": "Covey/SettingsView.swift",
-      "line": 641
+      "line": 641,
+      "retired": true
     },
     "先登录 Covey 并确认账号连接，再选择官方、自定义或 ChatGPT 账户模型。官方聊天仅提供账号目录中的 DeepSeek Flash，不会自动填入其他模型。": {
       "source": "先登录 Covey 并确认账号连接，再选择官方、自定义或 ChatGPT 账户模型。官方聊天仅提供账号目录中的 DeepSeek Flash，不会自动填入其他模型。",
       "file": "Covey/SettingsView.swift",
-      "line": 642
+      "line": 642,
+      "retired": true
     },
     "配置自己的模型": {
       "source": "配置自己的模型",
       "file": "Covey/SettingsView.swift",
-      "line": 644
+      "line": 644,
+      "retired": true
     },
     "在“设置 → 模型管理 → 添加模型”中选择服务商。预设服务商地址不可编辑；自建网关请选择“自定义”，填写兼容 Chat Completions 的 HTTPS 基础地址及所需前缀（如 /v1），不要附加 /chat/completions。Ollama 也必须使用手机可访问的 HTTPS 地址，127.0.0.1 不会连接电脑。": {
       "source": "在“设置 → 模型管理 → 添加模型”中选择服务商。预设服务商地址不可编辑；自建网关请选择“自定义”，填写兼容 Chat Completions 的 HTTPS 基础地址及所需前缀（如 /v1），不要附加 /chat/completions。Ollama 也必须使用手机可访问的 HTTPS 地址，127.0.0.1 不会连接电脑。",
       "file": "Covey/SettingsView.swift",
-      "line": 645
+      "line": 645,
+      "retired": true
     },
     "按服务商要求填写 API Key，读取真实目录后可多选添加，也可以手填准确的模型 ID。勾选目录时优先保存勾选项，不会同时保存手填内容。GET /models 不发送聊天消息，也不代表已验证聊天能力。": {
       "source": "按服务商要求填写 API Key，读取真实目录后可多选添加，也可以手填准确的模型 ID。勾选目录时优先保存勾选项，不会同时保存手填内容。GET /models 不发送聊天消息，也不代表已验证聊天能力。",
       "file": "Covey/SettingsView.swift",
-      "line": 647
+      "line": 647,
+      "retired": true
     },
     "使用 ChatGPT 订阅额度，非 API 余额。获取一次性设备授权码后，由你在系统浏览器的 OpenAI 页面完成授权；取消或离开页面会停止检查。连接成功后读取真实目录，勾选并保存需要启用的模型。": {
       "source": "使用 ChatGPT 订阅额度，非 API 余额。获取一次性设备授权码后，由你在系统浏览器的 OpenAI 页面完成授权；取消或离开页面会停止检查。连接成功后读取真实目录，勾选并保存需要启用的模型。",
       "file": "Covey/SettingsView.swift",
-      "line": 650
+      "line": 650,
+      "retired": true
     },
     "这里没有剩余额度查询，限流和权限以 ChatGPT 的真实响应为准。授权失效时需重新连接；显式断开连接会停止正在使用 ChatGPT 生成的回答，但不会取消订阅。": {
       "source": "这里没有剩余额度查询，限流和权限以 ChatGPT 的真实响应为准。授权失效时需重新连接；显式断开连接会停止正在使用 ChatGPT 生成的回答，但不会取消订阅。",
       "file": "Covey/SettingsView.swift",
-      "line": 652
+      "line": 652,
+      "retired": true
     },
     "密钥与本机记录": {
       "source": "密钥与本机记录",
       "file": "Covey/SettingsView.swift",
-      "line": 654
+      "line": 654,
+      "retired": true
     },
     "API Key 与 ChatGPT 授权凭据保存在此设备的钥匙串中，不会回显。聊天记录与自定义模型配置保存在本机。API Key 留空仅复用当前身份已保存的同源密钥，更换主机或端口不会将旧密钥发往新地址。移除单个模型时，仍被其他模型使用的共享密钥会保留。": {
       "source": "API Key 与 ChatGPT 授权凭据保存在此设备的钥匙串中，不会回显。聊天记录与自定义模型配置保存在本机。API Key 留空仅复用当前身份已保存的同源密钥，更换主机或端口不会将旧密钥发往新地址。移除单个模型时，仍被其他模型使用的共享密钥会保留。",
       "file": "Covey/SettingsView.swift",
-      "line": 655
+      "line": 655,
+      "retired": true
     },
     "发送消息时，对话内容会发送至所选模型服务。退出账号会保留本机记录；“数据管理”只清除当前身份的本机记录，清除后无法撤销。请勿将清除记录或退出登录作为修复保存问题的步骤。": {
       "source": "发送消息时，对话内容会发送至所选模型服务。退出账号会保留本机记录；“数据管理”只清除当前身份的本机记录，清除后无法撤销。请勿将清除记录或退出登录作为修复保存问题的步骤。",
       "file": "Covey/SettingsView.swift",
-      "line": 657
+      "line": 657,
+      "retired": true
     },
     "自定义模型报错时，核对基础地址、模型 ID 与密钥。若提示记录未保存，请检查设备存储空间，并在“设置 → 数据管理”中重试保存；不要将退出登录或清除记录作为修复保存问题的步骤。": {
       "source": "自定义模型报错时，核对基础地址、模型 ID 与密钥。若提示记录未保存，请检查设备存储空间，并在“设置 → 数据管理”中重试保存；不要将退出登录或清除记录作为修复保存问题的步骤。",
       "file": "Covey/SettingsView.swift",
-      "line": 662
+      "line": 662,
+      "retired": true
     },
     "手动反馈": {
       "source": "手动反馈",
       "file": "Covey/SettingsView.swift",
-      "line": 664
+      "line": 664,
+      "retired": true
     },
     "由你在 GitHub 自行填写并提交。打开链接不会自动发送聊天记录、密钥或诊断信息；请勿在公开问题中填写密码、API Key 或其他敏感信息。": {
       "source": "由你在 GitHub 自行填写并提交。打开链接不会自动发送聊天记录、密钥或诊断信息；请勿在公开问题中填写密码、API Key 或其他敏感信息。",
       "file": "Covey/SettingsView.swift",
-      "line": 664
+      "line": 664,
+      "retired": true
     },
     "前往 GitHub Issues": {
       "source": "前往 GitHub Issues",
@@ -513,7 +562,8 @@
     "无法保存模型": {
       "source": "无法保存模型",
       "file": "Covey/SettingsView.swift",
-      "line": 927
+      "line": 927,
+      "retired": true
     },
     "好": {
       "source": "好",
@@ -523,12 +573,14 @@
     "此服务商需要 API Key。留空仅复用当前身份已保存的同源密钥；更换主机或端口不会将旧密钥发往新地址。密钥仅保存在本机钥匙串。": {
       "source": "此服务商需要 API Key。留空仅复用当前身份已保存的同源密钥；更换主机或端口不会将旧密钥发往新地址。密钥仅保存在本机钥匙串。",
       "file": "Covey/SettingsView.swift",
-      "line": 1016
+      "line": 1016,
+      "retired": true
     },
     "自动模式优先使用服务商目录能力，目录未声明时沿用桌面端模型识别规则。未知模型不会自动启用视频或文件。手动指定前请确认服务商支持相应输入；文件支持 PDF、TXT、Markdown、CSV、JSON。": {
       "source": "自动模式优先使用服务商目录能力，目录未声明时沿用桌面端模型识别规则。未知模型不会自动启用视频或文件。手动指定前请确认服务商支持相应输入；文件支持 PDF、TXT、Markdown、CSV、JSON。",
       "file": "Covey/SettingsView.swift",
-      "line": 1030
+      "line": 1030,
+      "retired": true
     },
     "全选": {
       "source": "全选",
@@ -543,37 +595,44 @@
     "仅实际请求此地址的 GET /models，不发送聊天消息、不产生聊天费用，也不代表聊天能力已验证。每次最多添加 200 个模型；服务不提供目录时，可手填准确的模型 ID。": {
       "source": "仅实际请求此地址的 GET /models，不发送聊天消息、不产生聊天费用，也不代表聊天能力已验证。每次最多添加 200 个模型；服务不提供目录时，可手填准确的模型 ID。",
       "file": "Covey/SettingsView.swift",
-      "line": 1102
+      "line": 1102,
+      "retired": true
     },
     "仅编辑这一条记录，保留原记录 ID 及聊天历史关联。": {
       "source": "仅编辑这一条记录，保留原记录 ID 及聊天历史关联。",
       "file": "Covey/SettingsView.swift",
-      "line": 1134
+      "line": 1134,
+      "retired": true
     },
     "每次最多添加 200 个模型，请先保存当前勾选。": {
       "source": "每次最多添加 200 个模型，请先保存当前勾选。",
       "file": "Covey/SettingsView.swift",
-      "line": 1191
+      "line": 1191,
+      "retired": true
     },
     "无法保存模型，请检查输入及本机凭据后重试。": {
       "source": "无法保存模型，请检查输入及本机凭据后重试。",
       "file": "Covey/SettingsView.swift",
-      "line": 1223
+      "line": 1223,
+      "retired": true
     },
     "无法移除模型，请稍后重试。": {
       "source": "无法移除模型，请稍后重试。",
       "file": "Covey/SettingsView.swift",
-      "line": 1238
+      "line": 1238,
+      "retired": true
     },
     "请检查服务地址与 API Key。": {
       "source": "请检查服务地址与 API Key。",
       "file": "Covey/SettingsView.swift",
-      "line": 1247
+      "line": 1247,
+      "retired": true
     },
     "读取模型目录失败，请检查网络后重试，或手填准确的模型 ID。": {
       "source": "读取模型目录失败，请检查网络后重试，或手填准确的模型 ID。",
       "file": "Covey/SettingsView.swift",
-      "line": 1272
+      "line": 1272,
+      "retired": true
     },
     "断开 ChatGPT 连接": {
       "source": "断开 ChatGPT 连接",
@@ -583,12 +642,14 @@
     "只移除此设备上当前 Covey 身份保存的 ChatGPT 授权，不会取消你的 ChatGPT 订阅。": {
       "source": "只移除此设备上当前 Covey 身份保存的 ChatGPT 授权，不会取消你的 ChatGPT 订阅。",
       "file": "Covey/SettingsView.swift",
-      "line": 1352
+      "line": 1352,
+      "retired": true
     },
     "回答已开始，设备授权已取消。请先停止回答后重新连接。": {
       "source": "回答已开始，设备授权已取消。请先停止回答后重新连接。",
       "file": "Covey/SettingsView.swift",
-      "line": 1392
+      "line": 1392,
+      "retired": true
     },
     "断开 ChatGPT 连接？": {
       "source": "断开 ChatGPT 连接？",
@@ -603,7 +664,8 @@
     "将移除此设备上当前身份的 ChatGPT 授权。若正在使用 ChatGPT 生成回答，该回答会停止，已收到的内容会保留。之后需重新授权才能继续使用。": {
       "source": "将移除此设备上当前身份的 ChatGPT 授权。若正在使用 ChatGPT 生成回答，该回答会停止，已收到的内容会保留。之后需重新授权才能继续使用。",
       "file": "Covey/SettingsView.swift",
-      "line": 1399
+      "line": 1399,
+      "retired": true
     },
     "连接状态": {
       "source": "连接状态",
@@ -613,17 +675,20 @@
     "ChatGPT 授权已失效，需要在 OpenAI 页面重新授权。": {
       "source": "ChatGPT 授权已失效，需要在 OpenAI 页面重新授权。",
       "file": "Covey/SettingsView.swift",
-      "line": 1421
+      "line": 1421,
+      "retired": true
     },
     "回答生成中，停止后可连接或修改启用模型；你仍可显式断开连接。": {
       "source": "回答生成中，停止后可连接或修改启用模型；你仍可显式断开连接。",
       "file": "Covey/SettingsView.swift",
-      "line": 1426
+      "line": 1426,
+      "retired": true
     },
     "重新授权 ChatGPT": {
       "source": "重新授权 ChatGPT",
       "file": "Covey/SettingsView.swift",
-      "line": 1435
+      "line": 1435,
+      "retired": true
     },
     "连接 ChatGPT 账户": {
       "source": "连接 ChatGPT 账户",
@@ -648,47 +713,56 @@
     "使用 ChatGPT 订阅额度，非 API 余额。没有剩余额度查询接口，此处不展示余额；是否可用及限流以 ChatGPT 的真实响应为准。授权由你在 OpenAI 页面完成，无需连接 Mac 或 Node 服务。": {
       "source": "使用 ChatGPT 订阅额度，非 API 余额。没有剩余额度查询接口，此处不展示余额；是否可用及限流以 ChatGPT 的真实响应为准。授权由你在 OpenAI 页面完成，无需连接 Mac 或 Node 服务。",
       "file": "Covey/SettingsView.swift",
-      "line": 1454
+      "line": 1454,
+      "retired": true
     },
     "在 OpenAI 页面输入此一次性授权码": {
       "source": "在 OpenAI 页面输入此一次性授权码",
       "file": "Covey/SettingsView.swift",
-      "line": 1462
+      "line": 1462,
+      "retired": true
     },
     "一次性授权码，%1$@": {
       "source": "一次性授权码，%1$@",
       "file": "Covey/SettingsView.swift",
-      "line": 1469
+      "line": 1469,
+      "retired": true
     },
     "有效至 %1$@": {
       "source": "有效至 %1$@",
       "file": "Covey/SettingsView.swift",
-      "line": 1470
+      "line": 1470,
+      "retired": true
     },
     "已复制授权码": {
       "source": "已复制授权码",
       "file": "Covey/SettingsView.swift",
-      "line": 1476
+      "line": 1476,
+      "retired": true
     },
     "复制授权码": {
       "source": "复制授权码",
       "file": "Covey/SettingsView.swift",
-      "line": 1476
+      "line": 1476,
+      "retired": true
     },
     "在浏览器中打开 OpenAI": {
       "source": "在浏览器中打开 OpenAI",
       "file": "Covey/SettingsView.swift",
-      "line": 1481
+      "line": 1481,
+      "retired": true
     },
     "等待你在 OpenAI 页面完成授权…": {
       "source": "等待你在 OpenAI 页面完成授权…",
       "file": "Covey/SettingsView.swift",
-      "line": 1487
+      "line": 1487,
+      "retired": true
     },
     "取消设备授权": {
       "source": "取消设备授权",
       "file": "Covey/SettingsView.swift",
-      "line": 1492
+      "line": 1492,
+      "retired": true
     },
     "设备授权": {
       "source": "设备授权",
@@ -698,7 +772,8 @@
     "仅打开服务返回的验证页面，不会把令牌或授权码拼进网址。页面会按服务要求的间隔检查结果；取消、离开此页或授权码过期后停止检查。": {
       "source": "仅打开服务返回的验证页面，不会把令牌或授权码拼进网址。页面会按服务要求的间隔检查结果；取消、离开此页或授权码过期后停止检查。",
       "file": "Covey/SettingsView.swift",
-      "line": 1500
+      "line": 1500,
+      "retired": true
     },
     "正在读取账户模型目录…": {
       "source": "正在读取账户模型目录…",
@@ -728,7 +803,8 @@
     "只显示账户返回的真实目录。勾选后点“保存”，模型才会出现在聊天的模型选择中；每次最多启用 200 个，也可以取消全部启用。不会发送聊天消息来测试额度。": {
       "source": "只显示账户返回的真实目录。勾选后点“保存”，模型才会出现在聊天的模型选择中；每次最多启用 200 个，也可以取消全部启用。不会发送聊天消息来测试额度。",
       "file": "Covey/SettingsView.swift",
-      "line": 1564
+      "line": 1564,
+      "retired": true
     },
     "尚未读取": {
       "source": "尚未读取",
@@ -738,7 +814,8 @@
     "需要重新授权": {
       "source": "需要重新授权",
       "file": "Covey/SettingsView.swift",
-      "line": 1581
+      "line": 1581,
+      "retired": true
     },
     "已连接": {
       "source": "已连接",
@@ -753,7 +830,8 @@
     "正在获取一次性授权码…": {
       "source": "正在获取一次性授权码…",
       "file": "Covey/SettingsView.swift",
-      "line": 1588
+      "line": 1588,
+      "retired": true
     },
     "正在保存启用模型…": {
       "source": "正在保存启用模型…",
@@ -773,17 +851,20 @@
     "每次最多启用 200 个模型，请先取消部分勾选。": {
       "source": "每次最多启用 200 个模型，请先取消部分勾选。",
       "file": "Covey/SettingsView.swift",
-      "line": 1683
+      "line": 1683,
+      "retired": true
     },
     "无法打开系统浏览器。请检查系统限制后重试，或取消并重新获取授权码。": {
       "source": "无法打开系统浏览器。请检查系统限制后重试，或取消并重新获取授权码。",
       "file": "Covey/SettingsView.swift",
-      "line": 1731
+      "line": 1731,
+      "retired": true
     },
     "ChatGPT 操作未完成，请检查网络后重试。": {
       "source": "ChatGPT 操作未完成，请检查网络后重试。",
       "file": "Covey/SettingsView.swift",
-      "line": 1759
+      "line": 1759,
+      "retired": true
     },
     "已勾选": {
       "source": "已勾选",
@@ -803,22 +884,26 @@
     "暂时无法确认登录，已保留本机记录。%1$@": {
       "source": "暂时无法确认登录，已保留本机记录。%1$@",
       "file": "Covey/AppModel.swift",
-      "line": 249
+      "line": 249,
+      "retired": true
     },
     "账号目前不可用。": {
       "source": "账号目前不可用。",
       "file": "Covey/AppModel.swift",
-      "line": 320
+      "line": 320,
+      "retired": true
     },
     "登录已确认，但官方模型目录暂不可用。%1$@": {
       "source": "登录已确认，但官方模型目录暂不可用。%1$@",
       "file": "Covey/AppModel.swift",
-      "line": 283
+      "line": 283,
+      "retired": true
     },
     "本机已退出，服务端注销未确认。%1$@": {
       "source": "本机已退出，服务端注销未确认。%1$@",
       "file": "Covey/AppModel.swift",
-      "line": 366
+      "line": 366,
+      "retired": true
     },
     "服务地址已更新。账号与聊天记录按服务隔离，请重新登录。": {
       "source": "服务地址已更新。账号与聊天记录按服务隔离，请重新登录。",
@@ -828,7 +913,8 @@
     "请先登录。": {
       "source": "请先登录。",
       "file": "Covey/AppModel.swift",
-      "line": 400
+      "line": 400,
+      "retired": true
     },
     "请先停止当前回答再修改模型。": {
       "source": "请先停止当前回答再修改模型。",
@@ -883,12 +969,14 @@
     "登录已失效，已锁定所有模型。设备暂时无法清理旧凭据，请解锁后重新登录。": {
       "source": "登录已失效，已锁定所有模型。设备暂时无法清理旧凭据，请解锁后重新登录。",
       "file": "Covey/AppModel.swift",
-      "line": 915
+      "line": 915,
+      "retired": true
     },
     "登录信息已失效或变更，请重新登录；原账号的记录仍保存在本机。": {
       "source": "登录信息已失效或变更，请重新登录；原账号的记录仍保存在本机。",
       "file": "Covey/AppModel.swift",
-      "line": 916
+      "line": 916,
+      "retired": true
     },
     "请先选择支持附件的模型。": {
       "source": "请先选择支持附件的模型。",
@@ -898,7 +986,8 @@
     "未识别到语音，请靠近麦克风后重试。": {
       "source": "未识别到语音，请靠近麦克风后重试。",
       "file": "Covey/AppModel.swift",
-      "line": 1231
+      "line": 1231,
+      "retired": true
     },
     "语音已转写，请确认当前模型与内容后发送。": {
       "source": "语音已转写，请确认当前模型与内容后发送。",
@@ -918,7 +1007,8 @@
     "服务地址无效，请先在设置中配置 HTTPS 服务。": {
       "source": "服务地址无效，请先在设置中配置 HTTPS 服务。",
       "file": "Covey/VerificationView.swift",
-      "line": 30
+      "line": 30,
+      "retired": true
     },
     "重新验证": {
       "source": "重新验证",
@@ -948,12 +1038,14 @@
     "拖动收起侧栏": {
       "source": "拖动收起侧栏",
       "file": "Covey/RootView.swift",
-      "line": 104
+      "line": 104,
+      "retired": true
     },
     "正在恢复登录…": {
       "source": "正在恢复登录…",
       "file": "Covey/RootView.swift",
-      "line": 109
+      "line": 109,
+      "retired": true
     },
     "附件过大，请选择较小的图片或视频。": {
       "source": "附件过大，请选择较小的图片或视频。",
@@ -983,22 +1075,26 @@
     "无法保存拍摄的照片，请重试。": {
       "source": "无法保存拍摄的照片，请重试。",
       "file": "Covey/MediaUploadViews.swift",
-      "line": 72
+      "line": 72,
+      "retired": true
     },
     "每次最多添加 6 个附件，请减少选择后重试。": {
       "source": "每次最多添加 6 个附件，请减少选择后重试。",
       "file": "Covey/MediaUploadViews.swift",
-      "line": 82
+      "line": 82,
+      "retired": true
     },
     "未能读取所选文件，请重试。": {
       "source": "未能读取所选文件，请重试。",
       "file": "Covey/MediaUploadViews.swift",
-      "line": 87
+      "line": 87,
+      "retired": true
     },
     "无法读取所选图片或视频，请重试。": {
       "source": "无法读取所选图片或视频，请重试。",
       "file": "Covey/MediaUploadViews.swift",
-      "line": 104
+      "line": 104,
+      "retired": true
     },
     "当前设备没有可用相机。": {
       "source": "当前设备没有可用相机。",
@@ -1083,57 +1179,68 @@
     "登录后开始聊天": {
       "source": "登录后开始聊天",
       "file": "Covey/AuthenticationView.swift",
-      "line": 230
+      "line": 230,
+      "retired": true
     },
     "注册账号": {
       "source": "注册账号",
       "file": "Covey/AuthenticationView.swift",
-      "line": 250
+      "line": 250,
+      "retired": true
     },
     "当前账号已被停用": {
       "source": "当前账号已被停用",
       "file": "Covey/AuthenticationView.swift",
-      "line": 277
+      "line": 277,
+      "retired": true
     },
     "登录尚未确认": {
       "source": "登录尚未确认",
       "file": "Covey/AuthenticationView.swift",
-      "line": 277
+      "line": 277,
+      "retired": true
     },
     "此账号已被服务停用，不能进入聊天或配置模型。请退出当前身份后换号，或查看帮助。": {
       "source": "此账号已被服务停用，不能进入聊天或配置模型。请退出当前身份后换号，或查看帮助。",
       "file": "Covey/AuthenticationView.swift",
-      "line": 285
+      "line": 285,
+      "retired": true
     },
     "暂时无法确认此账号，可能是网络不可用或登录已失效。请检查网络后重试，确认前不能进入聊天或配置模型。": {
       "source": "暂时无法确认此账号，可能是网络不可用或登录已失效。请检查网络后重试，确认前不能进入聊天或配置模型。",
       "file": "Covey/AuthenticationView.swift",
-      "line": 286
+      "line": 286,
+      "retired": true
     },
     "正在处理当前身份…": {
       "source": "正在处理当前身份…",
       "file": "Covey/AuthenticationView.swift",
-      "line": 290
+      "line": 290,
+      "retired": true
     },
     "重试恢复登录": {
       "source": "重试恢复登录",
       "file": "Covey/AuthenticationView.swift",
-      "line": 292
+      "line": 292,
+      "retired": true
     },
     "退出当前身份并换号": {
       "source": "退出当前身份并换号",
       "file": "Covey/AuthenticationView.swift",
-      "line": 299
+      "line": 299,
+      "retired": true
     },
     "已阅读并同意": {
       "source": "已阅读并同意",
       "file": "Covey/AuthenticationView.swift",
-      "line": 338
+      "line": 338,
+      "retired": true
     },
     "已阅读并同意用户协议与隐私政策": {
       "source": "已阅读并同意用户协议与隐私政策",
       "file": "Covey/AuthenticationView.swift",
-      "line": 346
+      "line": 346,
+      "retired": true
     },
     "用户协议": {
       "source": "用户协议",
@@ -1233,12 +1340,14 @@
     "操作失败，%1$@": {
       "source": "操作失败，%1$@",
       "file": "Covey/AuthenticationView.swift",
-      "line": 546
+      "line": 546,
+      "retired": true
     },
     "请先阅读并勾选用户协议与隐私政策。": {
       "source": "请先阅读并勾选用户协议与隐私政策。",
       "file": "Covey/AuthenticationView.swift",
-      "line": 569
+      "line": 569,
+      "retired": true
     },
     "密码已重置，请使用新密码登录。": {
       "source": "密码已重置，请使用新密码登录。",
@@ -1253,27 +1362,32 @@
     "当前账号已被停用。请退出当前身份后换号，或查看帮助。": {
       "source": "当前账号已被停用。请退出当前身份后换号，或查看帮助。",
       "file": "Covey/AuthenticationView.swift",
-      "line": 720
+      "line": 720,
+      "retired": true
     },
     "登录已失效，请重新登录。": {
       "source": "登录已失效，请重新登录。",
       "file": "Covey/AuthenticationView.swift",
-      "line": 722
+      "line": 722,
+      "retired": true
     },
     "仍无法确认登录。请检查网络后重试，或退出当前身份后重新登录。": {
       "source": "仍无法确认登录。请检查网络后重试，或退出当前身份后重新登录。",
       "file": "Covey/AuthenticationView.swift",
-      "line": 724
+      "line": 724,
+      "retired": true
     },
     "退出尚未完成，请解锁设备后重试。当前身份仍不能进入聊天。": {
       "source": "退出尚未完成，请解锁设备后重试。当前身份仍不能进入聊天。",
       "file": "Covey/AuthenticationView.swift",
-      "line": 738
+      "line": 738,
+      "retired": true
     },
     "本机已退出当前身份，请重新登录后继续使用。": {
       "source": "本机已退出当前身份，请重新登录后继续使用。",
       "file": "Covey/AuthenticationView.swift",
-      "line": 742
+      "line": 742,
+      "retired": true
     },
     "相逢于此，畅叙所思": {
       "source": "相逢于此，畅叙所思",
@@ -1283,12 +1397,14 @@
     "正在读取可用模型…": {
       "source": "正在读取可用模型…",
       "file": "Covey/NowView.swift",
-      "line": 21
+      "line": 21,
+      "retired": true
     },
     "选择下方模型，即可开始聊天": {
       "source": "选择下方模型，即可开始聊天",
       "file": "Covey/NowView.swift",
-      "line": 21
+      "line": 21,
+      "retired": true
     },
     "无法播放合成语音。": {
       "source": "无法播放合成语音。",
@@ -1298,7 +1414,8 @@
     "朗读未完整播放，请重试。": {
       "source": "朗读未完整播放，请重试。",
       "file": "Covey/ChatReadout.swift",
-      "line": 56
+      "line": 56,
+      "retired": true
     },
     "停止朗读": {
       "source": "停止朗读",
@@ -1313,7 +1430,8 @@
     "聊天记录未保存": {
       "source": "聊天记录未保存",
       "file": "Covey/Theme.swift",
-      "line": 270
+      "line": 270,
+      "retired": true
     },
     "关闭提示": {
       "source": "关闭提示",
@@ -1328,7 +1446,8 @@
     "正在打开本机记录": {
       "source": "正在打开本机记录",
       "file": "Covey/ChatView.swift",
-      "line": 48
+      "line": 48,
+      "retired": true
     },
     "回到最新消息": {
       "source": "回到最新消息",
@@ -1348,17 +1467,20 @@
     "录音被系统中断，请重试。": {
       "source": "录音被系统中断，请重试。",
       "file": "Covey/ChatView.swift",
-      "line": 203
+      "line": 203,
+      "retired": true
     },
     "停止当前回答并开始新对话": {
       "source": "停止当前回答并开始新对话",
       "file": "Covey/ChatView.swift",
-      "line": 250
+      "line": 250,
+      "retired": true
     },
     "输入文字或按住说话": {
       "source": "输入文字或按住说话",
       "file": "localization",
-      "line": 0
+      "line": 0,
+      "retired": true
     },
     "正在停止回答": {
       "source": "正在停止回答",
@@ -1383,7 +1505,8 @@
     "选择模型，当前为%1$@": {
       "source": "选择模型，当前为%1$@",
       "file": "Covey/ChatView.swift",
-      "line": 417
+      "line": 417,
+      "retired": true
     },
     "联网搜索": {
       "source": "联网搜索",
@@ -1408,7 +1531,8 @@
     "当前模型不可用，请选择其他模型。": {
       "source": "当前模型不可用，请选择其他模型。",
       "file": "Covey/ChatView.swift",
-      "line": 517
+      "line": 517,
+      "retired": true
     },
     "使用官方模型需要登录 Covey。": {
       "source": "使用官方模型需要登录 Covey。",
@@ -1428,7 +1552,8 @@
     "暂时无法确认账号连接，消息尚未发送。": {
       "source": "暂时无法确认账号连接，消息尚未发送。",
       "file": "Covey/ChatView.swift",
-      "line": 528
+      "line": 528,
+      "retired": true
     },
     "重试连接": {
       "source": "重试连接",
@@ -1452,13 +1577,13 @@
     },
     "中": {
       "source": "中",
-      "file": "Covey/ModelInfoButton.swift",
-      "line": 58
+      "file": "Covey/ChatView.swift",
+      "line": 1356
     },
     "高": {
       "source": "高",
-      "file": "Covey/ModelInfoButton.swift",
-      "line": 37
+      "file": "Covey/ChatView.swift",
+      "line": 1357
     },
     "更高": {
       "source": "更高",
@@ -1478,7 +1603,8 @@
     "复制消息": {
       "source": "复制消息",
       "file": "Covey/ChatView.swift",
-      "line": 647
+      "line": 647,
+      "retired": true
     },
     "思考过程": {
       "source": "思考过程",
@@ -1503,7 +1629,8 @@
     "等待回答…": {
       "source": "等待回答…",
       "file": "Covey/ChatView.swift",
-      "line": 734
+      "line": 734,
+      "retired": true
     },
     "生成中…": {
       "source": "生成中…",
@@ -1668,7 +1795,8 @@
     "刷新账号目录，或在模型管理中添加自定义模型、连接 ChatGPT 账户。": {
       "source": "刷新账号目录，或在模型管理中添加自定义模型、连接 ChatGPT 账户。",
       "file": "Covey/Sheets.swift",
-      "line": 81
+      "line": 81,
+      "retired": true
     },
     "全部模型": {
       "source": "全部模型",
@@ -1703,12 +1831,14 @@
     "此对话原来的模型已不可用，请选择一个新模型。不会自动替换。": {
       "source": "此对话原来的模型已不可用，请选择一个新模型。不会自动替换。",
       "file": "Covey/Sheets.swift",
-      "line": 165
+      "line": 165,
+      "retired": true
     },
     "ChatGPT 授权已失效，可从模型操作菜单重新连接。": {
       "source": "ChatGPT 授权已失效，可从模型操作菜单重新连接。",
       "file": "Covey/Sheets.swift",
-      "line": 167
+      "line": 167,
+      "retired": true
     },
     "思考模式": {
       "source": "思考模式",
@@ -1793,7 +1923,8 @@
     "DeepSeek 直连凭证尚未就绪。": {
       "source": "DeepSeek 直连凭证尚未就绪。",
       "file": "Covey/Services/ChatService.swift",
-      "line": 16
+      "line": 16,
+      "retired": true
     },
     "所选模型不支持这个思考强度。": {
       "source": "所选模型不支持这个思考强度。",
@@ -1838,7 +1969,8 @@
     "DeepSeek 直连凭证已失效，请稍后重试。": {
       "source": "DeepSeek 直连凭证已失效，请稍后重试。",
       "file": "Covey/Services/ChatService.swift",
-      "line": 84
+      "line": 84,
+      "retired": true
     },
     "自动识别": {
       "source": "自动识别",
@@ -1868,7 +2000,8 @@
     "每次最多添加 6 个附件。": {
       "source": "每次最多添加 6 个附件。",
       "file": "Covey/Services/MediaInput.swift",
-      "line": 85
+      "line": 85,
+      "retired": true
     },
     "当前对话中的附件过多，请新建对话后继续上传。": {
       "source": "当前对话中的附件过多，请新建对话后继续上传。",
@@ -1883,12 +2016,14 @@
     "单个附件最大 10 MB。": {
       "source": "单个附件最大 10 MB。",
       "file": "Covey/Services/MediaInput.swift",
-      "line": 91
+      "line": 91,
+      "retired": true
     },
     "此次对话需发送的附件总量超过 10 MB，请减少附件或新建对话。": {
       "source": "此次对话需发送的附件总量超过 10 MB，请减少附件或新建对话。",
       "file": "Covey/Services/MediaInput.swift",
-      "line": 94
+      "line": 94,
+      "retired": true
     },
     "服务响应无效。": {
       "source": "服务响应无效。",
@@ -1998,17 +2133,20 @@
     "此账号暂时无法使用官方服务。": {
       "source": "此账号暂时无法使用官方服务。",
       "file": "Covey/Services/DeepSeekDirectAccess.swift",
-      "line": 18
+      "line": 18,
+      "retired": true
     },
     "无法获取 DeepSeek 直连凭证，请稍后重试。": {
       "source": "无法获取 DeepSeek 直连凭证，请稍后重试。",
       "file": "Covey/Services/DeepSeekDirectAccess.swift",
-      "line": 19
+      "line": 19,
+      "retired": true
     },
     "DeepSeek 直连凭证无效，请稍后重试。": {
       "source": "DeepSeek 直连凭证无效，请稍后重试。",
       "file": "Covey/Services/DeepSeekDirectAccess.swift",
-      "line": 25
+      "line": 25,
+      "retired": true
     },
     "流式响应已结束或格式无效。": {
       "source": "流式响应已结束或格式无效。",
@@ -2053,7 +2191,8 @@
     "单个附件最大 10 MB，请选择较小的文件或视频。": {
       "source": "单个附件最大 10 MB，请选择较小的文件或视频。",
       "file": "Covey/Services/AttachmentStore.swift",
-      "line": 41
+      "line": 41,
+      "retired": true
     },
     "当前模型不支持此视频格式。": {
       "source": "当前模型不支持此视频格式。",
@@ -2073,12 +2212,14 @@
     "支持 PDF、TXT、Markdown、CSV 和 JSON 文件。": {
       "source": "支持 PDF、TXT、Markdown、CSV 和 JSON 文件。",
       "file": "Covey/Services/AttachmentStore.swift",
-      "line": 55
+      "line": 55,
+      "retired": true
     },
     "此 PDF 无法提取文字，或超过 100 页。扫描件可改用图片上传。": {
       "source": "此 PDF 无法提取文字，或超过 100 页。扫描件可改用图片上传。",
       "file": "Covey/Services/AttachmentStore.swift",
-      "line": 62
+      "line": 62,
+      "retired": true
     },
     "PDF 文件格式无效。": {
       "source": "PDF 文件格式无效。",
@@ -2113,7 +2254,8 @@
     "DeepSeek 语音凭证暂不可用，请稍后重试。": {
       "source": "DeepSeek 语音凭证暂不可用，请稍后重试。",
       "file": "Covey/Services/VoiceTranscriptionService.swift",
-      "line": 21
+      "line": 21,
+      "retired": true
     },
     "文本内容未通过语音服务检查。": {
       "source": "文本内容未通过语音服务检查。",
@@ -2138,7 +2280,8 @@
     "ChatGPT 连接已失效，请重新连接 ChatGPT 账户。": {
       "source": "ChatGPT 连接已失效，请重新连接 ChatGPT 账户。",
       "file": "Covey/Services/ChatGPTAccountDTO.swift",
-      "line": 55
+      "line": 55,
+      "retired": true
     },
     "ChatGPT 未授权，请检查订阅权限和设备码授权设置。": {
       "source": "ChatGPT 未授权，请检查订阅权限和设备码授权设置。",
@@ -2173,7 +2316,8 @@
     "请先登录 Covey，再连接 ChatGPT 账户。": {
       "source": "请先登录 Covey，再连接 ChatGPT 账户。",
       "file": "Covey/Services/ChatGPTAccountDTO.swift",
-      "line": 62
+      "line": 62,
+      "retired": true
     },
     "此 ChatGPT 模型未启用或已不在账户目录中，请重新选择。": {
       "source": "此 ChatGPT 模型未启用或已不在账户目录中，请重新选择。",
@@ -2298,12 +2442,14 @@
     "用于拍照并将照片作为聊天附件发送给你选择的模型。": {
       "source": "用于拍照并将照片作为聊天附件发送给你选择的模型。",
       "file": "localization",
-      "line": 0
+      "line": 0,
+      "retired": true
     },
     "用于语音输入。录音默认发送到 DeepSeek 转成文字，可在语音设置中改用本地识别。": {
       "source": "用于语音输入。录音默认发送到 DeepSeek 转成文字，可在语音设置中改用本地识别。",
       "file": "localization",
-      "line": 0
+      "line": 0,
+      "retired": true
     },
     "thinking.off": {
       "source": "关闭",
@@ -2492,17 +2638,20 @@
     "修改消息": {
       "source": "修改消息",
       "file": "Covey/UserMessageActions.swift",
-      "line": 23
+      "line": 23,
+      "retired": true
     },
     "修改后将开启新对话，原对话会保留。": {
       "source": "修改后将开启新对话，原对话会保留。",
       "file": "Covey/UserMessageActions.swift",
-      "line": 25
+      "line": 25,
+      "retired": true
     },
     "%1$@（修改后）": {
       "source": "%1$@（修改后）",
       "file": "Covey/AppModel.swift",
-      "line": 915
+      "line": 915,
+      "retired": true
     },
     "复制": {
       "source": "复制",
@@ -2512,7 +2661,8 @@
     "AI 创作": {
       "source": "AI 创作",
       "file": "Covey/SidebarDestinations.swift",
-      "line": 71
+      "line": 71,
+      "retired": true
     },
     "修改输入": {
       "source": "修改输入",
@@ -2522,17 +2672,20 @@
     "创作类型": {
       "source": "创作类型",
       "file": "Covey/SidebarDestinations.swift",
-      "line": 16
+      "line": 16,
+      "retired": true
     },
     "创作要求": {
       "source": "创作要求",
       "file": "Covey/SidebarDestinations.swift",
-      "line": 28
+      "line": 28,
+      "retired": true
     },
     "前进": {
       "source": "前进",
       "file": "Covey/SidebarDestinations.swift",
-      "line": 131
+      "line": 131,
+      "retired": true
     },
     "取消修改": {
       "source": "取消修改",
@@ -2542,7 +2695,8 @@
     "开始创作": {
       "source": "开始创作",
       "file": "Covey/SidebarDestinations.swift",
-      "line": 48
+      "line": 48,
+      "retired": true
     },
     "打开": {
       "source": "打开",
@@ -2562,7 +2716,8 @@
     "改写": {
       "source": "改写",
       "file": "Covey/SidebarDestinations.swift",
-      "line": 1
+      "line": 1,
+      "retired": true
     },
     "翻译": {
       "source": "翻译",
@@ -2577,32 +2732,38 @@
     "你想写些什么？": {
       "source": "你想写些什么？",
       "file": "Covey/CreationViews.swift",
-      "line": 1
+      "line": 1,
+      "retired": true
     },
     "可用生图额度": {
       "source": "可用生图额度",
       "file": "Covey/CreationViews.swift",
-      "line": 1
+      "line": 1,
+      "retired": true
     },
     "室内设计": {
       "source": "室内设计",
       "file": "Covey/CreationViews.swift",
-      "line": 1
+      "line": 1,
+      "retired": true
     },
     "描述图像": {
       "source": "描述图像",
       "file": "Covey/CreationViews.swift",
-      "line": 1
+      "line": 1,
+      "retired": true
     },
     "模板": {
       "source": "模板",
       "file": "Covey/CreationViews.swift",
-      "line": 1
+      "line": 1,
+      "retired": true
     },
     "此模型不支持所选附件。": {
       "source": "此模型不支持所选附件。",
       "file": "Covey/CreationViews.swift",
-      "line": 1
+      "line": 1,
+      "retired": true
     },
     "海报": {
       "source": "海报",
@@ -2612,32 +2773,38 @@
     "生图仍在处理中，请稍后重试。": {
       "source": "生图仍在处理中，请稍后重试。",
       "file": "Covey/CreationViews.swift",
-      "line": 1
+      "line": 1,
+      "retired": true
     },
     "生图失败，请重试。": {
       "source": "生图失败，请重试。",
       "file": "Covey/CreationViews.swift",
-      "line": 1
+      "line": 1,
+      "retired": true
     },
     "设计一个温暖舒适的客厅，等距微缩模型视角，奶油色沙发、木质家具、绿植和柔和自然光。": {
       "source": "设计一个温暖舒适的客厅，等距微缩模型视角，奶油色沙发、木质家具、绿植和柔和自然光。",
       "file": "Covey/CreationViews.swift",
-      "line": 1
+      "line": 1,
+      "retired": true
     },
     "设计一张复古植物海报，暖橙色背景，大幅花卉插画，精致的杂志排版。": {
       "source": "设计一张复古植物海报，暖橙色背景，大幅花卉插画，精致的杂志排版。",
       "file": "Covey/CreationViews.swift",
-      "line": 1
+      "line": 1,
+      "retired": true
     },
     "选择生图模型": {
       "source": "选择生图模型",
       "file": "Covey/CreationViews.swift",
-      "line": 1
+      "line": 1,
+      "retired": true
     },
     "额度不足，请明日再来": {
       "source": "额度不足，请明日再来",
       "file": "Covey/CreationViews.swift",
-      "line": 1
+      "line": 1,
+      "retired": true
     },
     "生成的图片": {
       "source": "生成的图片",
@@ -2647,12 +2814,14 @@
     "输入模式": {
       "source": "输入模式",
       "file": "Covey/CreationViews.swift",
-      "line": 6
+      "line": 6,
+      "retired": true
     },
     "生图": {
       "source": "生图",
       "file": "Covey/CreationViews.swift",
-      "line": 6
+      "line": 6,
+      "retired": true
     },
     "正在读取网页…": {
       "source": "正在读取网页…",
@@ -2672,7 +2841,8 @@
     "正在根据你的描述创作图片。": {
       "source": "正在根据你的描述创作图片。",
       "file": "Covey/ChatView.swift",
-      "line": 1
+      "line": 1,
+      "retired": true
     },
     "思考中": {
       "source": "思考中",
@@ -2707,7 +2877,8 @@
     "没有可用的参考图片，请先上传图片。": {
       "source": "没有可用的参考图片，请先上传图片。",
       "file": "Covey/AppModel.swift",
-      "line": 0
+      "line": 0,
+      "retired": true
     },
     "分享": {
       "source": "分享",
@@ -2752,7 +2923,8 @@
     "保存失败，请重试。": {
       "source": "保存失败，请重试。",
       "file": "Covey/ChatImageViewer.swift",
-      "line": 1
+      "line": 1,
+      "retired": true
     },
     "请在系统设置中允许保存图片到相册。": {
       "source": "请在系统设置中允许保存图片到相册。",
@@ -2782,7 +2954,8 @@
     "使用 GitHub 登录": {
       "source": "使用 GitHub 登录",
       "file": "Covey/GitHubAccountSignIn.swift",
-      "line": 79
+      "line": 79,
+      "retired": true
     },
     "请先验证 GitHub 账号的邮箱。": {
       "source": "请先验证 GitHub 账号的邮箱。",
@@ -2797,17 +2970,13 @@
     "跳过": {
       "source": "跳过",
       "file": "Covey/AuthenticationView.swift",
-      "line": 272
+      "line": 272,
+      "retired": true
     },
     "继续": {
       "source": "继续",
       "file": "Covey/AuthenticationView.swift",
       "line": 342
-    },
-    "请阅读用户协议与隐私政策。": {
-      "source": "请阅读用户协议与隐私政策。",
-      "file": "Covey/AuthenticationView.swift",
-      "line": 134
     },
     "同意并继续": {
       "source": "同意并继续",
@@ -2817,17 +2986,20 @@
     "请输入有效的邮箱地址。": {
       "source": "请输入有效的邮箱地址。",
       "file": "Covey/AuthenticationView.swift",
-      "line": 699
+      "line": 699,
+      "retired": true
     },
     "使用 Google 账号继续": {
       "source": "使用 Google 账号继续",
       "file": "Covey/GoogleAccountSignIn.swift",
-      "line": 47
+      "line": 47,
+      "retired": true
     },
     "通过 GitHub 继续": {
       "source": "通过 GitHub 继续",
       "file": "Covey/GitHubAccountSignIn.swift",
-      "line": 78
+      "line": 78,
+      "retired": true
     },
     "游客模式": {
       "source": "游客模式",
@@ -2837,17 +3009,20 @@
     "输入消息": {
       "source": "输入消息",
       "file": "Covey/GuestChatView.swift",
-      "line": 103
+      "line": 103,
+      "retired": true
     },
     "开始一段临时对话": {
       "source": "开始一段临时对话",
       "file": "Covey/GuestChatView.swift",
-      "line": 64
+      "line": 64,
+      "retired": true
     },
     "未收到完整回复，请重试。": {
       "source": "未收到完整回复，请重试。",
       "file": "Covey/GuestChatView.swift",
-      "line": 86
+      "line": 86,
+      "retired": true
     },
     "使用 DeepSeek 聊天": {
       "source": "使用 DeepSeek 聊天",
@@ -2867,7 +3042,8 @@
     "发消息给 Covey": {
       "source": "发消息给 Covey",
       "file": "Covey/ChatView.swift",
-      "line": 603
+      "line": 603,
+      "retired": true
     },
     "语音转文字": {
       "source": "语音转文字",
@@ -2889,10 +3065,20 @@
       "file": "Covey/ChatTypes.swift",
       "line": 75
     },
-    "Covey 是 AI。使用 Covey 即表示你同意我们的%1$@和%2$@。": {
-      "source": "Covey 是 AI。使用 Covey 即表示你同意我们的%1$@和%2$@。",
+    "Covey 是AI。使用 Covey 即表示你同意我们的%1$@、%2$@、%3$@，并同意在特殊情况下允许我们使用 Cloudflare 中转您的数据。": {
+      "source": "Covey 是AI。使用 Covey 即表示你同意我们的%1$@、%2$@、%3$@，并同意在特殊情况下允许我们使用 Cloudflare 中转您的数据。",
       "file": "Covey/AuthenticationView.swift",
-      "line": 318
+      "line": 1599
+    },
+    "全球用户跨境传输协议": {
+      "source": "全球用户跨境传输协议",
+      "file": "Covey/AuthenticationView.swift",
+      "line": 1598
+    },
+    "请阅读以下协议与政策。": {
+      "source": "请阅读以下协议与政策。",
+      "file": "Covey/AuthenticationView.swift",
+      "line": 669
     },
     "条款": {
       "source": "条款",
@@ -2907,22 +3093,26 @@
     "电子邮件": {
       "source": "电子邮件",
       "file": "Covey/AuthenticationView.swift",
-      "line": 605
+      "line": 605,
+      "retired": true
     },
     "你将获得更加智能的回复并能上传文件、图片等内容。": {
       "source": "你将获得更加智能的回复并能上传文件、图片等内容。",
       "file": "Covey/AuthenticationView.swift",
-      "line": 392
+      "line": 392,
+      "retired": true
     },
     "询问 Covey": {
       "source": "询问 Covey",
       "file": "Covey/ChatView.swift",
-      "line": 608
+      "line": 608,
+      "retired": true
     },
     "与 Covey 协作": {
       "source": "与 Covey 协作",
       "file": "Covey/ChatView.swift",
-      "line": 608
+      "line": 608,
+      "retired": true
     },
     "广告设置": {
       "source": "广告设置",
@@ -2957,7 +3147,8 @@
     "账号消息": {
       "source": "账号消息",
       "file": "Covey/SessionsView.swift",
-      "line": 48
+      "line": 48,
+      "retired": true
     },
     "聊天记录": {
       "source": "聊天记录",
@@ -3042,7 +3233,8 @@
     "无法读取搜索结果。": {
       "source": "无法读取搜索结果。",
       "file": "Covey/SidebarSearchView.swift",
-      "line": 290
+      "line": 290,
+      "retired": true
     },
     "全部": {
       "source": "全部",
@@ -3082,27 +3274,32 @@
     "套餐权益": {
       "source": "套餐权益",
       "file": "Covey/SubscriptionQuotaView.swift",
-      "line": 410
+      "line": 410,
+      "retired": true
     },
     "使用官方工作模型": {
       "source": "使用官方工作模型",
       "file": "Covey/SubscriptionQuotaView.swift",
-      "line": 414
+      "line": 414,
+      "retired": true
     },
     "网页版和 Desktop 共用工作额度": {
       "source": "网页版和 Desktop 共用工作额度",
       "file": "Covey/SubscriptionQuotaView.swift",
-      "line": 421
+      "line": 421,
+      "retired": true
     },
     "订阅状态随 Covey 账号同步": {
       "source": "订阅状态随 Covey 账号同步",
       "file": "Covey/SubscriptionQuotaView.swift",
-      "line": 423
+      "line": 423,
+      "retired": true
     },
     "普通聊天不扣工作额度": {
       "source": "普通聊天不扣工作额度",
       "file": "Covey/SubscriptionQuotaView.swift",
-      "line": 425
+      "line": 425,
+      "retired": true
     },
     "按所选周期自动续订，可在 App Store 管理或取消。": {
       "source": "按所选周期自动续订，可在 App Store 管理或取消。",
@@ -3122,7 +3319,8 @@
     "当前版本的 iCloud 同步不可用。": {
       "source": "当前版本的 iCloud 同步不可用。",
       "file": "Covey/CloudSyncSettingsView.swift",
-      "line": 26
+      "line": 26,
+      "retired": true
     },
     "正在获取 App Store 价格…": {
       "source": "正在获取 App Store 价格…",
@@ -3132,47 +3330,56 @@
     "暂未获取到此套餐的价格。轻点订阅重试。": {
       "source": "暂未获取到此套餐的价格。轻点订阅重试。",
       "file": "Covey/SubscriptionQuotaView.swift",
-      "line": 604
+      "line": 604,
+      "retired": true
     },
     "此设备已限制 App Store 购买。": {
       "source": "此设备已限制 App Store 购买。",
       "file": "Covey/SubscriptionQuotaView.swift",
-      "line": 564
+      "line": 564,
+      "retired": true
     },
     "暂时无法连接 Covey 订阅服务，请稍后重试。": {
       "source": "暂时无法连接 Covey 订阅服务，请稍后重试。",
       "file": "Covey/SubscriptionQuotaView.swift",
-      "line": 624
+      "line": 624,
+      "retired": true
     },
     "App Store 未能完成购买，请稍后重试。": {
       "source": "App Store 未能完成购买，请稍后重试。",
       "file": "Covey/SubscriptionQuotaView.swift",
-      "line": 629
+      "line": 629,
+      "retired": true
     },
     "查看全部…": {
       "source": "查看全部…",
       "file": "Covey/SessionsView.swift",
-      "line": 147
+      "line": 147,
+      "retired": true
     },
     "在此对话中启用": {
       "source": "在此对话中启用",
       "file": "Covey/OfficialPluginsView.swift",
-      "line": 122
+      "line": 122,
+      "retired": true
     },
     "在聊天中使用": {
       "source": "在聊天中使用",
       "file": "Covey/OfficialPluginsView.swift",
-      "line": 128
+      "line": 128,
+      "retired": true
     },
     "内容过长，请缩短后重试。": {
       "source": "内容过长，请缩短后重试。",
       "file": "Covey/Services/OfficialPlugins.swift",
-      "line": 224
+      "line": 224,
+      "retired": true
     },
     "阅读日程详情": {
       "source": "阅读日程详情",
       "file": "Covey/OfficialPluginsView.swift",
-      "line": 212
+      "line": 212,
+      "retired": true
     },
     "通用": {
       "source": "通用",
@@ -3232,17 +3439,20 @@
     "提供方": {
       "source": "提供方",
       "file": "Covey/OfficialPluginsView.swift",
-      "line": 471
+      "line": 471,
+      "retired": true
     },
     "官方网站": {
       "source": "官方网站",
       "file": "Covey/OfficialPluginsView.swift",
-      "line": 474
+      "line": 474,
+      "retired": true
     },
     "在聊天中试用": {
       "source": "在聊天中试用",
       "file": "Covey/OfficialPluginsView.swift",
-      "line": 511
+      "line": 511,
+      "retired": true
     },
     "暂不可用": {
       "source": "暂不可用",
@@ -3252,17 +3462,20 @@
     "查找最近一周的未读邮件。": {
       "source": "查找最近一周的未读邮件。",
       "file": "Covey/OfficialPluginsView.swift",
-      "line": 23
+      "line": 23,
+      "retired": true
     },
     "查找最近的会议纪要并列出待办事项。": {
       "source": "查找最近的会议纪要并列出待办事项。",
       "file": "Covey/OfficialPluginsView.swift",
-      "line": 24
+      "line": 24,
+      "retired": true
     },
     "整理今天的日程，并标出每项安排的地点。": {
       "source": "整理今天的日程，并标出每项安排的地点。",
       "file": "Covey/OfficialPluginsView.swift",
-      "line": 25
+      "line": 25,
+      "retired": true
     },
     "联系邮箱（选填）": {
       "source": "联系邮箱（选填）",
@@ -3317,7 +3530,8 @@
     "%1$@ 人次参与": {
       "source": "%1$@ 人次参与",
       "file": "Covey/AccountDataViews.swift",
-      "line": 273
+      "line": 273,
+      "retired": true
     },
     "%1$@ 到期": {
       "source": "%1$@ 到期",
@@ -3326,7 +3540,8 @@
     },
     "App Store 订阅服务暂未启用。": {
       "source": "App Store 订阅服务暂未启用。",
-      "context": "Existing app message or label"
+      "context": "Existing app message or label",
+      "retired": true
     },
     "App Store 订阅管理": {
       "source": "App Store 订阅管理",
@@ -3338,25 +3553,16 @@
       "file": "Covey/Services/ChatGPTAccountDTO.swift",
       "line": 55
     },
-    "Covey 中国大陆数据跨境传输协议": {
-      "source": "Covey 中国大陆数据跨境传输协议",
-      "file": "Covey/RootView.swift",
-      "line": 554
-    },
     "Covey 全球用户数据跨境传输协议": {
       "source": "Covey 全球用户数据跨境传输协议",
       "file": "Covey/RootView.swift",
       "line": 555
     },
-    "Covey 正在使用Cloudflare服务": {
-      "source": "Covey 正在使用Cloudflare服务",
-      "file": "Covey/RootView.swift",
-      "line": 553
-    },
     "Covey 正在回答": {
       "source": "Covey 正在回答",
       "file": "Covey/IOSGenerationLifecycle.swift",
-      "line": 43
+      "line": 43,
+      "retired": true
     },
     "iCloud 私有同步": {
       "source": "iCloud 私有同步",
@@ -3367,21 +3573,6 @@
       "source": "上下文摘要过长，请开始新对话。",
       "file": "Covey/AppModel.swift",
       "line": 2637
-    },
-    "下一页并不再提醒": {
-      "source": "下一页并不再提醒",
-      "file": "Covey/RootView.swift",
-      "line": 604
-    },
-    "下一页并每次提醒": {
-      "source": "下一页并每次提醒",
-      "file": "Covey/RootView.swift",
-      "line": 600
-    },
-    "不同意并退出": {
-      "source": "不同意并退出",
-      "file": "Covey/RootView.swift",
-      "line": 613
     },
     "不支持此备份格式。": {
       "source": "不支持此备份格式。",
@@ -3410,11 +3601,13 @@
     },
     "使用 QQ 账号继续": {
       "source": "使用 QQ 账号继续",
-      "context": "Existing app message or label"
+      "context": "Existing app message or label",
+      "retired": true
     },
     "使用下列功能时，相关数据会发送给对应服务。你可以随时在设置中管理或撤回授权。": {
       "source": "使用下列功能时，相关数据会发送给对应服务。你可以随时在设置中管理或撤回授权。",
-      "context": "Existing app message or label"
+      "context": "Existing app message or label",
+      "retired": true
     },
     "使用后将消耗一张重置卡，额度立即恢复。": {
       "source": "使用后将消耗一张重置卡，额度立即恢复。",
@@ -3433,11 +3626,13 @@
     },
     "允许后可重新执行刚才的操作。你可以随时在设置中撤回授权。": {
       "source": "允许后可重新执行刚才的操作。你可以随时在设置中撤回授权。",
-      "context": "Existing app message or label"
+      "context": "Existing app message or label",
+      "retired": true
     },
     "其他地区的价格以 App Store 为准。": {
       "source": "其他地区的价格以 App Store 为准。",
-      "context": "Existing app message or label"
+      "context": "Existing app message or label",
+      "retired": true
     },
     "其他设备的草稿": {
       "source": "其他设备的草稿",
@@ -3495,11 +3690,13 @@
     },
     "套餐暂不可用": {
       "source": "套餐暂不可用",
-      "context": "Existing app message or label"
+      "context": "Existing app message or label",
+      "retired": true
     },
     "如需使用此功能，请在设置中允许第三方 AI 数据共享。": {
       "source": "如需使用此功能，请在设置中允许第三方 AI 数据共享。",
-      "context": "Existing app message or label"
+      "context": "Existing app message or label",
+      "retired": true
     },
     "导入与导出": {
       "source": "导入与导出",
@@ -3528,7 +3725,8 @@
     },
     "尚未检测到海外网络。请在海外网络下重新登录。": {
       "source": "尚未检测到海外网络。请在海外网络下重新登录。",
-      "context": "Existing app message or label"
+      "context": "Existing app message or label",
+      "retired": true
     },
     "官方模型额度": {
       "source": "官方模型额度",
@@ -3539,19 +3737,16 @@
       "source": "已切换到备用登录线路，请重新提交。",
       "context": "Existing app message or label"
     },
-    "已拒绝数据跨境传输": {
-      "source": "已拒绝数据跨境传输",
-      "file": "Covey/RootView.swift",
-      "line": 556
-    },
     "已接收 %1$@ 个字符": {
       "source": "已接收 %1$@ 个字符",
       "file": "Covey/IOSGenerationLifecycle.swift",
-      "line": 43
+      "line": 43,
+      "retired": true
     },
     "已撤回第三方 AI 授权": {
       "source": "已撤回第三方 AI 授权",
-      "context": "Existing app message or label"
+      "context": "Existing app message or label",
+      "retired": true
     },
     "当前套餐": {
       "source": "当前套餐",
@@ -3568,6 +3763,11 @@
       "file": "Covey/AppModel.swift",
       "line": 2555
     },
+    "由于多次辱骂 AI，此对话已结束。": {
+      "source": "由于多次辱骂 AI，此对话已结束。",
+      "file": "Covey/ChatView.swift",
+      "line": 880
+    },
     "当前消息超出上下文预算，请分段发送。": {
       "source": "当前消息超出上下文预算，请分段发送。",
       "file": "Covey/AppModel.swift",
@@ -3583,10 +3783,10 @@
       "file": "Covey/RootView.swift",
       "line": 564
     },
-    "我们的系统检测到您当前地区位于中国大陆地区，当您位于中国大陆地区时，我们需要您同意我们将您的账号数据上传至 Cognitic 的海外数据库，请放心，您的信息将保密，不会用于其它途径。": {
-      "source": "我们的系统检测到您当前地区位于中国大陆地区，当您位于中国大陆地区时，我们需要您同意我们将您的账号数据上传至 Cognitic 的海外数据库，请放心，您的信息将保密，不会用于其它途径。",
-      "file": "Covey/RootView.swift",
-      "line": 563
+    "本协议不适用于中国大陆，Covey 暂不在中国大陆提供服务。": {
+      "source": "本协议不适用于中国大陆，Covey 暂不在中国大陆提供服务。",
+      "file": "Covey/AuthenticationView.swift",
+      "line": 1
     },
     "我确认永久注销此账号": {
       "source": "我确认永久注销此账号",
@@ -3604,7 +3804,8 @@
     },
     "撤回第三方 AI 授权": {
       "source": "撤回第三方 AI 授权",
-      "context": "Existing app message or label"
+      "context": "Existing app message or label",
+      "retired": true
     },
     "无法启动麦克风，请重试。": {
       "source": "无法启动麦克风，请重试。",
@@ -3628,7 +3829,8 @@
     },
     "暂不共享": {
       "source": "暂不共享",
-      "context": "Existing app message or label"
+      "context": "Existing app message or label",
+      "retired": true
     },
     "暂时无法确认网络地区": {
       "source": "暂时无法确认网络地区",
@@ -3636,7 +3838,8 @@
     },
     "暂时无法读取额度，请刷新重试。": {
       "source": "暂时无法读取额度，请刷新重试。",
-      "context": "Existing app message or label"
+      "context": "Existing app message or label",
+      "retired": true
     },
     "替换当前未发送的草稿？": {
       "source": "替换当前未发送的草稿？",
@@ -3668,11 +3871,6 @@
       "file": "Covey/SubscriptionQuotaView.swift",
       "line": 38
     },
-    "根据你当前地区的相关法律法规，我们不得在您的地区提供服务。为保障您在当前地区的访问体验，我们将为您切换到 Cloudflare 节点，节点数据与我们的数据库互通，以获得更快的访问体验。请注意，切换到 Cloudflare 节点并不意味着 Covey 在你的地区是受支持的。": {
-      "source": "根据你当前地区的相关法律法规，我们不得在您的地区提供服务。为保障您在当前地区的访问体验，我们将为您切换到 Cloudflare 节点，节点数据与我们的数据库互通，以获得更快的访问体验。请注意，切换到 Cloudflare 节点并不意味着 Covey 在你的地区是受支持的。",
-      "file": "Covey/RootView.swift",
-      "line": 562
-    },
     "格式": {
       "source": "格式",
       "file": "Covey/ConversationTransferViews.swift",
@@ -3690,7 +3888,8 @@
     },
     "正在核验网络地区…": {
       "source": "正在核验网络地区…",
-      "context": "Existing app message or label"
+      "context": "Existing app message or label",
+      "retired": true
     },
     "此 Apple 账户没有可恢复的 Covey 订阅。": {
       "source": "此 Apple 账户没有可恢复的 Covey 订阅。",
@@ -3719,7 +3918,8 @@
     },
     "此购买的 App Store 环境与 Covey 服务不匹配。": {
       "source": "此购买的 App Store 环境与 Covey 服务不匹配。",
-      "context": "Existing app message or label"
+      "context": "Existing app message or label",
+      "retired": true
     },
     "永久注销账号": {
       "source": "永久注销账号",
@@ -3763,7 +3963,8 @@
     },
     "美国区价格": {
       "source": "美国区价格",
-      "context": "Existing app message or label"
+      "context": "Existing app message or label",
+      "retired": true
     },
     "聊天记录已导入": {
       "source": "聊天记录已导入",
@@ -3820,14 +4021,10 @@
       "file": "Covey/VoiceSettingsView.swift",
       "line": 13
     },
-    "请从系统退出 Covey。重新打开后，您可以再次查看协议。": {
-      "source": "请从系统退出 Covey。重新打开后，您可以再次查看协议。",
-      "file": "Covey/RootView.swift",
-      "line": 565
-    },
     "请使用购买时登录的 Covey 账号恢复订阅。": {
       "source": "请使用购买时登录的 Covey 账号恢复订阅。",
-      "context": "Existing app message or label"
+      "context": "Existing app message or label",
+      "retired": true
     },
     "请先在系统设置中登录 iCloud。": {
       "source": "请先在系统设置中登录 iCloud。",
@@ -3836,11 +4033,13 @@
     },
     "请先结束正在运行的官方模型任务。": {
       "source": "请先结束正在运行的官方模型任务。",
-      "context": "Existing app message or label"
+      "context": "Existing app message or label",
+      "retired": true
     },
     "请检查网络连接后重试。": {
       "source": "请检查网络连接后重试。",
-      "context": "Existing app message or label"
+      "context": "Existing app message or label",
+      "retired": true
     },
     "请检查网络连接，然后重新打开 Covey。": {
       "source": "请检查网络连接，然后重新打开 Covey。",
@@ -3952,6 +4151,26 @@
       "file": "Covey/AppModel.swift",
       "line": 1
     },
+    "自动记忆": {
+      "source": "自动记忆",
+      "file": "Covey/MemorySettingsView.swift",
+      "line": 1
+    },
+    "从对话中自动保存有用的信息": {
+      "source": "从对话中自动保存有用的信息",
+      "file": "Covey/MemorySettingsView.swift",
+      "line": 1
+    },
+    "更新了记忆": {
+      "source": "更新了记忆",
+      "file": "Covey/ReplyMemoryNote.swift",
+      "line": 1
+    },
+    "这段内容像是证件号或卡号，没有保存到记忆": {
+      "source": "这段内容像是证件号或卡号，没有保存到记忆",
+      "file": "Covey/AppModel.swift",
+      "line": 1
+    },
     "记忆中已有这条内容": {
       "source": "记忆中已有这条内容",
       "file": "Covey/AppModel.swift",
@@ -3960,12 +4179,14 @@
     "记忆已满，请先在设置中删除一些": {
       "source": "记忆已满，请先在设置中删除一些",
       "file": "Covey/AppModel.swift",
-      "line": 1
+      "line": 1,
+      "retired": true
     },
     "开启后，Covey 会在每次回答时参考下面的内容。内容只保存在这台设备的当前账号下，会随对话发给你选择的模型。": {
       "source": "开启后，Covey 会在每次回答时参考下面的内容。内容只保存在这台设备的当前账号下，会随对话发给你选择的模型。",
       "file": "Covey/MemorySettingsView.swift",
-      "line": 1
+      "line": 1,
+      "retired": true
     },
     "例如：我是 iOS 开发者，常用 Swift，在上海工作。": {
       "source": "例如：我是 iOS 开发者，常用 Swift，在上海工作。",
@@ -4055,22 +4276,26 @@
     "节日 Pro 已开启": {
       "source": "节日 Pro 已开启",
       "file": "auth-worker push",
-      "line": 1
+      "line": 1,
+      "retired": true
     },
     "即日起至 1 月 1 日 0:00（纽约时间），所有用户都可以免费使用 Pro 权益。": {
       "source": "即日起至 1 月 1 日 0:00（纽约时间），所有用户都可以免费使用 Pro 权益。",
       "file": "auth-worker push",
-      "line": 1
+      "line": 1,
+      "retired": true
     },
     "免费 Pro 将在 24 小时后结束": {
       "source": "免费 Pro 将在 24 小时后结束",
       "file": "auth-worker push",
-      "line": 1
+      "line": 1,
+      "retired": true
     },
     "节日 Pro 权益将于 1 月 1 日 0:00（纽约时间）结束，订阅后可继续使用 Pro。": {
       "source": "节日 Pro 权益将于 1 月 1 日 0:00（纽约时间）结束，订阅后可继续使用 Pro。",
       "file": "auth-worker push",
-      "line": 1
+      "line": 1,
+      "retired": true
     },
     "您的账户已被暂停": {
       "source": "您的账户已被暂停",
@@ -4152,49 +4377,9 @@
       "file": "Covey/AuthenticationView.swift",
       "line": 1
     },
-    "已取消通行密钥登录。": {
-      "source": "已取消通行密钥登录。",
-      "file": "Covey/PasskeySignIn.swift",
-      "line": 1
-    },
-    "没有找到 Covey 的通行密钥。请先用其他方式登录，再在桌面版添加通行密钥。": {
-      "source": "没有找到 Covey 的通行密钥。请先用其他方式登录，再在桌面版添加通行密钥。",
-      "file": "Covey/PasskeySignIn.swift",
-      "line": 1
-    },
-    "通行密钥登录暂时不可用，请使用其他方式登录。": {
-      "source": "通行密钥登录暂时不可用，请使用其他方式登录。",
-      "file": "Covey/PasskeySignIn.swift",
-      "line": 1
-    },
-    "无法验证此通行密钥，请重试。": {
-      "source": "无法验证此通行密钥，请重试。",
-      "file": "Covey/PasskeySignIn.swift",
-      "line": 1
-    },
     "在 Mac 上使用了：%1$@": {
       "source": "在 Mac 上使用了：%1$@",
       "file": "Covey/ChatView.swift",
-      "line": 1
-    },
-    "请更新 Covey": {
-      "source": "请更新 Covey",
-      "file": "Covey/AppUpdateRequiredView.swift",
-      "line": 1
-    },
-    "前往 App Store 更新": {
-      "source": "前往 App Store 更新",
-      "file": "Covey/AppUpdateRequiredView.swift",
-      "line": 1
-    },
-    "当前版本 %1$@ 已停止使用。请前往 App Store 更新到 %2$@ 或更高版本后继续使用 Covey。": {
-      "source": "当前版本 %1$@ 已停止使用。请前往 App Store 更新到 %2$@ 或更高版本后继续使用 Covey。",
-      "file": "Covey/AppUpdateRequiredView.swift",
-      "line": 1
-    },
-    "当前版本已停止使用。请前往 App Store 更新到最新版本后继续使用 Covey。": {
-      "source": "当前版本已停止使用。请前往 App Store 更新到最新版本后继续使用 Covey。",
-      "file": "Covey/AppUpdateRequiredView.swift",
       "line": 1
     },
     "注册需要上传一张头像。": {
@@ -4234,32 +4419,39 @@
     },
     "电脑上的任务完成了": {
       "source": "电脑上的任务完成了",
-      "file": "Covey/Resources (push loc-key from relay-push server layer)"
+      "file": "Covey/Resources (push loc-key from relay-push server layer)",
+      "retired": true
     },
     "打开 Covey 查看结果。": {
       "source": "打开 Covey 查看结果。",
-      "file": "Covey/Resources (push loc-key from relay-push server layer)"
+      "file": "Covey/Resources (push loc-key from relay-push server layer)",
+      "retired": true
     },
     "电脑上的任务没有完成": {
       "source": "电脑上的任务没有完成",
-      "file": "Covey/Resources (push loc-key from relay-push server layer)"
+      "file": "Covey/Resources (push loc-key from relay-push server layer)",
+      "retired": true
     },
     "打开 Covey 查看原因。": {
       "source": "打开 Covey 查看原因。",
-      "file": "Covey/Resources (push loc-key from relay-push server layer)"
+      "file": "Covey/Resources (push loc-key from relay-push server layer)",
+      "retired": true
     },
     "电脑上的任务需要你确认": {
       "source": "电脑上的任务需要你确认",
-      "file": "Covey/Resources (push loc-key from relay-push server layer)"
+      "file": "Covey/Resources (push loc-key from relay-push server layer)",
+      "retired": true
     },
     "请在电脑上的 Covey 里处理。": {
       "source": "请在电脑上的 Covey 里处理。",
-      "file": "Covey/Resources (push loc-key from relay-push server layer)"
+      "file": "Covey/Resources (push loc-key from relay-push server layer)",
+      "retired": true
     },
     "每次最多添加 10 个附件。": {
       "source": "每次最多添加 10 个附件。",
       "file": "Covey/Services/MediaInput.swift",
-      "line": 90
+      "line": 90,
+      "retired": true
     },
     "图片里没有识别到文字。要让模型直接看图，请换一个支持图片的模型。": {
       "source": "图片里没有识别到文字。要让模型直接看图，请换一个支持图片的模型。",
@@ -4559,7 +4751,8 @@
     "畅聊官方模型": {
       "source": "畅聊官方模型",
       "file": "Covey/SubscriptionQuotaView.swift",
-      "line": 0
+      "line": 0,
+      "retired": true
     },
     "解锁 Claude Sonnet 和 Opus": {
       "source": "解锁 Claude Sonnet 和 Opus",
@@ -4584,7 +4777,8 @@
     "仅聊天": {
       "source": "仅聊天",
       "file": "Covey/SubscriptionQuotaView.swift",
-      "line": 0
+      "line": 0,
+      "retired": true
     },
     "或 %1$@/年": {
       "source": "或 %1$@/年",
@@ -4644,7 +4838,8 @@
     "记忆不限条数": {
       "source": "记忆不限条数",
       "file": "Covey/SubscriptionQuotaView.swift",
-      "line": 0
+      "line": 0,
+      "retired": true
     },
     "每次最多添加 %1$@ 个附件。": {
       "source": "每次最多添加 %1$@ 个附件。",
@@ -4669,7 +4864,8 @@
     "免费版最多保存 %1$@ 条记忆，升级 Chat+ 可保存更多": {
       "source": "免费版最多保存 %1$@ 条记忆，升级 Chat+ 可保存更多",
       "file": "Covey/SubscriptionQuotaView.swift",
-      "line": 0
+      "line": 0,
+      "retired": true
     },
     "换行": {
       "source": "换行",
@@ -4682,8 +4878,8 @@
       "file": "Covey/MemorySettingsView.swift",
       "line": 18
     },
-    "长按你发出的消息也可添加，最多 %1$@ 条。": {
-      "source": "长按你发出的消息也可添加，最多 %1$@ 条。",
+    "长按你发出的消息也可添加。": {
+      "source": "长按你发出的消息也可添加。",
       "file": "Covey/MemorySettingsView.swift",
       "line": 61
     },
@@ -4805,52 +5001,61 @@
     "关于 %1$@": {
       "source": "关于 %1$@",
       "file": "Covey/ModelInfoButton.swift",
-      "line": 20
+      "line": 20,
+      "retired": true
     },
     "DeepSeek 的快速通用模型，适合日常问答、写作、编程和多步骤任务，能一次读完很长的内容。": {
       "source": "DeepSeek 的快速通用模型，适合日常问答、写作、编程和多步骤任务，能一次读完很长的内容。",
       "file": "Covey/ModelInfoButton.swift",
-      "line": 32
+      "line": 32,
+      "retired": true
     },
     "现在是高峰时段": {
       "source": "现在是高峰时段",
       "file": "Covey/ModelInfoButton.swift",
-      "line": 37
+      "line": 37,
+      "retired": true
     },
     "现在是平峰时段": {
       "source": "现在是平峰时段",
       "file": "Covey/ModelInfoButton.swift",
-      "line": 37
+      "line": 37,
+      "retired": true
     },
     "高峰时段的额度消耗是平峰的 %1$@ 倍。": {
       "source": "高峰时段的额度消耗是平峰的 %1$@ 倍。",
       "file": "Covey/ModelInfoButton.swift",
-      "line": 40
+      "line": 40,
+      "retired": true
     },
     "高峰：工作日 %1$@，中国法定节假日除外。": {
       "source": "高峰：工作日 %1$@，中国法定节假日除外。",
       "file": "Covey/ModelInfoButton.swift",
-      "line": 58
+      "line": 58,
+      "retired": true
     },
     "高峰（你的时区）：%1$@，仅限北京时间的工作日，中国法定节假日除外。": {
       "source": "高峰（你的时区）：%1$@，仅限北京时间的工作日，中国法定节假日除外。",
       "file": "Covey/ModelInfoButton.swift",
-      "line": 58
+      "line": 58,
+      "retired": true
     },
     "%1$@ 转为平峰。": {
       "source": "%1$@ 转为平峰。",
       "file": "Covey/ModelInfoButton.swift",
-      "line": 44
+      "line": 44,
+      "retired": true
     },
     "%1$@ 进入高峰。": {
       "source": "%1$@ 进入高峰。",
       "file": "Covey/ModelInfoButton.swift",
-      "line": 44
+      "line": 44,
+      "retired": true
     },
     "、": {
       "source": "、",
-      "file": "Covey/ModelInfoButton.swift",
-      "line": 57
+      "file": "Covey/Services/MathMarkup.swift",
+      "line": 136
     },
     "新建": {
       "source": "新建",
@@ -5955,7 +6160,8 @@
     "请靠近麦克风，再录一次。": {
       "source": "请靠近麦克风，再录一次。",
       "file": "Covey/AppModel.swift",
-      "line": 2189
+      "line": 2189,
+      "retired": true
     },
     "账号或密码不正确": {
       "source": "账号或密码不正确",
@@ -6882,8 +7088,8 @@
       "file": "Covey/SubscriptionQuotaView.swift",
       "line": 1
     },
-    "Free：基础额度、128K 上下文、每条 5 个附件（单个 10 MB）、20 条记忆。": {
-      "source": "Free：基础额度、128K 上下文、每条 5 个附件（单个 10 MB）、20 条记忆。",
+    "Free：基础额度、128K 上下文、每条 5 个附件（单个 10 MB）、记忆不限条数。": {
+      "source": "Free：基础额度、128K 上下文、每条 5 个附件（单个 10 MB）、记忆不限条数。",
       "file": "Covey/SubscriptionQuotaView.swift",
       "line": 1
     },
@@ -7285,6 +7491,412 @@
     "请用购买时的 Apple 账户登录 App Store，或在 reportaproblem.apple.com 申请退款。": {
       "source": "请用购买时的 Apple 账户登录 App Store，或在 reportaproblem.apple.com 申请退款。",
       "file": "Covey/SubscriptionQuotaView.swift",
+      "line": 1
+    },
+    "此设备已有这个账号的通行密钥": {
+      "source": "此设备已有这个账号的通行密钥",
+      "file": "Covey/Passkeys.swift",
+      "line": 1
+    },
+    "无需重复添加，可以直接用它登录。": {
+      "source": "无需重复添加，可以直接用它登录。",
+      "file": "Covey/Passkeys.swift",
+      "line": 1
+    },
+    "此设备还不能保存通行密钥": {
+      "source": "此设备还不能保存通行密钥",
+      "file": "Covey/Passkeys.swift",
+      "line": 1
+    },
+    "请先在系统设置中设置锁屏密码，并开启 iCloud 钥匙串。": {
+      "source": "请先在系统设置中设置锁屏密码，并开启 iCloud 钥匙串。",
+      "file": "Covey/Passkeys.swift",
+      "line": 1
+    },
+    "无法添加通行密钥": {
+      "source": "无法添加通行密钥",
+      "file": "Covey/Passkeys.swift",
+      "line": 1
+    },
+    "还没有通行密钥": {
+      "source": "还没有通行密钥",
+      "file": "Covey/PasskeySettingsView.swift",
+      "line": 1
+    },
+    "最多可添加 10 个通行密钥。": {
+      "source": "最多可添加 10 个通行密钥。",
+      "file": "Covey/PasskeySettingsView.swift",
+      "line": 1
+    },
+    "使用面容 ID、触控 ID 或设备密码登录 Covey。": {
+      "source": "使用面容 ID、触控 ID 或设备密码登录 Covey。",
+      "file": "Covey/PasskeySettingsView.swift",
+      "line": 1
+    },
+    "添加通行密钥": {
+      "source": "添加通行密钥",
+      "file": "Covey/PasskeySettingsView.swift",
+      "line": 1
+    },
+    "通行密钥": {
+      "source": "通行密钥",
+      "file": "Covey/SettingsView.swift",
+      "line": 1
+    },
+    "移除此通行密钥？": {
+      "source": "移除此通行密钥？",
+      "file": "Covey/PasskeySettingsView.swift",
+      "line": 1
+    },
+    "“%1$@”将无法再登录 Covey，其他登录方式不受影响。": {
+      "source": "“%1$@”将无法再登录 Covey，其他登录方式不受影响。",
+      "file": "Covey/PasskeySettingsView.swift",
+      "line": 1
+    },
+    "请输入当前密码": {
+      "source": "请输入当前密码",
+      "file": "Covey/PasskeySettingsView.swift",
+      "line": 1
+    },
+    "为保护账号，需要确认是你本人。如果没有设置密码，请重新登录后再试。": {
+      "source": "为保护账号，需要确认是你本人。如果没有设置密码，请重新登录后再试。",
+      "file": "Covey/PasskeySettingsView.swift",
+      "line": 1
+    },
+    "上次使用：%1$@": {
+      "source": "上次使用：%1$@",
+      "file": "Covey/PasskeySettingsView.swift",
+      "line": 1
+    },
+    "添加于 %1$@": {
+      "source": "添加于 %1$@",
+      "file": "Covey/PasskeySettingsView.swift",
+      "line": 1
+    },
+    "通行密钥请求已过期": {
+      "source": "通行密钥请求已过期",
+      "file": "Covey/Services/AppErrorText.swift",
+      "line": 1
+    },
+    "通行密钥数量已达上限": {
+      "source": "通行密钥数量已达上限",
+      "file": "Covey/Services/AppErrorText.swift",
+      "line": 1
+    },
+    "请先移除不再使用的通行密钥。": {
+      "source": "请先移除不再使用的通行密钥。",
+      "file": "Covey/Services/AppErrorText.swift",
+      "line": 1
+    },
+    "pin.action": {
+      "source": "置顶",
+      "context": "Action that pins a conversation. The heading of pinned conversations is 置顶.",
+      "file": "Covey/SessionsView.swift",
+      "line": 316
+    },
+    "Covey 暂不向中国大陆提供服务": {
+      "source": "Covey 暂不向中国大陆提供服务",
+      "file": "Covey/RootView.swift",
+      "line": 897
+    },
+    "你仍可以查看和导出本机对话、管理订阅、申请退款或注销账号。离开中国大陆后，Covey 会恢复正常使用。": {
+      "source": "你仍可以查看和导出本机对话、管理订阅、申请退款或注销账号。离开中国大陆后，Covey 会恢复正常使用。",
+      "file": "Covey/RootView.swift",
+      "line": 901
+    },
+    "查看对话和账号": {
+      "source": "查看对话和账号",
+      "file": "Covey/RootView.swift",
+      "line": 904
+    },
+    "扫描文档": {
+      "source": "扫描文档",
+      "file": "Covey/MediaUploadViews.swift",
+      "line": 53
+    },
+    "扫描件": {
+      "source": "扫描件",
+      "file": "Covey/AppModel.swift",
+      "line": 2461
+    },
+    "%1$@ 页": {
+      "source": "%1$@ 页",
+      "file": "Covey/DocumentScanViews.swift",
+      "line": 93
+    },
+    "未识别到文字": {
+      "source": "未识别到文字",
+      "file": "Covey/DocumentScanViews.swift",
+      "line": 94
+    },
+    "%1$@ 页没有文字": {
+      "source": "%1$@ 页没有文字",
+      "file": "Covey/DocumentScanViews.swift",
+      "line": 95
+    },
+    "正在识别 %1$@/%2$@": {
+      "source": "正在识别 %1$@/%2$@",
+      "file": "Covey/DocumentScanViews.swift",
+      "line": 66
+    },
+    "识别的文字": {
+      "source": "识别的文字",
+      "file": "Covey/DocumentScanViews.swift",
+      "line": 140
+    },
+    "第 %1$@ 页": {
+      "source": "第 %1$@ 页",
+      "file": "Covey/DocumentScanViews.swift",
+      "line": 175
+    },
+    "这一页没有识别到文字": {
+      "source": "这一页没有识别到文字",
+      "file": "Covey/DocumentScanViews.swift",
+      "line": 177
+    },
+    "这一页不够清晰，文字可能有误": {
+      "source": "这一页不够清晰，文字可能有误",
+      "file": "Covey/DocumentScanViews.swift",
+      "line": 179
+    },
+    "文字在本机识别。模型不支持图片或页数较多时，会发送这些文字。": {
+      "source": "文字在本机识别。模型不支持图片或页数较多时，会发送这些文字。",
+      "file": "Covey/DocumentScanViews.swift",
+      "line": 185
+    },
+    "扫描件里没有识别到文字。请重新扫描，或换一个支持图片的模型。": {
+      "source": "扫描件里没有识别到文字。请重新扫描，或换一个支持图片的模型。",
+      "file": "Covey/Services/MediaInput.swift",
+      "line": 115
+    },
+    "只保留了前 %1$@ 页": {
+      "source": "只保留了前 %1$@ 页",
+      "file": "Covey/AppModel.swift",
+      "line": 2470
+    },
+    "每份扫描件最多 %1$@ 页，其余页面请另外扫描一份。": {
+      "source": "每份扫描件最多 %1$@ 页，其余页面请另外扫描一份。",
+      "file": "Covey/AppModel.swift",
+      "line": 2470
+    },
+    "试听 %1$@": {
+      "source": "试听 %1$@",
+      "file": "Covey/BreezeVoiceList.swift",
+      "line": 63
+    },
+    "计入额度": {
+      "source": "计入额度",
+      "file": "Covey/VoiceSettingsView.swift",
+      "line": 54
+    },
+    "以语音形式对话": {
+      "source": "以语音形式对话",
+      "file": "Covey/VoiceSettingsView.swift",
+      "line": 15
+    },
+    "自动朗读语音内容": {
+      "source": "自动朗读语音内容",
+      "file": "Covey/VoiceSettingsView.swift",
+      "line": 18
+    },
+    "自动语音转文字": {
+      "source": "自动语音转文字",
+      "file": "Covey/VoiceSettingsView.swift",
+      "line": 20
+    },
+    "转文字": {
+      "source": "转文字",
+      "file": "Covey/ChatView.swift",
+      "line": 1482
+    },
+    "收起文字": {
+      "source": "收起文字",
+      "file": "Covey/ChatView.swift",
+      "line": 1482
+    },
+    "语音消息": {
+      "source": "语音消息",
+      "file": "Covey/VoiceMessageViews.swift",
+      "line": 64
+    },
+    "此设备上没有这段录音": {
+      "source": "此设备上没有这段录音",
+      "file": "Covey/VoiceMessageViews.swift",
+      "line": 79
+    },
+    "你所在地位于不支持地区列表里，为此我们想提醒你几件事情。": {
+      "source": "你所在地位于不支持地区列表里，为此我们想提醒你几件事情。",
+      "file": "Covey/ReminderView.swift",
+      "line": 1
+    },
+    "你刚才暴露了你的 IP 地址，看起来你像是在%1$@，而这个地区不属于我们支持的地区。": {
+      "source": "你刚才暴露了你的 IP 地址，看起来你像是在%1$@，而这个地区不属于我们支持的地区。",
+      "file": "Covey/ReminderView.swift",
+      "line": 1
+    },
+    "你之前的 IP 并不符合你现在的 IP，但不管是用 VPN 访问，还是你旅游到达了此处，又或者你的 VPN 失效了，我们的支持地区政策必须要求你在支持的地区进行访问，否则你将在这段时间无法访问，直至你到达支持的地区进行访问。": {
+      "source": "你之前的 IP 并不符合你现在的 IP，但不管是用 VPN 访问，还是你旅游到达了此处，又或者你的 VPN 失效了，我们的支持地区政策必须要求你在支持的地区进行访问，否则你将在这段时间无法访问，直至你到达支持的地区进行访问。",
+      "file": "Covey/ReminderView.swift",
+      "line": 1
+    },
+    "现在你将被禁止访问，直至你下次打开 Covey，我们将再次检测你的地区，核查你是否在支持的地区。": {
+      "source": "现在你将被禁止访问，直至你下次打开 Covey，我们将再次检测你的地区，核查你是否在支持的地区。",
+      "file": "Covey/ReminderView.swift",
+      "line": 1
+    },
+    "中国大陆": {
+      "source": "中国大陆",
+      "file": "Covey/ReminderView.swift",
+      "line": 1
+    },
+    "你看似是一位年龄低于 18 岁的用户，为此我们想提醒你几件事情。": {
+      "source": "你看似是一位年龄低于 18 岁的用户，为此我们想提醒你几件事情。",
+      "file": "Covey/ReminderView.swift",
+      "line": 1
+    },
+    "根据 Covey 的使用条款，我们仅向年满 18 岁的用户提供服务。我们系统检测到你的行为疑似是一位未成年人，为遵守使用条款，我们需要停下来先验证你的年龄。": {
+      "source": "根据 Covey 的使用条款，我们仅向年满 18 岁的用户提供服务。我们系统检测到你的行为疑似是一位未成年人，为遵守使用条款，我们需要停下来先验证你的年龄。",
+      "file": "Covey/ReminderView.swift",
+      "line": 1
+    },
+    "现在，你需要拍一张自拍照，DeepSeek 会识别你的照片并判断你的年龄，若你的年龄疑似低于 18 岁，你的账户将面临封禁。但 DeepSeek 难免会有误判的时候，如果你对封禁后的结果不满，你可以进行申诉，提交有力的证明你是成年人的证据能够帮助我们更快审核你的申诉。": {
+      "source": "现在，你需要拍一张自拍照，DeepSeek 会识别你的照片并判断你的年龄，若你的年龄疑似低于 18 岁，你的账户将面临封禁。但 DeepSeek 难免会有误判的时候，如果你对封禁后的结果不满，你可以进行申诉，提交有力的证明你是成年人的证据能够帮助我们更快审核你的申诉。",
+      "file": "Covey/ReminderView.swift",
+      "line": 1
+    },
+    "照片会发送给 DeepSeek（服务器位于中国）估测年龄，Covey 不保存照片。是否使用由你决定，也可以换一种方式证明。": {
+      "source": "照片会发送给 DeepSeek（服务器位于中国）估测年龄，Covey 不保存照片。是否使用由你决定，也可以换一种方式证明。",
+      "file": "Covey/ReminderView.swift",
+      "line": 1
+    },
+    "同意并拍照": {
+      "source": "同意并拍照",
+      "file": "Covey/ReminderView.swift",
+      "line": 1
+    },
+    "换一种方式": {
+      "source": "换一种方式",
+      "file": "Covey/ReminderView.swift",
+      "line": 1
+    },
+    "正在估测年龄…": {
+      "source": "正在估测年龄…",
+      "file": "Covey/ReminderView.swift",
+      "line": 1
+    },
+    "这张照片无法判断。请在光线充足的地方重拍，画面里只有你一个人的脸。": {
+      "source": "这张照片无法判断。请在光线充足的地方重拍，画面里只有你一个人的脸。",
+      "file": "Covey/ReminderView.swift",
+      "line": 1
+    },
+    "谢谢，年龄验证已完成。": {
+      "source": "谢谢，年龄验证已完成。",
+      "file": "Covey/ReminderView.swift",
+      "line": 1
+    },
+    "这次无法确定你的年龄，我们会人工核查。核查期间，你可以继续使用 Covey。": {
+      "source": "这次无法确定你的年龄，我们会人工核查。核查期间，你可以继续使用 Covey。",
+      "file": "Covey/ReminderView.swift",
+      "line": 1
+    },
+    "照片显示你可能未满 18 岁，你的账户已暂停使用。如果有误判，你可以申诉。": {
+      "source": "照片显示你可能未满 18 岁，你的账户已暂停使用。如果有误判，你可以申诉。",
+      "file": "Covey/ReminderView.swift",
+      "line": 1
+    },
+    "现在无法完成检查。你可以先继续使用，我们稍后再请你验证。": {
+      "source": "现在无法完成检查。你可以先继续使用，我们稍后再请你验证。",
+      "file": "Covey/ReminderView.swift",
+      "line": 1
+    },
+    "请说明你如何证明自己已年满 18 岁，不要填写证件号码。": {
+      "source": "请说明你如何证明自己已年满 18 岁，不要填写证件号码。",
+      "file": "Covey/ReminderView.swift",
+      "line": 1
+    },
+    "提交申诉": {
+      "source": "提交申诉",
+      "file": "Covey/ReminderView.swift",
+      "line": 1
+    },
+    "速度快，用量低": {
+      "source": "速度快，用量低",
+      "file": "Covey/Services/ImageProtocol.swift",
+      "line": 78
+    },
+    "画质更高，用量更多": {
+      "source": "画质更高，用量更多",
+      "file": "Covey/Services/ImageProtocol.swift",
+      "line": 78
+    },
+    "稍后验证": {
+      "source": "稍后验证",
+      "file": "Covey/ReminderView.swift",
+      "line": 1
+    },
+    "验证年龄": {
+      "source": "验证年龄",
+      "file": "Covey/ReminderView.swift",
+      "line": 1
+    },
+    "验证年龄后才能继续使用": {
+      "source": "验证年龄后才能继续使用",
+      "file": "Covey/ReminderView.swift",
+      "line": 1
+    },
+    "账号已暂停使用。你仍可以查看和导出对话、管理订阅或注销账号。": {
+      "source": "账号已暂停使用。你仍可以查看和导出对话、管理订阅或注销账号。",
+      "file": "Covey/ReminderView.swift",
+      "line": 1
+    },
+    "检测到新版本，是否更新": {
+      "source": "检测到新版本，是否更新",
+      "file": "Covey/AppUpdateNotice.swift",
+      "line": 90
+    },
+    "更新": {
+      "source": "更新",
+      "file": "Covey/AppUpdateNotice.swift",
+      "line": 92
+    },
+    "稍后": {
+      "source": "稍后",
+      "file": "Covey/AppUpdateNotice.swift",
+      "line": 91
+    },
+    "发现新版本": {
+      "source": "发现新版本",
+      "file": "Covey/SettingsView.swift",
+      "line": 63
+    },
+    "发现新版本，前往更新": {
+      "source": "发现新版本，前往更新",
+      "file": "Covey/AppUpdateNotice.swift",
+      "line": 114
+    },
+    "距离 2027 年": {
+      "source": "距离 2027 年",
+      "file": "Covey/NewYearView.swift",
+      "line": 1
+    },
+    "新年快乐": {
+      "source": "新年快乐",
+      "file": "Covey/NewYearView.swift",
+      "line": 1
+    },
+    "%1$@，新年快乐": {
+      "source": "%1$@，新年快乐",
+      "file": "Covey/NewYearView.swift",
+      "line": 1
+    },
+    "谢谢你和 Covey 一起走过 2026。": {
+      "source": "谢谢你和 Covey 一起走过 2026。",
+      "file": "Covey/NewYearView.swift",
+      "line": 1
+    },
+    "一份新年心意：Pro 免费使用至 %1$@": {
+      "source": "一份新年心意：Pro 免费使用至 %1$@",
+      "file": "Covey/NewYearView.swift",
       "line": 1
     }
   },

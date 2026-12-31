@@ -41,11 +41,15 @@ struct HomeTabBar: View {
 
     var body: some View {
         let size = vertical ? Self.railSize(tabs.count) : Self.size(tabs.count)
-        TabControl(tabs: tabs, choose: choose, selection: selection, vertical: vertical)
-            // The control is made for its number of tabs.
-            .id(tabs)
+        Group {
+            if #available(iOS 26.0, *) {
+                TabControl(tabs: tabs, choose: choose, selection: selection, vertical: vertical)
+                    // The control is made for its number of tabs.
+                    .id(tabs)
+            } else { FrostedTabBar(tabs: tabs, selection: selection, vertical: vertical, choose: choose) }
+        }
             .frame(width: size.width, height: size.height)
-            .background { if vertical { Color.clear.glassEffect(.regular, in: Capsule()) } }
+            .background { if vertical { Color.clear.coveyGlass(.regular, in: Capsule()) } }
             // The drawer's swipe starts anywhere on the page, except on the bar.
             .background { SidebarPanExclusion().padding(-8).accessibilityHidden(true) }
     }
@@ -414,7 +418,7 @@ struct HomePageFrame<Trailing: View, Content: View, Bottom: View>: View {
                 .padding(.trailing, rail == nil ? 0 : CGFloat(headerClearance.trailing))
         }
         .contentMargins(.bottom, bottomHeight + bottomInset + overhang + 16, for: .scrollContent)
-        .safeAreaBar(edge: .top, spacing: 0) {
+        .coveySafeAreaBar(edge: .top, fade: CoveyColor.chatCanvas) {
             HStack(spacing: 12) {
                 if showsHistoryToggle {
                     SidebarHeaderButton(usesOverlay: true, title: L10n.text("打开聊天历史"), identifier: "chat-history-toggle", action: onToggleHistory)
@@ -427,7 +431,7 @@ struct HomePageFrame<Trailing: View, Content: View, Bottom: View>: View {
             .padding(.trailing, CoveyLayout.headerInset + CGFloat(headerClearance.trailing))
             .padding(.top, rail == nil ? topInset + CoveyLayout.headerTopInset(systemInset: topInset) : AppSideRail.margin)
         }
-        .scrollEdgeEffectStyle(.soft, for: .top)
+        .coveySoftTopEdge()
         .sidewaysSwipesDoNotTap()
         .overlay(alignment: .bottom) {
             bottom()
@@ -522,7 +526,7 @@ struct HomeMorePage: View {
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
-            .glassEffect(.regular, in: Capsule())
+            .coveyGlass(.regular, in: Capsule())
             .frame(maxWidth: CoveyLayout.composerWidth)
             .padding(.horizontal, CoveyLayout.composerInset)
             .accessibilityIdentifier("more-search")

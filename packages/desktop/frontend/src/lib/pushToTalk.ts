@@ -66,7 +66,7 @@ const SYSTEM_PC = ['Alt+Space', 'Alt+Tab', 'Alt+F4', 'CommandOrControl+Alt+Delet
  * keys need a modifier other than Shift (so ordinary typing never records);
  * a function key may stand alone.
  */
-export function pushToTalkProblem(shortcut: string, platform: string, quickOpen?: string | null): PushToTalkProblem | null {
+export function pushToTalkProblem(shortcut: string, platform: string, quickOpen?: string | null, quickAsk?: string | null): PushToTalkProblem | null {
 	const parts = shortcut.split('+').filter(Boolean);
 	const key = parts.at(-1);
 	if (!key) return 'invalid';
@@ -74,7 +74,7 @@ export function pushToTalkProblem(shortcut: string, platform: string, quickOpen?
 	const functionKey = /^F\d+$/.test(key);
 	if (!functionKey && (modifiers.length === 0 || modifiers.every(part => part === 'Shift'))) return 'invalid';
 	if ((platform === 'darwin' ? SYSTEM_MAC : SYSTEM_PC).includes(shortcut)) return 'system';
-	if (APP_SHORTCUTS.includes(shortcut)) return 'app';
+	if (APP_SHORTCUTS.includes(shortcut) || shortcut === quickAsk) return 'app';
 	if (quickOpen && quickOpen === shortcut) return 'quickOpen';
 	return null;
 }

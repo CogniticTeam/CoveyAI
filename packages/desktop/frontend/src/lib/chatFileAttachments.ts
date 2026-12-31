@@ -6,6 +6,7 @@
 import type { ContentBlock, DataBlock } from '@agentscope-ai/agentscope/message';
 
 import { ApiError, client } from '@/api/client';
+import i18n from '@/i18n';
 
 export const MAX_CHAT_ATTACHMENTS = 10;
 
@@ -44,8 +45,8 @@ function readBase64(file: File): Promise<string> {
 		const reader = new FileReader();
 		reader.onload = () => typeof reader.result === 'string'
 			? resolve(reader.result.slice(reader.result.indexOf(',') + 1))
-			: reject(new Error('无法读取附件'));
-		reader.onerror = () => reject(reader.error || new Error('无法读取附件'));
+			: reject(new Error(i18n.t('common.error')));
+		reader.onerror = () => reject(new Error(i18n.t('common.error')));
 		reader.readAsDataURL(file);
 	});
 }
@@ -54,7 +55,7 @@ function readBase64(file: File): Promise<string> {
 export function attachmentName(file: File, index = 0): string {
 	if (file.name && file.name !== 'image.png') return file.name;
 	const stamp = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '');
-	return `截图-${stamp}${index ? `-${index + 1}` : ''}.${(file.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`;
+	return `${/^zh-/i.test(i18n.language) ? '截圖' : i18n.language === 'zh' ? '截图' : 'screenshot'}-${stamp}${index ? `-${index + 1}` : ''}.${(file.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`;
 }
 
 /**

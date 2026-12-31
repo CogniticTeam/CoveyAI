@@ -18,8 +18,8 @@ function ConfirmBody({ toolCall }: { toolCall: ToolCallBlock }) {
 }
 
 /** Why Covey asks although the mode would allow it (core/src/content-guard.js). */
-interface Caution { code: 'planted' | 'secretOut' | 'secretTyped' | 'skill' | 'privateOut'; source: string }
-const CAUTIONS = new Set(['planted', 'secretOut', 'secretTyped', 'skill', 'privateOut']);
+interface Caution { code: 'planted' | 'secretOut' | 'secretTyped' | 'skill' | 'privateOut' | 'networkLocal' | 'networkWide' | 'networkInternet' | 'networkPrivate' | 'taskApp'; source: string }
+const CAUTIONS = new Set(['planted', 'secretOut', 'secretTyped', 'skill', 'privateOut', 'networkLocal', 'networkWide', 'networkInternet', 'networkPrivate', 'taskApp']);
 
 type SelectOption = 'yes' | 'yes_with_rule' | 'yes_in_folder' | 'no';
 
@@ -55,10 +55,12 @@ export function ConfirmCard({
 		toolCall.name === 'Computer' && appRule?.rule_content?.startsWith('app:')
 			? appRule.rule_content.slice(4)
 			: '';
+	// The network is opened for one command, or for this conversation at most (core/src/harness/permission-policy.js).
+	const networkRule = toolCall.name === 'Bash' && appRule?.rule_content?.startsWith('net:') ? appRule.rule_content : '';
 	// 有「记住」选项时第一项写明「仅允许一次」，免得和第二项分不清。
 	const yesLabel = hasSuggestedRules && !computerApp ? t('confirmCard.allowOnce') : t('confirmCard.allow');
 	const noLabel = computerApp ? t('confirmCard.cancel') : t('confirmCard.deny');
-	const keys: SelectOption[] = !hasSuggestedRules ? ['yes', 'no'] : computerApp ? ['yes', 'yes_with_rule', 'no'] : ['yes', 'yes_with_rule', 'yes_in_folder', 'no'];
+	const keys: SelectOption[] = !hasSuggestedRules ? ['yes', 'no'] : computerApp || networkRule ? ['yes', 'yes_with_rule', 'no'] : ['yes', 'yes_with_rule', 'yes_in_folder', 'no'];
 
 	const [picked, setPicked] = useState<SelectOption | null>(null);
 	const [reply, setReply] = useState('');
@@ -90,6 +92,7 @@ export function ConfirmCard({
 	const ruleLabel = hasSuggestedRules
 		? computerApp
 			? t('confirmCard.alwaysAllowApp', { app: computerApp })
+			: networkRule ? t(networkRule === 'net:local' ? 'confirmCard.localNetworkInChat' : 'confirmCard.commandOnlineInChat')
 			: t('confirmCard.yesWithRule', {
 					toolName: getToolDisplayName(toolCall.suggested_rules![0].tool_name, t),
 					// 匹配"任意调用"的规则 rule_content 为空 —— 直接插值

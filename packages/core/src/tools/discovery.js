@@ -112,7 +112,9 @@ export function createToolDiscovery({ tools, registry, loadIntegrations, context
   // Reserve the discovery name before loading extensions so they cannot shadow it.
   local.push({ tool: search, definition: registry.register(search) });
   for (const entry of local) {
-    if (CORE_TOOLS.has(entry.tool.name) && available(entry.tool)) reveal(entry);
+    // Saving a memory is a passing thought: a model that had to look for the tool first would not do it.
+    const core = CORE_TOOLS.has(entry.tool.name) || entry.tool.core === true || entry.tool.name === 'MemorySave' && Boolean(context.desktopMemory?.origin);
+    if (core && available(entry.tool)) reveal(entry);
   }
   const initialNames = definitions.map(definition => definition.function.name);
 

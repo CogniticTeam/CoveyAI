@@ -14,27 +14,26 @@ interface HooksPanelProps {
 
 /** 独立的钩子查看和项目级信任入口。 */
 export function HooksPanel({ hooks, loading, onRefresh, onTrustProjectHooks }: HooksPanelProps) {
-	const { i18n } = useTranslation();
-	const zh = i18n.language.startsWith('zh');
+	const { t } = useTranslation();
 	return (
 		<div className="flex flex-1 flex-col gap-2 min-h-0 text-xs">
 			<div className="flex items-center gap-x-1.5 px-1 text-muted-foreground">
 				<Webhook className="size-3.5" />
-				<span>{hooks?.rows.length ? (zh ? `${hooks.rows.length} 个生效` : `${hooks.rows.length} active`) : (zh ? '未配置' : 'Not configured')}</span>
-				<Button variant="ghost" size="sm" className="ml-auto" onClick={onRefresh} disabled={loading}>
-					{zh ? '刷新' : 'Refresh'}
+				<span>{hooks?.rows.length ? t('hooksPanel.active', { count: hooks.rows.length }) : t('hooksPanel.none')}</span>
+				<Button variant="ghost" size="sm" className="ms-auto" onClick={onRefresh} disabled={loading}>
+					{t('hooksPanel.refresh')}
 				</Button>
 			</div>
 			{hooks?.projectHooksPresent && !hooks.projectHooksTrusted ? (
 				<div className="rounded-md border border-amber-500 bg-amber-50 dark:bg-amber-950 px-2 py-1.5">
-					<p>{zh ? '工作目录里有 .tora/hooks.json，但未信任项目钩子。请先检查仓库中的命令。' : 'Project hooks are present but not trusted. Review their commands before trusting this workspace.'}</p>
-					{onTrustProjectHooks ? <Button variant="outline" size="sm" className="mt-1.5" onClick={() => onTrustProjectHooks(true)}>{zh ? '信任此目录' : 'Trust this workspace'}</Button> : null}
+					<p>{t('hooksPanel.untrusted')}</p>
+					{onTrustProjectHooks ? <Button variant="outline" size="sm" className="mt-1.5" onClick={() => onTrustProjectHooks(true)}>{t('hooksPanel.trust')}</Button> : null}
 				</div>
 			) : null}
 			{hooks?.projectHooksTrusted && hooks.projectHooksPresent ? (
 				<div className="flex items-center gap-x-2 text-muted-foreground">
-					<span>{zh ? '已信任此目录的项目钩子' : 'Project hooks trusted for this workspace'}</span>
-					{onTrustProjectHooks ? <Button variant="ghost" size="sm" onClick={() => onTrustProjectHooks(false)}>{zh ? '撤销信任' : 'Revoke trust'}</Button> : null}
+					<span>{t('hooksPanel.trusted')}</span>
+					{onTrustProjectHooks ? <Button variant="ghost" size="sm" onClick={() => onTrustProjectHooks(false)}>{t('hooksPanel.revoke')}</Button> : null}
 				</div>
 			) : null}
 			{(hooks?.rows ?? []).map((hook, index) => (
@@ -42,7 +41,7 @@ export function HooksPanel({ hooks, loading, onRefresh, onTrustProjectHooks }: H
 					<div className="flex items-center gap-x-2">
 						<Badge variant="secondary">{hook.event}</Badge>
 						<Badge variant="outline">{hook.matcher}</Badge>
-						<span className="ml-auto text-muted-foreground">{hook.source}</span>
+						<span className="ms-auto text-muted-foreground">{hook.source}</span>
 					</div>
 					<div className="mt-1 truncate font-code text-muted-foreground" title={hook.command}>{hook.command}</div>
 				</div>

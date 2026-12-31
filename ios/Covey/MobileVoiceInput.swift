@@ -286,7 +286,7 @@ final class MobileVoiceController: ObservableObject {
 
     func begin(model: AppModel, fromEditor: Bool = false, sendWhenReady: Bool = true, target: VoiceInputTarget = .chat, willStart: () -> Void = {}) {
         guard (fromEditor || (modeEnabled && permissionReady)), phase == .idle, let recorder,
-              model.canBeginVoiceInput else { return }
+              model.canBeginVoiceInput(for: target) else { return }
         // Respond to recognition before model snapshots, publishers, keyboard
         // dismissal or microphone work can occupy the main thread.
         CoveyHaptics.voicePulse()
@@ -309,6 +309,11 @@ final class MobileVoiceController: ObservableObject {
         recorder.completed = { [weak self, weak model] url in
             guard let self, let model, self.context?.id == request.id, model.voiceRequestID == request.id else {
                 try? FileManager.default.removeItem(at: url); return
+            }
+            // A brush against the button is not a message.
+            if target == .message, recorder.elapsed < 0.6 {
+                try? FileManager.default.removeItem(at: url)
+                self.sayTooShort(model); self.cancel(model: model); return
             }
             self.recordedFile = url
             if self.phase == .finishing { self.submit(model: model, request: request) }
@@ -363,9 +368,14 @@ final class MobileVoiceController: ObservableObject {
             guard let context else { cancel(model: model); return }
             if recordedFile != nil || recordedTranscript != nil { submit(model: model, request: context) }
             else if recorder?.recording == true { recorder?.stop() }
-            else { cancel(model: model) }
+            else {
+                if context.target == .message { sayTooShort(model) }
+                cancel(model: model)
+            }
         }
     }
+
+    private func sayTooShort(_ model: AppModel) { model.banner = L10n.text("录音过短或未完成，请重试。") }
 
     private func submit(model: AppModel, request: VoiceInputContext) {
         if let text = recordedTranscript {
@@ -373,6 +383,11 @@ final class MobileVoiceController: ObservableObject {
         }
         guard let url = recordedFile else { return }
         recordedFile = nil
+        if request.target == .message {
+            let locale = model.speechLocale
+            model.submitVoiceMessage(wav: url, seconds: recorder?.elapsed ?? meter.elapsed, context: request) { try await OnDeviceSpeech.transcribe($0, locale: locale) }
+            return
+        }
         model.submitVoiceInput(wav: url, context: request, sendWhenReady: sendsWhenReady)
     }
 
@@ -452,6 +467,29 @@ struct HoldToSpeakInput: View {
     }
 }
 
+/// The composer of a chat held by voice: hold to talk, let go to send, slide up to cancel.
+struct VoiceMessageHold: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.isEnabled) private var isEnabled
+    @ObservedObject var controller: MobileVoiceController
+    var onBegin: () -> Void
+
+    var body: some View {
+        let ready = isEnabled && (controller.isCapturing || model.canBeginVoiceMessage)
+        NativeHoldToSpeakInput(
+            title: model.isVoiceBusy && !controller.isCapturing ? L10n.text("正在转写…") : L10n.text("按住说话"),
+            enabled: ready,
+            began: begin,
+            moved: { controller.drag(vertical: $0) },
+            ended: { controller.release(model: model) },
+            cancelled: { controller.cancel(model: model) },
+            activated: { if controller.isCapturing { controller.release(model: model) } else { begin() } })
+            .opacity(ready ? 1 : 0.4)
+    }
+
+    private func begin() { controller.begin(model: model, fromEditor: true, target: .message, willStart: onBegin) }
+}
+
 struct AttachmentVoiceHold: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.isEnabled) private var isEnabled
@@ -509,6 +547,8 @@ private struct NativeHoldToSpeakInput: UIViewRepresentable {
     }
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: VoiceHoldControl, context: Context) -> CGSize? {
         guard let width = proposal.width else { return nil }
+        // A container that knows its height decides; the text then fills it.
+        if let height = proposal.height, height.isFinite, height >= 44 { return CGSize(width: width, height: height) }
         return CGSize(width: width, height: compact ? 44 : max(52, uiView.label.font.lineHeight + 30))
     }
     static func dismantleUIView(_ view: VoiceHoldControl, coordinator: ()) { view.cancelHold() }
@@ -592,6 +632,7 @@ struct VoiceRecordingOverlay: View {
                 Text(cancelling ? L10n.text("松开取消") : meter.elapsed >= 27.8 ? L10n.text("已达 28 秒，松手发送") : L10n.text("松手发送，上滑取消"))
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(cancelling ? Color.red : CoveyColor.ink.opacity(0.7))
+                    .multilineTextAlignment(.center).padding(.horizontal, 24)
                 VoiceSoundWaves(level: meter.level, reduceMotion: reduceMotion, cancelling: cancelling)
                     .frame(maxWidth: 320)
                     .frame(height: 60)
@@ -654,9 +695,8 @@ private struct VoiceSoundWaves: View {
     }
 }
 
-struct VoiceRecordingAppearanceKey: PreferenceKey {
-    static let defaultValue: Bool? = nil
-    static func reduce(value: inout Bool?, nextValue: () -> Bool?) {
-        if let next = nextValue() { value = next }
-    }
+/// A voice message is being recorded.
+struct VoiceRecordingKey: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
 }

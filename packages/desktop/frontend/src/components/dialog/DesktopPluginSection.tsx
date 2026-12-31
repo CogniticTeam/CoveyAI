@@ -143,7 +143,7 @@ function IntegrationRow({ icon: Icon, name, description, source, enabled, busy, 
 					{description && <span className="mt-0.5 block break-words text-xs leading-relaxed text-muted-foreground">{description}</span>}
 					{source && <span className="mt-0.5 block break-words text-xs text-muted-foreground">{source}</span>}
 				</span>
-				<ChevronRight className="size-4 shrink-0 text-muted-foreground rtl:rotate-180" aria-hidden="true" />
+				<ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
 			</button>
 			<div className="flex shrink-0 items-center gap-3">
 				<span className="hidden text-xs text-muted-foreground lg:inline">{t(enabled ? 'desktopPlugins.enabled' : 'desktopPlugins.disabled')}</span>

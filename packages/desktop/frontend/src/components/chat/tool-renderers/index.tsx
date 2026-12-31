@@ -2,7 +2,8 @@ import type { ToolCallBlock } from '@agentscope-ai/agentscope/message';
 import { useContext, type ReactNode } from 'react';
 
 import { appliedChanges, getResultDiff, getResultText, ToolCallRow } from './_shared';
-import { ApplyChangesRenderer, SubagentRenderer } from './AgentRenderer';
+import { ApplyChangesRenderer, SubagentControlRenderer, SubagentRenderer } from './AgentRenderer';
+import { BackgroundCommandRenderer } from './BackgroundCommandRenderer';
 import { BashRenderer } from './BashRenderer';
 import { ComputerRenderer } from './ComputerRenderer';
 import {
@@ -16,6 +17,7 @@ import { GlobRenderer } from './GlobRenderer';
 import { GrepRenderer } from './GrepRenderer';
 import { ToolReplyRunningContext } from './live';
 import { OfficeRenderer } from './OfficeRenderer';
+import { ProjectDataRenderer, StartThreadRenderer, ThreadControlRenderer } from './ProjectRenderer';
 import { ReadRenderer } from './ReadRenderer';
 import { SkillRenderer } from './SkillRenderer';
 import { TaskCreateRenderer } from './TaskCreateRenderer';
@@ -40,6 +42,7 @@ import { useTranslation } from '@/i18n/useI18n';
 
 const renderers: Record<string, ToolRenderer> = {
 	Bash: BashRenderer,
+	BackgroundCommand: BackgroundCommandRenderer,
 	Computer: ComputerRenderer,
 	Read: ReadRenderer,
 	Write: WriteRenderer,
@@ -49,7 +52,13 @@ const renderers: Record<string, ToolRenderer> = {
 	TaskCreate: TaskCreateRenderer,
 	Skill: SkillRenderer,
 	Subagent: SubagentRenderer,
+	SubagentControl: SubagentControlRenderer,
 	ApplyChanges: ApplyChangesRenderer,
+	DeliverChanges: ApplyChangesRenderer,
+	StartThread: StartThreadRenderer,
+	ThreadControl: ThreadControlRenderer,
+	ProjectMemory: ProjectDataRenderer,
+	ProjectFiles: ProjectDataRenderer,
 	Word: OfficeRenderer,
 	Excel: OfficeRenderer,
 	PowerPoint: OfficeRenderer,

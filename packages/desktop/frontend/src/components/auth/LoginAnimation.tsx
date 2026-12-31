@@ -8,6 +8,7 @@
  * keyframes 统一在 index.css。
  */
 
+import i18n from '@/i18n';
 import { coveyEdition } from '@/lib/coveyService';
 
 export function EditionBadge() {
@@ -47,7 +48,7 @@ export function AuthBackdrop() {
 /** 与 React 挂载前的静态加载页共用同一背景与透明标志。 */
 export function LogoLoader() {
 	return (
-		<div className="startup-loading-surface" role="status" aria-label="Loading Covey">
+		<div className="startup-loading-surface" role="status" aria-label={i18n.t('common.loading')}>
 			<img className="startup-loading-mark" src="/tora-mark-transparent.png" alt="" width={88} height={88} />
 		</div>
 	);
@@ -80,7 +81,7 @@ export function SuccessCheck({ size = 72 }: { size?: number }) {
 /** 提交按钮 busy 态：单色三点跳动 */
 export function DotPulse({ className = '' }: { className?: string }) {
 	return (
-		<span className={`inline-flex items-center gap-[4px] ${className}`} role="status" aria-label="loading">
+		<span className={`inline-flex items-center gap-[4px] ${className}`} role="status" aria-label={i18n.t('common.loading')}>
 			{[0, 1, 2].map((i) => (
 				<span
 					key={i}

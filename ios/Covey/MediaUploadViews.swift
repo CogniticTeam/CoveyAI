@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 import CoreTransferable
 import AVFoundation
 import UIKit
+import VisionKit
 
 struct PickedMobileMedia: Transferable {
     let url: URL
@@ -30,6 +31,7 @@ struct MobileUploadButton: View {
     @State private var showsPhotos = false
     @State private var showsFiles = false
     @State private var showsCamera = false
+    @State private var showsScanner = false
     @State private var selected: [PhotosPickerItem] = []
     @State private var context: DraftInputContext?
     @State private var work: Task<Void, Never>?
@@ -45,6 +47,10 @@ struct MobileUploadButton: View {
                 Menu {
                     if capabilities.images || capabilities.localDocuments {
                         Button(L10n.text("拍照"), systemImage: "camera") { openCamera() }
+                            .disabled(uploadsUnavailable)
+                    }
+                    if capabilities.images || capabilities.localDocuments {
+                        Button(L10n.text("扫描文档"), systemImage: "doc.viewfinder") { openCamera(scanning: true) }
                             .disabled(uploadsUnavailable)
                     }
                     if capabilities.images || capabilities.videos || capabilities.localDocuments {
@@ -67,7 +73,7 @@ struct MobileUploadButton: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(model.isGenerating || model.isVoiceBusy || loading)
+                .disabled(model.isGenerating || model.isVoiceBusy || loading || model.scanProgress != nil)
                 .accessibilityLabel(L10n.text("添加附件"))
             }
         }
@@ -78,6 +84,18 @@ struct MobileUploadButton: View {
                 showsCamera = false
                 switch result {
                 case .success(let url): if let url, let context { importFiles([url], context: context, ownedTemporary: true) }
+                case .failure(let error): model.show(error)
+                }
+            }
+            .ignoresSafeArea()
+        }
+        .fullScreenCover(isPresented: $showsScanner) {
+            DocumentScanner { result in
+                showsScanner = false
+                switch result {
+                case .success(let pages):
+                    guard let pages, let context else { return }
+                    model.addScan(pages: pages.count, context: context, page: { pages.image($0) }, ready: { try await ScannedPages.waitForForeground() })
                 case .failure(let error): model.show(error)
                 }
             }
@@ -114,16 +132,20 @@ struct MobileUploadButton: View {
                 }
             }
         }
-        .onChange(of: model.draftInputContext()) { _, _ in cancel() }
+        .onChange(of: model.draftInputContext()) { old, new in
+            // A scan fits every model: pages already taken are not lost when only the model changes.
+            if showsScanner, old.isSameDraft(as: new) { return }
+            cancel()
+        }
         .onChange(of: cameraRequest) { _, request in
-            guard request != nil, model.canUseAccount, !loading else { return }
+            guard request != nil, model.canUseAccount, !loading, !showsScanner, model.scanProgress == nil else { return }
             guard model.draftAttachments.count < MediaInputPolicy.maximumCount else {
                 model.showError(L10n.text("选择的附件过多"), L10n.text("每次最多添加 \(MediaInputPolicy.maximumCount) 个附件。"))
                 return
             }
             openCamera()
         }
-        .onDisappear { if !showsCamera && !showsPhotos && !showsFiles { cancel() } }
+        .onDisappear { if !showsCamera && !showsScanner && !showsPhotos && !showsFiles { cancel() } }
     }
 
     private func importFiles(_ urls: [URL], context: DraftInputContext, ownedTemporary: Bool = false) {
@@ -142,15 +164,16 @@ struct MobileUploadButton: View {
         }
     }
 
-    private func openCamera() {
-        guard UIImagePickerController.isSourceTypeAvailable(.camera) else { model.showSentences(L10n.text("当前设备没有可用相机。")); return }
+    private func openCamera(scanning: Bool = false) {
+        guard scanning ? VNDocumentCameraViewController.isSupported : UIImagePickerController.isSourceTypeAvailable(.camera) else { model.showSentences(L10n.text("当前设备没有可用相机。")); return }
         let request = model.draftInputContext()
         context = request
         cameraPermission?.cancel()
         cameraPermission = Task { @MainActor in
             let allowed = await AVCaptureDevice.requestAccess(for: .video)
             guard !Task.isCancelled, model.draftInputContext() == request else { return }
-            if allowed { showsCamera = true }
+            if allowed, scanning { showsScanner = true }
+            else if allowed { showsCamera = true }
             else { model.showPermissionDenied(.camera) }
         }
     }
@@ -158,7 +181,7 @@ struct MobileUploadButton: View {
     private func cancel() {
         work?.cancel(); work = nil; workID = nil; loading = false
         cameraPermission?.cancel(); cameraPermission = nil
-        showsCamera = false; showsPhotos = false; showsFiles = false; selected = []
+        showsCamera = false; showsScanner = false; showsPhotos = false; showsFiles = false; selected = []
     }
     private func photoFilter(_ c: MediaCapabilities) -> PHPickerFilter { c.images && c.videos ? .any(of: [.images, .videos]) : c.videos ? .videos : .images }
     static func fileTypes(_ c: MediaCapabilities) -> [UTType] {
@@ -289,6 +312,7 @@ struct MobileAttachmentStrip: View {
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("attachment-card")
                 }
+                if removable, let progress = model.scanProgress { ScanProgressCard(progress: progress) }
             }
         }
         .frame(height: 76)
@@ -302,6 +326,7 @@ private struct AttachmentThumbnail: View {
     var attachment: ChatAttachment
     @State private var image: UIImage?
     @State private var showsViewer = false
+    @State private var showsScan = false
     @Environment(\.displayScale) private var displayScale
 
     /// As sharp as the whole picture scaled down to fill the square: its short side gets every pixel the square has.
@@ -318,28 +343,42 @@ private struct AttachmentThumbnail: View {
         return UIImage(cgImage: small)
     }
 
+    private var label: String {
+        if let scan = attachment.scan { return (attachment.name as NSString).deletingPathExtension + ", " + ScanLabel.details(scan) }
+        if attachment.kind == .image { return L10n.text("图片") }
+        return L10n.text("\(attachment.kind == .video ? L10n.text("视频") : L10n.text("文件"))附件，\(attachment.name)")
+    }
+
     var body: some View {
         HStack(spacing: 6) {
-            if let image { Image(uiImage: image).resizable().scaledToFill().frame(width: 54, height: 54).clipped().clipShape(RoundedRectangle(cornerRadius: 8)).modifier(ImageZoomSource(id: ChatImageReference.attachment(attachment).id, radius: 8)) }
+            if let scan = attachment.scan { ScanLabel(attachment: attachment, scan: scan, firstPage: image) }
+            else if let image { Image(uiImage: image).resizable().scaledToFill().frame(width: 54, height: 54).clipped().clipShape(RoundedRectangle(cornerRadius: 8)).modifier(ImageZoomSource(id: ChatImageReference.attachment(attachment).id, radius: 8)) }
             else if attachment.kind == .image { Image(systemName: "photo").frame(width: 30, height: 44) }
             else { FileLabel(attachment: attachment) }
         }
         .foregroundStyle(CoveyColor.ink)
         .task(id: model.owner + attachment.id.uuidString) {
             image = nil
-            guard attachment.kind == .image else { return }
+            guard attachment.kind == .image || attachment.scan != nil else { return }
             let owner = model.owner
             // The picture is stored up to 3,000 pixels wide and shown 54 points wide. Decoded whole, on the main thread,
             // it held up scrolling; it is now read at the size it is shown, away from the main thread.
-            let side = 54 * displayScale
+            let side = 54 * displayScale, isScan = attachment.scan != nil
             if let data = try? await model.attachmentData(attachment), !Task.isCancelled, owner == model.owner {
-                let small = await Task.detached(priority: .userInitiated) { Self.thumbnail(data, shortSide: side) }.value
+                let small = await Task.detached(priority: .userInitiated) {
+                    isScan ? ScannedDocument.draw(1, in: data, side: side * 2).map { UIImage(cgImage: $0) } : Self.thumbnail(data, shortSide: side)
+                }.value
                 if !Task.isCancelled, owner == model.owner { image = small }
             }
         }
-        .accessibilityLabel(attachment.kind == .image ? L10n.text("图片") : L10n.text("\(attachment.kind == .video ? L10n.text("视频") : L10n.text("文件"))附件，\(attachment.name)"))
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(attachment.scan == nil ? [] : .isButton)
         .contentShape(Rectangle())
-        .onTapGesture { if image != nil { showsViewer = true } }
+        .onTapGesture {
+            if attachment.scan != nil { showsScan = true }
+            else if image != nil { showsViewer = true }
+        }
+        .sheet(isPresented: $showsScan) { ScanPreview(attachment: attachment) }
         .fullScreenCover(isPresented: $showsViewer) {
             ChatImageViewer(initial: .attachment(attachment))
         }

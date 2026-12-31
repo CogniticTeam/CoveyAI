@@ -169,7 +169,7 @@ export function ChoiceCard({
 					type="button"
 					variant="ghost"
 					size="icon-sm"
-					className={cn('-mr-1.5 text-muted-foreground', instant)}
+					className={cn('-me-1.5 text-muted-foreground', instant)}
 					onClick={onClose}
 					disabled={busy}
 					aria-label={closeLabel}
@@ -199,7 +199,7 @@ export function ChoiceCard({
 								onFocus={() => setCursor(i)}
 								onClick={() => onPick(i)}
 								className={cn(
-									'flex w-full items-start gap-3 rounded-xl px-2 py-1.5 text-left outline-none disabled:cursor-default',
+									'flex w-full items-start gap-3 rounded-xl px-2 py-1.5 text-start outline-none disabled:cursor-default',
 									still ? 'transition-none' : 'transition-colors duration-100',
 									cursor === i && !busy && 'bg-accent',
 								)}

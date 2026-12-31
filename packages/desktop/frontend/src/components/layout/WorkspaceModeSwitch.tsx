@@ -3,6 +3,7 @@ import { useRef, type KeyboardEvent } from 'react';
 
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useTranslation } from '@/i18n/useI18n';
+import { backwardKey } from '@/lib/direction';
 import { cn } from '@/lib/utils';
 import { type WorkspaceMode } from '@/lib/workspaceMode';
 
@@ -22,7 +23,7 @@ export function WorkspaceModeSwitch({ value, onChange, className }: { value: Wor
 		if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
 		event.preventDefault();
 		const index = MODES.findIndex(mode => mode.value === value);
-		const next = MODES[(index + (event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1) + MODES.length) % MODES.length];
+		const next = MODES[(index + (event.key === backwardKey() || event.key === 'ArrowUp' ? -1 : 1) + MODES.length) % MODES.length];
 		onChange(next.value);
 		refs.current[MODES.indexOf(next)]?.focus();
 	};
@@ -45,7 +46,7 @@ export function WorkspaceModeSwitch({ value, onChange, className }: { value: Wor
 								type="button"
 								role="radio"
 								aria-checked={active}
-								aria-label={`${t(mode.labelKey)}，${t(mode.descKey)}`}
+								aria-label={`${t(mode.labelKey)}: ${t(mode.descKey)}`}
 								tabIndex={active ? 0 : -1}
 								data-testid={`workspace-mode-${mode.value}`}
 								onClick={() => onChange(mode.value)}

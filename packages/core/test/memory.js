@@ -1,4 +1,4 @@
-// Memory 存储层测试：TORA_HOME 重定向 / 读写 / 损坏隔离 / 去重合并 / 500 淘汰 / 评分排序 / 注入预算
+// Memory 存储层测试：TORA_HOME 重定向 / 读写 / 损坏隔离 / 去重合并 / 不限条数 / 评分排序 / 注入预算
 // 运行：node packages/core/test/memory.js
 import { strict as assert } from 'node:assert';
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, readdirSync, realpathSync } from 'node:fs';
@@ -14,7 +14,7 @@ const CORE = '../src/';
 const {
   listMemories, saveMemory, updateMemory, deleteMemory, searchMemories,
   loadMemoryConfig, saveMemoryConfig, renderMemoryContext, MEMORY_GUIDE,
-  MemoryValidationError, MEMORY_LIMIT, CONTENT_MAX, CONTEXT_BUDGET,
+  MemoryValidationError, CONTENT_MAX, CONTEXT_BUDGET,
 } = await import(CORE + 'asapi/memory.js');
 const { TORA_DIR } = await import(CORE + 'config.js');
 
@@ -29,7 +29,7 @@ async function test(name, fn) {
 console.log('--- Memory 存储层 ---');
 
 await test('初始状态：默认 config / 空库注入空串 / MEMORY_GUIDE 可用', async () => {
-  assert.deepEqual(loadMemoryConfig(), { distill_enabled: false, inject_enabled: true, plan_memory_limit: null });
+  assert.deepEqual(loadMemoryConfig(), { auto_save_enabled: true, inject_enabled: true });
   assert.equal(renderMemoryContext('/tmp'), '', '空库应返回空串、不加占位标题');
   assert.ok(MEMORY_GUIDE.includes('MemorySave') && MEMORY_GUIDE.includes('MemorySearch'));
 });
@@ -116,7 +116,7 @@ await test('时间衰减：同词命中时 updated_at 新的排前', async () =>
   assert.ok(hits.some((m) => m.id === 'stale-x'));
 });
 
-await test('500 条上限：最旧非置顶先淘汰，置顶豁免', async () => {
+await test('不限条数：旧条目不会被挤掉', async () => {
   const mk = (i, pinned = false) => {
     const t = `2026-01-01T${String(Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}:00.000Z`;
     return {
@@ -124,15 +124,10 @@ await test('500 条上限：最旧非置顶先淘汰，置顶豁免', async () =
       scope: 'global', project_key: '', kind: 'fact', source: 'tool', pinned, content: `白盒条目 ${i}`,
     };
   };
-  // t-0 最旧且置顶；t-1..t-500 共 500 条非置顶 → 库内 501 条
-  const list = [mk(0, true), ...Array.from({ length: MEMORY_LIMIT }, (_, i) => mk(i + 1))];
-  writeFileSync(MEMORY_FILE, JSON.stringify({ memories: list }));
-  saveMemory({ content: '触发淘汰的新条目' });
+  writeFileSync(MEMORY_FILE, JSON.stringify({ memories: Array.from({ length: 1200 }, (_, i) => mk(i)) }));
+  saveMemory({ content: '第一千二百零一条' });
   const scoped = listMemories().filter((m) => m.scope === 'global');
-  assert.equal(scoped.length, MEMORY_LIMIT, '501 条再加 1 条应淘汰 2 条最旧非置顶，回到上限');
-  assert.ok(!scoped.some((m) => m.id === 't-1') && !scoped.some((m) => m.id === 't-2'), '最旧非置顶先淘汰');
-  assert.ok(scoped.some((m) => m.id === 't-0'), '置顶条目应豁免');
-  assert.ok(scoped.some((m) => m.content === '触发淘汰的新条目'));
+  assert.equal(scoped.length, 1201, '记忆不限条数，旧条目不会被挤掉');
 });
 
 await test('renderMemoryContext：分组顺序 置顶 > 项目 > 全局，预算截断', async () => {
@@ -161,11 +156,11 @@ await test('损坏隔离：坏 JSON 隔离为 .corrupt-* 并自动重建', async
 });
 
 await test('memory-config 读写与损坏 fallback', async () => {
-  saveMemoryConfig({ distill_enabled: true });
-  assert.equal(loadMemoryConfig().distill_enabled, true);
+  saveMemoryConfig({ auto_save_enabled: false });
+  assert.equal(loadMemoryConfig().auto_save_enabled, false);
   assert.equal(loadMemoryConfig().inject_enabled, true, '未指定字段保持原值');
   writeFileSync(join(TORA_DIR, 'asapi', 'memory-config.json'), 'not json');
-  assert.deepEqual(loadMemoryConfig(), { distill_enabled: false, inject_enabled: true, plan_memory_limit: null }, '坏 config 走默认值');
+  assert.deepEqual(loadMemoryConfig(), { auto_save_enabled: true, inject_enabled: true }, '坏 config 走默认值');
 });
 
 console.log('--- Memory 工具层 ---');
@@ -187,10 +182,10 @@ await test('工具冒烟：save 推导 scope / 去重 / 校验转提示，search
   const cwd = mkdtempSync(join(tmpdir(), 'tora-memory-cwd-'));
 
   // 无 cwd → project_key 空 → 落 global
-  const r1 = await save.execute({ content: '回复保持简洁风格', kind: 'preference' }, {});
+  const { text: r1 } = await save.execute({ content: '回复保持简洁风格', kind: 'preference' }, {});
   assert.ok(r1.includes('已存入全局记忆') && r1.includes('回复保持简洁风格'), r1);
   // 带 cwd → project_key = realpath(cwd) → 落 project
-  const r2 = await save.execute({ content: '本项目用 pnpm', kind: 'convention' }, { cwd });
+  const { text: r2 } = await save.execute({ content: '本项目用 pnpm', kind: 'convention' }, { cwd });
   assert.ok(r2.includes('已存入项目记忆') && r2.includes('本项目用 pnpm'), r2);
   // 相似内容（compact 后 bigram Jaccard 7/8 ≥ 0.85）→ 合并而非新增
   const r3 = await save.execute({ content: '回复保持简洁风格!' }, {});
@@ -212,7 +207,7 @@ await test('工具冒烟：save 推导 scope / 去重 / 校验转提示，search
   assert.ok(r8.includes('回复保持简洁') && !r8.includes('本项目用 pnpm'), r8);
 
   const target = listMemories().find((m) => m.content.includes('pnpm'));
-  const r9 = await forget.execute({ id: target.id });
+  const { text: r9 } = await forget.execute({ id: target.id });
   assert.ok(r9.includes('已删除'), r9);
   assert.equal(deleteMemory(target.id), false, '工具删除后存储层不应再有该 id');
   const r10 = await forget.execute({ id: 'no-such-id' });
@@ -354,105 +349,16 @@ console.log('--- Memory HTTP API ---');
 
   await test('API：GET/POST /memory-config 白名单读写；未匹配子路径 404 JSON 非 HTML', async () => {
     let r = await api('/memory-config');
-    assert.deepEqual(r.data, { distill_enabled: false, inject_enabled: true, plan_memory_limit: null });
-    r = await jsonPost('/memory-config', { distill_enabled: true, inject_enabled: false, evil: '应被忽略' });
-    assert.deepEqual(r.data, { distill_enabled: true, inject_enabled: false, plan_memory_limit: null }, '只认白名单字段');
-    await jsonPost('/memory-config', { distill_enabled: false, inject_enabled: true });
+    assert.deepEqual(r.data, { auto_save_enabled: true, inject_enabled: true });
+    r = await jsonPost('/memory-config', { auto_save_enabled: false, inject_enabled: false, evil: '应被忽略' });
+    assert.deepEqual(r.data, { auto_save_enabled: false, inject_enabled: false }, '只认白名单字段');
+    await jsonPost('/memory-config', { auto_save_enabled: true, inject_enabled: true });
     const nf = await api('/memories/deadbeef');
     assert.equal(nf.status, 404);
     assert.ok(nf.ct.includes('application/json'), `未匹配路由应回 404 JSON，实际 ${nf.ct}`);
   });
 
   srv.close();
-}
-
-// ---------- 批次5：会话结束可选提炼（memory-distill.js，mock 模型 SSE） ----------
-console.log('--- Memory 批次5：可选提炼 ---');
-{
-  const { distillFromRun, distillAfterRun, isDistillEnabled } = await import(CORE + 'asapi/memory-distill.js');
-  const realFetch = globalThis.fetch;
-  let calls = 0;
-  let lastBody = null;
-  const sseOf = (content) => {
-    const payload = 'data: ' + JSON.stringify({ choices: [{ delta: { content } }], usage: {} })
-      + '\n\ndata: ' + JSON.stringify({ choices: [], usage: {} }) + '\n\ndata: [DONE]\n\n';
-    return new Response(payload, { status: 200, headers: { 'content-type': 'text/event-stream' } });
-  };
-  const cfg = { baseURL: 'http://127.0.0.1:9', apiKey: 'k', model: 'distill-test' };
-  const proj = realpathSync(mkdtempSync(join(tmpdir(), 'tora-distill-proj-')));
-
-  await test('提炼：开关默认关闭，distillAfterRun 不发任何请求', async () => {
-    assert.equal(isDistillEnabled(), false);
-    globalThis.fetch = async () => { calls++; return sseOf('[]'); };
-    await distillAfterRun(cfg, { userText: 'u', assistantText: 'a' });
-    assert.equal(calls, 0, '关闭时不应触达模型');
-  });
-
-  // 打开开关跑后续用例（finally 恢复，避免污染其它用例的配置状态）
-  saveMemoryConfig({ distill_enabled: true });
-  try {
-    await test('提炼：合法 JSON 数组 → 落盘 source=distill，project_key 归一入档', async () => {
-      for (const m of listMemories()) deleteMemory(m.id);
-      globalThis.fetch = async (u, init) => {
-        calls++;
-        lastBody = JSON.parse(init?.body || '{}');
-        return sseOf('```json\n[{"content":"测试用 Vitest 跑","kind":"convention"},{"content":"用户偏好中文回复","kind":"preference"}]\n```');
-      };
-      calls = 0;
-      const saved = await distillFromRun(cfg, {
-        userText: '为什么测试一直红？'.slice(0, 2000), assistantText: '因为断言写错了', projectKey: proj
-      });
-      assert.equal(saved, 2);
-      assert.equal(calls, 1);
-      const userMsg = lastBody.messages.find((m) => m.role === 'user');
-      assert.ok(userMsg.content.includes('为什么测试一直红'), '提示词应含截断后的用户文本');
-      const items = listMemories().filter((m) => m.source === 'distill' && m.scope === 'project');
-      assert.equal(items.length, 2);
-      assert.ok(items.every((m) => m.project_key === proj), `project_key 应归一为 ${proj}`);
-      assert.ok(items.some((m) => m.kind === 'convention') && items.some((m) => m.kind === 'preference'));
-    });
-
-    await test('提炼：无数组结构 → 0 条；有结构但 JSON 崩坏 → 静默 null，均不落盘', async () => {
-      const before = listMemories().length;
-      globalThis.fetch = async () => sseOf('这不是 JSON');
-      assert.equal(await distillFromRun(cfg, { userText: 'u', assistantText: 'a' }), 0);
-      globalThis.fetch = async () => sseOf('[broken] 不是合法 JSON');
-      assert.equal(await distillFromRun(cfg, { userText: 'u', assistantText: 'a' }), null);
-      assert.equal(listMemories().length, before);
-    });
-
-    await test('提炼：模型请求抛错 → 静默返回 null', async () => {
-      globalThis.fetch = async () => { throw new Error('boom'); };
-      assert.equal(await distillFromRun(cfg, { userText: 'u', assistantText: 'a' }), null);
-    });
-
-    await test('提炼：空产出 [] → 返回 0；非法 kind 被过滤只存合法条', async () => {
-      globalThis.fetch = async () => sseOf('[]');
-      assert.equal(await distillFromRun(cfg, { userText: 'u', assistantText: 'a' }), 0);
-      globalThis.fetch = async () => sseOf('[{"content":"合法事实","kind":"fact"},{"content":"坏 kind","kind":"nope"}]');
-      assert.equal(await distillFromRun(cfg, { userText: 'u', assistantText: 'a' }), 1);
-      const facts = listMemories().filter((m) => m.kind === 'fact' && m.content === '合法事实');
-      assert.equal(facts.length, 1);
-    });
-
-    await test('提炼：user/assistant 全空 → 不发请求直接返回 null', async () => {
-      calls = 0;
-      globalThis.fetch = async () => { calls++; return sseOf('[]'); };
-      assert.equal(await distillFromRun(cfg, { userText: '   ', assistantText: '' }), null);
-      assert.equal(calls, 0);
-    });
-
-    await test('提炼：全局记忆（无 projectKey）落 global scope', async () => {
-      globalThis.fetch = async () => sseOf('[{"content":"全局偏好","kind":"preference"}]');
-      assert.equal(await distillFromRun(cfg, { userText: 'u', assistantText: 'a' }), 1);
-      const g = listMemories().filter((m) => m.scope === 'global' && m.content === '全局偏好');
-      assert.equal(g.length, 1);
-      assert.equal(g[0].source, 'distill');
-    });
-  } finally {
-    globalThis.fetch = realFetch;
-    saveMemoryConfig({ distill_enabled: false });
-  }
 }
 
 console.log(`\n结果: ${passed} 通过, ${failed} 失败`);

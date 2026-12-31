@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 
 import { Row } from './settings/shared';
 import { Button } from '@/components/ui/button';
+import { formatLocale } from '@/i18n';
 import { useTranslation } from '@/i18n/useI18n';
 import { maskTitle } from '@/lib/secretScope';
 import { listShareLinks, revokeShareLink, type ShareLink } from '@/lib/shareLinks';
@@ -28,7 +29,7 @@ export function ShareLinksSection() {
 		catch (failure) { toast.error(failure instanceof Error ? failure.message : String(failure)); }
 		finally { setBusy(null); }
 	};
-	const date = (at: number) => new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' }).format(at);
+	const date = (at: number) => new Intl.DateTimeFormat(formatLocale(i18n.language), { dateStyle: 'medium' }).format(at);
 
 	return (
 		<section data-testid="share-links" className="border-t border-border">

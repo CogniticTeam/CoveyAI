@@ -22,6 +22,11 @@
 	--covey-font-ui: 'Covey Punct TC', 'Covey Sans', var(--covey-font-han), var(--tora-system-font);
 }
 
+/* Covey Sans 只有西欧字母，没有西里尔字母和阿拉伯字母，所以这两种界面用系统字体。 */
+:root:lang(ru), :root:lang(ar) {
+	--covey-font-ui: var(--tora-system-font);
+}
+
 /* 代码一律等宽、不连字，“=>”“===”按原样显示。 */
 :where(pre, code, samp),
 .font-code {

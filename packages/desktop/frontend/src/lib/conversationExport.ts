@@ -260,13 +260,15 @@ time { color: ${color.muted}; font-size: 8.5pt; }
 a { color: ${color.accent}; text-decoration: none; }
 code { font-family: "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; font-size: 9pt; background: ${color.code}; border-radius: 3pt; padding: 0 2pt; }
 pre { background: ${color.code}; border: 1px solid ${color.border}; border-radius: 6pt; padding: 7pt 9pt; white-space: pre-wrap; word-break: break-all; margin: 6pt 0; }
+pre, code { direction: ltr; text-align: left; unicode-bidi: isolate; }
+.text :is(p, li, h1, h2, h3, h4, td, th) { unicode-bidi: plaintext; }
 pre code { background: none; padding: 0; font-size: 8.5pt; line-height: 1.5; }
-blockquote { margin: 6pt 0; padding-left: 9pt; border-left: 3px solid ${color.border}; color: ${color.muted}; }
+blockquote { margin: 6pt 0; padding-inline-start: 9pt; border-inline-start: 3px solid ${color.border}; color: ${color.muted}; }
 table { border-collapse: collapse; margin: 6pt 0; font-size: 9.5pt; }
-th, td { border: 1px solid ${color.border}; padding: 3pt 6pt; text-align: left; vertical-align: top; }
+th, td { border: 1px solid ${color.border}; padding: 3pt 6pt; text-align: start; vertical-align: top; }
 img { max-width: 100%; height: auto; border-radius: 4pt; border: 1px solid ${color.border}; margin: 4pt 0; }
-.tool { border-left: 2px solid ${color.border}; padding: 1pt 0 1pt 9pt; margin: 6pt 0; color: ${color.muted}; font-size: 9pt; }
-.tool.failed { border-left-color: #d9534f; }
+.tool { border-inline-start: 2px solid ${color.border}; padding-block: 1pt; padding-inline-start: 9pt; margin: 6pt 0; color: ${color.muted}; font-size: 9pt; }
+.tool.failed { border-inline-start-color: #d9534f; }
 .tool-head { margin-bottom: 2pt; }
 hr { border: none; border-top: 1px solid ${color.border}; }
 `;
@@ -308,7 +310,7 @@ export function buildConversationHtml(messages: readonly ExportMessage[], option
 
 	const title = escapeHtml(redactTitle(options.title));
 	return `<!DOCTYPE html>
-<html lang="${escapeHtml(locale)}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${EXPORT_CSP}"><title>${title}</title>
+<html lang="${escapeHtml(locale)}" dir="${/^ar\b/i.test(locale) ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${EXPORT_CSP}"><title>${title}</title>
 <style>
 ${exportStyles(color)}</style></head>
 <body><h1 class="title">${title}</h1><div class="meta">${escapeHtml(labels.exportedAt)} ${escapeHtml(formatTime((options.now ?? new Date()).toISOString(), locale))}</div>

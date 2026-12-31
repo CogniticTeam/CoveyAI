@@ -1,4 +1,4 @@
-import i18n from '@/i18n';
+import i18n, { formatLocale } from '@/i18n';
 
 /**
  * SkillHub ships two blurbs per skill: `description` (often English) and
@@ -34,11 +34,11 @@ export const hubName = (id: string): string => HUB_NAMES[id] ?? id;
 export function timeAgo(then: number, now: number): string {
 	const days = (now - then) / 86400;
 	const [value, unit]: [number, Intl.RelativeTimeFormatUnit] = days >= 365 ? [days / 365, 'year'] : days >= 30 ? [days / 30, 'month'] : days >= 1 ? [days, 'day'] : [days * 24, 'hour'];
-	return new Intl.RelativeTimeFormat(i18n.language, { numeric: 'always' }).format(-Math.max(1, Math.floor(value)), unit);
+	return new Intl.RelativeTimeFormat(formatLocale(i18n.language), { numeric: 'always' }).format(-Math.max(1, Math.floor(value)), unit);
 }
 
 /** 501309 → 50万 / 501K. */
-export const shortCount = (value: number): string => new Intl.NumberFormat(i18n.language, { notation: 'compact', maximumFractionDigits: 1 }).format(value);
+export const shortCount = (value: number): string => new Intl.NumberFormat(formatLocale(i18n.language), { notation: 'compact', maximumFractionDigits: 1 }).format(value);
 
 /** `SKILL.md` without the `---` block on top: its fields are already shown as facts. */
 export const skillText = (markdown: string): string => markdown.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/, '');

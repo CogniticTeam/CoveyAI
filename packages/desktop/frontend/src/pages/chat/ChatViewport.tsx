@@ -6,18 +6,22 @@ import {
 	Database,
 	GitCompare,
 	Globe,
+	ChevronRight,
+	CircleCheck,
 	History,
 	ListTodo,
 	MessageCircleDashed,
 	PanelRight,
 	PanelsTopLeft,
+	RotateCcw,
+	Waypoints,
 	Webhook,
 	ShieldCheck,
 	SquareTerminal,
 	UsersRound,
 	X,
 } from 'lucide-react';
-import { lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 
@@ -28,10 +32,14 @@ import type {
 	UpdateSessionRequest,
 } from '@/api';
 import { sessionApi, skillApi } from '@/api';
+import { projectApi } from '@/api/projects';
 import MCPSvg from '@/assets/images/mcp.svg?react';
 import { ChatContent } from '@/components/chat/ChatContent.tsx';
 import { MessageQueue } from '@/components/chat/MessageQueue';
 import { QuestionPanel } from '@/components/chat/QuestionPanel';
+import { QuietModelNotice } from '@/components/chat/QuietModelNotice';
+import { RunningAgents } from '@/components/chat/RunningAgents';
+import { RunningCommands } from '@/components/chat/RunningCommands';
 import type { SlashItem } from '@/components/chat/SlashCommandMenu';
 import { SubagentHitlCard } from '@/components/chat/SubagentHitlCard';
 import { ShareLinkDialog } from '@/components/dialog/ShareLinkDialog';
@@ -40,6 +48,10 @@ import { WindowDragRegion } from '@/components/layout/WindowDragRegion';
 import { PanelDock, type PanelDescriptor, type PanelKey } from '@/components/panel/PanelDock.tsx';
 import { ComputerAccessCard } from '@/components/permissions/ComputerAccessCard';
 import { KnowledgeBaseParametersPopover } from '@/components/popover/KnowledgeBaseParametersPopover';
+import { ThreadNotices } from '@/components/project/ProjectNotices';
+import { ProjectScope, threadPath, useProjectScope } from '@/components/project/ProjectScope';
+import { ThreadPlan } from '@/components/project/ThreadPlan';
+import { ThreadStatus } from '@/components/project/ThreadStatus';
 import { LlmSelect } from '@/components/select/LlmSelect';
 import { PermissionModeSelect } from '@/components/select/PermissionModeSelect.tsx';
 import { Badge } from '@/components/ui/badge';
@@ -57,11 +69,14 @@ import { useMessageBranches } from '@/hooks/useMessageBranches';
 import { useMessageQueue } from '@/hooks/useMessageQueue';
 import { useMessages } from '@/hooks/useMessages';
 import {useMotionSettings} from '@/hooks/useMotionSettings';
+import { useProject } from '@/hooks/useProjects';
 import { useRoleModel } from '@/hooks/useRoleModel';
+import { useRunningAgents, useRunningCommands } from '@/hooks/useRunningCommands';
 import { useSessions } from '@/hooks/useSessions';
 import { useReportVisibleSession } from '@/hooks/useTaskNotifications';
 import { useWorkspace } from '@/hooks/useWorkspace.ts';
 import { useWorkspaceStatus } from '@/hooks/useWorkspaceStatus';
+import { formatLocale } from '@/i18n';
 import { useTranslation } from '@/i18n/useI18n';
 import { BLOCKED_QUOTA_REFRESH_MS, requestQuotaRefresh } from '@/lib/accountSync';
 import {takeBrowserPanel} from '@/lib/browserStart';
@@ -72,7 +87,9 @@ import { canPreview, conversationPreviews, NONE as NO_PREVIEWS } from '@/lib/liv
 import { OPEN_PANEL_EVENT, type PanelOpenDetail } from '@/lib/openPanel';
 import { openSettings } from '@/lib/openSettings';
 import {normalizePanelLayout,openPanelInLayout,closePanelInLayout,readPanelVisibility,rememberPanelVisibility} from '@/lib/panelTabs';
+import { attempt } from '@/lib/projectError';
 import { getProjectDisplayName, PROJECT_NAMES_CHANGED_EVENT } from '@/lib/projectNaming';
+import { openAgeReminder, useAgeHeld, useAskRegionAfter, useRegionClosed } from '@/lib/regionAccess';
 import { ReplyFeedbackScope } from '@/lib/replyFeedbackScope';
 import { canResearch } from '@/lib/research';
 import { offers, type ComputerFeature } from '@/lib/runtime';
@@ -81,7 +98,7 @@ import { isTemporarySession, temporaryDraftPath } from '@/lib/temporaryChat';
 import { canUseCoveyModel, canUseWorkModel, coveyMonthlyExhausted, freeAnswersReturnAt, modelAvailable, modelRequirementLabel, needsAllowance, quotaReturnsAt } from '@/lib/tochatModels';
 import { isBuiltinCredential } from '@/lib/tochatModels';
 import {restoreUIState,useUICheckpoint} from '@/lib/uiCheckpoint';
-import { defaultPermissionFor, modelAllowedIn, panelAllowedIn, sessionWorkspaceMode, setWorkspaceMode, useWorkspaceMode, type WorkspaceMode } from '@/lib/workspaceMode';
+import { defaultPermissionFor, panelAllowedIn, sessionWorkspaceMode, setWorkspaceMode, useWorkspaceMode, type WorkspaceMode } from '@/lib/workspaceMode';
 import { getToken } from '@/utils/authStore';
 import { syncBuiltinModelAuth } from '@/utils/modelSync';
 
@@ -94,6 +111,12 @@ const LivePreviewPanel = lazy(async () => ({ default: (await import('@/component
 const McpPanel = lazy(async () => ({ default: (await import('@/components/panel/McpPanel')).McpPanel }));
 const PermissionPanel = lazy(async () => ({ default: (await import('@/components/panel/PermissionPanel')).PermissionPanel }));
 const SkillPanel = lazy(async () => ({ default: (await import('@/components/panel/SkillPanel')).SkillPanel }));
+/** "3/7 Update the tests": how far the plan is and what is being done now. */
+function planStepOf(plan: TaskContext | null): string | undefined {
+	const at = plan?.tasks.findIndex(task => task.state === 'in_progress') ?? -1;
+	return plan && at >= 0 && plan.tasks.length > 1 ? `${at + 1}/${plan.tasks.length} ${maskTitle(plan.tasks[at].subject)}` : undefined;
+}
+
 const TaskPanel = lazy(async () => ({ default: (await import('@/components/panel/TaskPanel')).TaskPanel }));
 const TeamPanel = lazy(async () => ({ default: (await import('@/components/panel/TeamPanel')).TeamPanel }));
 const TerminalPanel = lazy(async () => ({ default: (await import('@/components/panel/TerminalPanel')).TerminalPanel }));
@@ -130,6 +153,16 @@ interface ChatViewportProps {
 	 * reload lands the user back in the conversation they just started.
 	 */
 	onSessionCreated?: (sessionId: string) => void;
+	/** On the page of a project: its chat with the coordinator. The page has its own title row and names what it is for. */
+	project?: { greeting: string; note: string };
+	/** Starts over where the conversation takes no more messages; without it a new chat opens. */
+	onNewConversation?: () => void;
+	/** Shown right above the composer. */
+	composerSlot?: ReactNode;
+	/** Takes the composer's place while nothing runs. */
+	composerInstead?: ReactNode;
+	/** A thread shown beside its project's chat: no title row and no tool panels of its own. */
+	beside?: boolean;
 }
 
 /** localStorage key holding the dock layout across page navigations. */
@@ -193,19 +226,28 @@ function loadPanelLayout(): PanelKey[][] {
  *   session is selected yet.
  * @returns The right-side main JSX of the chat page.
  */
-export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionCreated }: ChatViewportProps) {
+export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionCreated, project: embedded, onNewConversation, composerSlot, composerInstead, beside = false }: ChatViewportProps) {
 	const { t, i18n } = useTranslation();
+	const scope = useProjectScope();
+	const regionClosed = useRegionClosed(), ageHeld = useAgeHeld();
 	const i18nLanguage = i18n.language;
 	const { sessionId: requestedSessionId } = useParams();
 	const navigate = useNavigate();
 	const [searchParams] = useSearchParams();
 	const temporary = isTemporarySession(requestedSessionId) || (!requestedSessionId && searchParams.get('temporary') === '1');
-	useReportVisibleSession(sessionId);
+	const bare = !!embedded || beside; // part of a project's page, which has the title row and the side pane
+	useReportVisibleSession(bare ? undefined : sessionId);
+	const seenThread = useRef('');
 	const computerAccess = useComputerAccess();
 	const { agents } = useAgents();
 	const agent = agents.find(item => item.id === agentId);
 	const { sessions, loading: sessionsLoading, fetching: sessionsFetching, error: sessionsError, refetch: refetchSessions, update: updateSession } = useSessions(agentId, sessionId);
 	const view = sessions.find(item => item.session.id === sessionId) ?? null;
+	// A thread of a project: an ordinary conversation that belongs somewhere and may wait for a folder.
+	const threadOf = !embedded && view?.session.config.project?.role === 'thread' ? view.session.config.project : null;
+	const { project, refresh: refreshProject } = useProject(threadOf?.id ?? null);
+	const thread = project?.threads.find(item => item.id === sessionId) ?? null;
+	const inProject = !!embedded || !!threadOf;
 	const sessionPending = !!requestedSessionId && !sessionId && (sessionsLoading || sessionsFetching || !!sessionsError);
 	const {effective,clickEnabled}=useMotionSettings();
 	const [quotaLive,setQuotaLive] = useState(false);
@@ -214,7 +256,6 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 	const workspaceMode = useWorkspaceMode();
 	const coveyMode = (view ? sessionWorkspaceMode(view.session.config) : workspaceMode) === 'covey';
 	const { model: selectedModel, selectModel, sessionCreated: rememberCreatedSession } = useRoleModel({
-		workspaceMode,
 		agentId, sessionId, sessionModel: view?.session.config.chat_model_config, groups, modelsLoading,
 		defaultModel: agent?.data.chat_model_config, checkpointKey: 'code-model', pending: sessionPending,
 	});
@@ -237,12 +278,10 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 	}, [groups, selectedModel]);
 	const builtinAccountToken = getToken();
 	const builtinSelected = isBuiltinCredential(selectedModel?.credential_id);
-	// An older Corvo conversation on official Claude keeps its history and waits for another model.
-	const modelNotInMode = !modelAllowedIn(coveyMode ? 'covey' : 'corvo', selectedModel);
-	const modelLocked = modelNotInMode || builtinSelected && !!builtinQuota && !modelAvailable(selectedModel?.model||'',builtinQuota.models,'tocode');
-	const builtinBlocked = builtinSelected && (modelNotInMode || !builtinQuota?.enabled || builtinUnavailable || !(coveyMode ? canUseCoveyModel : canUseWorkModel)(selectedModel?.model||'',builtinQuota,'tocode'));
+	const modelLocked = builtinSelected && !!builtinQuota && !modelAvailable(selectedModel?.model||'',builtinQuota.models,'tocode');
+	const builtinBlocked = builtinSelected && (!builtinQuota?.enabled || builtinUnavailable || !(coveyMode ? canUseCoveyModel : canUseWorkModel)(selectedModel?.model||'',builtinQuota,'tocode'));
 	const quotaBackAt = builtinQuota?.sharedPool ? quotaReturnsAt(builtinQuota) : null;
-	const shortTime = (time?: Date | null) => time?.toLocaleString(i18nLanguage, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+	const shortTime = (time?: Date | null) => time?.toLocaleString(formatLocale(i18nLanguage), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 	const quotaBackText = shortTime(quotaBackAt), freeBackText = shortTime(freeAnswersReturnAt(builtinQuota));
 	const allowanceNeeded = !!builtinQuota && (!builtinQuota.canUseAgent || needsAllowance(selectedModel?.model||'',builtinQuota));
 	// The service answers with this model for free now, but never with thinking.
@@ -345,9 +384,9 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 	// 上下文自动压缩提示：后端在超出 token 预算并驱逐/摘要后广播
 	// context_compacted。用一个非阻塞 toast 告知用户"较早历史已被压缩"，
 	// 避免他以为信息凭空消失。连续多次压缩用同一 id 覆盖，不刷屏。
-	const handleModelRetry = useCallback((delayMs: number) => {
+	const handleModelRetry = useCallback((delayMs: number, broken: boolean) => {
 		// Short waits pass unnoticed; a long one would look like a stuck task.
-		if (delayMs >= 3500) toast.info(t('chat.modelRetry', { seconds: Math.round(delayMs / 1000) }), { id: `model-retry-${sessionId ?? 'anon'}`, duration: delayMs });
+		if (broken || delayMs >= 3500) toast.info(t(broken ? 'chat.modelResume' : 'chat.modelRetry', { seconds: Math.round(delayMs / 1000) }), { id: `model-retry-${sessionId ?? 'anon'}`, duration: delayMs });
 	}, [sessionId, t]);
 
 	const handleContextCompacted = useCallback(
@@ -365,7 +404,7 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 			toast.info(t('chat.context.compact.title'), {
 				id: `ctx-compact-${sessionId ?? 'anon'}`,
 				description: t('chat.context.compact.description', {
-					parts: parts.join('，') || t('chat.context.compact.fallback'),
+					parts: parts.join(t('tool.display.group.separator')) || t('chat.context.compact.fallback'),
 					before: info.tokensBefore,
 					after: info.tokensAfter,
 					budget: info.budget,
@@ -404,6 +443,8 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 	);
 
 	const queue = useMessageQueue(agentId, sessionId);
+	const commands = useRunningCommands(sessionId);
+	const workers = useRunningAgents(sessionId);
 	const {
 		msgs,
 		loading: messagesLoading,
@@ -430,6 +471,8 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 		onStateUpdated: handleStateUpdated,
 		onSessionUpdated: handleSessionUpdated,
 		onQueueUpdated: queue.refresh,
+		onCommandsUpdated: commands.refresh,
+		onAgentsUpdated: workers.refresh,
 		onContextCompacted: handleContextCompacted,
 		onModelRetry: handleModelRetry,
 		onSessionCreated: id => { rememberCreatedSession(id); onSessionCreated?.(id); },
@@ -451,6 +494,7 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 			...(workspaceMode === 'covey' ? { workspace_mode: 'covey' as const } : {}),
 		}),
 	});
+	useAskRegionAfter(sendError);
 	// The session's model cannot change under a running reply, so a pick made meanwhile belongs to
 	// the messages queued from then on, and to the conversation once it is free.
 	const [nextModels, setNextModels] = useState<Record<string, ChatModelConfig>>({});
@@ -487,12 +531,25 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 	}, [agentId, navigate, refetchSessions, onSessionsChanged]);
 	const [shareTarget, setShareTarget] = useState<{ sessionId: string; agentId: string; title: string } | null>(null);
 	const branchOrigin = view?.session.config.branch_from;
+	// The reply under way may finish; stopping it stays possible until then.
+	const closed = useMemo(() => view?.session.config.conduct?.locked_at && phase === 'idle' ? { onNew: onNewConversation ?? (() => navigate(agentId ? `/chat/${agentId}` : '/chat?new=1')) } : undefined,
+		[view?.session.config.conduct?.locked_at, phase, agentId, navigate, onNewConversation]);
+	// A result counts as read once it stands on screen.
+	useEffect(() => {
+		if (!threadOf || !thread?.unread || phase !== 'idle') return;
+		const key = `${thread.id}:${thread.updated_at}`;
+		if (seenThread.current === key) return;
+		seenThread.current = key;
+		void projectApi.seen(threadOf.id, thread.id).then(refreshProject, () => {});
+	}, [threadOf, thread, phase, refreshProject]);
+	useEffect(() => { if (threadOf) void refreshProject(); }, [phase, threadOf?.id]); // eslint-disable-line react-hooks/exhaustive-deps -- a reply began or ended
 	const originSession = branchOrigin && sessions.find(item => item.session.id === branchOrigin.session_id);
 	const branches = useMessageBranches({
 		agentId, sessionId, phase, msgs, rerun, reload, openSession,
 		title: view?.session.config.name || t('chat.newConversation'),
 		origin: branchOrigin,
-		inPlaceOnly: temporary,
+		// A copy would leave the project: a thread has one state and one copy of the folder.
+		inPlaceOnly: temporary || inProject,
 		originName: originSession ? originSession.session.config.name : null,
 	});
 	const {
@@ -520,6 +577,7 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 	// 外部要求打开面板：目前是 Agent 的 Browser 工具（桌面端主进程派发事件）。
 	// 用 openPanelInLayout 而不是 togglePanel —— 已经打开时不能再点一下把它关掉。
 	useEffect(() => {
+		if (bare) return;
 		const handler = (e: Event) => {
 			const detail = (e as CustomEvent<PanelOpenDetail>).detail;
 			const key = typeof detail === 'string' ? detail : detail?.key;
@@ -535,7 +593,7 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 		const pending=takeBrowserPanel((window.location?.pathname??'')+(window.location?.search??''));
 		if(pending)handler(new CustomEvent(OPEN_PANEL_EVENT,{detail:pending==='browser'?{key:pending,exclusive:true}:pending}));
 		return () => window.removeEventListener(OPEN_PANEL_EVENT, handler);
-	}, [diffScope, pickPreview]);
+	}, [diffScope, pickPreview, bare]);
 
 	const openToolPanel = useCallback((key: PanelKey) => {
 		if(key === 'diff')setReviewFocus(null);
@@ -557,7 +615,7 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 			toraWindow?: { openFolderDialog: () => Promise<string | null> };
 		}).toraWindow;
 		if (!bridge?.openFolderDialog) {
-			throw new Error('本地导入需要桌面端 App（原生文件夹对话框）');
+			throw new Error(t('common.error'));
 		}
 		const dir = await bridge.openFolderDialog();
 		if (!dir) return; // 用户取消
@@ -565,7 +623,7 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 		if (agentId && sessionId) {
 			await addSkillsFromLibrary([skill.id]);
 		}
-	}, [agentId, sessionId, addSkillsFromLibrary]);
+	}, [t, agentId, sessionId, addSkillsFromLibrary]);
 
 	/**
 	 * Persist a knowledge-base attachment change. `null` detaches every
@@ -648,10 +706,10 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 	// While the official model can't send (no plan yet, or Credits used up), check more often than the
 	// 30-second read, so a plan bought or Credits reset on iOS unlock the composer within seconds.
 	useEffect(()=>{
-		if(!builtinBlocked||modelNotInMode||phase!=='idle')return;
+		if(!builtinBlocked||phase!=='idle')return;
 		const timer=setInterval(()=>{if(document.visibilityState==='visible')requestQuotaRefresh();},BLOCKED_QUOTA_REFRESH_MS);
 		return ()=>clearInterval(timer);
-	},[builtinBlocked,modelNotInMode,phase]);
+	},[builtinBlocked,phase]);
 	const prevPhaseRef = useRef(phase);
 	// Checkpoints / hooks move for the same reason git status
 	// does: a reply just finished. One trigger drives all of them.
@@ -701,9 +759,8 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 
 	const clearReviewFocus = useCallback(() => setReviewFocus(null), []);
 	// Same conditions as the composer's send button: a review goes out as an ordinary message.
-	const reviewBlocked = phase === 'interrupting' ? t('review.waitForReply') : configPending || sessionPending || !agentId ? t('common.loading')
+	const reviewBlocked = closed ? t('chat.closedForAbuse') : phase === 'interrupting' ? t('review.waitForReply') : configPending || sessionPending || !agentId ? t('common.loading')
 		: !selectedModel ? t(hasModels ? 'llm-select.chooseModel' : 'llm-select.empty.description')
-			: modelNotInMode ? t('workspaceMode.claudeCoveyOnly')
 			: modelUnavailable ? t('agentSection.modelUnavailable')
 				: builtinBlocked ? builtinQuota?.usedUp ? usedUpText('usedUpSwitch') : t(allowanceNeeded ? 'applicationModes.limitReached' : 'applicationModes.connectError')
 					: selectedModel.credential_id && modelsLoading ? t('common.loading') : '';
@@ -1100,6 +1157,13 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 		}
 	};
 
+	// Replies in a project are rated like others, but the page's address does not name the conversation.
+	const feedbackScope = useMemo(() => (embedded && sessionId ? { conversationId: sessionId, model: selectedModel?.model ?? '' } : null), [embedded, sessionId, selectedModel?.model]);
+	const { refresh: refreshScope } = useProject(embedded ? scope?.project.id ?? null : null);
+	const sendInProject = useCallback(async (...message: Parameters<typeof send>) => { await send(...message); void refreshScope(); }, [send, refreshScope]);
+
+	const ownScope = useMemo(() => project && { project, openThread: (id: string) => navigate(threadPath(project.id, { id })) }, [project, navigate]);
+
 	const handlePermissionModeChange = async (mode: string) => {
 		// 还没有会话：先记在本地，建会话时带上（端点支持）
 		if (!sessionId || !agentId) {
@@ -1112,7 +1176,7 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 	};
 
 	return (
-		<>
+		<ProjectScope.Provider value={scope ?? ownScope}>
 			<main className="flex size-full">
 				<ResizablePanelGroup orientation="horizontal" className="chat-dock" data-motion={clickEnabled?effective:'off'}>
 					<ResizablePanel
@@ -1120,7 +1184,7 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 						minSize="24rem"
 					>
 						<div className="flex flex-col flex-1 min-h-0 min-w-0 overflow-x-hidden bg-transparent">
-						<div data-window-drag-region className="app-drag flex h-12 shrink-0 flex-row items-center justify-between px-5">
+						{!bare && <div data-window-drag-region className="app-drag flex h-12 shrink-0 flex-row items-center justify-between px-5">
 							<div className="flex min-w-0 flex-1 flex-row items-center gap-x-1">
 									<OpenSidebar />
 									{/* The open session, named opposite its own
@@ -1136,7 +1200,14 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 									    and a date is worse than no title at all.
 									    The first reply replaces that with a real
 									    one. */}
-{temporary && msgs.length > 0 ? (
+{threadOf ? (
+									<span className="flex min-w-0 max-w-[70%] items-center gap-1 text-sm" data-testid="thread-title">
+										<Button variant="ghost" size="sm" className="max-w-48 min-w-0 shrink text-muted-foreground" onClick={() => navigate(sessionId ? threadPath(threadOf.id, { id: sessionId }) : `/projects/${threadOf.id}`)}><Waypoints /><span className="truncate">{project ? maskTitle(project.name) : t('projects.project')}</span></Button>
+										<ChevronRight className="size-3.5 shrink-0 text-muted-foreground/60 rtl:-scale-x-100" aria-hidden />
+										<span className="min-w-0 truncate px-1" title={maskTitle(thread?.title ?? view?.session.config.name ?? '')}>{maskTitle(thread?.title ?? view?.session.config.name ?? '')}</span>
+										{thread && <ThreadStatus thread={thread} className="ms-1 shrink-0" />}
+									</span>
+								) : temporary && msgs.length > 0 ? (
 									<span data-testid="temporary-chat-label" className="flex shrink-0 items-center gap-1.5 px-2 text-sm font-medium text-foreground">
 										<MessageCircleDashed className="size-4" aria-hidden />
 										{t('temporaryChat.title')}
@@ -1159,7 +1230,12 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 								    name truncates instead. */}
 								{/* Covey 定制：右栏仅保留 计划/技能 面板开关；MCP/权限/知识库/团队已隐藏 */}
 								{/* 新对话里开始或退出；已经开始的临时对话在这里结束（离开时会先确认，见 TemporaryChatGuard）。 */}
-								{agentId && (temporary || (!requestedSessionId && msgs.length === 0)) && (() => {
+								{threadOf && thread && !thread.running && !thread.changes?.files && ['finished', 'stopped', 'failed'].includes(thread.state) && (
+									<Button variant="ghost" size="sm" onClick={() => void attempt(() => projectApi.updateThread(threadOf.id, thread.id, { done: !thread.done_at })).then(refreshProject)}>
+										{thread.done_at ? <RotateCcw /> : <CircleCheck />}{t(thread.done_at ? 'projects.actions.reopen' : 'projects.actions.done')}
+									</Button>
+								)}
+								{agentId && !inProject && (temporary || (!requestedSessionId && msgs.length === 0)) && (() => {
 									const label = t(!temporary ? 'temporaryChat.start' : sessionId ? 'temporaryChat.end' : 'temporaryChat.leave');
 									return (
 										<Button variant="ghost" size="icon-sm" data-testid="temporary-chat-toggle" tooltip={label} aria-label={label}
@@ -1172,11 +1248,14 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 									// Covey 没有浏览器：空面板时打开「计划」，其余工具从标签栏的 + 添加。
 									if(!dockHasContent)openToolPanel(coveyMode||!offers('browser')?'plan':'browser');else setDockVisible(value=>!value);
 								}}><PanelRight /></Button>
-							</div>
+							</div>}
 							<div className="canvas-glow flex flex-1 justify-center min-h-0 overflow-hidden relative [--chat-content-w:54rem]">
-								<ReplyFeedbackScope.Provider value={temporary ? NO_FEEDBACK : null}>
+								<ReplyFeedbackScope.Provider value={temporary ? NO_FEEDBACK : feedbackScope}>
 								<ChatContent
+									planStep={planStepOf(tasksContext)}
 									{...(temporary ? { greetingOverride: t('temporaryChat.title'), greetingNote: t('temporaryChat.note') } : {})}
+									{...(embedded ? { greetingOverride: embedded.greeting, greetingNote: embedded.note } : threadOf ? { greetingOverride: maskTitle(thread?.title ?? ''), greetingNote: thread?.brief } : {})}
+									showWorkspace={!inProject}
 									onDeleteMessage={deleteMessage}
 									onShare={agentId && sessionId && !temporary ? () => setShareTarget({ sessionId, agentId, title: view?.session.config.name || t('chat.newConversation') }) : undefined}
 									branches={sessionId ? branches : undefined}
@@ -1199,7 +1278,6 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 											id="tour-llm-select"
 											composer
 											includeBuiltin
-											workspaceMode={coveyMode ? 'covey' : 'corvo'}
 											value={composerModel}
 											onChange={handleLlmChange}
 											onAddCredential={() => openSettings('model')}
@@ -1211,7 +1289,7 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 										used: sessionId ? contextTokens : null,
 										total: contextWindow,
 									}}
-									permissionControl={
+									permissionControl={embedded ? undefined :
 										<PermissionModeSelect
 											id="tour-permission-mode"
 											composer
@@ -1230,22 +1308,30 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 								// 模型是否可用由 TextInput 内部的 send 按钮
 								// 单独判定（无模型时禁发，不锁 textarea）。
 								disabled={!agentId || (phase === 'idle' && (!modelLocked && builtinBlocked))}
-								sendDisabled={configPending || sessionPending || (phase === 'idle' && (builtinBlocked || !selectedModel || modelUnavailable || (!!selectedModel.credential_id && modelsLoading)))}
-									composerNotice={phase === 'idle' && modelNotInMode ? t('workspaceMode.claudeCoveyOnly') : phase === 'idle' && answersWithoutThinking && !modelUnavailable ? usedUpText('usedUpNoThinking') : phase === 'idle' && coveyChatOnly && !builtinBlocked && !modelUnavailable ? t('workspaceMode.chatOnly', { date: builtinQuota?.covey?.source === 'monthly' ? new Date(builtinQuota.covey.resetsAt).toLocaleDateString(i18nLanguage, { month: 'long', day: 'numeric' }) : '' }) : phase === 'idle' && !selectedModel ? t(hasModels ? 'llm-select.chooseModel' : 'llm-select.empty.description') : phase === 'idle' && modelUnavailable ? t('agentSection.modelUnavailable') : phase === 'idle' && builtinBlocked ? modelRequirementLabel(selectedModel?.model||'',builtinQuota?.models,t) || (builtinQuota?.usedUp ? usedUpText('usedUpSwitch') : allowanceNeeded ? quotaBackText ? t('quotaSettings.usedUp', { time: quotaBackText }) : t('applicationModes.limitReached') : t('applicationModes.connectError')) : undefined}
-									onSend={send}
+								sendDisabled={regionClosed || ageHeld || configPending || sessionPending || (phase === 'idle' && (builtinBlocked || !selectedModel || modelUnavailable || (!!selectedModel.credential_id && modelsLoading)))}
+									closed={closed}
+									composerNoticeAction={!regionClosed && ageHeld ? { label: t('reminder.verify'), run: openAgeReminder } : undefined}
+									composerNotice={regionClosed ? t('regionNotice.title') : ageHeld ? t('reminder.onHold') : phase === 'idle' && answersWithoutThinking && !modelUnavailable ? usedUpText('usedUpNoThinking') : phase === 'idle' && coveyChatOnly && !builtinBlocked && !modelUnavailable ? t('workspaceMode.chatOnly', { date: builtinQuota?.covey?.source === 'monthly' ? new Date(builtinQuota.covey.resetsAt).toLocaleDateString(formatLocale(i18n.language), { month: 'long', day: 'numeric' }) : '' }) : phase === 'idle' && !selectedModel ? t(hasModels ? 'llm-select.chooseModel' : 'llm-select.empty.description') : phase === 'idle' && modelUnavailable ? t('agentSection.modelUnavailable') : phase === 'idle' && builtinBlocked ? modelRequirementLabel(selectedModel?.model||'',builtinQuota?.models,t) || (builtinQuota?.usedUp ? usedUpText('usedUpSwitch') : allowanceNeeded ? quotaBackText ? t('quotaSettings.usedUp', { time: quotaBackText }) : t('applicationModes.limitReached') : t('applicationModes.connectError')) : undefined}
+									onSend={embedded ? sendInProject : send}
 									research={research}
-									onQueue={sessionId && (phase === 'streaming' || (phase === 'idle' && queueWaiting)) ? handleQueue : undefined}
-									queueSlot={sessionId && queue.items.length > 0 ? (
-										<MessageQueue
+									onQueue={sessionId && (phase === 'streaming' || (phase === 'idle' && (queueWaiting || !!thread?.occupied_by))) ? handleQueue : undefined}
+									queueSlot={sessionId && (composerSlot || thread || workers.items.length > 0 || commands.items.length > 0 || queue.items.length > 0 || (phase === 'streaming' && run?.quiet)) ? <>
+										{composerSlot}
+										{beside && <ThreadPlan plan={tasksContext} running={phase === 'streaming'} />}
+										{project && thread && <ThreadNotices project={project} thread={thread} refresh={refreshProject} />}
+										{phase === 'streaming' && run?.quiet && <QuietModelNotice onStop={() => void interrupt()} />}
+										{workers.items.length > 0 && <RunningAgents key={`agents:${sessionId}`} items={workers.items} onStop={workers.stop} />}
+										{commands.items.length > 0 && <RunningCommands key={`commands:${sessionId}`} sessionId={sessionId} items={commands.items} onStop={commands.stop} />}
+										{queue.items.length > 0 && <MessageQueue
 											key={sessionId}
 											queue={queue}
 											running={phase !== 'idle'}
 											canSteer={phase === 'streaming' && !!run}
-											canSend={phase !== 'idle' || !(configPending || builtinBlocked)}
+											canSend={!closed && (phase !== 'idle' || !(configPending || builtinBlocked))}
 											currentModel={composerModel}
 											modelLabel={modelLabel}
-										/>
-									) : undefined}
+										/>}
+									</> : undefined}
 									onResume={resume}
 									smartScope={`${agentId ?? ''}:${sessionId ?? 'draft'}`}
 									smartMode={coveyMode ? 'work' : 'code'}
@@ -1261,6 +1347,8 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 									// 		addition: 0,
 									// 	}}
 									// }
+									composerInstead={phase === 'idle' ? composerInstead : undefined}
+									composerPlaceholder={beside ? t('projects.steer') : undefined}
 									footerSlotKey={userQuestion ? `question:${userQuestion.ask_id}` : null}
 									footerSlot={userQuestion ? (
 											<QuestionPanel
@@ -1295,7 +1383,7 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 										) : null
 									}
 									// 所有模型都可添加附件：文件在本机提取为文字后随消息发送；
-									// 支持看图的模型直接收到图片（见 lib/chatAttachments.ts）。
+									// 支持看图的模型直接收到图片（见 lib/chatFileAttachments.ts）。
 									allowedInputTypes={CHAT_ATTACHMENT_ACCEPT}
 									fileProcessor={(file, name) => processChatAttachment(file, { name, acceptsImages })}
 								/>
@@ -1304,9 +1392,9 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged, onSessionC
 							</div>
 						</div>
 					</ResizablePanel>
-					<PanelDock layout={dockVisible?panelLayout:[]} panels={dockPanels} web={!coveyMode && offers('browser')} onClosePanel={closePanel} onOpenPanel={openToolPanel} onCloseDock={()=>setDockVisible(false)} activePanel={activePanel} onActivePanelChange={setActivePanel} />
+					{!bare && <PanelDock layout={dockVisible?panelLayout:[]} panels={dockPanels} web={!coveyMode && offers('browser')} onClosePanel={closePanel} onOpenPanel={openToolPanel} onCloseDock={()=>setDockVisible(false)} activePanel={activePanel} onActivePanelChange={setActivePanel} />}
 				</ResizablePanelGroup>
 			</main>
-		</>
+		</ProjectScope.Provider>
 	);
 }

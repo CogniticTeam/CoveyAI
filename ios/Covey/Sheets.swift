@@ -43,7 +43,7 @@ struct SheetHost: View {
                             .accessibilityLabel(L10n.text("关闭"))
                             .accessibilityIdentifier("panel-close")
                         }
-                        .sharedBackgroundVisibility(.hidden)
+                        .withoutSharedGlass()
                     }
                 }
         }

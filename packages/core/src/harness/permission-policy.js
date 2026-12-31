@@ -17,6 +17,41 @@ function matchesBashAllowPrefix(pattern, command) {
     expected.every((token, index) => token === actual[index]);
 }
 
+// ---------------------------------------------------------------- the network for one command
+//
+// Inside the sandbox there is no network. A command that needs it says so (`network`), and that is asked about apart from
+// the command itself: an earlier OK for `npm install` was no OK to go online with it. Rules that include the network are
+// written `net:local` (servers on this computer, any command) or `net:<kind> <exact command>`.
+const NET_RULE = /^net:(local|internet)(?: ([\s\S]+))?$/;
+const commandOf = (args) => String(args?.command ?? '').trim();
+export const networkRequest = (name, args) => canonicalToolName(name) === 'Bash' && ['local', 'internet'].includes(args?.network) ? args.network : null;
+const netRule = (rule) => {
+  const match = rule?.behavior === 'allow' && canonicalToolName(rule.tool_name) === 'Bash' ? NET_RULE.exec(String(rule.rule_content ?? '')) : null;
+  return match && { kind: match[1], command: match[2] ?? null };
+};
+export const isNetworkRule = (rule) => !!netRule(rule);
+
+/** @param {{ enforced: boolean }} network enforced: "local" is really kept apart from the internet on this system */
+function withNetwork(decision, mode, name, args, rules, { enforced, unattended }, personalPaths = () => []) {
+  const kind = networkRequest(name, args);
+  if (!kind || decision.behavior === 'deny') return decision;
+  const wide = kind === 'local' && !enforced, category = decision.category;
+  const reason = kind === 'internet' ? '这条命令需要联网' : wide ? '这条命令需要使用本机网络，这个系统无法把它和互联网分开' : '这条命令需要使用本机网络';
+  if (mode === 'explore' || mode === 'dont_ask') return { behavior: 'deny', category, reason: `${reason}，当前模式 "${mode}" 不允许`, suggestedRules: [] };
+  // What the person allowed while looking at a conversation does not count for a run nobody watches.
+  const covered = !unattended && rules.map(netRule).some((rule) => rule?.kind === kind && (rule.command === null ? kind === 'local' && !wide : rule.command === commandOf(args)));
+  if (covered) return decision;
+  // Together with a credential or a personal file the card must not say that those stay closed, and it is asked every time.
+  const reads = (kind === 'internet' || wide) && (bashRisk(args.command).sensitive || personalPaths(commandOf(args)).length > 0);
+  // The whole kind is offered only where the mode lets the command itself run without asking.
+  const content = kind === 'local' && !wide && decision.behavior === 'allow' ? 'net:local' : `net:${kind} ${commandOf(args)}`;
+  return {
+    behavior: 'ask', category, risk: [...(decision.risk ?? []), reason], reason: decision.risk ? `${decision.reason}；${reason}` : reason,
+    caution: { code: reads ? 'networkPrivate' : wide ? 'networkWide' : kind === 'local' ? 'networkLocal' : 'networkInternet', source: '' },
+    suggestedRules: unattended || reads ? [] : [{ tool_name: 'Bash', rule_content: content, behavior: 'allow', source: 'userSettings' }],
+  };
+}
+
 export function matchRule(rule, toolName, args = {}) {
   if (!rule || typeof rule !== 'object') return false;
   const want = canonicalToolName(toolName);
@@ -27,6 +62,8 @@ export function matchRule(rule, toolName, args = {}) {
   switch (want) {
     case 'Bash': {
       const cmd = String(args.command ?? '');
+      // The person saw this very command and allowed it with the network, so it is allowed as a command, too.
+      if (netRule(rule)) return netRule(rule).command === commandOf(args) && netRule(rule).kind === networkRequest(want, args);
       return rule.behavior === 'allow' ? matchesBashAllowPrefix(c, cmd) : cmd.includes(c);
     }
     case 'Read': case 'Write': case 'Edit': {
@@ -125,20 +162,22 @@ const PATH_ARG_TOOLS = new Set(['Read', 'Grep', 'Write', 'Edit']);
  * 返回 null 表示无额外风险。
  * @returns {null | {reasons: string[], covers: (rule: object) => boolean}}
  */
-export function permissionRisk(toolName, args = {}) {
+export function permissionRisk(toolName, args = {}, personalPaths = () => []) {
   const name = canonicalToolName(toolName);
   if (name === 'Bash') {
     const risk = bashRisk(args.command);
-    if (!risk.dangerous && !risk.sensitive) return null;
+    const personal = personalPaths(String(args.command ?? ''));
+    if (!risk.dangerous && !risk.sensitive && !personal.length) return null;
     return {
-      reasons: risk.reasons,
+      reasons: [...risk.reasons, ...personal.map((path) => `读取项目以外的个人文件 ${path}`)],
       // 放行规则只有在它自己就写明了同样的危险写法时才覆盖本次调用：
       // `git` / `rm` 这类宽泛前缀不能顺带放行 `git branch -D` / `rm -rf`。
       covers: (rule) => {
-        const content = String(rule?.rule_content ?? '').trim();
+        const content = netRule(rule)?.command ?? String(rule?.rule_content ?? '').trim();
         if (!content) return false;
         const granted = bashRisk(content).reasons;
-        return risk.reasons.every((r) => granted.includes(r));
+        const places = personal.length ? personalPaths(content) : [];
+        return risk.reasons.every((r) => granted.includes(r)) && personal.every((path) => places.includes(path));
       }
     };
   }
@@ -224,7 +263,13 @@ function baseBehavior(mode, category) {
  * @param {Array}  [rules]
  * @returns {{behavior:'allow'|'deny'|'ask', category:string, reason:string, matchedRule?:object, suggestedRules:Array}}
  */
-export function decidePermission(mode, toolName, args = {}, rules = [], { desktopApprovals = false } = {}) {
+export function decidePermission(mode, toolName, args = {}, rules = [], { network = null, ...options } = {}) {
+  const decision = decideWithoutNetwork(mode, toolName, args, rules, options);
+  // Without a sandbox, or with the network switched on for all commands, there is nothing to open.
+  return network && mode !== 'bypass' ? withNetwork(decision, mode, toolName, args, Array.isArray(rules) ? rules : [], network, options.personalPaths) : decision;
+}
+
+function decideWithoutNetwork(mode, toolName, args, rules, { desktopApprovals = false, personalPaths } = {}) {
   const name = canonicalToolName(toolName);
   const category = toolCategory(name, args);
   const list = Array.isArray(rules) ? rules : [];
@@ -241,8 +286,10 @@ export function decidePermission(mode, toolName, args = {}, rules = [], { deskto
       : { behavior: 'ask', category, reason: `命中用户询问规则（${askRule.rule_content || '全部'}）`, matchedRule: askRule, suggestedRules: [] };
   }
   let behavior = baseBehavior(mode, category);
+  // The plan is a note in the conversation, seen in its panel; it touches no file. The person's own rules above still hold.
+  if (behavior === 'ask' && mode === 'default' && (name === 'TaskCreate' || name === 'TaskUpdate')) behavior = 'allow';
   const autoReason = mode === 'auto' ? autoConfirmReason(name, args) : '';
-  const risk = mode === 'bypass' ? null : permissionRisk(name, args) ?? (autoReason ? { reasons: [autoReason], covers: (rule) => String(rule?.rule_content ?? '').trim() === String(args.command ?? '').trim() && !!String(args.command ?? '').trim() } : null);
+  const risk = mode === 'bypass' ? null : permissionRisk(name, args, personalPaths) ?? (autoReason ? { reasons: [autoReason], covers: (rule) => String(rule?.rule_content ?? '').trim() === String(args.command ?? '').trim() && !!String(args.command ?? '').trim() } : null);
   if (risk && behavior === 'allow') {
     // 本该自动放行的高风险调用（读凭证文件、accept_edits 下的 Git 删除分支 / 改写 .env 等）：
     // 默认/自动编辑模式改为确认，只读/无人值守模式直接拒绝
@@ -259,7 +306,7 @@ export function decidePermission(mode, toolName, args = {}, rules = [], { deskto
         (name === 'Browser' || name === 'Git' || name === 'Checkpoint')) behavior = 'ask';
   }
   // default 模式的只读 bash 自动放行（对齐 SDK：ls / git status 这类不该问）
-  if (behavior === 'ask' && name === 'Bash' && mode === 'default' && isReadOnlyBash(args.command)) {
+  if (behavior === 'ask' && name === 'Bash' && mode === 'default' && !risk && isReadOnlyBash(args.command)) {
     behavior = 'allow';
   }
   const allowRule = list.find((r) => r.behavior === 'allow' && matchRule(r, name, args) && (!risk || risk.covers(r)));
@@ -342,6 +389,17 @@ const HARMLESS_IN_COPY = new Set(['删除文件', '递归或强制删除文件',
 export const confinedAllows = (name, decision) => canonicalToolName(name) === 'Bash' && decision.behavior === 'ask' && !decision.matchedRule &&
   Boolean(decision.risk?.length) && decision.risk.every(reason => HARMLESS_IN_COPY.has(reason));
 
+/**
+ * A project's thread in its own copy of the folder (projects/copies.js): file changes there, and sandboxed commands
+ * without network, sensitive files or effects elsewhere, are not the person's to approve one by one. What reaches their
+ * folder is asked for when it is delivered. A rule of the person's own still decides first.
+ */
+export function copyAllows(name, args, decision, { sandboxed }) {
+  if (decision.behavior !== 'ask' || decision.matchedRule) return false;
+  if (['Write', 'Edit', 'Word', 'Excel', 'PowerPoint', 'ApplyChanges'].includes(name)) return !decision.risk?.length;
+  return name === 'Bash' && sandboxed && !networkRequest(name, args) && (!decision.risk?.length || confinedAllows(name, decision));
+}
+
 function denyMessage(toolName, mode, decision) {
   const name = canonicalToolName(toolName);
   const catLabel = CATEGORY_LABEL[decision?.category] || '此类';
@@ -373,6 +431,9 @@ export function hookOrPolicyMessage(g, toolName, mode) {
   }
   if (g.userDenied && name === 'Computer' && g.args?.target_app) {
     return `用户没有允许 Covey 使用「${g.args.target_app}」。不要再尝试操作这个应用；换一种做法，或问用户想怎么继续。`;
+  }
+  if (g.userDenied && networkRequest(name, g.args)) {
+    return '用户没有允许这条命令使用网络。不要换个写法再次申请；不联网也能完成的部分继续做，其余的向用户说明需要什么。';
   }
   if (g.userDenied) {
     return `用户拒绝执行 ${name}。请换一种做法，或向用户说明为什么需要这个操作；不要重复提交同样的调用。`;

@@ -52,9 +52,11 @@ final class InteractionHTTP: URLProtocol, @unchecked Sendable {
     private static var documentUploads = 0
     private static var replyAttempts = 0
     private static var ttsAttempts = 0
+    private static var asrFailed = false
     private static var quotaCardUsed = false
     private static var fixtureDeviceID: String?
     private static var fixtureOtherDeviceActive = true
+    private static var removedPasskeys = Set<String>()
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
@@ -107,6 +109,30 @@ final class InteractionHTTP: URLProtocol, @unchecked Sendable {
         case "/mobile/devices/fixture-mac" where CommandLine.arguments.contains("--device-settings-fixture") && request.httpMethod == "DELETE":
             Self.loginLock.withLock { Self.fixtureOtherDeviceActive = false }
             body = ["ok": true]
+        // `--passkeys-fixture`: two passkeys; `--passkeys-none` starts empty, `--passkeys-old-session` asks for the password ("fixture-pass").
+        case "/account/passkeys" where CommandLine.arguments.contains("--passkeys-fixture"):
+            let removed = Self.loginLock.withLock { Self.removedPasskeys }
+            let rows: [[String: Any]] = CommandLine.arguments.contains("--passkeys-none") ? [] : [
+                ["id": "Zml4dHVyZS1tYWMtcGFzc2tleQ", "label": "Covey for Mac", "created_at": "2026-12-12T09:20:00.000Z", "last_used_at": "2026-12-26T14:05:00.000Z"],
+                ["id": "Zml4dHVyZS1waG9uZS1wYXNza2V5", "label": "Covey for iPhone", "created_at": "2026-12-27T01:10:00.000Z", "last_used_at": NSNull()]
+            ]
+            body = ["passkeys": rows.filter { !removed.contains($0["id"] as! String) }]
+        case let path? where path.hasPrefix("/account/passkeys/") && request.httpMethod == "DELETE":
+            if CommandLine.arguments.contains("--passkeys-old-session"), requestJSON()["password"] as? String != "fixture-pass" {
+                status = 403; body = ["code": "wrong_password", "detail": "当前密码不正确"]
+            } else {
+                Self.loginLock.withLock { _ = Self.removedPasskeys.insert(String(path.dropFirst("/account/passkeys/".count))) }
+                body = ["ok": true]
+            }
+        case "/auth/passkeys/start" where CommandLine.arguments.contains("--passkeys-fixture"):
+            if CommandLine.arguments.contains("--passkeys-old-session"), requestJSON()["purpose"] as? String == "register", requestJSON()["password"] as? String != "fixture-pass" {
+                status = 403; body = ["code": "password_required", "detail": "请输入当前密码"]
+            } else { body = ["id": "fixture-passkey-flow", "pollSecret": "fixture-passkey-secret"] }
+        case "/auth/passkeys/options" where CommandLine.arguments.contains("--passkeys-fixture"):
+            body = ["id": "fixture-passkey-challenge", "options": [
+                "challenge": "Zml4dHVyZS1jaGFsbGVuZ2UtZml4dHVyZQ", "rpId": "cogniticteam.com", "rp": ["id": "cogniticteam.com", "name": "Covey"],
+                "user": ["id": "Zml4dHVyZS11c2Vy", "name": "layout@fixture.invalid", "displayName": "布局测试"], "excludeCredentials": []
+            ] as [String: Any]]
         case "/auth/desktop-qr/inspect":
             if (requestJSON()["scanToken"] as? String)?.hasPrefix("e") == true { status = 410; body = ["error": ["code": "qr_expired", "message": "二维码已过期。"]] }
             else { body = ["code": "482913", "provider": CommandLine.arguments.contains("--qr-provider-missing") ? "github" : NSNull(), "canApprove": !CommandLine.arguments.contains("--qr-provider-missing")] }
@@ -116,6 +142,7 @@ final class InteractionHTTP: URLProtocol, @unchecked Sendable {
                 && request.url?.host == "geo.ohfun.online"
             status = edgeResponds ? 200 : 503
             body = ["country": edgeResponds ? "CN" as Any : NSNull()]
+        case "/mobile/region-access" where CommandLine.arguments.contains("--region-closed-fixture"): body = ["restricted": true]
         case "/tochat/images/quota":
             let now = Date().timeIntervalSince1970 * 1000
             body = ["available": CommandLine.arguments.contains("--image-quota-empty") ? 0 : 30, "limit": 30, "day": "2026-11-15", "server_now": now, "resets_at": now + 3_600_000]
@@ -152,7 +179,7 @@ final class InteractionHTTP: URLProtocol, @unchecked Sendable {
             body = [
                 "subscription": CommandLine.arguments.contains("--holiday-promotion")
                     ? ["planId": "pro", "name": "Pro", "source": "promotion", "promotionId": "holiday-fixture-pro",
-                       "expiresAt": now.addingTimeInterval(19.5 * 3600).ISO8601Format()]
+                       "expiresAt": CommandLine.arguments.contains("--new-year-gift") ? "2027-01-15T15:59:59.000Z" : now.addingTimeInterval(19.5 * 3600).ISO8601Format()]
                     : ["planId": "pro", "name": "Covey Pro", "expiresAt": now.addingTimeInterval(86400 * 30).ISO8601Format()],
                 "workAllowed": true,
                 "windows": [
@@ -245,8 +272,18 @@ final class InteractionHTTP: URLProtocol, @unchecked Sendable {
                 status = canSend ? 200 : 429
                 body = canSend ? ["ok": true] : ["code": "email_cooldown"]
             } else {
+                if let purpose = values["purpose"] as? String { Self.loginLock.withLock { _ = Self.codeRecipients.insert(purpose + ":" + recipient) } }
                 body = ["ok": true]
             }
+        // Like the server: only a code sent for "reset" counts.
+        case "/auth/reset-verify":
+            let values = requestJSON(), recipient = values["email"] as? String ?? ""
+            if Self.loginLock.withLock({ Self.codeRecipients.contains("reset:" + recipient) }), values["code"] as? String == "123456" {
+                body = ["resetToken": "fixture-reset-token"]
+            } else { status = 400; body = ["code": "invalid_code"] }
+        case "/auth/reset-password":
+            let values = requestJSON(), valid = values["resetToken"] as? String == "fixture-reset-token" && (values["password"] as? String ?? "").count >= 8
+            status = valid ? 200 : 400; body = valid ? ["ok": true] : ["code": "invalid_password"]
         case "/auth/email-login":
             let values = requestJSON()
             let recipient = values["email"] as? String ?? ""
@@ -291,6 +328,11 @@ final class InteractionHTTP: URLProtocol, @unchecked Sendable {
         case "/auth/login": body = ["token": "fixture-persisted-login-token"]
         case "/auth/logout": body = ["ok": true]
         case "/v1/tools/asr", "/tochat/deepseek/proxy/v1/tools/asr":
+            // The first recognition fails, the next one works.
+            if CommandLine.arguments.contains("--failing-asr-fixture") {
+                let first = Self.loginLock.withLock { () -> Bool in defer { Self.asrFailed = true }; return !Self.asrFailed }
+                if first { status = 503 }
+            }
             body = ["text": CommandLine.arguments.contains("--empty-asr-fixture") ? " \n" : ProcessInfo.processInfo.environment["FIXTURE_ASR_TEXT"] ?? "语音手势测试"]
         case "/auth/me":
             if CommandLine.arguments.contains("--offline-saved-login-fixture") {
@@ -406,6 +448,12 @@ final class InteractionHTTP: URLProtocol, @unchecked Sendable {
         }
         // `--slow-load 3` holds back the account pages' reads, so their loading placeholders can be seen.
         let slow = CommandLine.arguments.lastIndex(of: "--slow-load").flatMap { CommandLine.arguments.indices.contains($0 + 1) ? Double(CommandLine.arguments[$0 + 1]) : nil } ?? 0
+        // `--opening-wait 2` answers the saved login late, as a slow network would, to see the opening.
+        if request.url?.path == "/auth/me", let index = CommandLine.arguments.firstIndex(of: "--opening-wait"), CommandLine.arguments.indices.contains(index + 1),
+           let wait = Double(CommandLine.arguments[index + 1]) {
+            DispatchQueue.global().asyncAfter(deadline: .now() + wait) { deliver() }
+            return
+        }
         guard slow > 0, request.httpMethod == "GET", ["/mobile/devices", "/quota/overview"].contains(request.url?.path ?? "") else { deliver(); return }
         DispatchQueue.global().asyncAfter(deadline: .now() + slow) { [self] in
             workLock.lock(); let gone = stopped; workLock.unlock()
@@ -783,6 +831,7 @@ struct InteractionApp: App {
     @State private var readingConversationID: UUID?
 
     init() {
+        ShownLanguage.putFirst(AppLanguage.system.localeIdentifier)
         // Existing sidebar tests open history themselves; --docked-history-default exercises the shipping default.
         UserDefaults.standard.set(!CommandLine.arguments.contains("--docked-history-default"),
                                   forKey: "covey.dockedHistoryCollapsed")
@@ -795,7 +844,8 @@ struct InteractionApp: App {
         if let index = CommandLine.arguments.firstIndex(of: "--ui-language"), CommandLine.arguments.count > index + 1 {
             preferences.language = AppLanguage(rawValue: CommandLine.arguments[index + 1]) ?? .system
         }
-        preferences.serviceURL = "https://layout.fixture.invalid"
+        // The app asks about its region only at Covey's own address. Requests still end in InteractionHTTP.
+        preferences.serviceURL = CommandLine.arguments.contains("--region-closed-fixture") ? CoveyServiceEdition.defaultOrigin : "https://layout.fixture.invalid"
         if CommandLine.arguments.contains("--document-draft") || CommandLine.arguments.contains("--files-draft") || CommandLine.arguments.contains("--official-model-fixture") {
             preferences.selectModel(OfficialChatPolicy.selectionID, owner: preferences.serviceURL + "|account:42")
         }
@@ -862,6 +912,13 @@ struct InteractionApp: App {
         _model = StateObject(wrappedValue: value)
     }
 
+    /// `--open settings`, `models` or `subscription`: that page at once.
+    @MainActor private func openSheet() async {
+        guard let index = CommandLine.arguments.firstIndex(of: "--open"), CommandLine.arguments.count > index + 1 else { return }
+        try? await Task.sleep(for: .milliseconds(600))
+        model.sheet = AppSheet(rawValue: CommandLine.arguments[index + 1])
+    }
+
     var body: some Scene {
         WindowGroup {
             Group {
@@ -869,15 +926,19 @@ struct InteractionApp: App {
                     SubscriptionCelebrationFixture()
                         .environmentObject(model)
                         .task { await model.bootstrap() }
+                } else if ready, CommandLine.arguments.contains("--voice-settings-page") {
+                    NavigationStack { VoiceSettingsView() }.environmentObject(model).tint(CoveyColor.accent)
+                        .task { model.voiceChatEnabled = !CommandLine.arguments.contains("--voice-chat-off"); model.autoPlaysVoice = true }
                 } else if ready {
                     RootView().environmentObject(model).tint(CoveyColor.accent)
-                        .task { await prepareMedia(); await prepareFeedback(); await prepareReading(); await PerformanceBench.run(model); await showInkReplies() }
+                        .task { await prepareMedia(); await prepareFeedback(); await prepareReading(); await PerformanceBench.run(model); await showInkReplies(); await showVoiceChat(); await openSheet() }
                         .onChange(of: model.sheet) { _, sheet in
                             if CommandLine.arguments.contains("--feedback-fixture"), !CommandLine.arguments.contains("--feedback-storage"), sheet == .models || sheet == .settings {
                                 model.banner = "操作已完成"
                             }
                         }
                 }
+                else if CommandLine.arguments.contains("--opening-wait") { CoveyColor.paper.overlay { Image("LaunchMark") }.ignoresSafeArea().task { await seed() } }
                 else { ProgressView().task { await seed() } }
             }
             .preferredColorScheme(model.appearance == .dark ? .dark : model.appearance == .light ? .light : nil)
@@ -885,6 +946,49 @@ struct InteractionApp: App {
             .environment(\.layoutDirection, .leftToRight)
             .environment(\.mobileRecorderFactory, Self.recorderFactory)
         }
+    }
+
+    /// `--voice-chat-demo`: a chat held by voice, with voice messages that sound. New ones go through the fixture services.
+    @MainActor private func showVoiceChat() async {
+        guard CommandLine.arguments.contains("--voice-chat-demo") else { return }
+        await model.bootstrap()
+        try? await Task.sleep(for: .seconds(1))
+        model.voiceChatEnabled = true
+        model.autoPlaysVoice = CommandLine.arguments.contains("--voice-chat-auto")
+        model.autoShowsVoiceText = CommandLine.arguments.contains("--voice-chat-auto")
+        if CommandLine.arguments.contains("--voice-chat-system") { model.speechOutputProvider = .system }
+        if CommandLine.arguments.contains("--voice-chat-empty") { await say(); return }
+        if CommandLine.arguments.contains("--voice-chat-settings") { model.sheet = .settings; return }
+        func spoken(_ role: MessageRole, _ text: String, _ seconds: Double, words: Bool = false, state: VoiceNote.State = .ready) async -> ChatMessage {
+            var note = VoiceNote(state: state, showsText: words ? true : nil)
+            if state == .ready {
+                let tone = (0..<Int(24_000 * seconds)).map { Float(0.2 * sin(Double($0) * 2 * .pi * (role == .user ? 330 : 220) / 24_000)) }
+                note.seconds = try? await model.voiceNotes.store.keep(samples: tone, rate: 24_000, id: note.id, owner: model.owner, inMemory: false)
+            }
+            return ChatMessage(role: role, text: text, voice: note)
+        }
+        var chat = Conversation(owner: model.owner, title: "周末去哪儿", modelID: model.selectedModel?.id ?? "")
+        chat.messages = [
+            await spoken(.user, "这个周末想出去走走，有什么推荐吗？", 7),
+            await spoken(.assistant, "可以去海边走走，早上人少，光线也好。要是下雨，就去美术馆，看完再找家咖啡馆坐坐。", 12),
+            await spoken(.user, "那顺便帮我写个脚本，算一下还有几天到周末。", 5, words: true),
+            await spoken(.assistant, "好的，脚本在下面，直接运行就能看到还剩几天。\n\n```python\nfrom datetime import date\nprint((5 - date.today().weekday()) % 7)\n```", 58, words: true),
+            await spoken(.user, "好，谢谢。", 1),
+            await spoken(.assistant, "不客气，周末玩得开心。", 3, words: CommandLine.arguments.contains("--voice-chat-failed"), state: CommandLine.arguments.contains("--voice-chat-failed") ? .failed : .ready),
+        ]
+        try? await store.save(chat)
+        await model.openConversation(chat.id)
+        await say()
+    }
+
+    /// `--voice-chat-say`: a second of silence is sent as if it had been held and said, for the answer that follows.
+    @MainActor private func say() async {
+        guard CommandLine.arguments.contains("--voice-chat-say") else { return }
+        try? await Task.sleep(for: .seconds(1))
+        guard let context = model.beginVoiceInput(target: .message) else { return }
+        let recorder = InteractionAudioRecorder()
+        recorder.completed = { model.submitVoiceMessage(wav: $0, seconds: 1, context: context) { _ in "" } }
+        await recorder.start(); recorder.stop()
     }
 
     /// `--reply-ink-demo 短,思考,代码`: asks each in turn in a new conversation, for a recording.

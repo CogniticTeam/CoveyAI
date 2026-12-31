@@ -40,7 +40,7 @@ function newest(path) {
 }
 
 // The frontend also imports a few modules from packages/core/src.
-const sources = ['src', 'public', 'index.html', 'vite.config.ts', 'package.json', 'tsconfig.json', 'tsconfig.app.json']
+const sources = ['src', 'public', 'index.html', 'quick-ask.html', 'vite.config.ts', 'package.json', 'tsconfig.json', 'tsconfig.app.json']
 	.map(name => join(frontend, name))
 	.concat(join(root, 'packages', 'core', 'src'));
 const sourceTime = Math.max(...sources.map(newest));

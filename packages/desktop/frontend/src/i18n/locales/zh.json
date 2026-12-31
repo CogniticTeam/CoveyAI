@@ -48,6 +48,8 @@
     "command": "启动命令",
     "arguments": "参数（JSON 数组）",
     "environment": "环境变量（每行 KEY=VALUE）",
+    "fileAccess": "允许访问本机文件",
+    "fileAccessDesc": "关闭时在沙箱中运行，不能修改你的文件。",
     "invalidConfig": "请输入有效的参数数组和环境变量。",
     "addSkill": "导入技能文件夹",
     "appName": "应用名称",
@@ -203,7 +205,6 @@
     "loading": "正在读取更新内容…",
     "empty": "此版本未提供发行说明。",
     "error": "暂时无法读取更新内容。",
-    "retry": "重试",
     "open": "在官网查看完整更新说明",
     "continue": "继续使用 Covey",
     "view": "查看更新内容"
@@ -274,40 +275,6 @@
     "unbanHint": "管理员解封后将自动恢复，无需重新登录。",
     "signOut": "退出登录"
   },
-  "requiredUpdate": {
-    "speedLabel": "下载速度",
-    "remainingLabel": "预计剩余",
-    "estimating": "正在估算…",
-    "downloadLabel": "正在下载",
-    "title": "请更新 Covey",
-    "description": "新版本 {{version}} 已发布，更新后即可继续使用。",
-    "download": "打开官网下载页",
-    "macHint": "自动更新暂不可用时，可从官网下载新版 DMG 手动替换。",
-    "downloading": "正在下载更新… {{percent}}%",
-    "install": "重启并安装",
-    "retry": "重试下载",
-    "error": "自动更新失败，请重试或前往官网下载。",
-    "quit": "退出 Covey",
-    "manualHint": "请前往官网下载并安装新版本，安装后即可继续使用。",
-    "badge": "必需更新",
-    "versionsLabel": "版本",
-    "currentVersion": "当前版本",
-    "newVersion": "新版本",
-    "summary": {
-      "preparing": "Covey {{version}} 已发布，即将在后台下载。",
-      "downloading": "正在下载 Covey {{version}}，下载完成后重启即可安装。",
-      "ready": "Covey {{version}} 已准备就绪，重启后完成安装。",
-      "error": "更新到 {{version}} 没有完成。请重试，或前往官网下载安装包。",
-      "manual": "当前版本已停止支持。请前往官网安装 Covey {{version}} 后继续使用。"
-    },
-    "preparing": "正在开始下载…",
-    "readyTitle": "下载完成",
-    "readyBody": "Covey 会关闭并以 {{version}} 重新打开，只需几秒钟。",
-    "errorTitle": "下载失败",
-    "manualTitle": "请从官网安装",
-    "notesTitle": "更新内容",
-    "installAfterDownload": "重启并安装"
-  },
   "sponsors": {
     "title": "本月赞助者名单",
     "description": "感谢本月在爱发电支持 Covey 的朋友，仅显示昵称",
@@ -334,7 +301,6 @@
     "chat": "聊天",
     "new-task": "新对话",
     "model-switch-warning": "任务中途换模型可能丢失上下文并增加用量",
-    "automation": "自动化",
     "close": "关闭",
     "confirm": "确认",
     "create": "创建",
@@ -386,7 +352,12 @@
     "tts": "TTS",
     "embedding": "向量",
     "select": "请选择",
-    "workflow": "工作流"
+    "workflow": "工作流",
+    "sidebar": "侧边栏",
+    "toggleSidebar": "显示或隐藏侧边栏",
+    "messages": "消息",
+    "notifications": "通知",
+    "keySpace": "空格"
   },
   "error": {
     "description": "页面遇到意外错误。你可以重试或返回首页。",
@@ -437,7 +408,14 @@
       "Word": "Word 文档",
       "Excel": "Excel 表格",
       "PowerPoint": "PPT",
-      "ApplyChanges": "合入改动"
+      "ApplyChanges": "合入改动",
+      "SubagentControl": "管理子代理",
+      "BackgroundCommand": "后台命令",
+      "DeliverChanges": "放入改动",
+      "StartThread": "开线程",
+      "ThreadControl": "管理线程",
+      "ProjectMemory": "项目记忆",
+      "ProjectFiles": "共享文件"
     },
     "input": "输入",
     "output": "输出",
@@ -552,7 +530,8 @@
         "interrupted": "已中断",
         "denied": "已拒绝",
         "running": "运行中",
-        "exitCode": "退出码 {{code}}"
+        "exitCode": "退出码 {{code}}",
+        "background": "在后台运行"
       },
       "shell": "Shell",
       "copy": "复制",
@@ -640,7 +619,18 @@
         "performance": "性能优化"
       },
       "changedFiles_other": "{{count}} 个文件",
-      "changedFiles_one": "{{count}} 个文件"
+      "changedFiles_one": "{{count}} 个文件",
+      "agentControl": {
+        "wait": "子代理的结果",
+        "message": "给子代理补充要求",
+        "stop": "停止子代理",
+        "list": "查看子代理"
+      },
+      "background": {
+        "read": "查看后台命令",
+        "stop": "停止后台命令",
+        "list": "列出后台命令"
+      }
     }
   },
   "textInput": {
@@ -754,7 +744,12 @@
       "secretOut": "要发给「{{source}}」的内容里有疑似密钥或密码，确认发送吗？",
       "secretTyped": "要输入的内容里有疑似密钥或密码，确认输入吗？",
       "skill": "技能「{{source}}」没有声明要使用这个工具，允许吗？",
-      "privateOut": "这个对话读取过凭证，也看过外部内容。允许把数据发到「{{source}}」吗？"
+      "privateOut": "这个对话读取过凭证，也看过外部内容。允许把数据发到「{{source}}」吗？",
+      "networkLocal": "这条命令要在这台电脑上使用本机网络，例如启动网页服务。它仍不能访问互联网；同一局域网内的设备也可能打开它启动的服务。允许吗？",
+      "networkWide": "这条命令要使用本机网络，例如启动网页服务。这个系统无法把本机网络和互联网分开，允许后它也能访问互联网。允许吗？",
+      "networkPrivate": "这条命令需要联网，还会读取登录凭证或项目以外的个人文件，内容可能被发送出去。只有确定要这样做时才允许。",
+      "taskApp": "“{{source}}”在项目或临时文件夹里，可能是这次任务生成的。它启动后不受沙箱限制，能读取你的文件，也能联网。确定要运行它时才允许。",
+      "networkInternet": "这条命令需要联网。允许后它可以访问互联网和这台电脑上的其他程序，仍不能读取登录凭证和个人文件夹。允许吗？"
     },
     "toConfirm": "确认",
     "yesWithRule": "本次对话内都允许 {{toolName}} 执行 {{ruleContent}}",
@@ -769,7 +764,9 @@
     "deny": "拒绝",
     "replyPlaceholder": "或告诉 Covey 该怎么做",
     "denyAndReply": "拒绝并回复",
-    "alwaysInFolder": "在这个文件夹里始终允许"
+    "alwaysInFolder": "在这个文件夹里始终允许",
+    "localNetworkInChat": "本次对话内都允许使用本机网络",
+    "commandOnlineInChat": "本次对话内都允许这条命令联网"
   },
   "messageBubble": {
     "image": "图片",
@@ -837,7 +834,9 @@
       "connection": "无法连接模型服务 —— 网络错误或超时。",
       "internal": "发生了未预期的内部错误。",
       "setup": "会话准备失败 —— 请检查该智能体的模型、工具和知识库配置。",
-      "unknown": "回复因未知错误失败。"
+      "unknown": "回复因未知错误失败。",
+      "silent": "模型长时间没有发来任何内容，已停止等待。已收到的内容会保留，点“继续”可以接着做。",
+      "content_filter": "这条回答未通过内容安全检查，请调整问题后重试。"
     },
     "copy": "复制",
     "share": "分享对话",
@@ -906,6 +905,7 @@
     "confirm": "结束并删除"
   },
   "chat": {
+    "closedForAbuse": "由于多次辱骂 AI，此对话已结束。",
     "inputPlaceholder": "随心输入",
     "confirmToolCall": "允许此操作？",
     "subagentConfirmTitle": "{{name}} 请求确认",
@@ -980,6 +980,11 @@
       "description": "继续时会沿用原任务和已保存的进度。"
     },
     "modelRetry": "模型服务繁忙，{{seconds}} 秒后自动重试",
+    "modelResume": "连接中断，{{seconds}} 秒后从断开处接着写",
+    "modelQuiet": {
+      "text": "模型超过 {{minutes}} 分钟没有发来新内容，可能还在思考。可以继续等，或先停止，再点“继续”。",
+      "stop": "停止"
+    },
     "context": {
       "compact": {
         "title": "上下文已自动压缩",
@@ -1003,7 +1008,8 @@
       "emptyHasAgent": "创建会话开始对话。",
       "today": "今天",
       "earlier": "更早"
-    }
+    },
+    "scrollToEnd": "滚动到底部"
   },
   "dialog-session-delete": {
     "entity": "会话",
@@ -1310,17 +1316,12 @@
     "subtitleWeb": "让 Covey 按计划自动执行任务。网页版需要保持页面打开",
     "calendar": "日历",
     "createSchedule": {
-      "description": "设置定时或一次性的自动化任务，让智能体按计划执行工作流。",
-      "descriptionLabel": "描述",
-      "descriptionPlaceholder": "描述这个自动化任务的用途...",
-      "namePlaceholder": "例如：每日报告",
-      "title": "创建自动化任务"
+      "title": "新建定时任务"
     },
     "deleteSchedule": {
-      "entity": "自动化任务"
+      "entity": "定时任务"
     },
     "endAt": "结束日期",
-    "end_at": "结束时间",
     "executionHistory": "执行历史",
     "freqDaily": "每天",
     "freqMonthly": "每月",
@@ -1333,16 +1334,15 @@
     "more": "更多",
     "nextMonth": "下个月",
     "nextYear": "下一年",
-    "noSchedules": "暂无自动化任务",
-    "noSchedulesDescription": "新建一个自动化任务，让 Covey 按计划执行工作流。",
+    "noSchedules": "还没有定时任务",
+    "noSchedulesDescription": "写下要 Covey 做的事，选好时间就行。",
     "pickDate": "选择日期",
     "permissionMode": "权限模式",
     "timezone": "时区",
     "triggerTime": "触发时间",
-    "createdAt": "创建时间",
     "dayOfMonthSuffix": "日",
-    "stateful": "有状态",
-    "statefulDesc": "开启后，每次触发复用同一个会话以累积上下文；关闭则每次触发都创建新会话。",
+    "stateful": "接着同一个对话",
+    "statefulDesc": "每次运行都接在同一个对话里；关闭则每次新建对话。",
     "previousMonth": "上个月",
     "previousYear": "上一年",
     "saturday": "周六",
@@ -1354,7 +1354,7 @@
     "brief": {
       "kind": "任务类型",
       "kinds": {
-        "task": "自动化任务",
+        "task": "任务",
         "brief": "定时简报"
       },
       "kindsDesc": {
@@ -1371,6 +1371,36 @@
       "short": "简短（每个主题 3～5 条）",
       "long": "详细（每个主题 5～8 条）",
       "note": "只联网搜索，不碰本机文件；要点附来源，去重上期内容。错过时 12 小时内补发。"
+    },
+    "timezoneSearch": "搜索时区",
+    "timezoneEmpty": "没有找到时区",
+    "title": "定时任务",
+    "editTitle": "编辑定时任务",
+    "instructions": "要 Covey 做什么？",
+    "instructionsPlaceholder": "例如：找出本周上映的电影，挑三部值得看的",
+    "namePlaceholder": "可留空",
+    "deleteNote": "以前运行产生的对话会保留。",
+    "runNow": "立即运行",
+    "nextRun": "下次运行：{{time}}",
+    "noRuns": "还没有运行过",
+    "pastTime": "请选择一个将来的时间。",
+    "monthlyShort": "没有这一天的月份，在最后一天运行。",
+    "freqCustom": "自定义",
+    "permissionNote": "风险操作会等你确认，并发通知提醒你。",
+    "whenOpen": "任务在 Covey 打开、电脑未休眠时运行。",
+    "whenMissed": "错过的任务会在 Covey 恢复后补运行一次，最多晚 12 小时，超过就跳过。",
+    "status": {
+      "needsAction": "等你处理",
+      "interrupted": "运行中途 Covey 关闭了",
+      "missed": "已错过",
+      "paused": "已暂停",
+      "ended": "已结束",
+      "waitingBusy": "等前面的任务运行完",
+      "waitingOffline": "等待网络连接"
+    },
+    "trigger": {
+      "manual": "手动运行",
+      "late": "补运行"
     }
   },
   "model-parameters": {
@@ -1741,6 +1771,7 @@
       "originMissing": "来源消息已不可用。",
       "originError": "来源消息加载失败，请重新展开后重试。",
       "kinds": {
+        "profile": "关于你",
         "preference": "偏好",
         "fact": "事实",
         "pitfall": "坑点",
@@ -1826,16 +1857,10 @@
         "en": "English",
         "enGB": "English (UK)",
         "enUS": "English (US)",
-        "ja": "日语",
-        "ko": "韩语",
         "fr": "法语",
-        "de": "德语",
-        "it": "意大利语",
         "ar": "阿拉伯语",
         "es": "西班牙语",
-        "pt": "葡萄牙语",
         "ru": "俄语",
-        "hi": "印地语",
         "lzh": "文言文"
       },
       "streamMotion": {
@@ -1931,7 +1956,7 @@
       },
       "maxTurns": {
         "title": "最大 Agent 迭代轮数",
-        "desc": "超出即停止（默认 40）",
+        "desc": "超出即停止；计划还在推进时会自动继续，最多 3 倍（默认 40）",
         "suffix": "轮"
       },
       "shellSandbox": {
@@ -1948,7 +1973,8 @@
       "subtitle": "清除本地与服务端的会话数据",
       "wipe": {
         "title": "清空所有会话",
-        "desc": "删除本机全部会话、技能和凭证，不可撤销",
+        "desc": "删除本机全部普通会话，不可撤销。项目和其中的线程、技能、凭证和设置会保留。",
+        "partial": "部分会话没有删除，请重试",
         "button": "清空",
         "confirm": "确认清空",
         "cancel": "取消",
@@ -1966,19 +1992,19 @@
       "runtimeTitle": "运行方式",
       "update": {
         "title": "软件更新",
-        "desc": "后台下载，完成后提示重启安装",
         "check": "检查更新",
         "checking": "检查中…",
         "uiReady": "界面更新已下载，将在空闲时自动应用。",
         "upToDate": "当前已是最新版本。",
-        "available": "发现 Covey {{version}}，请按更新提示继续。",
-        "downloading": "发现 Covey {{version}}，正在后台下载。",
-        "deferred": "发现 Covey {{version}}，等任务、终端命令和输入停下后会提示更新。",
-        "ready": "Covey {{version}} 已下载，等待重启安装。",
+        "available": "发现 Covey {{version}}。",
+        "downloading": "正在下载 Covey {{version}}，可以继续使用。",
+        "ready": "Covey {{version}} 已下载，重启后完成更新。",
         "development": "开发环境无法检测正式发布版本。",
         "unavailable": "此平台暂不支持自动更新。",
         "desktopOnly": "请在 Covey 桌面应用中检查更新。",
-        "failed": "检查更新失败：{{error}}"
+        "failed": "检查更新失败：{{error}}",
+        "installing": "正在重启并更新到 Covey {{version}}。",
+        "error": "更新到 Covey {{version}} 没有完成。"
       },
       "version": "版本 {{version}}",
       "support": "支持 Covey",
@@ -2501,7 +2527,7 @@
       "free": {
         "context": "128K 上下文",
         "attachments": "每条 5 个附件，单个 10 MB",
-        "memories": "20 条记忆"
+        "memories": "记忆不限条数"
       },
       "paid": {
         "context": "1M 上下文",
@@ -2513,9 +2539,8 @@
     "models": {
       "basic": "DeepSeek、Claude Haiku",
       "pro": "另含 Claude Sonnet、Opus",
-      "max5": "与 Pro 相同的模型",
-      "max20": "另含 Claude Fable",
-      "coveyOnly": "Claude 模型仅限 Covey 模式，Corvo 模式不提供。"
+      "max5": "另含 Claude Fable",
+      "max20": "与 Max 相同的模型"
     },
     "allowance": {
       "base": "基础额度",
@@ -2657,7 +2682,8 @@
       "rejected": "已驳回"
     },
     "autoRestore": "到期后将自动解除对应限制；其他独立处罚需分别复核。",
-    "observing": "当前为观察期，请按公开的限流阈值使用服务。"
+    "observing": "当前为观察期，请按公开的限流阈值使用服务。",
+    "reasonFallback": "依据使用政策作出的限制"
   },
   "authFlow": {
     "providerLogin": "使用 {{provider}} 继续",
@@ -3040,7 +3066,14 @@
     "tooMany": "一次最多添加 {{count}} 个文件",
     "failed": "无法添加“{{name}}”：{{reason}}",
     "dropTitle": "松开即可添加到对话",
-    "dropHint": "PDF、Office、文本和图片，最多 {{count}} 个"
+    "dropHint": "PDF、Office、文本和图片，最多 {{count}} 个",
+    "problem": {
+      "empty": "文件是空的",
+      "password": "PDF 有密码保护，请先解除密码",
+      "pdf": "无法打开这个 PDF",
+      "pdfText": "没能从这个 PDF 中读出文字",
+      "imageText": "没能从这张图片中识别出文字，当前模型不能直接看图"
+    }
   },
   "shareLinks": {
     "menu": "分享链接…",
@@ -3081,7 +3114,6 @@
     "coveyDesc": "聊天与工作",
     "corvo": "Corvo",
     "corvoDesc": "构建与写代码",
-    "claudeCoveyOnly": "官方 Claude 模型只能在 Covey 模式使用，请换一个模型",
     "chatOnly": "本月 Covey 额度已用完，仍可普通聊天；工具和操作将在 {{date}} 恢复",
     "quotaTitle": "Covey 额度",
     "quotaResets": "{{time}} 重置",
@@ -3228,7 +3260,11 @@
       "aspect": "宽高比",
       "resolution": "清晰度",
       "auto": "自动",
-      "usage": "用量 {{times}} 倍"
+      "usage": "用量 {{times}} 倍",
+      "about": {
+        "flash": "速度快，用量低",
+        "pro": "画质更高，用量更多"
+      }
     },
     "usage": {
       "fiveHour": "5 小时额度剩余 {{percent}}%",
@@ -3405,7 +3441,11 @@
       "line": "{{path}} 第 {{line}} 行",
       "removed": "{{path}} 第 {{line}} 行（改动前的行号，这一行已被删除）",
       "outdated": "{{path}} 原第 {{line}} 行（代码之后有改动，以下是写意见时的内容）"
-    }
+    },
+    "noText": "没有文字改动",
+    "moreLines_one": "再显示 {{count}} 行",
+    "moreLines_other": "再显示 {{count}} 行",
+    "unchangedLines": "未改动的行：{{count}}"
   },
   "officeFile": {
     "preview": "预览",
@@ -3483,5 +3523,518 @@
       "plan": "研究计划",
       "note": "记录结论"
     }
+  },
+  "hooksPanel": {
+    "active_one": "{{count}} 个生效",
+    "active_other": "{{count}} 个生效",
+    "none": "未配置",
+    "refresh": "刷新",
+    "untrusted": "工作目录里有 .tora/hooks.json，但未信任项目钩子。请先检查仓库中的命令。",
+    "trust": "信任此目录",
+    "trusted": "已信任此目录的项目钩子",
+    "revoke": "撤销信任"
+  },
+  "checkpointPanel": {
+    "justNow": "刚刚",
+    "restored": "已回到该检查点。回滚前的状态也存了一份，可以再退回去。",
+    "failed": "回滚失败：{{message}}",
+    "restoring": "正在回滚…",
+    "total_one": "共 {{count}} 个节点",
+    "total_other": "共 {{count}} 个节点",
+    "empty": "还没有检查点",
+    "emptyHint": "每一轮出现写入或执行类工具调用之前，Covey 都会先给工作目录拍一张快照。改动出问题时可以回到任意一轮之前，回滚后继续工作会形成时间线分支。",
+    "beforeTurn": "第 {{index}} 轮之前",
+    "branch": "分支",
+    "current": "当前",
+    "files_one": "{{count}} 文件",
+    "files_other": "{{count}} 文件",
+    "beforeRollback": "回滚前的状态",
+    "confirm": "会覆盖这之后的所有改动并删掉新增文件，确定？",
+    "confirmAction": "确定回滚",
+    "restoreHere": "回滚到此"
+  },
+  "terminalPanel": {
+    "exitCode": "退出码 {{code}}",
+    "lost": "连接已断开",
+    "home": "用户主目录",
+    "connecting": "连接中",
+    "lineMode": "逐行命令",
+    "reopen": "重新打开终端",
+    "exited": "终端已退出。",
+    "failed": "连接失败：{{message}}",
+    "unknownError": "未知错误"
+  },
+  "slashCommand": {
+    "project": "项目",
+    "user": "用户"
+  },
+  "regionNotice": {
+    "title": "Covey 暂不向中国大陆提供服务",
+    "body": "你仍可以查看和导出本机对话、管理订阅、申请退款或注销账号。离开中国大陆后，Covey 会恢复正常使用。",
+    "view": "查看对话和账号"
+  },
+  "quickAsk": {
+    "title": "快捷提问",
+    "placeholder": "问 Covey 任何问题",
+    "selection": "选中的文字",
+    "screenshot": "截图",
+    "new": "新问题",
+    "continue": "在 Covey 中继续",
+    "open": "打开 Covey",
+    "signedOut": "登录 Covey 后即可提问。",
+    "offline": "当前离线，联网后再试。",
+    "permission": "需要先为 {{app}} 开启“{{permission}}”权限。",
+    "selectionNone": "没有读到选中的文字。有些应用不提供，可以复制后粘贴到这里。",
+    "failed": "没有成功，请重试。"
+  },
+  "speech": {
+    "stop": "停止",
+    "playSample": "试听 {{name}}",
+    "speed": "语速",
+    "gender": {
+      "female": "女声",
+      "male": "男声"
+    },
+    "error": {
+      "generic": "出了点问题，请重试",
+      "connection": "无法连接，请检查网络后重试",
+      "busy": "语音服务繁忙，请稍后重试"
+    },
+    "fallback": {
+      "usedUp": "剩余额度不足，已改用 Covey 语音朗读",
+      "unavailable": "所选音色暂不可用，已改用 Covey 语音朗读"
+    },
+    "consent": {
+      "title": "将文字发送给 BreezeBlue？",
+      "body": "为了朗读回答，回答的文字会发送给 BreezeBlue（RESONIA, INC.）。",
+      "usage": "生成语音会计入你的额度。",
+      "agree": "同意",
+      "policy": "BreezeBlue 隐私政策"
+    },
+    "settings": {
+      "title": "朗读",
+      "voice": "朗读回答的音色",
+      "covey": "Covey 语音",
+      "coveyNote": "不占用额度",
+      "breezeNote": "计入额度",
+      "live": "边写边读",
+      "liveNote": "新回答还没写完就开始朗读"
+    }
+  },
+  "reminder": {
+    "region1": "你所在地位于不支持地区列表里，为此我们想提醒你几件事情。",
+    "region2": "你刚才暴露了你的 IP 地址，看起来你像是在{{place}}，而这个地区不属于我们支持的地区。",
+    "region3": "你之前的 IP 并不符合你现在的 IP，但不管是用 VPN 访问，还是你旅游到达了此处，又或者你的 VPN 失效了，我们的支持地区政策必须要求你在支持的地区进行访问，否则你将在这段时间无法访问，直至你到达支持的地区进行访问。",
+    "region4": "现在你将被禁止访问，直至你下次打开 Covey，我们将再次检测你的地区，核查你是否在支持的地区。",
+    "mainland": "中国大陆",
+    "age1": "你看似是一位年龄低于 18 岁的用户，为此我们想提醒你几件事情。",
+    "age2": "根据 Covey 的使用条款，我们仅向年满 18 岁的用户提供服务。我们系统检测到你的行为疑似是一位未成年人，为遵守使用条款，我们需要停下来先验证你的年龄。",
+    "age3": "现在，你需要拍一张自拍照，DeepSeek 会识别你的照片并判断你的年龄，若你的年龄疑似低于 18 岁，你的账户将面临封禁。但 DeepSeek 难免会有误判的时候，如果你对封禁后的结果不满，你可以进行申诉，提交有力的证明你是成年人的证据能够帮助我们更快审核你的申诉。",
+    "consent": "照片会发送给 DeepSeek（服务器位于中国）估测年龄，Covey 不保存照片。是否使用由你决定，也可以换一种方式证明。",
+    "agree": "同意并拍照",
+    "other": "换一种方式",
+    "checking": "正在估测年龄…",
+    "retry": "这张照片无法判断。请在光线充足的地方重拍，画面里只有你一个人的脸。",
+    "cleared": "谢谢，年龄验证已完成。",
+    "review": "这次无法确定你的年龄，我们会人工核查。核查期间，你可以继续使用 Covey。",
+    "held": "照片显示你可能未满 18 岁，你的账户已暂停使用。如果有误判，你可以申诉。",
+    "failed": "现在无法完成检查。你可以先继续使用，我们稍后再请你验证。",
+    "explain": "请说明你如何证明自己已年满 18 岁，不要填写证件号码。",
+    "later": "稍后验证",
+    "verify": "验证年龄",
+    "onHold": "验证年龄后才能继续使用"
+  },
+  "serviceError": {
+    "signedOut": "登录已过期。请重新登录后继续。",
+    "forbidden": "当前账号没有使用权限。请检查账号和套餐，或稍后重试。",
+    "notFound": "内容不存在或已被删除。请刷新后重试。",
+    "changed": "内容刚刚有变化。请刷新后重试。",
+    "timedOut": "请求超时。网络较慢或服务繁忙，请稍后重试。",
+    "tooLarge": "文件太大。请选择较小的文件。",
+    "tooOften": "请求过于频繁。请稍等片刻再试。",
+    "unavailable": "Covey 服务暂时不可用。请稍后重试。",
+    "confirmIdentity": "无法确认账号身份。请使用已关联的账号重新确认注销。",
+    "plan": "当前套餐不包含此模型。升级套餐后即可使用，也可以改选其他模型。",
+    "allowance": "额度不足。请等额度恢复后再试，也可以升级套餐。",
+    "shareTooLong": "对话太长，无法分享。请选择较短的一段对话。",
+    "shareLimit": "分享链接数量已达上限。请先在设置中撤销一些链接。",
+    "fileUnreadable": "无法读取此文件。请检查文件是否完好，或换一个文件。",
+    "imagePrompt": "描述未通过安全检查。请修改图片描述后重试。",
+    "imageInput": "参考图片未通过安全检查。图片可能包含真人或受版权保护的内容，请换一张图片。",
+    "imageOutput": "生成的图片未通过安全检查。请重试，或修改图片描述。",
+    "imageBusy": "图片服务繁忙。请稍后重试，或换一个图像模型。",
+    "imageTimeout": "生成图片超时。请重试。",
+    "imageInterrupted": "图片生成中断了。请重试。",
+    "imageQueue": "正在生成的图片较多。请等其中一张完成后再试。",
+    "imageOff": "图片生成暂未开放。请稍后再试。",
+    "imagePromptLong": "图片描述太长。请缩短描述后重试。",
+    "imageUnusable": "无法使用这张图片。请换一张 JPEG、PNG 或 WebP 图片。",
+    "imageMissing": "找不到要使用的图片。图片可能已被删除，请选择另一张。",
+    "imageFailed": "图片没有生成。请重试。如果一直出现，请联系支持。"
+  },
+  "toolOutput": {
+    "noMatch": "无匹配：{{text}}",
+    "cut": "…已省略 {{number}} 个字符…",
+    "cutTotal": "…共 {{number}} 个字符，中间部分已省略…",
+    "cutMiddle": "输出过长，只保留开头和结尾。",
+    "commandStopped": "命令已停止。",
+    "commandTimeout": "命令运行 {{number}} 毫秒后超时停止，可能已执行一部分。",
+    "commandUnknown": "无法确认命令是否执行完成。",
+    "shellRestarted": "终端已退出，下一条命令会启动新的终端。",
+    "shellFolder": "终端现在位于 {{path}}",
+    "sandbox": "命令只能写入工作目录和临时目录，不能读取个人文件夹和登录凭证。",
+    "noFolder": "未选择工作目录。",
+    "stopped": "已停止",
+    "folder": "文件夹，共 {{number}} 项",
+    "created": "已创建 {{path}}（{{number}} 行）",
+    "changed": "已修改 {{path}}（+{{added}}/-{{removed}}）",
+    "firstOf": "…共 {{total}} 个匹配，显示前 {{number}} 个",
+    "limit": "…已达到 {{number}} 条结果上限",
+    "skippedFolders": "未搜索存放生成文件的目录：{{path}}",
+    "checkpoints": "检查点",
+    "checkpointMade": "已创建检查点 {{number}}",
+    "checkpointRestored": "已回滚到检查点 {{number}}",
+    "files": "{{number}} 个文件",
+    "memorySaved": "已存入记忆：",
+    "memoryUpdated": "已更新记忆：",
+    "memoryDeleted": "已删除记忆",
+    "memories": "记忆：",
+    "noMemories": "没有找到记忆",
+    "taskMade": "已创建任务 {{id}}：{{text}}",
+    "taskUpdated": "已更新任务 {{id}}：{{text}}",
+    "tasks": "共 {{total}} 个任务，已完成 {{number}} 个",
+    "noTasks": "没有任务",
+    "searchFound": "“{{text}}”的搜索结果：{{number}} 条",
+    "noOutput": "（无输出）",
+    "unknownTool": "此工具不可用：{{text}}",
+    "badArguments": "模型调用这个工具时提供的信息不完整或无效。",
+    "failed": "这一步没有成功。",
+    "done": "已完成",
+    "fileLines": "{{path}} · 共 {{number}} 行",
+    "fileMissing": "文件不存在。",
+    "editNoMatch": "没有唯一找到要修改的内容，文件未改动。",
+    "fileSaved": "已保存 {{path}}",
+    "fileChecked": "文件检查正常。",
+    "fileRenamed": "同名文件已存在，新文件名为 {{path}}",
+    "fileWarnings": "检查发现文件有可以改进的地方。",
+    "pageSize": "{{title}} · {{width}} × {{height}}",
+    "pageErrors": "页面报错：{{number}} 条",
+    "noPageErrors": "页面没有报错",
+    "pageTooWide": "页面内容宽 {{number}}，会横向滚动。",
+    "scriptResult": "脚本结果：{{text}}",
+    "opened": "已打开 {{text}}",
+    "tabs": "标签页：{{number}} 个",
+    "agentResult": "“{{text}}”的结果：",
+    "agentStarted": "“{{text}}”已在后台开始。",
+    "agentTold": "已转告“{{text}}”。",
+    "agentsWorking": "还没有结果：",
+    "agentLine": "- {{text}}",
+    "agentSteps": "（使用工具 {{number}} 次）",
+    "agentStopped": "“{{text}}”没有完成。",
+    "noChanges": "没有改动文件",
+    "pendingChanges": "改动尚未合入，共 {{number}} 个文件",
+    "merged": "已合入改动：{{path}}",
+    "previewReady": "网页预览已就绪：{{url}}",
+    "commandMoved": "命令没有在等待时间内结束，已转到后台继续运行（{{id}}）",
+    "commandInBackground": "已在后台运行（{{id}}）",
+    "commandEnded": "已停止（{{id}}）",
+    "noNewOutput": "没有新的输出",
+    "olderLines": "更早的 {{number}} 行输出已不再保留",
+    "noCommands": "没有后台命令",
+    "sandboxOffline": "沙箱里没有网络，命令需要你允许后才能联网。",
+    "networkDenied": "你没有允许这条命令使用网络。"
+  },
+  "runningAgents": {
+    "title": "正在工作的子代理 · {{count}}",
+    "queued": "排队中",
+    "stop": "停止",
+    "stopFailed": "没能停止这个子代理，请重试"
+  },
+  "runningCommands": {
+    "title": "正在运行的命令 · {{count}}",
+    "showOutput": "查看输出",
+    "hideOutput": "收起输出",
+    "stop": "停止",
+    "noOutput": "还没有输出",
+    "local": "本机网络",
+    "internet": "已联网",
+    "stopFailed": "没能停止这条命令，请重试"
+  },
+  "projects": {
+    "title": "项目",
+    "project": "项目",
+    "subtitle": "说出想做的事，Covey 拆成多个线程同时进行",
+    "create": "新建项目",
+    "edit": "项目设置",
+    "back": "全部项目",
+    "empty": "还没有项目",
+    "emptyHint": "适合有共同目标、需要分成几件事推进的工作，文件夹和记忆共用",
+    "namePlaceholder": "例如：新官网",
+    "goal": "目标",
+    "goalPlaceholder": "做成之后是什么样子？",
+    "instructions": "项目指令",
+    "instructionsPlaceholder": "每个线程都要遵守的规则",
+    "folders": "文件夹",
+    "foldersHint": "线程在文件夹的副本里修改，经你允许后才放进原文件夹。",
+    "removeFolder": "取消关联",
+    "permission": "新线程的权限",
+    "chatHint": "说出想做的事。小事在这里回答，大的会单独开线程。",
+    "thread": "线程",
+    "threads": "线程",
+    "noThreads": "还没有线程",
+    "noThreadsHint": "在对话里提出较大的事情后，会出现在这里",
+    "fromCoordinator": "来自项目协调者",
+    "more": "展开",
+    "less": "收起",
+    "showAll": "全部显示 · {{count}}",
+    "waitsFor": "等 {{name}} 用完这个文件夹",
+    "roundsUsedUp": "协调者已经自动推进多轮，发一条消息后继续",
+    "changesWaiting": "改动还没有放进文件夹 · {{count}} 个文件",
+    "changesInCopy": "在副本里做的改动，原文件夹：",
+    "noChanges": "这个线程没有改动文件",
+    "allDelivered": "改动已全部放进文件夹",
+    "delivered": "已放进文件夹：{{count}} 个文件",
+    "undone": "已恢复原样：{{count}} 个文件",
+    "undoKept": "之后又被改过，保持不动：{{count}} 个文件",
+    "deleteThread": "这段对话会被删除，无法恢复。文件夹里的文件会保留。",
+    "deleteThreadChanges": "这段对话和还没有放进文件夹的改动会一起删除，无法恢复。",
+    "deleteProject": "项目的对话、线程、记忆和共享文件都会删除，无法恢复。你的文件夹不受影响。",
+    "deleteProjectChanges": "项目的对话、线程、记忆和共享文件，以及还没有放进文件夹的改动都会删除，无法恢复。",
+    "memory": "项目记忆",
+    "memoryHint": "所有线程都知道的决定和事实。AI 可以补充，但不会改动你写的内容。",
+    "memoryPlaceholder": "例如：3 月 1 日上线",
+    "memoryEmpty": "还没有记忆",
+    "clearMemory": "清空",
+    "clearMemoryTitle": "清空项目记忆？",
+    "clearMemoryBody": "共 {{count}} 条，包括你写的，清空后无法恢复。",
+    "file": "文件",
+    "files": "共享文件",
+    "filesEmpty": "把文件拖到这里，所有线程都能使用",
+    "fileTruncated": "只显示了前面的部分",
+    "source": {
+      "user": "你",
+      "coordinator": "协调者",
+      "thread": "线程"
+    },
+    "groups": {
+      "review": "待审阅",
+      "needs_you": "等你处理",
+      "working": "进行中",
+      "idle": "空闲",
+      "done": "已完成",
+      "pinned": "已置顶"
+    },
+    "count": {
+      "needsYou": "等你处理 {{count}}",
+      "working": "进行中 {{count}}",
+      "review": "待审阅 {{count}}"
+    },
+    "state": {
+      "approval": "等你确认",
+      "question": "有问题问你",
+      "running": "进行中",
+      "preparing": "正在开始",
+      "done": "已完成",
+      "offline": "等待网络",
+      "quota": "额度已用完",
+      "paused": "已暂停",
+      "steps": "已到步数上限",
+      "failed": "出错了",
+      "stopped": "已停止",
+      "changes": "改动待处理 · {{count}}",
+      "ready": "有结果",
+      "waiting": {
+        "slot": "排队中",
+        "folder": "等待文件夹",
+        "after": "等前面的线程",
+        "offline": "等待网络",
+        "paused": "已暂停",
+        "blocked": "等待 Covey"
+      }
+    },
+    "paused": {
+      "restart": "Covey 关闭过，线程等待继续",
+      "offline": "没有网络",
+      "quota": "额度已用完",
+      "user": "项目已暂停",
+      "quotaBack": "额度已用完，{{time}} 后自动继续"
+    },
+    "news": {
+      "title": "线程有新结果",
+      "finished": "完成了",
+      "failed": "出错停止",
+      "message": "发来了消息"
+    },
+    "change": {
+      "added": "新增",
+      "deleted": "删除",
+      "binary": "非文本"
+    },
+    "conflict": {
+      "title": "这些文件在你的文件夹里也改过",
+      "body": "没有覆盖它们。可以先放入其他文件，或在线程里让它合并两边的内容。"
+    },
+    "actions": {
+      "open": "打开",
+      "continue": "继续",
+      "startNow": "不等了，现在开始",
+      "stop": "停止",
+      "done": "标为已完成",
+      "reopen": "重新打开",
+      "changes": "查看改动",
+      "review": "查看",
+      "deliver": "放进文件夹",
+      "deliverRest": "放入其他文件",
+      "discard": "放弃改动",
+      "discardSure": "确定放弃？",
+      "undo": "撤销上次放入",
+      "saveFile": "存到电脑",
+      "resumeAll": "恢复项目",
+      "newChat": "开始新的项目对话",
+      "delete": "删除项目",
+      "pause": "暂停项目",
+      "resume": "恢复",
+      "wholePage": "整页打开",
+      "archive": "归档项目",
+      "unarchive": "恢复项目",
+      "pin": "置顶",
+      "unpin": "取消置顶"
+    },
+    "tool": {
+      "start": "开了线程",
+      "list": "查看了线程状态",
+      "read": "阅读了线程",
+      "message": "给线程补充了要求",
+      "stop": "停止了线程",
+      "done": "把线程标为已完成",
+      "memoryRead": "查看了项目记忆",
+      "memoryChanged": "更新了项目记忆",
+      "fileRead": "读取了共享文件",
+      "fileSaved": "保存了共享文件"
+    },
+    "errors": {
+      "project_missing": "这个项目已不存在",
+      "thread_missing": "这个线程已不存在",
+      "thread_running": "线程还在运行，请先停止或等它结束",
+      "folder_busy": "另一个线程正在这个文件夹里工作，等它结束后再试",
+      "folder_missing": "找不到文件夹，可能已被移动，或所在的磁盘没有连接",
+      "file_changed": "同名文件刚被改过"
+    },
+    "goalQuestion": "你想做什么？（可选）",
+    "contextOptional": "资料（可选）",
+    "context": "资料",
+    "createButton": "创建项目",
+    "addFiles": "添加文件",
+    "foldersEmpty": "添加文件夹后，线程才能处理里面的文件",
+    "overview": "概览",
+    "backToThreads": "返回线程列表",
+    "steer": "引导这个线程…",
+    "settings": {
+      "general": "常规",
+      "environment": "环境",
+      "memory": "记忆",
+      "usage": "用量",
+      "advanced": "高级",
+      "coordinatorModel": "协调者",
+      "coordinatorModelHint": "在项目对话里回答你",
+      "threadModel": "线程",
+      "threadModelHint": "只用于之后新开的线程",
+      "sameModel": "与协调者相同",
+      "save": "保存更改",
+      "discard": "放弃",
+      "conversation": "项目对话",
+      "noUsage": "还没有用量",
+      "pause": "暂停",
+      "paused": "项目已暂停",
+      "pauseHint": "线程停在当前位置，恢复后接着做",
+      "newChatHint": "线程、记忆和文件会保留",
+      "startOver": "开始",
+      "notifications": "通知",
+      "icon": "图标",
+      "nameAndIcon": "名称和图标",
+      "models": "模型",
+      "useDefault": "使用默认值",
+      "behavior": "运行方式",
+      "continue_after_reset": "额度恢复后自动继续线程",
+      "continue_after_reset_hint": "只适用于 Covey 官方模型，自定义模型要手动恢复。",
+      "readable": "允许其他项目读取这个项目",
+      "readable_hint": "包括线程、记忆和文件",
+      "messages": "允许和其他项目互相传话",
+      "messages_hint": "两个项目都打开才有效",
+      "archive": "归档",
+      "archiveHint": "停止工作并从侧栏移除，内容都会保留。",
+      "danger": "危险区域",
+      "notifyOn": "接收这个项目的通知",
+      "notifyHint": "Covey 设置里的系统通知也要打开",
+      "notifyCoordinator": "回复完成或有问题问你时",
+      "notify": {
+        "needs_you": "线程需要你时",
+        "all": "线程完成时也通知",
+        "off": "不通知"
+      },
+      "linked": "关联的文件夹",
+      "default": "默认",
+      "makeDefault": "设为默认",
+      "trusted": "无需询问",
+      "trust": "放入改动时无需询问",
+      "untrust": "放入改动前先询问",
+      "trustHint": ".env 等敏感文件和有风险的命令仍会询问。",
+      "rights": "权限",
+      "network": "命令联网",
+      "networkHint": "不影响网页搜索",
+      "network_ask": "需要时询问",
+      "network_off": "不允许",
+      "firstGoal": "初始目标",
+      "firstGoalHint": "这个项目最初要做成的事。工作方式和规则写在「常规」的项目指令里。",
+      "allowance": "账号剩余额度",
+      "shares": "这个项目的用量占比",
+      "restart": "重启协调者",
+      "restartHint": "它在项目对话里没有反应时使用",
+      "restartButton": "重启",
+      "restarted": "协调者已重启"
+    },
+    "mine": "我的项目",
+    "plan": "步骤",
+    "searchThreads": "搜索线程",
+    "filter": "按状态筛选",
+    "clearFilter": "清除筛选",
+    "nothingFound": "没有符合的线程",
+    "enlarge": "放大",
+    "shrink": "还原大小",
+    "archived": "项目已归档",
+    "archivedGroup": "已归档",
+    "views": {
+      "view": "自定义视图",
+      "add": "添加自定义视图",
+      "empty": "还没有内容",
+      "emptyHint": "让 Covey 在这里做仪表盘、清单或周报，并随时更新",
+      "ask": "让 Covey 来做",
+      "request": "在视图「{{name}}」里做一份",
+      "updated": "更新于 {{time}}"
+    }
+  },
+  "appUpdate": {
+    "download": "下载更新",
+    "downloading": "正在下载更新",
+    "restart": "重启并更新",
+    "installing": "正在重启…",
+    "retry": "更新失败，重试",
+    "website": "从官网下载",
+    "later": "稍后",
+    "confirmTitle": "重启并更新？",
+    "lose": {
+      "tasks": "仍有任务在运行，重启会停止它们。",
+      "commands": "终端或后台命令仍在运行，重启会停止它们。",
+      "attachments": "还没发送的附件或录音不会保留。",
+      "temporary": "临时对话会结束，内容不会保留。"
+    }
+  },
+  "newYear": {
+    "until": "距离 2027 年",
+    "greeting": "新年快乐",
+    "greetingName": "{{name}}，新年快乐",
+    "thanks": "谢谢你和 Covey 一起走过 2026。",
+    "gift": "一份新年心意：Pro 免费使用至 {{date}}",
+    "hide": "隐藏"
   }
 }

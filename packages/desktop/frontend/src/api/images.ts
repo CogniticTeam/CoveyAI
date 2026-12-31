@@ -1,6 +1,7 @@
 // The image service: /tochat/images/v1. Contract: docs/image-generation/protocol-v1.md (shared with iOS).
 // Pictures are never public links: every read carries the account token, and nothing secret goes into a URL.
 import i18n from '@/i18n';
+import { SERVICE_LANGUAGES, serviceMessage } from '@/lib/serviceError';
 import { getToken } from '@/utils/authStore';
 import { cloudFetch } from '@/utils/modelSync';
 
@@ -85,7 +86,7 @@ export type ImageVariant = 'thumb' | 'preview' | 'original';
 const TERMINAL: readonly ImageJobState[] = ['completed', 'failed', 'cancelled'];
 export const isFinished = (job: Pick<ImageJob, 'state'>) => TERMINAL.includes(job.state);
 
-/** `code` decides what the page does; `message` is the service's own sentence, already in the user's language. */
+/** `code` decides what the page does; `message` is in the interface language. */
 export class ImageServiceError extends Error {
 	readonly code: string;
 	readonly status: number;
@@ -120,7 +121,7 @@ async function sendTo(path: string, { timeout = 30000, signal, ...init }: Reques
 	if (token !== getToken()) throw new DOMException('Account changed', 'AbortError');
 	if (response.ok) return response;
 	const body = await response.json().catch(() => null) as { code?: string; detail?: string; requiredPlan?: string } | null;
-	throw new ImageServiceError(body?.code ?? 'internal_error', response.status, body?.detail ?? '', body?.requiredPlan);
+	throw new ImageServiceError(body?.code ?? 'internal_error', response.status, serviceMessage({ ...body, status: response.status }, SERVICE_LANGUAGES), body?.requiredPlan);
 }
 
 async function read<T>(path: string, options?: RequestOptions): Promise<T> {

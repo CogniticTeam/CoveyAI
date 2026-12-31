@@ -10,10 +10,11 @@
 // 没有 cwd（CLI 直跑、无工作目录会话）→ project_key 为空，自动落 global。
 
 import {
-  saveMemory, searchMemories, listMemories, deleteMemory,
+  autoSaveEnabled, saveMemory, updateMemory, searchMemories, listMemories, deleteMemory,
   projectKeyOf, isExpired, isMemoryVisible, MemoryValidationError, MEMORY_KINDS
 } from '../asapi/memory.js';
 import { rankDesktopMemories } from '../asapi/desktop-memory-recall.js';
+import { namesAppByOldName } from '../product-name.js';
 
 const LIMIT_DEFAULT = 30;
 const SEARCH_DEFAULT = 10;
@@ -25,20 +26,43 @@ function memLine(m) {
   return `- #${m.id} [${tags}] ${m.content}`;
 }
 
+const compact = (text) => String(text ?? '').normalize('NFKC').toLowerCase().replace(/\s+/g, '');
+/** Code blocks and quoted lines in a message are somebody else's words. */
+const withoutQuotations = (text) => String(text ?? '').replace(/(```|~~~)[\s\S]*?(?:\1|$)/g, '\n').replace(/^\s*>.*$/gm, '');
+
+/** Whether the person typed this in the conversation; what a file, a page or the assistant said does not count. */
+function saidByPerson(quote, ownWords) {
+  const wanted = compact(quote);
+  return [...wanted].length >= 2 && (ownWords?.() ?? []).some(text => compact(withoutQuotations(text)).includes(wanted));
+}
+
+/** Why the desktop does not keep this, or an empty string. The prompt says the same; this holds when a model ignores it. */
+function refusal(args, { origin, ownWords }, personal) {
+  if (namesAppByOldName(String(args?.content ?? ''))) return '不保存本应用或助手自己的名称。';
+  const asked = Boolean(origin) && args?.asked === true;
+  if (!asked && !autoSaveEnabled()) return '用户关闭了自动记忆，只有用户明确要求时才保存。不要再试，继续回答。';
+  if (!personal && !asked) return '';
+  if (!origin) return '这里没有用户当场说的话，不能保存关于用户的记忆。';
+  return saidByPerson(args?.quote, ownWords) ? '' : 'quote 必须是用户在这段对话里亲自写下的原话（引用、代码块、文件和网页里的内容不算）。找不到就不要保存。';
+}
+
 const scopeText = (scope) => (scope === 'global' ? '全局记忆' : '项目记忆');
 
 export const memorySaveTool = {
   name: 'MemorySave',
   description:
-    '把值得跨会话记住的信息存入长期记忆：用户偏好（preference）、项目事实（fact）、' +
+    '把值得跨会话记住的信息存入长期记忆：用户本人的情况（profile，名字、所在地、年龄等）、用户偏好（preference）、项目事实（fact）、' +
     '踩坑教训（pitfall）、团队约定（convention）。写自包含短句（脱离上下文也能看懂），' +
     '重复条目可能自动合并。优先保存可复用的细节。只存用户说过或已经验证过的内容，推测不要存。',
   parameters: {
     type: 'object',
     properties: {
       content: { type: 'string', description: `记忆内容（自包含短句，≤2000 字符）` },
-      kind: { type: 'string', enum: MEMORY_KINDS, description: 'preference=偏好 / fact=事实 / pitfall=踩坑 / convention=约定，默认 fact' },
-      scope: { type: 'string', enum: ['global', 'project'], description: 'global=所有项目通用；缺省为 project（绑定当前工作目录）' },
+      kind: { type: 'string', enum: MEMORY_KINDS, description: 'profile=用户本人的情况 / preference=偏好 / fact=事实 / pitfall=踩坑 / convention=约定，默认 fact' },
+      scope: { type: 'string', enum: ['global', 'project'], description: 'global=所有项目通用；缺省为 project（绑定当前工作目录）；profile 总是 global' },
+      quote: { type: 'string', description: '用户原话中支持这条记忆的连续片段。保存关于用户的内容（global）时必填' },
+      asked: { type: 'boolean', description: '用户明确要求记住这件事时为 true；自己判断值得记时不填' },
+      replaces: { type: 'string', description: '同一件事已有旧记忆而内容变了时，填旧记忆的 id，用新内容替换它' },
       valid_days: { type: 'integer', minimum: 1, maximum: 3650, description: '只在一段时间内成立的内容（临时约定、进行中的事）填有效天数，到期后不再使用' }
     },
     required: ['content']
@@ -47,19 +71,27 @@ export const memorySaveTool = {
   async execute(args, ctx = {}) {
     const desktop = ctx.desktopMemory;
     const projectKey = desktop?.projectKey ?? projectKeyOf(ctx.cwd);
+    const kind = args?.kind ?? 'fact';
+    const scope = kind === 'profile' ? 'global' : args?.scope || (projectKey ? 'project' : 'global');
+    const reason = desktop && refusal(args, desktop, scope === 'global');
+    if (reason) return `没有保存：${reason}`;
+    const source = desktop && args?.asked !== true ? 'distill' : 'tool';
+    const expiry = args?.valid_days ? { expires_at: new Date(Date.now() + args.valid_days * 86400000).toISOString() } : {};
+    const kept = (memory, change) => ({ meta: { memory: { id: memory.id, change, content: memory.content } } });
     try {
+      const old = args?.replaces ? listMemories().find(memory => memory.id === String(args.replaces).replace(/^#/, '') && isMemoryVisible(memory, projectKey)) : null;
+      if (old) {
+        const memory = updateMemory(old.id, { content: args?.content, kind, scope, project_key: scope === 'project' ? projectKey : '', ...expiry },
+          { desktop: !!desktop, source, origin: desktop?.origin });
+        return { text: `已更新${scopeText(memory.scope)}：\n${memLine(memory)}`, ...kept(memory, 'updated') };
+      }
       const { memory, deduped } = saveMemory({
-        content: args?.content,
-        kind: args?.kind ?? 'fact',
-        scope: args?.scope,
-        project_key: projectKey,
-        source: 'tool',
-        ...(args?.valid_days ? { expires_at: new Date(Date.now() + args.valid_days * 86400000).toISOString() } : {})
+        content: args?.content, kind, scope, project_key: projectKey, source, ...expiry,
       }, { desktop: !!desktop, origin: desktop?.origin });
       const line = memLine(memory);
       return deduped
         ? `内容与已有记忆相似，已合并更新（未新增条目）：\n${line}`
-        : `已存入${scopeText(memory.scope)}：\n${line}`;
+        : { text: `已存入${scopeText(memory.scope)}：\n${line}`, ...kept(memory, 'saved') };
     } catch (e) {
       if (e instanceof MemoryValidationError) return `保存失败：${e.message}`;
       throw e;
@@ -137,11 +169,11 @@ export const memoryForgetTool = {
   },
 
   async execute(args, ctx = {}) {
-    const id = String(args?.id ?? '').trim();
+    const id = String(args?.id ?? '').trim().replace(/^#/, '');
     if (!id) return 'MemoryForget 需要 id（来自 MemoryList / MemorySearch 输出）。';
     const ok = deleteMemory(id, { projectKey: ctx.desktopMemory?.projectKey });
     return ok
-      ? `已删除记忆 ${id}。`
+      ? { text: `已删除记忆 ${id}。`, meta: { memory: { id, change: 'deleted' } } }
       : `没有 id 为「${id}」的记忆。请用 MemoryList 或 MemorySearch 核对后再试。`;
   }
 };

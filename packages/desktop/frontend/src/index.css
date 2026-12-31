@@ -159,6 +159,12 @@ svg.lucide {
 	--nav-active-shadow: none;
 }
 
+/* 界面用别的语言时，长词可以在卡片和对话框里断行，不把按钮挤出去。 */
+:root:is(:lang(es), :lang(fr), :lang(ru)) :is([data-slot='dialog-content'], [data-slot='popover-content'], [data-slot='alert-dialog-content']) {
+	overflow-wrap: break-word;
+	hyphens: auto;
+}
+
 @theme inline {
 	--font-heading: var(--font-sans);
 	/* 与官网一致的衬线标题字体：只用于欢迎语、品牌字标等少量展示文字。 */
@@ -808,8 +814,7 @@ body {
 	display: none;
 }
 .composer-shell[data-composer-variant="capsule"][data-multiline="false"] .voice-waveform {
-	left: 50px;
-	right: 250px;
+	inset-inline: 50px 250px;
 	top: 12px;
 }
 .composer-shell:not(:hover):not(:focus-within) {
@@ -1005,10 +1010,15 @@ body {
 
 /* Dock width changes follow the existing interaction motion preference. */
 .chat-dock:not([data-motion="off"]) > [data-panel] { transition: flex-grow 220ms cubic-bezier(.2,.7,.2,1); }
-.chat-dock[data-motion="gentle"] > [data-panel] { transition-duration: 300ms; }
-.chat-dock[data-motion="fast"] > [data-panel] { transition-duration: 150ms; }
+.chat-dock:not([data-motion="off"]) > [data-separator] { transition: width 220ms cubic-bezier(.2,.7,.2,1); }
+.chat-dock[data-motion="gentle"] > :is([data-panel], [data-separator]) { transition-duration: 300ms; }
+.chat-dock[data-motion="fast"] > :is([data-panel], [data-separator]) { transition-duration: 150ms; }
 .chat-dock:has(> [data-separator="active"]) > [data-panel] { transition: none; }
-@media (prefers-reduced-motion: reduce) { .chat-dock > [data-panel] { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { .chat-dock > :is([data-panel], [data-separator]) { transition: none !important; } }
+/* Closing runs the opening's width change back. The library keeps its inline sizes until the dock unmounts. */
+.chat-dock:has(> [data-dock-leaving]) > [data-panel] { flex-grow: 100 !important; }
+.chat-dock > [data-panel][data-dock-leaving] { flex-grow: 0 !important; }
+.chat-dock:has(> [data-dock-leaving]) > [data-separator] { width: 0; }
 
 @keyframes tora-copy-confirm {
 	from { opacity: .45; }
@@ -1044,3 +1054,6 @@ body {
 .cn-markdown-live [data-streamdown='code-block'] {
 	content-visibility: visible !important;
 }
+
+/* The word of a reply that is being read aloud (lib/voice/words.ts). */
+::highlight(covey-spoken) { background-color: color-mix(in oklab, var(--foreground) 14%, transparent); }

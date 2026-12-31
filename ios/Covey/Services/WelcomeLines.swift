@@ -32,7 +32,7 @@ enum WelcomeLines {
     }
 
     static var general: [String] {
-        [
+        RemoteContent.list("welcome.general") ?? [
             L10n.text("今天想聊点什么？"),
             L10n.text("有什么我可以帮你的？"),
             L10n.text("从哪里开始好呢？"),
@@ -53,7 +53,8 @@ enum WelcomeLines {
     }
 
     static func lines(for slot: DaySlot) -> [String] {
-        switch slot {
+        if let lines = RemoteContent.list("welcome." + slot.rawValue) { return lines }
+        return switch slot {
         case .morning: [
             L10n.text("新的一天，先做哪件事？"),
             L10n.text("今天有什么计划？"),

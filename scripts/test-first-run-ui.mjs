@@ -144,7 +144,7 @@ await page.route('https://api.cogniticteam.com/models', route => route.fulfill({
 	'动画中每一帧的遮罩开口都应与圆角聚光框对齐');
 	await page.locator('#tour-skills-nav').click();
 	await page.locator('#tour-browser-nav').click();
-	await page.locator('#tour-automation-nav').click();
+	await page.locator('#tour-schedule-nav').click();
 	await page.getByRole('dialog', { name: /准备好了/ }).waitFor({ state: 'visible' });
 	assert.equal(actualMessageRequests, 0, '教学演示不得向真实聊天端点发送消息');
 	assert.equal((await (await fetch(`${base}/sessions/`)).json()).sessions.length, sessionsBefore, '教学演示不得创建真实会话');

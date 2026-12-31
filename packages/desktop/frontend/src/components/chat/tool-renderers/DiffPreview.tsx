@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { Decoration, Diff, Hunk, parseDiff } from 'react-diff-view';
 import type { ChangeData, DiffType, GutterOptions, HunkData } from 'react-diff-view';
 
+import { useTranslation } from '@/i18n/useI18n';
 import 'react-diff-view/style/index.css';
 
 const MAX_VISIBLE_DIFF_LINES = 18;
@@ -129,6 +130,7 @@ function gapLinesBetween(prev: HunkData, next: HunkData): number {
 }
 
 export function DiffPreview({ unifiedDiff }: DiffPreviewProps) {
+	const { t } = useTranslation();
 	const [expanded, setExpanded] = useState(false);
 	const diffFile = useMemo(
 		() => parseDiff(unifiedDiff, { nearbySequences: 'zip' })[0],
@@ -136,7 +138,7 @@ export function DiffPreview({ unifiedDiff }: DiffPreviewProps) {
 	);
 
 	if (!diffFile || diffFile.hunks.length === 0) {
-		return <div className="text-xs text-muted-foreground">No textual changes detected.</div>;
+		return <div className="text-xs text-muted-foreground">{t('review.noText')}</div>;
 	}
 
 	const visibleHunks = getVisibleHunks(diffFile.hunks, expanded);
@@ -148,10 +150,10 @@ export function DiffPreview({ unifiedDiff }: DiffPreviewProps) {
 			hunks={visibleHunks}
 			viewType="unified"
 			renderGutter={renderGutter}
-			className="w-full border-collapse font-code text-xs leading-5 [&>colgroup>col:first-child]:!w-0 [&>colgroup>col:first-child]:[visibility:collapse] [&_td.diff-gutter:first-of-type]:!p-0 [&_td.diff-gutter:first-of-type]:!border-r-0 [&_td.diff-gutter:first-of-type]:!w-0"
+			className="w-full border-collapse font-code text-xs leading-5 [&>colgroup>col:first-child]:!w-0 [&>colgroup>col:first-child]:[visibility:collapse] [&_td.diff-gutter:first-of-type]:!p-0 [&_td.diff-gutter:first-of-type]:!border-e-0 [&_td.diff-gutter:first-of-type]:!w-0"
 			hunkClassName="align-top"
 			lineClassName="align-top"
-			gutterClassName="select-none border-r border-border px-2 text-right text-muted-foreground"
+			gutterClassName="select-none border-e border-border px-2 text-end text-muted-foreground"
 			codeClassName="whitespace-pre-wrap break-all px-3"
 			generateLineClassName={getLineClassName}
 		>
@@ -169,9 +171,7 @@ export function DiffPreview({ unifiedDiff }: DiffPreviewProps) {
 								<div className="flex items-center gap-2 border-y border-dashed border-border bg-muted px-3 py-1 text-[10px] text-muted-foreground select-none">
 									<MoreHorizontal className="h-3 w-3" />
 									<span className="tabular-nums">
-										{gap > 0
-											? `${gap} unchanged line${gap === 1 ? '' : 's'}`
-											: 'unchanged lines'}
+										{gap > 0 && t('review.unchangedLines', { count: gap })}
 									</span>
 								</div>
 							</Decoration>,
@@ -191,7 +191,7 @@ export function DiffPreview({ unifiedDiff }: DiffPreviewProps) {
 								onClick={() => setExpanded(true)}
 							>
 								<ChevronDown className="h-3.5 w-3.5" />
-								{hiddenLines} more lines (click to expand)
+								{t('review.moreLines', { count: hiddenLines })}
 							</button>
 						</Decoration>,
 					);

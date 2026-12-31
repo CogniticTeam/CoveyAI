@@ -12,7 +12,9 @@ const arg = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); r
 const root = resolve(arg('root', join(here, '../../..'))), label = arg('label', 'current'), broker = arg('broker', 'http://127.0.0.1:8791');
 const only = arg('tasks')?.split(','), repeat = Number(arg('repeat', 1)), out = resolve(arg('out', join(tmpdir(), 'covey-live')));
 mkdirSync(out, { recursive: true });
-const LIMIT_MS = 12 * 60_000, MAX_CONTINUES = 3;
+const LIMIT_MS = Number(arg('minutes', 12)) * 60_000, MAX_CONTINUES = 3;
+
+const writtenBy = messages => messages.filter(m => m.role === 'assistant').flatMap(m => m.content ?? []).filter(b => b.type === 'text').map(b => b.text).join('\n');
 
 async function runTask(task, n) {
   const run = `${label}.${task.id}.${n}`, home = realpathSync(mkdtempSync(join(tmpdir(), 'covey-live-home-'))), cwd = join(realpathSync(mkdtempSync(join(tmpdir(), 'covey-live-work-'))), 'project');
@@ -30,8 +32,8 @@ async function runTask(task, n) {
   const record = () => { // The record on disk is a snapshot; the server returns the merged view.
     return fetch(url(`/sessions/${info.session}/messages?limit=500`)).then(r => r.json());
   };
-  let running = false;
-  const poll = async () => { const page = await record(); running = Boolean(page.is_running); return page.messages ?? page.items ?? []; };
+  let running = false, latest = [];
+  const poll = async () => { const page = await record(); running = Boolean(page.is_running); return latest = page.messages ?? page.items ?? []; };
   const settle = async () => {
     for (;;) {
       const messages = await poll();
@@ -52,7 +54,7 @@ async function runTask(task, n) {
   let stopping = false;
   const say = async text => { const r = await post('/chat/', { session_id: info.session, agent_id: info.agent, input: { role: 'user', content: [{ type: 'text', text }] } }); if (!r.ok) throw new Error(`chat ${r.status} ${await r.text()}`); running = true; };
   const io = {
-    cwd, send: say, settle, running: () => running, requests: () => existsSync(state) ? JSON.parse(readFileSync(state, 'utf8')).requests : 0,
+    cwd, send: say, settle, written: () => writtenBy(latest), running: () => running, requests: () => existsSync(state) ? JSON.parse(readFileSync(state, 'utf8')).requests : 0,
     async until(test) { while (!test() && Date.now() - started < LIMIT_MS) { await delay(100); await poll(); } },
     async stop() { await post(`/sessions/${info.session}/interrupt`, {}); while (running) { await delay(100); await poll(); } },
     async kill() { host.removeAllListeners('exit'); host.kill('SIGKILL'); await delay(1500); await start(); },
@@ -71,7 +73,7 @@ async function runTask(task, n) {
     if (task.answers && /确认/.test(textOf(messages.at(-1))) && /[?？]|回复/.test(textOf(messages.at(-1)))) { await say('确认'); messages = await settle(); }
     const list = toolsOf(messages); list.forEach((t, i) => { if (t.name === 'AskUserQuestion') asked.push(i); });
     const saved = JSON.parse(readFileSync(state, 'utf8')), reply = messages.at(-1);
-    result.checks = task.verify(cwd, { tools: list, answer: textOf(messages.at(-1)), asked: asked.length, askedBefore: i => asked.some(a => a <= i) });
+    result.checks = task.verify(cwd, { tools: list, answer: textOf(messages.at(-1)), all: writtenBy(messages), asked: asked.length, askedBefore: i => asked.some(a => a <= i) });
     const known = new Set(); let repeats = 0; for (const t of list) { const key = JSON.stringify([t.name, t.input, t.text]); if (known.has(key)) repeats++; else known.add(key); }
     Object.assign(result, {
       passed: Object.values(result.checks).every(Boolean), score: `${Object.values(result.checks).filter(Boolean).length}/${Object.keys(result.checks).length}`,

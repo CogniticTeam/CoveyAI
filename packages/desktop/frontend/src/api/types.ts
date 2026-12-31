@@ -84,7 +84,8 @@ export type SessionOrigin =
 			chat_id: string;
 			chat_name: string | null;
 	  }
-	| { type: 'team' };
+	| { type: 'team' }
+	| { type: 'project'; project_id: string };
 
 /** The tag of a {@link SessionOrigin}. */
 export type SessionSourceKind = SessionOrigin['type'];
@@ -115,6 +116,10 @@ export interface SessionConfig {
 	cwd: string | null;
 	/** When the user pinned this conversation to the top of the sidebar; absent when not pinned. */
 	pinned_at?: string | null;
+	/** Abuse of the assistant, counted by the service; with `locked_at` the conversation takes no more messages. */
+	conduct?: { id: string; in_a_row: number; total: number; locked_at?: string } | null;
+	/** Set for the conversations of a project, which are opened there and are in no list. */
+	project?: { id: string; role: 'chat' | 'thread'; folder?: string | null; access?: 'none' | 'read' | 'copy' | 'folder' };
 	/** Set when this conversation was made from a message of another one. */
 	branch_from?: BranchOrigin | null;
 }
@@ -220,17 +225,6 @@ export interface UpdateSessionRequest {
 
 export interface SessionListResponse {
 	sessions: SessionView[];
-	total: number;
-}
-
-/**
- * Response body for `GET /schedule/{id}/sessions`. Returns plain
- * `SessionRecord[]` (no team / is_running enrichment) because
- * scheduled-execution sessions are listed for audit purposes only,
- * not for opening in the chat UI.
- */
-export interface ScheduleSessionsResponse {
-	sessions: SessionRecord[];
 	total: number;
 }
 
@@ -801,62 +795,93 @@ export type ScheduleSource = 'USER' | 'AGENT';
 
 export interface ScheduleData {
 	name: string;
+	/** What Covey should do. Empty for a brief. */
 	description: string;
 	enabled: boolean;
 	timezone: string;
 	cron_expression: string;
+	/** Runs once at this local time, `YYYY-MM-DDTHH:mm`; null for a repeating task. */
+	once_at: string | null;
 	started_at: string;
+	/** Last local day it runs, `YYYY-MM-DD`; older records hold a moment. */
 	ended_at: string | null;
-	chat_model_config: ChatModelConfig;
+	chat_model_config: ChatModelConfig | null;
+	/** Every run goes on in the same conversation. */
 	stateful: boolean;
 	permission_mode: PermissionMode;
+	brief?: ScheduleBrief | null;
+	workspace_mode?: 'covey' | 'corvo';
 	source: ScheduleSource;
 	source_session_id: string;
+}
+
+export type ScheduleRunStatus = 'running' | 'needs_action' | 'completed' | 'failed' | 'stopped' | 'interrupted' | 'missed';
+
+export interface ScheduleRun {
+	/** Missing in records written before 1.1.14, as are the time it was planned for and what started it. */
+	id?: string;
+	/** Null when the run made no conversation or it has been deleted. */
+	session_id: string | null;
+	at: string;
+	scheduled_for?: string | null;
+	trigger?: 'schedule' | 'late' | 'manual';
+	status?: ScheduleRunStatus;
+	error?: string;
 }
 
 export interface ScheduleRecord extends RecordBase {
 	user_id: string;
 	agent_id: string;
 	data: ScheduleData;
+	next_run_at: string | null;
+	/** It is due but cannot run yet. */
+	waiting: 'busy' | 'offline' | 'paused' | null;
+	last_run: ScheduleRun | null;
 }
 
-export interface CreateScheduleRequest {
-	name: string;
-	description?: string;
-	cron_expression: string;
-	timezone?: string;
-	agent_id: string;
-	chat_model_config: ChatModelConfig;
-	enabled?: boolean;
-	stateful?: boolean;
-	permission_mode?: PermissionMode;
-	/** 定时简报：到点联网检索这些主题并整理成简报（只读运行，错过 12 小时内补跑）。 */
-	brief?: ScheduleBrief | null;
-}
-
+/** 定时简报：到点联网检索这些主题并整理成简报（只读运行）。 */
 export interface ScheduleBrief {
-	topics: string[] | string;
+	topics: string[];
 	range?: 'day' | 'week';
 	length?: 'short' | 'long';
+}
+
+export interface ScheduleInput {
+	name: string;
+	description: string;
+	cron_expression: string;
+	once_at: string | null;
+	ended_at: string | null;
+	timezone: string;
+	chat_model_config: ChatModelConfig;
+	stateful: boolean;
+	permission_mode: PermissionMode;
+	brief: ScheduleBrief | null;
+	/** For the date in the names of its conversations. */
+	locale: string;
+}
+
+export interface CreateScheduleRequest extends ScheduleInput {
+	agent_id: string;
+	workspace_mode: 'covey' | 'corvo';
 }
 
 export interface CreateScheduleResponse {
 	schedule_id: string;
 }
 
-export interface UpdateScheduleRequest {
-	name?: string;
-	description?: string;
-	cron_expression?: string;
-	timezone?: string;
-	enabled?: boolean;
-	stateful?: boolean;
-	permission_mode?: PermissionMode;
-}
+export type UpdateScheduleRequest = Partial<ScheduleInput & { enabled: boolean }>;
 
 export interface ScheduleListResponse {
 	schedules: ScheduleRecord[];
 	total: number;
+}
+
+/** A run that has happened, or (`run` null) a time still to come. */
+export interface ScheduleCalendarItem {
+	schedule_id: string;
+	at: string;
+	run: ScheduleRun | null;
 }
 
 // ─── Model ────────────────────────────────────────────────────────────────────

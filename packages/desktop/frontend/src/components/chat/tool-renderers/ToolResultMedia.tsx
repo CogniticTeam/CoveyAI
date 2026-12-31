@@ -39,7 +39,7 @@ function ImageThumb({ block, src }: { block: DataBlock; src: string }) {
 					<DialogPrimitive.Content aria-describedby={undefined} className="app-no-drag fixed inset-0 z-50 flex items-center justify-center p-10 outline-none" onClick={() => setOpen(false)}>
 						<DialogPrimitive.Title className="sr-only">{label}</DialogPrimitive.Title>
 						<img src={src} alt={label} className="max-h-full max-w-full rounded-lg object-contain shadow-2xl" onClick={event => event.stopPropagation()} />
-						<DialogPrimitive.Close className="absolute top-4 right-4 flex size-8 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20" aria-label={t('common.close')}>
+						<DialogPrimitive.Close className="absolute top-4 end-4 flex size-8 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20" aria-label={t('common.close')}>
 							<X className="size-4" />
 						</DialogPrimitive.Close>
 					</DialogPrimitive.Content>

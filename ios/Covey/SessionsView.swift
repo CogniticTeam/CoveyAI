@@ -9,6 +9,9 @@ struct SessionsView: View {
     @State private var pendingAction: ConversationAction?
     @State private var localSearch: SidebarSearchOrigin?
     @State private var showsDesktopQR = false
+    @ObservedObject private var appUpdate = AppUpdateNotice.shared
+    /// What the update notice adds to the two button groups below the list.
+    @State private var updateHeight: CGFloat = 0
 
     var onClose: () -> Void = {}
     var onSearch: ((SidebarSearchOrigin) -> Void)?
@@ -73,6 +76,25 @@ struct SessionsView: View {
     private var besideNew: Bool { isOverlay && rail != nil }
 
     private var footer: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if appUpdate.update != nil {
+                SidebarUpdateButton()
+                    .padding(.bottom, 12)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { updateHeight = $0 }
+                    .onDisappear { updateHeight = 0 }
+                    .transition(.opacity)
+            }
+            footerButtons
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: appUpdate.update)
+        .buttonStyle(.plain)
+        .padding(.horizontal, besideNew ? AppSideRail.margin : isOverlay ? 38 : 16)
+        .padding(.bottom, footerBottomInset)
+        .disabled(busy || !isActive)
+        .fullScreenCover(isPresented: $showsDesktopQR) { DesktopQRScannerView().environmentObject(model) }
+    }
+
+    private var footerButtons: some View {
         HStack(spacing: 0) {
             Button {
                 onOpenTab?(.home); newChat()
@@ -90,7 +112,7 @@ struct SessionsView: View {
                 .frame(height: 48)
                 .contentShape(Capsule())
             }
-            .glassEffect(.regular.tint(CoveyColor.action).interactive(), in: Capsule())
+            .coveyGlass(.regular.tint(CoveyColor.action).interactive(), in: Capsule())
             .accessibilityLabel(L10n.text("新对话"))
             .accessibilityIdentifier("sidebar-new-chat")
             if besideNew { Spacer().frame(width: 20) } else { Spacer(minLength: 6) }
@@ -116,14 +138,9 @@ struct SessionsView: View {
                 .keyboardShortcut(",", modifiers: .command)
             }
             .padding(.leading, 2).padding(.trailing, 4)
-            .glassEffect(.regular, in: Capsule())
+            .coveyGlass(.regular, in: Capsule())
             if besideNew { Spacer(minLength: 0) }
         }
-        .buttonStyle(.plain)
-        .padding(.horizontal, besideNew ? AppSideRail.margin : isOverlay ? 38 : 16)
-        .padding(.bottom, footerBottomInset)
-        .disabled(busy || !isActive)
-        .fullScreenCover(isPresented: $showsDesktopQR) { DesktopQRScannerView().environmentObject(model) }
     }
 
     private var list: some View {
@@ -132,7 +149,7 @@ struct SessionsView: View {
                            tabs: model.homeTabs, selected: model.conversation?.id, loaded: model.summaries.count,
                            showsProgress: model.hasMoreHistory || (model.isLoadingHistory && model.summaries.isEmpty && !busy),
                            shares: model.canUseAccount, busy: busy, isActive: isActive, isOverlay: isOverlay,
-                           topInset: topInset, footerBottomInset: footerBottomInset, layout: layout,
+                           topInset: topInset, footerBottomInset: footerBottomInset + updateHeight, layout: layout,
                            openTab: { tab in
                                guard isActive, !busy else { return }
                                onOpenTab?(tab)
@@ -283,7 +300,7 @@ private struct HistoryList: View, Equatable {
         Button { openTab(tab) } label: {
             HStack(spacing: 14) {
                 CoveyGlyph(name: tab.glyph).frame(width: 24)
-                Text(tab.title).font(.system(size: navigationSize, weight: .medium)).lineLimit(1)
+                Text(tab.title).font(.system(size: navigationSize, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75)
             }
             .padding(.leading, 28).padding(.trailing, 16)
             .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
@@ -313,7 +330,7 @@ private struct HistoryList: View, Equatable {
 
     @ViewBuilder
     private func rowActions(_ row: ConversationSummary, pinned: Bool) -> some View {
-        Button(pinned ? L10n.text("取消置顶") : L10n.text("置顶"), systemImage: pinned ? "pin.slash" : "pin") { pin(row, !pinned) }
+        Button(pinned ? L10n.text("取消置顶") : L10n.runtime("pin.action"), systemImage: pinned ? "pin.slash" : "pin") { pin(row, !pinned) }
         Button(L10n.text("重命名"), systemImage: "pencil") { ask(.rename(row.id, row.title)) }
         Button(L10n.text("分享链接"), systemImage: "link") { ask(.share(row.id, row.title)) }
             .disabled(!shares)

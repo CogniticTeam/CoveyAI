@@ -11,7 +11,7 @@
 // AgentRun / AgentMessage 用模块级 pendingQueue（Map<agent_id, string[]>）
 // 累积消息，AgentRun 时合并进 messages。
 
-import { mkdirSync, existsSync, readFileSync, writeFileSync, appendFileSync, unlinkSync } from 'node:fs';
+import { mkdirSync, existsSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { TORA_DIR } from '../config.js';
@@ -25,8 +25,7 @@ import {
   createSessionRecord, loadSessionRecord, rememberPermissionRule, saveSessionRecord
 } from '../asapi/store.js';
 import {
-  listTeams, getTeam, createTeam, updateTeam,
-  addTeamMember, removeTeamMember, disbandTeam, getTeamDocPath,
+  getTeam, createTeam, addTeamMember, disbandTeam, getTeamDocPath,
   getTeamByLeader
 } from '../asapi/team-store.js';
 

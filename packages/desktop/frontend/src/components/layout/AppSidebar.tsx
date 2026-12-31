@@ -24,7 +24,10 @@ import { CoveyMark } from '@/components/brand/CoveyMark';
 import { NavHighlight } from '@/components/layout/NavHighlight';
 import { SessionListSection } from '@/components/layout/SessionListSection';
 import { SidebarQuota } from '@/components/layout/SidebarQuota';
+import { SidebarUpdate } from '@/components/layout/SidebarUpdate';
 import { WorkspaceModeSwitch } from '@/components/layout/WorkspaceModeSwitch';
+import { ProjectsNavItem, SidebarProjects } from '@/components/project/SidebarProjects';
+import { SidebarNewYear } from '@/components/season/NewYear';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
 	DropdownMenu,
@@ -235,9 +238,8 @@ export function AppSidebar() {
 		// 最小宽度 24rem + 面板列 20rem，窄窗口下几乎没有余量，故收窄 64px 让位。
 		// 会话名本身是 truncate 的，且默认展开态下最多 6~8 个汉字就够分辨，
 		// 收窄后仍可用。collapsible="none" 保证永不折叠。
-		// 顺序：新对话、搜索、自动化、浏览器、图像、更多（技能中心、知识库）。
+		// 顺序：新对话、搜索、定时任务、浏览器、图像、更多（技能中心、知识库）。
 		// 频道/凭证/MCP 不在导航展示，对应路由与页面仍可用。
-		// 「自动化」复用已有的 /schedule 路由与页面（定时任务/自动化任务）。
 		// 「浏览器」是全屏内置浏览器入口，复用 /browser 路由页（常驻 webview，见 BrowserPanel）。
 		//
 		// 拖拽区（-webkit-app-region: drag）**只**留在 SidebarHeader 的标题条上。
@@ -246,9 +248,9 @@ export function AppSidebar() {
 		// SidebarContent 还带 overflow-auto，Chromium 不支持滚动区当拖拽区），
 		// 会表现为侧栏按钮点不动。窗口拖动有标题条 + 主内容区顶栏两处足够。
 		<>
-		<Sidebar collapsible={IN_BROWSER ? 'offcanvas' : 'none'} className="w-72! border-r-0 bg-sidebar">
+		<Sidebar collapsible={IN_BROWSER ? 'offcanvas' : 'none'} className="w-72! border-e-0 bg-sidebar">
 			{!nativeTitlebar ? <SidebarHeader className="h-12 shrink-0 p-0">
-				<div data-testid="sidebar-brand" className={`app-drag flex h-12 items-center gap-2 pe-3 ${getWindowBridge()?.platform === 'darwin' && !fullscreen ? 'ps-24' : 'ps-4'}`}>
+				<div data-testid="sidebar-brand" className={`app-drag flex h-12 items-center gap-2 pe-3 ${getWindowBridge()?.platform === 'darwin' && !fullscreen ? 'ps-24 rtl:ps-4' : 'ps-4'}`}>
 					<CoveyMark size={20} />
 					<span className="text-[15px] font-semibold tracking-[-0.01em] text-foreground">Covey</span>
 					<EditionBadge />
@@ -283,15 +285,16 @@ export function AppSidebar() {
 									<Kbd className="opacity-0 transition-opacity group-hover/search:opacity-100 group-focus-visible/search:opacity-100">{isMac ? '⌘K' : 'Ctrl K'}</Kbd>
 								</SidebarMenuButton>
 							</SidebarMenuItem>
-							<SidebarMenuItem key={'automation'} className="nav-highlight-host">
+							{offers('programs') && <ProjectsNavItem />}
+							<SidebarMenuItem key={'schedule'} className="nav-highlight-host">
 								<NavHighlight active={location.pathname.startsWith('/schedule')} />
 								<SidebarMenuButton
-									id="tour-automation-nav"
+									id="tour-schedule-nav"
 									isActive={location.pathname.startsWith('/schedule')}
 									onClick={() => navigate('/schedule')}
 								>
 									<CalendarClock />
-									<span>{t('common.automation')}</span>
+									<span>{t('schedule.title')}</span>
 								</SidebarMenuButton>
 							</SidebarMenuItem>
 							{!covey && offers('browser') && <SidebarMenuItem key={'browser'} className="nav-highlight-host">
@@ -377,9 +380,12 @@ export function AppSidebar() {
 					</SidebarGroupContent>
 				</SidebarGroup>
 				{/* 历史会话：菜单项之下（Covey 定制，自聊天页侧栏迁入） */}
+				<SidebarProjects />
 				<SessionListSection />
 			</SidebarContent>
 			<SidebarFooter className="border-t border-(--sidebar-hairline) px-2 py-1.5">
+				<SidebarNewYear />
+				{offers('updates') && <SidebarUpdate />}
 				<div className="flex items-center gap-0.5">
 					<DropdownMenu>
 						<DropdownMenuTrigger asChild>

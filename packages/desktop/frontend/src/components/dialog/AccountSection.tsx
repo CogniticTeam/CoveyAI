@@ -20,6 +20,7 @@ import { useTranslation } from '@/i18n/useI18n';
 import { fileToAvatar } from '@/lib/avatarImage';
 import { authBaseURL as authApi } from '@/lib/coveyService';
 import { subscriptionName } from '@/lib/coveySubscriptions';
+import { plainError } from '@/lib/plainError';
 import { signOutAccount } from '@/utils/authLogout';
 import {
 	getToken, getEmail, getUsername,
@@ -67,7 +68,7 @@ function localizeAuthError(detail: string, t: (key: string) => string): string {
 		[/头像格式/, 'settings.account.errors.avatarInvalid'],
 	];
 	for (const [re, key] of map) if (re.test(detail)) return t(key);
-	return detail;
+	return plainError(detail);
 }
 
 export function AccountSection({ onAuthenticated, mode = 'settings', onNavigate }: {
@@ -137,7 +138,7 @@ function CollapseRow({
 				<span className="flex-1 whitespace-nowrap">{label}</span>
 				{value && <span className="min-w-0 truncate text-[13px] text-muted-foreground">{value}</span>}
 				{busy && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
-				<ChevronRight className={`size-4 shrink-0 text-muted-foreground transition-[transform,color] duration-150 group-hover:text-foreground motion-reduce:transition-none ${open ? 'rotate-90' : 'rtl:rotate-180'}`} />
+				<ChevronRight className={`size-4 shrink-0 text-muted-foreground transition-[transform,color] duration-150 group-hover:text-foreground motion-reduce:transition-none ${open ? 'rotate-90 rtl:-rotate-90' : 'rtl:rotate-180'}`} />
 			</button>
 			<div id={`${id}-panel`} role="region" aria-labelledby={`${id}-toggle`} hidden={!open}>
 			<AnimatePresence initial={false}>

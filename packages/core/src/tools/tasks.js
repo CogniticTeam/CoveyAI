@@ -73,41 +73,47 @@ export const taskCreate = {
   name: 'TaskCreate',
   requiresWorkspace: false,
   description:
-    '创建一条任务，进入会话的「计划」面板（用户可见）。多步工作先拆任务再动手：' +
+    '创建任务，进入会话的「计划」面板（用户可见）。多步工作先拆任务再动手，用 tasks 一次列出整个计划，不要一条一条建；' +
     '每完成一步用 TaskUpdate 更新状态，别攒到最后一次性补。',
   parameters: {
     type: 'object',
     properties: {
       subject: { type: 'string', description: '一句话任务标题（祈使句，如「修复登录超时」）' },
       description: { type: 'string', description: '要做什么、做到什么程度算完成' },
+      tasks: {
+        type: 'array', minItems: 1, maxItems: 40, description: '一次创建多条，按执行顺序。用它时不填 subject',
+        items: { type: 'object', properties: { subject: { type: 'string' }, description: { type: 'string' } }, required: ['subject'] },
+      },
       metadata: {
         type: 'object',
         description: '任意附加信息（键值对），可选',
         additionalProperties: true
       }
-    },
-    required: ['subject']
+    }
   },
 
   async execute(args, ctx = {}) {
     if (!hasTaskStateChannel(ctx?.sessionState)) return unavailable();
-    const subject = typeof args?.subject === 'string' ? args.subject.trim() : '';
-    if (!subject) return taskFailure('invalid_task_subject', 'TaskCreate 需要 subject。');
+    const wanted = Array.isArray(args?.tasks) && args.tasks.length ? args.tasks : [args];
+    if (wanted.some(item => typeof item?.subject !== 'string' || !item.subject.trim())) return taskFailure('invalid_task_subject', 'TaskCreate 需要 subject，或用 tasks 列出多条，每条都有 subject。没有创建任何任务。');
 
-    const tasks = readTasks(ctx) ?? [];
-    const task = {
-      id: nextId(tasks),
-      subject,
-      description: String(args?.description ?? ''),
-      metadata: args?.metadata && typeof args.metadata === 'object' ? args.metadata : {},
-      created_at: new Date().toISOString(),
-      state: 'pending',
-      owner: null,
-      blocks: [],
-      blocked_by: []
-    };
-    writeTasks(ctx, [...tasks, task]);
-    return `已创建 #${task.id}：${subject}（共 ${tasks.length + 1} 条任务）。`;
+    const tasks = [...(readTasks(ctx) ?? [])], created = [];
+    for (const item of wanted) {
+      const task = {
+        id: nextId(tasks),
+        subject: item.subject.trim(),
+        description: String(item.description ?? ''),
+        metadata: args?.metadata && typeof args.metadata === 'object' ? args.metadata : {},
+        created_at: new Date().toISOString(),
+        state: 'pending',
+        owner: null,
+        blocks: [],
+        blocked_by: []
+      };
+      tasks.push(task); created.push(task);
+    }
+    writeTasks(ctx, tasks);
+    return created.map(task => `已创建 #${task.id}：${task.subject}（共 ${tasks.length} 条任务）。`).join('\n');
   }
 };
 
@@ -116,7 +122,8 @@ export const taskUpdate = {
   requiresWorkspace: false,
   description:
     '更新任务：改状态（pending / in_progress / completed）、标题、描述、owner 或依赖。' +
-    '开工一条任务前置它为 in_progress，完成后置 completed —— 计划面板会实时反映。',
+    '开工一条任务前置它为 in_progress，完成后置 completed —— 计划面板会实时反映。' +
+    '完成一条并接着做下一条时，用 updates 一次提交两条。',
   parameters: {
     type: 'object',
     properties: {
@@ -126,13 +133,26 @@ export const taskUpdate = {
       description: { type: 'string', description: '新描述' },
       owner: { type: ['string', 'null'], description: '负责人（agent 名或 null）' },
       addBlockedBy: { type: 'array', items: { type: 'string' }, description: '追加「被哪些任务阻塞」' },
-      metadata: { type: 'object', description: '合并进 metadata 的键值对', additionalProperties: true }
-    },
-    required: ['taskId']
+      metadata: { type: 'object', description: '合并进 metadata 的键值对', additionalProperties: true },
+      updates: {
+        type: 'array', minItems: 1, maxItems: 40, description: '一次更新多条，依次生效。用它时不填 taskId',
+        items: { type: 'object', properties: { taskId: { type: 'string' }, state: { type: 'string', enum: STATES }, subject: { type: 'string' }, description: { type: 'string' } }, required: ['taskId'] },
+      }
+    }
   },
 
   async execute(args, ctx = {}) {
     if (!hasTaskStateChannel(ctx?.sessionState)) return unavailable();
+    if (Array.isArray(args?.updates) && args.updates.length) {
+      const lines = [];
+      for (const [index, update] of args.updates.entries()) {
+        const { updates: _nested, ...one } = update ?? {};
+        const result = await taskUpdate.execute(one, ctx);
+        if (typeof result === 'string') { lines.push(result); continue; }
+        return { ...result, text: [...lines, result.text, ...(index < args.updates.length - 1 ? [`后面 ${args.updates.length - 1 - index} 条没有处理。`] : [])].join('\n') };
+      }
+      return lines.join('\n');
+    }
     const records = readTasks(ctx) ?? [];
     const validId = typeof args?.taskId === 'string' && args.taskId.trim().length > 0;
     const originalTask = validId ? findTask(records, args.taskId) : null;

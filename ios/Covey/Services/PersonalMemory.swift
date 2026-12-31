@@ -1,6 +1,6 @@
 import Foundation
 
-/// What the person asked Covey to remember: a short profile, how they like replies, and saved facts.
+/// What Covey remembers of the person: a short profile, how they like replies, and facts they saved or Covey noted (see MemoryNotes).
 /// Kept on this iPhone for the current account and added to the system prompt only while enabled.
 struct PersonalMemory: Codable, Equatable, Sendable {
     struct Item: Codable, Equatable, Identifiable, Sendable {
@@ -17,17 +17,22 @@ struct PersonalMemory: Codable, Equatable, Sendable {
         var source: String?
     }
 
-    enum RememberResult: Equatable { case saved, duplicate, full, empty, secret }
+    enum RememberResult: Equatable { case saved, duplicate, empty, secret, identity }
 
     static let fieldLimit = 1000
     static let itemLimit = 300
     /// Memories that came from desktop may be longer than ones typed here.
     static let syncedItemLimit = 2000
-    static let maximumItems = 200
-    /// Characters of remembered facts added to one prompt (pinned first, then newest).
+    /// Characters of remembered facts added to one prompt. The number of facts itself has no limit.
     static let promptBudget = 6000
 
     var enabled = true
+    /// Whether Covey saves on its own what is worth remembering. Nil, as in data of older versions, means yes.
+    var automatic: Bool?
+    var savesAutomatically: Bool {
+        get { enabled && automatic != false }
+        set { automatic = newValue }
+    }
     var about = ""
     var style = ""
     var items: [Item] = []
@@ -41,7 +46,10 @@ struct PersonalMemory: Codable, Equatable, Sendable {
     }
 
     /// The block appended to the system prompt, or nil when off or empty.
-    var prompt: String? {
+    var prompt: String? { prompt(for: "") }
+
+    /// `question` decides which facts go along once there are more than fit.
+    func prompt(for question: String) -> String? {
         guard enabled else { return nil }
         var sections: [String] = []
         let about = Self.clean(about, limit: Self.fieldLimit)
@@ -52,25 +60,47 @@ struct PersonalMemory: Codable, Equatable, Sendable {
             let left = lhs.element.pinned == true, right = rhs.element.pinned == true
             return left != right ? left : lhs.offset < rhs.offset
         }.map(\.element)
-        var facts: [String] = []
-        var used = 0
-        for item in ordered {
+        let lines = ordered.compactMap { item -> (item: Item, line: String)? in
             let line = Self.clean(item.text, limit: Self.syncedItemLimit)
-            guard !line.isEmpty, !Self.namesAppByOldName(line) else { continue }
-            if used + line.count > Self.promptBudget { continue }
-            used += line.count
-            facts.append(line)
+            return line.isEmpty || Self.namesAppByOldName(line) ? nil : (item, "[\(Self.reference(item.id))] " + line)
         }
+        // While everything fits, the prompt depends on the memory alone and the provider's cache holds.
+        var chosen = Set(lines.indices)
+        if lines.reduce(0, { $0 + $1.line.count }) > Self.promptBudget {
+            let asked = Self.pairs(question)
+            let rank = lines.map { entry -> (Int, Int, Date) in
+                let always = entry.item.pinned == true ? 2 : entry.item.kind == "profile" ? 1 : 0
+                return (asked.isEmpty ? 0 : Self.pairs(entry.item.text).intersection(asked).count, always, entry.item.updatedAt ?? entry.item.createdAt)
+            }
+            var used = 0
+            chosen = []
+            // Pinned ones first, then what the question touches, what is known about the person, and the newest.
+            for index in lines.indices.sorted(by: {
+                let left = rank[$0], right = rank[$1]
+                if (left.1 == 2) != (right.1 == 2) { return left.1 == 2 }
+                return (left.0, left.1, left.2) > (right.0, right.1, right.2)
+            }) where used + lines[index].line.count <= Self.promptBudget {
+                used += lines[index].line.count
+                chosen.insert(index)
+            }
+        }
+        let facts = lines.indices.filter(chosen.contains).map { lines[$0].line }
         if !facts.isEmpty { sections.append("<remembered_facts>\n" + facts.map { "- " + $0 }.joined(separator: "\n") + "\n</remembered_facts>") }
         return sections.isEmpty ? nil : sections.joined(separator: "\n")
     }
 
-    mutating func remember(_ text: String, limit: Int = maximumItems) -> RememberResult {
+    /// Neighbouring letters, which works for languages with and without spaces between words.
+    private static func pairs(_ text: String) -> Set<String> {
+        let letters = Array(text.lowercased().prefix(4000))
+        return Set(zip(letters, letters.dropFirst()).filter { ($0.isLetter || $0.isNumber) && ($1.isLetter || $1.isNumber) }.map { String([$0, $1]) })
+    }
+
+    mutating func remember(_ text: String) -> RememberResult {
         let value = Self.clean(text, limit: Self.itemLimit)
         guard !value.isEmpty else { return .empty }
         guard !Self.looksSecret(value) else { return .secret }
+        guard !Self.looksLikeIdentityNumber(value) else { return .identity }
         guard !items.contains(where: { $0.text.caseInsensitiveCompare(value) == .orderedSame }) else { return .duplicate }
-        guard items.count < min(limit, Self.maximumItems) else { return .full }
         items.append(Item(text: value))
         return .saved
     }

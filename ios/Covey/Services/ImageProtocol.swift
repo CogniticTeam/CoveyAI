@@ -72,6 +72,14 @@ struct ImageModelInfo: Decodable, Equatable, Identifiable, Sendable {
     let id: String
     let name: String
     var tagline: String?
+    /// The service words it in Chinese and English only.
+    var shownTagline: String? {
+        switch id.split(separator: "-").last {
+        case "flash": L10n.text("速度快，用量低")
+        case "pro": L10n.text("画质更高，用量更多")
+        default: tagline
+        }
+    }
     /// Who makes the pictures.
     var provider: ImageCompany?
     var allowed: Bool

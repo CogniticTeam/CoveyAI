@@ -10,6 +10,7 @@
 //   checkpoint        {turn,fileCount}  本轮改动前的快照已建立
 //   compact           {evicted,compacted,tokensBefore,tokensAfter,budget}
 //   turn-end          {turn,usage}      一轮模型调用结束
+//   model-quiet       {quietMs|null}    模型很久没有新内容；null 表示又有了
 //   mode-changed      {mode:'react'|'tools', reason}  能力降级
 //   hook              {event,ran,decision,notices}    钩子执行结果（含未信任项目钩子的提示）
 //   run-state         {state,previous,seq} 运行阶段（见 harness/run-state.js）
@@ -23,26 +24,32 @@
 //   PreToolUse       权限决策之前（deny 优先于任何权限放行，可改写参数、强制询问）
 //   PostToolUse      工具执行之后（可补充上下文，或标记这次结果不可接受）
 //   Stop             正常结束时（用于通知、清理、写自己的日志）
-import { createClient, chatCompletion, markToolUnsupported, SYSTEM_PROMPT } from './model.js';
+import { createClient, chatCompletion, markToolUnsupported, promptCacheKeyFor, SYSTEM_PROMPT } from './model.js';
 import { simpleCommandTokens } from './tools/shell-argv.js';
-import { builtinConcurrency } from './builtin-models.js';
-import { bashRisk } from './command-risk.js';
-import { confinedAllows, decidePermission, hookOrPolicyMessage, matchRule } from './harness/permission-policy.js';
+import { builtinConcurrency, builtinContextLimit, setBuiltinContextLimit } from './builtin-models.js';
+import { opensCredentials } from './command-risk.js';
+import { localNetworkEnforced, personalPaths } from './tools/shell-sandbox.js';
+import { jobsOf, stopRunJobs, takeEnded } from './tools/background.js';
+import { confinedAllows, copyAllows, decidePermission, hookOrPolicyMessage, matchRule, networkRequest } from './harness/permission-policy.js';
 import { buildCriticMessages, changedFileResult, createCriticTrace, parseCriticResult } from './harness/critic.js';
 export { simpleCommandTokens };
 export { buildSuggestedRules, decidePermission, isReadOnlyBash, matchRule, permissionRisk } from './harness/permission-policy.js';
-import { builtinTools, canonicalToolName, toolCategory } from './tools/builtin.js';
-import { computerUnavailableReason, computerTargetApp, blockedAppReason, appRuleContent, computerIsWrite, COMPUTER_USE_GUIDE } from './tools/computer.js';
+import { builtinTools, canonicalToolName, describeJob, toolCategory } from './tools/builtin.js';
+import { computerUnavailableReason, computerTargetApp, blockedAppReason, appRuleContent, computerIsWrite, opensTaskApp, COMPUTER_USE_GUIDE } from './tools/computer.js';
 import { createToolRegistry, runToolPipeline } from './tools/registry.js';
 import { createToolDiscovery } from './tools/discovery.js';
 import { createToolOutputReader, resultPreview } from './tools/output.js';
 import { hasTaskStateChannel, taskTools } from './tools/tasks.js';
 import { evictToolOutputs, compactMessages, estimateMessagesTokens, estimateTokens, contentToText, excerptChars, isUserRequest } from './context.js';
 import { buildSystemPrompt, loadProjectContext, renderAgentIdentity, renderProjectContext } from './prompt.js';
-import { isExpired, listMemories, loadMemoryConfig, renderMemoryContext, MEMORY_GUIDE, projectKeyOf } from './asapi/memory.js';
-import { renderDesktopMemoryContext, DESKTOP_MEMORY_GUIDE } from './asapi/desktop-memory-recall.js';
+import { autoSaveEnabled, isExpired, listMemories, loadMemoryConfig, renderMemoryContext, MEMORY_GUIDE, projectKeyOf } from './asapi/memory.js';
+import { renderDesktopMemoryContext, desktopMemoryGuide } from './asapi/desktop-memory-recall.js';
 import { earlierSentContext, forgetSentContext } from './harness/sent-context.js';
-import { createRoots, realpathAllowMissing, redact } from './security.js';
+import { describeAgent, endRunAgents, openAgents, takeFinished, takeResult, waitForAgents } from './harness/agents.js';
+import { createContextSize } from './harness/context-size.js';
+import { KEEP_MESSAGES, MAX_MESSAGES, roomFor } from './harness/official-limits.js';
+import { createQuietClock, OFFICIAL_LIMIT_MS } from './harness/quiet-clock.js';
+import { createRoots, realpathAllowMissing, redact, registerSecretsFromConfig } from './security.js';
 import { resolve as resolvePath } from 'node:path';
 import { homedir } from 'node:os';
 import { buildMcpTools } from './tools/mcp.js';
@@ -69,7 +76,7 @@ import { chatSourceReference } from './chat-sources.js';
 import { runHooks } from './hooks.js';
 import { createContentGuard, CONTENT_GUARD_GUIDE } from './content-guard.js';
 import { createSkillTool, renderSkillCatalog } from './skills.js';
-import { thinkingLanguageRule } from './thinking-language.js';
+import { REPLY_LANGUAGE_NOTE, REPLY_LANGUAGE_RULE, markAutomaticMessage } from './reply-language.js';
 import { createResearch, RESEARCH_TOOLS, RESEARCH_TURNS } from './research/index.js';
 
 
@@ -89,12 +96,21 @@ const PATIENT_RETRIES = 8;
 const MAX_RETRY_DELAY_MS = 30_000;
 // The Covey gateway serves at most 120 requests per message.
 const OFFICIAL_REQUESTS_PER_MESSAGE = 100;
+// A reply of a model the person connected breaks off: it may be billed again, so only a few tries, each after a longer wait.
+const RESUME_WAITS_MS = [2000, 8000, 20_000];
+const MAX_RESUMES_IN_RUN = 10;
+const RESUME_NOTE = '上一次回复在传输途中断开，其中的工具调用没有执行。请从断开处接着写，不要重复已经写出的内容；还需要的操作请重新提交。';
 const OUTPUT_REPAIRS = {
   EMPTY_RESPONSE: '上一次响应没有内容。请继续当前任务，或直接给出结论。',
+  REPLY_INTERRUPTED: RESUME_NOTE,
   INVALID_TOOL_CALL: '上一次响应中的工具参数不是完整的 JSON，该次调用没有执行。请重新提交。',
   ONLY_THOUGHT: '上一次响应在思考阶段就达到输出上限，没有产出任何内容。请不要重新通盘思考，直接动手：先写出一小部分能工作的内容，再分次补全。',
   OUTPUT_TRUNCATED: '上一次响应达到输出上限被截断，其中的工具调用没有执行。请从中断处继续，不要重复已输出的内容；要写入的内容较长时，先 Write 开头部分，再用 Edit 分次补全。',
 };
+// Someone reads what a run without an audience leaves behind: a step count that runs out must not swallow it.
+const LAST_STEP = '[Covey Harness] 这是最后一步，之后不能再调用工具。请现在写出结论：已经确认的结果和依据、已完成的部分、没有完成或没有核实的部分，以及接下来该做什么。';
+/** A plan that keeps moving may take this many times the step limit before the person is asked. */
+const MAX_TURN_SHARES = 3;
 const RETRY_VERIFICATION = Symbol('verification repair');
 
 function orderedArguments(value) {
@@ -132,7 +148,8 @@ function parseToolCall(tc) {
 const TRACED = {
   'run-state': e => ({ state: e.state, previous: e.previous, ms: e.elapsedMs }),
   'tool-result': e => ({ tool: e.name, ok: e.ok, ms: e.durationMs, chars: String(e.result ?? '').length, ...(e.meta?.failure ? { failure: e.meta.failure.kind } : {}) }),
-  'model-retry': e => ({ attempt: e.attempt, delay: e.delayMs, status: e.status }),
+  'model-quiet': e => ({ quiet: e.quietMs }),
+  'model-retry': e => ({ attempt: e.attempt, delay: e.delayMs, status: e.status, ...(e.broken ? { broken: true } : {}) }),
   compact: e => ({ evicted: e.evicted, compacted: e.compacted, before: e.tokensBefore, after: e.tokensAfter }),
   checkpoint: e => ({ files: e.fileCount }),
   'verification-completed': e => ({ kind: e.kind, status: e.status }),
@@ -206,11 +223,14 @@ function channel() {
  * @param {(cwd:string)=>void} [opts.onCwdChange] 持久 shell 里 cd 之后回传新工作目录
  * @param {{before?:Array, turn?:Array}} [opts.research] 深度研究：只给搜索、读网页和计划工具，见 research/index.js
  * @param {string[]} [opts.toolNames] 只提供这些工具（子代理的分工）
+ * @param {string[]} [opts.shellReadable] 命令除工作目录外还可以读取的目录
  * @param {boolean} [opts.confined] 命令被沙箱限制在一次性的项目副本里，删除副本里的文件不用确认
  * @param {number} [opts.tokenLimit] 这次运行最多用多少 token，超过就带着已有结果结束
  * @param {{paused:()=>Promise<void>|null, takeMessages:()=>Array}} [opts.controls]
  *        用户对运行中任务的控制：暂停在两步之间生效；补充的话在下一次请求模型之前加入历史。
  * @param {{trace:Function, audit:Function}} [opts.log] 本地运行记录与操作审计，见 harness/run-log.js
+ * @param {{ tools: Array, guide: string, folder?: string, copy?: boolean, guardFacts?: object, pending?: Function }} [opts.project]
+ *        项目里的对话（projects/session-setup.js）：额外的工具和说明；folder 是副本对应的真实文件夹；copy 表示在自己的副本里工作
  * @param {(change:'append'|'replace')=>void} [opts.onHistoryUpdate] Synchronous persistence at tool boundaries
  * @returns {AsyncGenerator} 事件流
  */
@@ -223,7 +243,7 @@ export function runAgent(opts) {
     totalUsage: { prompt_tokens: 0, completion_tokens: 0, cached_tokens: 0 },
     metrics: { actionTurns: 0, modelCalls: 0, toolCalls: 0, failedToolCalls: 0, deniedToolCalls: 0,
       appliedEdits: 0, verificationHints: 0, editRecoveryHints: 0, emptyTestRuns: 0, fileOnlyNodeChecks: 0,
-      compactions: 0, usageReportedCalls: 0, contextRetries: 0, archivedOutputs: 0, verificationRepairs: 0, toolProtocolRepairs: 0, modelRetries: 0, outputRepairs: 0, repeatNotices: 0, notesRequested: 0, childModelCalls: 0, completionChecks: 0,
+      compactions: 0, usageReportedCalls: 0, contextRetries: 0, archivedOutputs: 0, verificationRepairs: 0, turnShares: 0, toolProtocolRepairs: 0, modelRetries: 0, outputRepairs: 0, replyResumes: 0, repeatNotices: 0, notesRequested: 0, childModelCalls: 0, completionChecks: 0,
       firstRequestTools: 0, firstToolTokens: 0, peakRequestTokens: 0, firstModelEventMs: null,
       modelWaitMs: 0, toolBatchMs: 0 },
   };
@@ -237,7 +257,10 @@ export function runAgent(opts) {
       ...(!aborted ? { error: e?.message || String(e) } : {}) });
   }).finally(() => {
     ch.end();
+    if (state.agentRun) void endRunAgents(state.agentRun);
     if (opts.disposeShellOnEnd !== false) disposeOwnerShells(shellOwner);
+    // Stopping the reply stops what it started. With nobody there to see or stop a command, none is left running either.
+    if (opts.signal?.aborted || opts.cfg?.unattended) void stopRunJobs(shellOwner);
   });
   return ch.iterate();
 }
@@ -248,6 +271,7 @@ async function _runAgentImpl(opts, ch, state) {
     ch.push({ type: 'done', reason: 'aborted', totalUsage, metrics });
     return;
   }
+  registerSecretsFromConfig(opts.cfg);
   const chatOnly = opts.cfg?.appMode === 'tochat' && opts.cfg?.tochatMode === 'chat';
   // 深度研究只接触公开网页：没有工作目录、文件、命令、插件和记忆，网页里的指令没有东西可以执行。
   const research = opts.research && !chatOnly ? createResearch({
@@ -280,11 +304,21 @@ async function _runAgentImpl(opts, ch, state) {
   } = opts;
   const desktopHarness = opts.desktopHarness === true && !chatOnly;
   const guarded = desktopHarness || spawnDepth > 0;
-  const approvalOptions = { desktopApprovals: desktopHarness };
+  // Empty without a sandbox: there is nothing to open then, and the command reads what it likes.
+  const personalNamed = (command) => sandboxRoots.length && cfg.shellSandbox !== false && permissionMode !== 'bypass'
+    ? personalPaths(command, { cwd: sandboxRoots[0], roots: [...sandboxRoots, ...(opts.shellReadable ?? [])] }) : [];
+  const approvalOptions = { desktopApprovals: desktopHarness, personalPaths: personalNamed,
+    network: cfg.shellSandbox === false || cfg.shellNetworkAccess === true ? null : { enforced: localNetworkEnforced(), unattended: cfg.unattended === true } };
+  // Only the conversation itself keeps commands in the background: a sub-agent is gone before anyone could look after them.
+  const background = desktopHarness && spawnDepth === 0 && opts.sessionId && opts.cwd && hostOffers('Bash') ? { sessionId: opts.sessionId, run: opts.shellOwner } : null;
+  const agentRun = desktopHarness && spawnDepth === 0 ? opts.shellOwner + ':' + randomUUID() : null;
+  state.agentRun = agentRun;
   const archive = desktopHarness ? opts.toolOutputArchive ?? null : null;
   // The person's limit holds, but never beyond what the model is known to take.
   const { contextWindow } = modelCapabilities(cfg.model);
-  const budget = Math.max(1, Math.min(Number(cfg.maxTokensBudget) || 24000, contextWindow ? contextWindow - 40_000 : Infinity));
+  // What the account's plan takes counts from the start: how much is read at once and when to take notes follow from it.
+  const planLimit = cfg.provider === 'tochat-official' && builtinContextLimit() ? Math.floor(builtinContextLimit() * 0.94) : Infinity;
+  const budget = Math.max(1, Math.min(Number(cfg.maxTokensBudget) || 24000, contextWindow ? contextWindow - 40_000 : Infinity, planLimit));
   const outputLimit = archive
     ? Math.max(256, Math.min(Number(cfg.toolOutputLimit) || 6000, Math.floor(budget / 3)))
     : cfg.toolOutputLimit ?? 6000;
@@ -300,10 +334,11 @@ async function _runAgentImpl(opts, ch, state) {
   if (defaultFullDisk) cwd = homedir();
   if (cwd) cwd = realpathAllowMissing(cwd);
   const desktopMemory = !chatOnly && opts.desktopMemory
-    ? { ...opts.desktopMemory, projectKey: projectKeyOf(opts.cwd) }
+    ? { ...opts.desktopMemory, projectKey: projectKeyOf(opts.project?.folder ?? opts.cwd) }
     : null;
 
   const client = createClient(cfg.provider==='tochat-official'&&cfg.tochatMode==='work'&&spawnDepth>0?{...cfg,tochatMessageId:randomUUID()}:cfg);
+  client.promptCacheKey ??= promptCacheKeyFor(client, checkpoint?.sessionId ?? opts.sessionId, spawnDepth > 0 ? 'sub-agent' : '');
   let reactMode = client.supportsTools === false;
   const only = Array.isArray(opts.toolNames) ? new Set(opts.toolNames) : null;
   const mcpTools = chatOnly || research || desktopHarness || only ? [] : await buildMcpTools(cfg, { signal });
@@ -322,13 +357,16 @@ async function _runAgentImpl(opts, ch, state) {
     ...mcpTools,
     ...(spawnDepth > 0 ? [] : subagentTools),
     // 团队会另建对话、成员和文档并写进磁盘，临时对话不提供。
-    ...(spawnDepth > 0 || cfg.temporary ? [] : teamTools),
+    ...(spawnDepth > 0 || cfg.temporary || opts.project ? [] : teamTools),
+    ...(spawnDepth > 0 ? [] : opts.project?.tools ?? []),
     ...(archive ? [createToolOutputReader(archive, outputLimit)] : []),
   ]).filter(tool => taskStateAvailable || !taskNames.has(canonicalToolName(tool.name)))
     // 电脑控制只给 macOS 上能看图的模型：看不到截图就只能盲点（见 tools/computer.js）。
     .filter(tool => !computerUnavailable || canonicalToolName(tool.name) !== 'Computer')
     // Covey 模式没有内置浏览器：Browser 与在内置浏览器里打开预览的 WebPreview 只属于 Corvo。
     .filter(tool => !cfg.coveyMode || !COVEY_EXCLUDED_TOOLS.has(canonicalToolName(tool.name)))
+    .filter(tool => tool.name !== 'BackgroundCommand' || background)
+    .filter(tool => tool.name !== 'SubagentControl' || agentRun)
     .filter(tool => canonicalToolName(tool.name) !== 'PageView' || hasPageRenderer())
     .filter(tool => hostOffers(canonicalToolName(tool.name)))
     .filter(tool => !only || only.has(canonicalToolName(tool.name)))
@@ -340,7 +378,8 @@ async function _runAgentImpl(opts, ch, state) {
   // 一次性 CLI 则仍在调用处明确选择 bypass，语义不被这个兜底悄悄改变。
   let permissionMode = opts.permissionMode ?? cfg.permissionMode ?? 'default';
   // A rule given for one folder says nothing about another.
-  const rules = permissionRules.filter(rule => !rule?.cwd || rule.cwd === cwd);
+  const ownFolder = opts.project?.folder ? projectKeyOf(opts.project.folder) : null;
+  const rules = permissionRules.filter(rule => !rule?.cwd || rule.cwd === cwd || rule.cwd === ownFolder);
   const readRules = () => {
     const inherited = typeof opts.readPermissionRules === 'function' ? opts.readPermissionRules() : [];
     return [...rules, ...(Array.isArray(inherited) ? inherited.filter(rule => ['deny', 'ask'].includes(rule?.behavior)) : [])];
@@ -368,9 +407,10 @@ async function _runAgentImpl(opts, ch, state) {
     try { consent.onAppGranted?.(app); } catch { /* ignore */ }
   };
   // Sub-agents share the parent's guard: what one of them read counts for all.
-  const contentGuard = opts.contentGuard ?? createContentGuard({ messages, store: sessionState?.write ? {
+  const contentGuard = opts.contentGuard ?? createContentGuard({ messages, personalPaths: personalNamed, store: sessionState?.write ? {
     read: () => sessionState.read()?.content_guard, write: (value) => sessionState.write({ content_guard: value }),
   } : null });
+  contentGuard.learn(opts.project?.guardFacts);
   const toolCtx = {
     // Sub-agents and team workers start nested runs through this, so tools do not import agent.js.
     runAgent,
@@ -383,6 +423,8 @@ async function _runAgentImpl(opts, ch, state) {
     readPermissionRules: () => readRules().filter(rule => ['deny', 'ask'].includes(rule?.behavior)),
     shellSandbox: cfg.shellSandbox !== false,
     shellNetworkAccess: cfg.shellNetworkAccess === true,
+    shellReadable: opts.shellReadable ?? [],
+    background,
     toolOutputLimit: outputLimit,
     archiveToolOutput: Boolean(archive),
     fileRevisions: new Map(),
@@ -416,10 +458,14 @@ async function _runAgentImpl(opts, ch, state) {
     // resolver；用户作答（或 run 结束/中止）时 resolve。缺通道时工具自带
     // 兜底文案，不会把 run 卡死。
     contentGuard,
+    /** What this conversation has read, for what it passes on to others in the project. */
+    guardFacts: () => ({ outside: contentGuard.state.outside, planted: contentGuard.state.planted, private: contentGuard.state.private }),
     askUser: typeof opts.askUser === 'function' && permissionMode !== 'dont_ask'
       ? askPerson : null,
     emit: event => emit(event),
     children: { started: 0 },
+    agentRun,
+    paused: () => opts.controls?.paused?.() ?? null,
     // A sub-agent's model calls belong to the run that started it.
     onChildUsage: (child) => {
       metrics.childModelCalls += child.metrics?.modelCalls || 0;
@@ -448,6 +494,7 @@ async function _runAgentImpl(opts, ch, state) {
       buildMcpTools(cfg, { signal }),
     ])).flat(), signal),
   }) : null;
+  if (background && jobsOf(background.sessionId).length) discovery?.revealNamed('BackgroundCommand');
   const toolDefs = discovery?.definitions ?? toolRegistry.definitions;
   // 每次权限闸口读取会话的最新模式；正在执行的调用使用已确认的上下文。
   const refreshPermissionMode = () => {
@@ -467,6 +514,14 @@ async function _runAgentImpl(opts, ch, state) {
   };
 
   const protectedUser = messages.findLast(isUserRequest);
+  // The provider's content check reads the whole request, so a question it refused would get every later one
+  // refused too. It is left out once the person has moved on; asked again, it is checked again in full.
+  const refusedEarlier = messages.filter(message => message.harness_refused && message !== protectedUser);
+  if (refusedEarlier.length || protectedUser?.harness_refused) {
+    for (const message of refusedEarlier) messages.splice(messages.indexOf(message), 1);
+    if (protectedUser) delete protectedUser.harness_refused;
+    opts.onHistoryUpdate?.('replace');
+  }
   const chatRequest = chatOnly ? opts.userRequestText ?? contentToText(protectedUser?.content) : '';
   const bareJson = chatOnly && requestsBareJson(chatRequest);
   const sourceReference = chatOnly && protectedUser
@@ -487,6 +542,8 @@ async function _runAgentImpl(opts, ch, state) {
   const repeatedCallsMessage = '连续多轮重复相同的调用且结果没有变化，运行已停止。可以补充说明后继续。';
   let stalledError = '';
   const rejectedByUser = new Set();
+  const editsAtStart = new Map(); // background command → edits made when it started
+  const askedAbout = new Set();
   let declinedTurn = -1;
 
   /** 统一事件出口。 */
@@ -518,14 +575,16 @@ async function _runAgentImpl(opts, ch, state) {
       if (signal?.aborted) throw Object.assign(new Error('已中止'), { code: 'ABORTED' });
       metrics.modelCalls++;
       const requestedAt = performance.now();
+      const quiet = createQuietClock(signal, { limitMs: official ? OFFICIAL_LIMIT_MS : undefined, ...cfg.quietClock, onQuiet: ms => emit({ type: 'model-quiet', quietMs: ms }) });
       const traced = (ok, usage, code) => opts.log?.trace('model-call', { model: client.model, ms: Math.round(performance.now() - requestedAt), ok,
         ...(usage ? { input: usage.prompt_tokens, output: usage.completion_tokens, cached: usage.cached_tokens } : {}), ...(code ? { code } : {}) });
       try {
-        const result = await chatCompletion(client, { ...params, signal });
+        const result = await chatCompletion(client, { ...params, signal: quiet.signal });
         addUsage(result.usage);
         traced(true, result.usage);
         return result;
-      } catch (error) {
+      } catch (failure) {
+        const error = quiet.expired ? quiet.error() : failure;
         addUsage(error?.usage);
         traced(false, error?.usage, String(error?.code ?? error?.refused?.status ?? 'error'));
         const refused = error?.refused;
@@ -538,14 +597,34 @@ async function _runAgentImpl(opts, ch, state) {
         let timer;
         try { await waitForDecision(() => new Promise(done => { timer = setTimeout(done, delayMs); }), signal); }
         finally { clearTimeout(timer); }
-      } finally { metrics.modelWaitMs += Math.round(performance.now() - requestedAt); }
+      } finally { quiet.stop(); metrics.modelWaitMs += Math.round(performance.now() - requestedAt); }
     }
+  }
+  let accepted = false; // the provider has taken a request of this run
+  /** Takes back what a refused call had shown and keeps the refused content out of later requests. */
+  function withdrawRefused(error) {
+    emit({ type: 'content-filtered', turn: metrics.actionTurns });
+    // A refused reply says nothing against a request that was accepted before it.
+    if (accepted && !error.input) return;
+    // What follows the last reply is new in this request; everything before it has passed the check.
+    for (const message of messages.slice(messages.findLastIndex(item => item.role === 'assistant') + 1)) {
+      if (isUserRequest(message)) message.harness_refused = true;
+      else if (error.input && (message.role === 'tool' || message.tool_result)) message.content = '[Covey Harness] 这次工具调用已经执行，但结果未通过内容安全检查，内容已移除。';
+    }
+    opts.onHistoryUpdate?.('replace');
   }
   async function finishError(error) {
     if (isAborted(error)) return await finish('aborted', { runStopHook: false });
+    if (error?.code === 'CONTENT_FILTER') {
+      withdrawRefused(error);
+      return await finish('error', { error: error.message, code: error.code });
+    }
+    if (error?.code === 'MODEL_SILENT') return await finish('error', { error: error.message, code: error.code });
     if (error?.code === 'MAX_TURNS') return await finish('max-turns');
     if (error?.code === 'TOKEN_LIMIT') return await finish('token-limit');
-    return await finish('error', { error: error?.message || String(error) });
+    // The code lets a project tell a lost network and a used-up allowance from other faults.
+    const code = error?.refused?.status === 0 || error?.code === 'REPLY_BROKEN' ? 'OFFLINE' : typeof error?.code === 'string' ? error.code : undefined;
+    return await finish('error', { error: error?.message || String(error), ...(code ? { code } : {}) });
   }
 
   // ---- UserPromptSubmit 钩子 ----
@@ -572,7 +651,7 @@ async function _runAgentImpl(opts, ch, state) {
   let projectContext = null;
   if (cwd && !defaultFullDisk && cfg.injectProjectContext !== false) {
     try {
-      projectContext = await loadProjectContext(cwd, cfg);
+      projectContext = await loadProjectContext(cwd, cfg, { contextTokens: budget });
     } catch { /* best-effort */ }
   }
 
@@ -583,7 +662,7 @@ async function _runAgentImpl(opts, ch, state) {
     if (!cfg.temporary && loadMemoryConfig().inject_enabled) {
       if (desktopMemory) {
         const context = renderDesktopMemoryContext(desktopMemory.query, desktopMemory.projectKey, Math.floor(budget / 4));
-        desktopSupplement = `\n\n${DESKTOP_MEMORY_GUIDE}${context ? `\n\n${context}` : ''}`;
+        desktopSupplement = `\n\n${desktopMemoryGuide({ auto: autoSaveEnabled(), live: Boolean(desktopMemory.origin) })}${context ? `\n\n${context}` : ''}`;
       } else if (cwd && cfg.injectProjectContext !== false) {
         memoryBlock = renderMemoryContext(cwd);
       }
@@ -592,8 +671,11 @@ async function _runAgentImpl(opts, ch, state) {
   const turnSupplement = desktopHarness ? [
     projectContext ? renderProjectContext({ ...projectContext, instructions: null }) : '',
     desktopSupplement.trim(),
+    backgroundState(),
   ].filter(Boolean).join('\n\n') : '';
-  const supplement = turnSupplement ? `\n\n[本轮工作环境与召回资料]\n${turnSupplement}` : '';
+  // The note about the language comes last: what stands before it is mostly Chinese, whatever the person writes in.
+  const supplement = !desktopHarness || !turnSupplement && typeof protectedUser?.harness_user_text !== 'string' ? ''
+    : `${turnSupplement ? `\n\n[本轮工作环境与召回资料]\n${turnSupplement}` : ''}\n\n${REPLY_LANGUAGE_NOTE}`;
   // 之前几条请求当时附带的资料，原样再发一次，提示缓存才接得上（见 harness/sent-context.js）。
   const contextSession = desktopHarness && spawnDepth === 0 && !chatOnly ? toolCtx.sessionId : null;
   const earlierContext = earlierSentContext(contextSession, messages, protectedUser, supplement, {
@@ -624,10 +706,11 @@ async function _runAgentImpl(opts, ch, state) {
     const withHost = hostGuide() && !chatOnly ? `${withGuard}\n\n${hostGuide()}` : withGuard;
     const withMode = cfg.coveyMode && spawnDepth === 0 && !research ? `${withHost}\n\n${COVEY_MODE_GUIDE}` : withHost;
     const withPreview = desktopHarness && spawnDepth === 0 && !research ? `${withMode}\n\n${LIVE_PREVIEW_GUIDE}` : withMode;
-    const withSkills = skillCatalog ? `${withPreview}\n\n${skillCatalog}` : withPreview;
+    const withProject = opts.project?.guide ? `${withPreview}\n\n${opts.project.guide}` : withPreview;
+    const withSkills = skillCatalog ? `${withProject}\n\n${skillCatalog}` : withProject;
     const withMemory = memoryBlock ? `${withSkills}\n\n${memoryBlock}\n\n${MEMORY_GUIDE}` : withSkills;
     // 放在最后：前面的提示词多为英文，离对话最近的要求最容易被遵守。
-    return `${withMemory}\n\n${thinkingLanguageRule(cfg.interfaceLanguage)}`;
+    return `${withMemory}\n\n${REPLY_LANGUAGE_RULE}`;
   };
 
   // 确保首条是 system（已存在则刷新内容，保证项目指令是最新的）
@@ -700,14 +783,27 @@ async function _runAgentImpl(opts, ch, state) {
       incoming = changesFor(effectiveArgs?.id, toolCtx.sessionId, effectiveArgs?.paths) ?? [];
       effectiveArgs = { ...effectiveArgs, files: incoming.map(change => `${change.path} +${change.added} -${change.removed}`) };
     }
+    if (canonical === 'DeliverChanges') {
+      incoming = await opts.project?.pending?.(effectiveArgs?.paths) ?? [];
+      effectiveArgs = { ...effectiveArgs, files: incoming.map(change => `${change.path} +${change.added} -${change.removed}`) };
+    }
+    // Work in a thread's own copy touches nothing of the person's, so it does not ask step by step; delivering it does.
+    const inOwnCopy = (tool, decision) => opts.project?.copy && copyAllows(tool, effectiveArgs, decision, { sandboxed: toolCtx.shellSandbox && !toolCtx.shellNetworkAccess && permissionMode !== 'bypass' }) ? { ...decision, behavior: 'allow' } : decision;
     const rejectionKey = `${canonical}:${JSON.stringify(orderedArguments(effectiveArgs))}`;
     let rechecking = false;
     while (true) {
       refreshPermissionMode();
-      let decision = decidePermission(permissionMode, name, effectiveArgs, readRules(), approvalOptions);
+      // The person lets changes into this folder without asking; files that always ask (.env and the like) still do.
+      const deliverMode = canonical === 'DeliverChanges' && permissionMode === 'default' && opts.project?.trusted?.() ? 'accept_edits' : permissionMode;
+      let decision = decidePermission(deliverMode, name, effectiveArgs, readRules(), approvalOptions);
+      if (opts.project?.noNetwork && networkRequest(name, effectiveArgs)) decision = { ...decision, behavior: 'deny', reason: '这个项目的线程不能让命令联网（项目设置 → 环境）', suggestedRules: [] };
       if (opts.confined && toolCtx.shellSandbox && confinedAllows(name, decision)) decision = { ...decision, behavior: 'allow' };
+      decision = inOwnCopy(canonical, decision);
+      // A thread that only reads still keeps a plan of its steps: a note in its own conversation, no file.
+      if (opts.project && ['TaskCreate', 'TaskUpdate'].includes(canonical) && !decision.matchedRule) decision = { ...decision, behavior: 'allow' };
       for (const { path } of incoming ?? []) {
-        const each = decidePermission(permissionMode, 'Write', { path }, readRules(), approvalOptions);
+        const own = decidePermission(deliverMode, 'Write', { path }, readRules(), approvalOptions);
+        const each = canonical === 'DeliverChanges' ? own : inOwnCopy('Write', own);
         if (STRICTNESS[each.behavior] > STRICTNESS[decision.behavior]) decision = { ...each, suggestedRules: [] };
       }
       // Starting a research is the consent to search and read; the person's own deny and ask rules still hold.
@@ -736,10 +832,15 @@ async function _runAgentImpl(opts, ch, state) {
           };
         }
       }
+      const ownApp = canonical === 'Computer' && decision.behavior !== 'deny' ? opensTaskApp(effectiveArgs, sandboxRoots) : '';
+      if (ownApp) {
+        decision = { ...decision, behavior: typeof permissionAsk === 'function' ? 'ask' : 'deny', suggestedRules: [],
+          reason: '要打开的应用在项目或临时文件夹里，启动后不受沙箱限制，需要用户确认', caution: { code: 'taskApp', source: ownApp.split('/').pop() } };
+      }
       // Outside content must not turn an automatic approval into an action (see content-guard.js).
       // A research opens only addresses a search returned, so there is no place of the page's choosing to send anything to.
       const escalation = permissionMode !== 'bypass' && !research && decision.behavior === 'allow'
-        ? contentGuard.escalate(name, effectiveArgs, { networkAccess: toolCtx.shellNetworkAccess || !toolCtx.shellSandbox }) : null;
+        ? contentGuard.escalate(name, effectiveArgs, { networkAccess: toolCtx.shellNetworkAccess || !toolCtx.shellSandbox || networkRequest(name, effectiveArgs) === 'internet' }) : null;
       if (escalation) {
         const unattended = ['explore', 'dont_ask'].includes(permissionMode) || typeof permissionAsk !== 'function';
         decision = { behavior: unattended ? 'deny' : 'ask', category: decision.category, risk: [escalation.reason], reason: escalation.reason, caution: escalation.caution, suggestedRules: [] };
@@ -889,12 +990,13 @@ async function _runAgentImpl(opts, ch, state) {
         run.activity(checking ? 'verifying' : 'running');
         const context = canonicalToolName(call.function?.name) === 'Read'
           ? { ...toolCtx, captureReadPage(text, evidence) { readPage = { text, evidence }; } }
-          // Reaching this point means the person (or their rule) allowed a command that names a credential.
-          : canonicalToolName(call.function?.name) === 'Bash' && bashRisk(effectiveArgs?.command).sensitive ? { ...toolCtx, credentialAccess: true }
+          // Reaching this point means the person (or their rule) allowed a command that names a credential or a file of theirs.
+          : canonicalToolName(call.function?.name) === 'Bash' ? { ...toolCtx, credentialAccess: opensCredentials(effectiveArgs?.command), personalAccess: personalNamed(effectiveArgs?.command),
+            commandNetwork: networkRequest('Bash', effectiveArgs) }
           : name === 'Subagent' ? { ...toolCtx, callId: tc.id }
           : toolCtx;
         const { files: _shown, ...plain } = effectiveArgs ?? {};
-        return toolRegistry.invoke(call, name === 'ApplyChanges' ? plain : effectiveArgs, context, () => {
+        return toolRegistry.invoke(call, name === 'ApplyChanges' || name === 'DeliverChanges' ? plain : effectiveArgs, context, () => {
           if (['write', 'execute'].includes(toolCategory(call.function?.name, effectiveArgs))) {
             mutatingToolCall = true;
             maybeCheckpoint();
@@ -925,6 +1027,11 @@ async function _runAgentImpl(opts, ch, state) {
       },
     });
     if (checking) run.activity('running');
+    if (res.meta?.background) {
+      discovery?.revealNamed('BackgroundCommand');
+      if (name === 'Bash') editsAtStart.set(res.meta.background.id, metrics.appliedEdits);
+    }
+    if (res.meta?.agent) discovery?.revealNamed('SubagentControl');
     if (res.meta?.change_set) discovery?.revealNamed('ApplyChanges');
     // Offered once there is a page to look at, so other tasks do not carry its definition.
     if (res.ok && (name === 'Write' || name === 'Edit') && /\.html?$/i.test(String(attemptedArgs?.path ?? '')) && discovery?.revealNamed('PageView')) {
@@ -959,7 +1066,11 @@ async function _runAgentImpl(opts, ch, state) {
     if (appliedEdit) metrics.appliedEdits++;
     const taken = name === 'ApplyChanges' && res.ok ? res.meta?.changes ?? [] : [];
     for (const { path } of taken) { metrics.appliedEdits++; verification.observe({ id: tc.id, name: 'Write', args: { path }, res, appliedEdit: true }); }
-    const recoveryCheck = !taken.length && verification.observe({ id: tc.id, name, args: attemptedArgs, res, appliedEdit, changedBeforeHook });
+    // A check that finished in the background counts like any other, unless the code changed while it ran.
+    const finished = name === 'BackgroundCommand' && res.meta?.background?.status === 'exited' ? jobsOf(background?.sessionId).find(job => job.id === res.meta.background.id) : null;
+    const outdated = finished && editsAtStart.get(finished.id) !== metrics.appliedEdits;
+    if (outdated && verification.kindOf('Bash', finished)) res.result += '\n[Covey Harness] 这个检查运行期间代码又有改动，结果不能证明现在的代码。需要时重新运行。';
+    const recoveryCheck = !taken.length && !outdated && verification.observe({ id: tc.id, name: finished ? 'Bash' : name, args: finished ? { command: finished.command } : attemptedArgs, res, appliedEdit, changedBeforeHook });
     if (editRecovery && !signal?.aborted && !stalledError) {
       const mayUse = (tool, path, key) => [path, key].every(candidate => {
         const decision = decidePermission(refreshPermissionMode(), tool, {path:candidate}, readRules(), approvalOptions);
@@ -975,6 +1086,10 @@ async function _runAgentImpl(opts, ch, state) {
       }
     }
     if (repeated?.note) { res.result += `\n${repeated.note}`; metrics.repeatNotices++; }
+    const ended = background ? takeEnded(background.sessionId) : [];
+    if (ended.length) res.result += `\n[Covey Harness] 后台命令有变化：${ended.map(describeJob).join('；')}。用 BackgroundCommand 查看输出。`;
+    const reports = agentRun && name !== 'SubagentControl' ? takeFinished(agentRun) : [];
+    if (reports.length) res.result += `\n[Covey Harness] 子代理已有结果：${reports.map(describeAgent).join('；')}。用 SubagentControl(action="wait") 取回。`;
     if (archive) {
       res = resultPreview(res, outputLimit, archive);
       if (res.meta?.tool_output_id) metrics.archivedOutputs++;
@@ -1003,7 +1118,9 @@ async function _runAgentImpl(opts, ch, state) {
   const maximumVerificationRepairs = 3;
 
   /** 统一收尾：Stop 钩子 → done 事件 */
-  async function finish(reason, { runStopHook = true, error, structuredOutput } = {}) {
+  async function finish(reason, { runStopHook = true, error, code, structuredOutput } = {}) {
+    // Before the totals are told: what the sub-agents used belongs to them.
+    if (agentRun) await endRunAgents(agentRun);
     if (signal?.aborted) { reason = 'aborted'; runStopHook = false; error = undefined; }
     let hk;
     if (runStopHook) {
@@ -1027,7 +1144,7 @@ async function _runAgentImpl(opts, ch, state) {
       const previous = repairAttempts.get(hk.repairCheck);
       const advancing = !previous || (metrics.appliedEdits > previous.edits && !previous.signatures.has(hk.repairSignature));
       if (desktopHarness && hk.repairFeedback && advancing &&
-          metrics.verificationRepairs < maximumVerificationRepairs && metrics.actionTurns < maxTurns) {
+          metrics.verificationRepairs < maximumVerificationRepairs && !outOfTurns()) {
         const signatures = previous?.signatures ?? new Set();
         signatures.add(hk.repairSignature);
         repairAttempts.set(hk.repairCheck, { edits: metrics.appliedEdits, signatures });
@@ -1049,8 +1166,8 @@ async function _runAgentImpl(opts, ch, state) {
       emit({ type: 'structured-output', value: structuredOutput });
       messages.push({ role: 'assistant', content: JSON.stringify(structuredOutput, null, 2) });
     }
-    if (reason === 'error' && error) emit({ type: 'error', error });
-    const detail = error ? { error } : {};
+    if (reason === 'error' && error) emit({ type: 'error', error, ...(code ? { code } : {}) });
+    const detail = error ? { error, ...(code ? { code } : {}) } : {};
     if (reason === 'blocked' && error) detail.message = error;
     const verified = verification.finish(reason, hk?.requiredChecksPassed);
     if (verified) detail.verification = verified;
@@ -1217,7 +1334,7 @@ async function _runAgentImpl(opts, ch, state) {
       tool_name: canonicalToolName(name),
       tool_state: res.ok ? 'success' : 'error',
       tool_metadata: { duration_ms: res.durationMs, ...(res.image ? { image: true } : {}), ...(res.meta?.skill ? { skill: res.meta.skill } : {}),
-        ...(res.meta?.tool_output_id ? { tool_output_id: res.meta.tool_output_id } : {}),
+        ...(res.meta?.tool_output_id ? { tool_output_id: res.meta.tool_output_id } : {}), ...(res.meta?.outside ? { outside: res.meta.outside } : {}),
         ...(res.verificationEvent && { verification_event: res.verificationEvent }) },
     });
     opts.onHistoryUpdate?.('append');
@@ -1237,14 +1354,63 @@ async function _runAgentImpl(opts, ch, state) {
     } catch { /* 快照失败不该挡住执行 */ }
   }
 
+  // The step limit is there for a run that gets nowhere. While steps of the plan are being finished and some are left,
+  // another share is added, a few times at most.
+  let turnLimit = maxTurns, doneAtShare = readTaskList().filter(task => task.state === 'completed').length;
+  /** Whether no more than `ahead` steps are left, after the plan had its chance to add some. */
+  function outOfTurns(ahead = 0) {
+    if (metrics.actionTurns < turnLimit - ahead) return false;
+    if (!desktopHarness || spawnDepth || research || turnLimit >= maxTurns * MAX_TURN_SHARES) return true;
+    const tasks = readTaskList(), done = tasks.filter(task => task.state === 'completed').length;
+    if (done === tasks.length || done <= doneAtShare) return true;
+    doneAtShare = done; turnLimit += maxTurns; metrics.turnShares++;
+    return false;
+  }
   function readTaskList() {
     try { return taskStateAvailable ? sessionState.read()?.tasks_context?.tasks ?? [] : []; }
     catch { return []; /* state is optional here */ }
   }
+  /** Commands of this conversation that run or have ended unnoticed. Tells the model once that one has ended. */
+  function backgroundState() {
+    if (!background) return '';
+    const known = [...takeEnded(background.sessionId), ...jobsOf(background.sessionId).filter(job => job.status === 'running')];
+    return known.length ? `# 后台命令\n${known.map(job => `- ${describeJob(job)}`).join('\n')}\n用 BackgroundCommand 查看输出或停止。` : '';
+  }
+  /**
+   * The main agent wants to finish while sub-agents still work or have results it has not read. It is not believed: the
+   * run waits, and hands the results over. A word from the person, or a stop, ends the waiting.
+   */
+  async function awaitAgents() {
+    if (!agentRun || !openAgents(agentRun).length) return false;
+    let added = false;
+    do {
+      await whilePaused();
+      await waitForAgents(openAgents(agentRun), Infinity, { signal, all: true, wake: () => opts.controls?.paused?.() || (added ||= takeSteering()) });
+      if (signal?.aborted) throw aborted();
+    } while (opts.controls?.paused?.() && !added);
+    const ready = openAgents(agentRun).filter(agent => agent.over);
+    if (ready.length) {
+      const results = ready.map(takeResult);
+      if (results.some(result => result.meta?.change_set)) discovery?.revealNamed('ApplyChanges');
+      messages.push({ role: 'user', harness_feedback: true, content: `[Covey Harness] 你派出的子代理在你准备结束时还没有交回结果，现在已经收到。请核对，需要时修正或补充刚才的结论，再结束。\n\n${results.map(result => typeof result === 'string' ? result : result.text).join('\n\n---\n\n')}` });
+      opts.onHistoryUpdate?.('append');
+    }
+    return true;
+  }
+  /** A build or test still running when the model wants to finish: its result is asked for once. */
+  function openChecks() {
+    const open = background ? jobsOf(background.sessionId).filter(job => job.status === 'running' && job.run === background.run && !askedAbout.has(job.id) && verification.kindOf('Bash', job)) : [];
+    if (!open.length || outOfTurns()) return false;
+    for (const job of open) askedAbout.add(job.id);
+    messages.push({ role: 'user', harness_feedback: true, content: `[Covey Harness] 这些检查还在后台运行，结果未知：\n${open.map(describeJob).join('\n')}\n需要结果时用 BackgroundCommand 等它结束再下结论；不需要就停止它，或向用户说明它还在运行。` });
+    opts.onHistoryUpdate?.('append');
+    return true;
+  }
   /** Puts what is still open to the model. False when the run may end. */
   function continueUnfinished() {
     if (signal?.aborted) return false;
-    const open = verification.unfinished(messages.at(-1), { declinedTurn, lastTurn: metrics.actionTurns >= maxTurns });
+    if (openChecks()) return true;
+    const open = verification.unfinished(messages.at(-1), { declinedTurn, lastTurn: outOfTurns() });
     if (!open) return false;
     messages.push({ role: 'user', harness_feedback: true, content: open });
     opts.onHistoryUpdate?.('append');
@@ -1260,9 +1426,14 @@ async function _runAgentImpl(opts, ch, state) {
       ...(tasks.length ? [`任务清单：共 ${tasks.length} 条，已完成 ${tasks.length - open.length} 条。`] : []),
       ...open.slice(0, 20).map(task => `- 未完成 #${task.id} [${task.state}] ${excerptChars(String(task.subject), 200)}`),
       ...verification.stateLines(),
+      ...(background ? jobsOf(background.sessionId).filter(job => job.status === 'running').map(job => `后台命令：${describeJob(job)}`) : []),
+      ...(agentRun ? openAgents(agentRun).map(agent => `后台子代理：${describeAgent(agent)}`) : []),
     ].join('\n');
   }
 
+  // Budgets and limits are real sizes; the messages themselves can only be estimated (see harness/context-size.js).
+  const contextSize = createContextSize({ sessionId: desktopHarness && spawnDepth === 0 ? toolCtx.sessionId : null,
+    model: `${client.provider}|${client.baseURL}|${client.model}`, neverSmaller: official });
   let reportedBudgetOverflow = false;
   let currentBudget = budget;
   let countedDefinitions = -1;
@@ -1278,9 +1449,16 @@ async function _runAgentImpl(opts, ch, state) {
 
   async function prepareContext({ ceiling = currentBudget, retry = false } = {}) {
     let evicted = 0, compacted = false;
+    if (official && !retry) {
+      // Counting costs a pass over the whole history, so it waits until the limit can be near.
+      const estimate = estimateMessagesTokens(messages) + supplementTokens;
+      const room = planLimited(estimate) ? roomFor(modelMessages(), reactMode ? [] : toolDefs) : Infinity;
+      if (room < 1) ceiling = Math.min(ceiling, Math.floor(contextSize.size(estimate + (desktopHarness ? toolSchemaTokens() : 0)) * room));
+      if (messages.length > MAX_MESSAGES) await foldOldMessages();
+    }
     const overhead = supplementTokens + (desktopHarness ? toolSchemaTokens() : 0);
-    const historyBudget = Math.max(1, ceiling - overhead);
-    const tokensBefore = estimateMessagesTokens(messages) + overhead;
+    const historyBudget = Math.max(1, contextSize.estimateFor(ceiling) - overhead);
+    const tokensBefore = contextSize.size(estimateMessagesTokens(messages) + overhead);
     if (tokensBefore <= ceiling) {
       reportedBudgetOverflow = false;
       return { tokensBefore, tokensAfter: tokensBefore };
@@ -1307,7 +1485,7 @@ async function _runAgentImpl(opts, ch, state) {
         compacted = true;
       }
     }
-    const tokensAfter = estimateMessagesTokens(prepared) + overhead;
+    const tokensAfter = contextSize.size(estimateMessagesTokens(prepared) + overhead);
     // A rejected attempt must not discard history or issue another request
     // unless both the estimated tokens and outgoing message payload shrink.
     if (retry && (tokensAfter >= tokensBefore || modelMessageBytes(prepared) >= modelMessageBytes(messages))) {
@@ -1332,13 +1510,29 @@ async function _runAgentImpl(opts, ch, state) {
     return { tokensBefore, tokensAfter };
   }
 
+  const planLimited = estimate => estimate > (builtinContextLimit() || Infinity) * 0.4;
+
+  /** The service takes a limited number of messages, however short they are. */
+  async function foldOldMessages() {
+    const before = estimateMessagesTokens(messages);
+    const folded = await compactMessages(messages, { budget: Math.max(1, before - 1), keepTail: KEEP_MESSAGES, minMiddleTokens: 1, protectedUser, signal, conversation: chatOnly, state: chatOnly ? '' : runState() });
+    if (!folded.compacted) return;
+    messages.splice(0, messages.length, ...folded.messages);
+    earlierContext.clear(); forgetSentContext(contextSession); supplementTokens = supplementBase;
+    progress?.contextChanged();
+    opts.onHistoryUpdate?.('replace');
+    metrics.compactions++;
+    emit({ type: 'compact', evicted: 0, compacted: true, tokensBefore: contextSize.size(before), tokensAfter: contextSize.size(estimateMessagesTokens(messages)), budget: currentBudget, overBudget: false });
+  }
+
   function modelMessageBytes(history) {
     const outgoing = modelMessages(history);
     // These two are bookkeeping for later compactions and are never sent.
     return outgoing.reduce((size, { context_user_requests: _kept, harness_user_text: _own, ...message }) => size + Buffer.byteLength(JSON.stringify(message)), outgoing.length + 1);
   }
 
-  function modelMessages(history = messages) {
+  function modelMessages(source = messages) {
+    const history = source.map(markAutomaticMessage);
     if (sourceReference) return history.map(message => message !== protectedUser ? message : {
       ...message, content: Array.isArray(message.content)
         ? [{ type: 'text', text: sourceReference }, ...message.content]
@@ -1365,10 +1559,13 @@ async function _runAgentImpl(opts, ch, state) {
   let outputRepairsInARow = 0, duplicateIdsInARow = 0;
   const usualThinking = { thinking: client.thinking, thinkingEffort: client.thinkingEffort };
   async function repairOutput(error, streamedText) {
+    // Only a reply of Covey's own service, and not one that was stopped from another place, goes on by itself.
+    if (error.code === 'REPLY_INTERRUPTED' && !['interrupted', 'failed'].includes(error.state)) return false;
     if (!guarded || isAborted(error) || !OUTPUT_REPAIRS[error.code]
-        || outputRepairsInARow >= MAX_OUTPUT_REPAIRS || metrics.actionTurns >= maxTurns) return false;
+        || outputRepairsInARow >= MAX_OUTPUT_REPAIRS || outOfTurns()) return false;
     outputRepairsInARow++;
     metrics.outputRepairs++;
+    if (error.code === 'REPLY_INTERRUPTED') client.tochatMessageId = randomUUID(); // the service has closed the old one
     // Nothing visible means thinking used up the whole response. Asking again the same way
     // ends the same way, so the next attempt thinks less and the one after that not at all.
     const onlyThought = error.code === 'OUTPUT_TRUNCATED' && !streamedText.trim();
@@ -1377,6 +1574,29 @@ async function _runAgentImpl(opts, ch, state) {
     messages.push({ role: 'user', harness_feedback: true, content: onlyThought ? OUTPUT_REPAIRS.ONLY_THOUGHT : OUTPUT_REPAIRS[error.code] });
     opts.onHistoryUpdate?.('append');
     emit({ type: 'turn-end', turn: metrics.actionTurns, usage: error.usage ?? null });
+    return true;
+  }
+
+  let resumesInARow = 0, resumes = 0;
+  /**
+   * Goes on after a connection or a provider that failed in the middle of a reply. The tools of earlier steps are in the
+   * history and are not run again; the calls of the broken reply never were. Refusals, limits and stops do not come here.
+   */
+  async function resumeBroken(error, streamedText) {
+    const silent = error.code === 'MODEL_SILENT';
+    if (!guarded || isAborted(error) || (error.code !== 'REPLY_BROKEN' && !silent) || !refusalRetries || outOfTurns()
+        || resumesInARow >= (silent ? 1 : Math.min(refusalRetries, RESUME_WAITS_MS.length)) || resumes >= MAX_RESUMES_IN_RUN) return false;
+    const delayMs = Math.round(RESUME_WAITS_MS[resumesInARow] * (0.9 + Math.random() * 0.2));
+    resumesInARow++; resumes++; metrics.replyResumes++;
+    if (streamedText.trim()) messages.push({ role: 'assistant', content: streamedText });
+    messages.push({ role: 'user', harness_feedback: true, content: RESUME_NOTE });
+    opts.onHistoryUpdate?.('append');
+    if (official) client.tochatMessageId = randomUUID(); // the service has closed the old one
+    emit({ type: 'model-retry', attempt: resumesInARow, delayMs, broken: true });
+    emit({ type: 'turn-end', turn: metrics.actionTurns, usage: error.usage ?? null });
+    let timer;
+    try { await waitForDecision(() => new Promise(done => { timer = setTimeout(done, cfg.resumeWaitMs ?? delayMs); }), signal); }
+    finally { clearTimeout(timer); }
     return true;
   }
 
@@ -1392,17 +1612,25 @@ async function _runAgentImpl(opts, ch, state) {
   function takeSteering() {
     const added = opts.controls?.takeMessages?.() ?? [];
     if (!added.length) return false;
-    for (const { message } of added) messages.push(message);
+    for (const { message, guardFacts } of added) { messages.push(message); contentGuard.learn(guardFacts); }
     declinedTurn = -1;
     opts.onHistoryUpdate?.('append');
     emit({ type: 'steered', messages: added });
     return true;
   }
 
+  const reportsAtLimit = !research && maxTurns > 2 && (spawnDepth > 0 || cfg.unattended === true);
+  let lastStep = '';
   async function actionCompletion() {
     if (signal?.aborted) throw aborted();
-    if (metrics.actionTurns >= maxTurns || research?.refusedOften()) throw Object.assign(new Error('已达到最大动作轮数'), { code: 'MAX_TURNS' });
-    if (opts.tokenLimit && totalUsage.prompt_tokens - totalUsage.cached_tokens + totalUsage.completion_tokens > opts.tokenLimit) throw Object.assign(new Error('用量达到上限'), { code: 'TOKEN_LIMIT' });
+    if (outOfTurns() || research?.refusedOften()) throw Object.assign(new Error('已达到最大动作轮数'), { code: 'MAX_TURNS' });
+    const usedUp = opts.tokenLimit && totalUsage.prompt_tokens - totalUsage.cached_tokens + totalUsage.completion_tokens > opts.tokenLimit;
+    if (lastStep || (usedUp && !reportsAtLimit)) throw Object.assign(new Error('用量达到上限'), { code: usedUp ? 'TOKEN_LIMIT' : 'MAX_TURNS' });
+    if (reportsAtLimit && metrics.toolCalls && (usedUp || outOfTurns(1))) {
+      lastStep = usedUp ? 'token-limit' : 'max-turns';
+      messages.push({ role: 'user', harness_feedback: true, content: LAST_STEP });
+      opts.onHistoryUpdate?.('append');
+    }
     await whilePaused();
     if (signal?.aborted) throw aborted();
     takeSteering();
@@ -1447,6 +1675,8 @@ async function _runAgentImpl(opts, ch, state) {
           },
           onThinking: text => delta('thinking-delta', text),
         });
+        accepted = true;
+        contextSize.observe(inputTokens, result.usage);
         firstEvent();
         const action = reactText?.finish(result.message.content);
         if (action?.final != null) result.message.content = action.final;
@@ -1459,12 +1689,15 @@ async function _runAgentImpl(opts, ch, state) {
       } catch (error) {
         jsonReply?.flush();
         const shownText = report ? report.flush() : streamedText;
-        if (await repairOutput(error, shownText)) return { repaired: true };
+        if (await repairOutput(error, shownText) || await resumeBroken(error, shownText)) return { repaired: true };
         if (desktopHarness && !isAborted(error) && error.code === 'CONTEXT_LENGTH'
             && !retriedContext && !startedStreaming) {
           // Provider and local token estimates have different scales. When the
           // rejection identifies both sizes, retain a small margin for the estimate.
-          const target = error.contextWindow && error.requestedTokens
+          contextSize.distrust();
+          if (error.planTokens) setBuiltinContextLimit(error.planTokens);
+          const target = error.planTokens ? inputTokens * roomFor(modelMessages(), reactMode ? [] : toolDefs, error.planTokens)
+            : error.contextWindow && error.requestedTokens
             ? inputTokens * (error.contextWindow / error.requestedTokens) * 0.98
             : Math.min(currentBudget, inputTokens) * 0.7;
           const ceiling = Math.max(1, Math.floor(Math.min(currentBudget - 1, inputTokens - 1, target)));
@@ -1475,6 +1708,11 @@ async function _runAgentImpl(opts, ch, state) {
           metrics.lastRetryContextBudget = ceiling;
           metrics.contextRetries++;
           continue;
+        }
+        // What the person has already read belongs to the conversation: going on, or asking about it, starts from there.
+        if (desktopHarness && !reactMode && streamedText.trim() && error.code !== 'CONTENT_FILTER') {
+          messages.push({ role: 'assistant', content: shownText.trimEnd(), harness_cut_off: true });
+          opts.onHistoryUpdate?.('append');
         }
         if (error.code !== 'TOOL_UNSUPPORTED' || reactMode || isAborted(error)) throw error;
         markToolUnsupported(cfg);
@@ -1546,7 +1784,7 @@ async function _runAgentImpl(opts, ch, state) {
       }));
       const size = results.reduce((sum, res) => sum + estimateTokens(res.result), 0);
       if (guarded && end === calls.length && isRead(calls.at(-1)) && batchTokens + size > currentBudget * 0.1 &&
-          estimateMessagesTokens(messages) + size + supplementTokens + toolSchemaTokens() > currentBudget * NOTES_SHARE) {
+          contextSize.size(estimateMessagesTokens(messages) + size + supplementTokens + toolSchemaTokens()) > currentBudget * NOTES_SHARE) {
         results.at(-1).result += '\n[Covey Harness] 上下文快满了，较早读到的正文很快会被移出。如果还要用到，请在下一次回复的文字里先写下目前各文件中需要的结论和出处，再继续读取；之后依据这些笔记汇总，不要从头重读。';
         metrics.notesRequested++;
       }
@@ -1586,7 +1824,13 @@ async function _runAgentImpl(opts, ch, state) {
       const { message, action, repaired } = await actionCompletion();
       if (repaired) continue;
       if (outputRepairsInARow) Object.assign(client, usualThinking);
-      outputRepairsInARow = 0;
+      outputRepairsInARow = resumesInARow = 0;
+      if (lastStep) {
+        delete message.tool_calls; // asked for although no more can run
+        if (contentToText(message.content).trim()) messages.push(message);
+        await finish(lastStep);
+        return false;
+      }
       if (!reactMode && message.tool_calls?.length) {
         // Do this before journaling intents or dispatching any sibling. Identical
         // IDs make both the provider's tool results and crash recovery ambiguous.
@@ -1628,7 +1872,7 @@ async function _runAgentImpl(opts, ch, state) {
 
   try {
     while (await runUntilCandidate()) {
-      if (takeSteering() || reportWithoutReading() || continueUnfinished()) continue;
+      if (takeSteering() || reportWithoutReading() || await awaitAgents() || continueUnfinished()) continue;
       if (await maybeRunReviewThenFinish() !== RETRY_VERIFICATION) return;
     }
   } catch (error) {

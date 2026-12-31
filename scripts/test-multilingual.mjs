@@ -132,7 +132,7 @@ test('保留语言的桌面菜单、通知和旧设置回退正确', () => {
   assert.equal(normalizeNativeLanguage('en'),'en-US');
   assert.equal(normalizeNativeLanguage('en_US'),'en-US');
   assert.equal(normalizeNativeLanguage('pt-BR'), 'en-US');
-  assert.equal(normalizeNativeLanguage('ar-SA'), 'en-US');
+  assert.equal(normalizeNativeLanguage('ar-SA'), 'ar');
   assert.equal(normalizeNativeLanguage('zh-TW'), 'zh-TW');
   assert.equal(normalizeNativeLanguage('zh-wenyan'), 'zh');
 });

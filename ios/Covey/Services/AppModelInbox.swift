@@ -8,14 +8,21 @@ extension AppModel {
         guard let page = try? await accountDataService().messages() else { return }
         guard identity == identityGeneration else { return }
         unreadMessages = page.unread
+        noteInboxLanguages(page)
     }
 
     /// The server's translation target for the current interface language.
     var inboxTranslationLanguage: String {
-        switch L10n.language {
-        case .simplifiedChinese: "zh"
-        case .traditionalHongKong, .traditionalTaiwan: "zh-Hant"
-        default: "en"
+        let language = L10n.language
+        switch language {
+        case .simplifiedChinese: return "zh"
+        case .traditionalHongKong, .traditionalTaiwan: return "zh-Hant"
+        case .englishUK, .englishUS, .system: return "en"
+        default: return inboxLanguages.contains(language.rawValue) ? language.rawValue : "en"
         }
+    }
+
+    func noteInboxLanguages(_ page: AccountMessagePage) {
+        if let languages = page.translationLanguages { inboxLanguages = Set(languages) }
     }
 }

@@ -4,6 +4,7 @@ import UIKit
 /// The root list holds only what people come here for. Everything else sits one level down, grouped by purpose.
 struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject private var appUpdate = AppUpdateNotice.shared
     @State private var isClearingHistory = false
 
     var body: some View {
@@ -58,7 +59,8 @@ struct SettingsView: View {
                 .accessibilityIdentifier("settings-data-management")
                 SettingsDivider()
                 NavigationLink { AboutSettingsView() } label: {
-                    SettingsRow(icon: "info.circle", title: L10n.text("关于"))
+                    SettingsRow(icon: "info.circle", title: L10n.text("关于"),
+                                value: appUpdate.update == nil ? nil : L10n.text("发现新版本"), showsDot: appUpdate.update != nil)
                 }
                 .accessibilityIdentifier("settings-about")
             }
@@ -115,6 +117,7 @@ private struct SettingsInboxRow: View {
 
 private struct AboutSettingsView: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject private var appUpdate = AppUpdateNotice.shared
 
     var body: some View {
         SettingsPage {
@@ -127,6 +130,14 @@ private struct AboutSettingsView: View {
                 }
                 .accessibilityHint(L10n.text("复制"))
                 .accessibilityIdentifier("settings-version")
+                if let update = appUpdate.update {
+                    SettingsDivider()
+                    Button { appUpdate.openStore() } label: {
+                        SettingsRow(icon: "arrow.down.circle", title: L10n.text("发现新版本"), value: update.version, showsDot: true)
+                    }
+                    .accessibilityHint("App Store")
+                    .accessibilityIdentifier("settings-update")
+                }
             }
             SettingsGroup {
                 link("questionmark.circle", L10n.text("帮助与反馈"), SettingsLinks.feedback)
@@ -349,6 +360,11 @@ private struct AccountSettingsView: View {
                             SettingsRow(icon: "iphone.and.arrow.forward", title: L10n.text("设备管理"))
                         }
                         .accessibilityIdentifier("settings-devices")
+                        SettingsDivider()
+                        NavigationLink { PasskeySettingsView() } label: {
+                            SettingsRow(icon: "person.badge.key", title: L10n.text("通行密钥"))
+                        }
+                        .accessibilityIdentifier("settings-passkeys")
                         SettingsDivider()
                         SettingsInboxRow()
                     }
@@ -667,9 +683,9 @@ struct AppHelpView: View {
 }
 
 enum SettingsLinks {
-    static let terms = URL(string: "https://cogniticteam.com/terms/")!
-    static let privacy = URL(string: "https://cogniticteam.com/privacy/")!
-    static let feedback = URL(string: "https://github.com/CogniticTeam/CoveyAI/issues")!
+    static var terms: URL { RemoteContent.link("terms", "https://cogniticteam.com/terms/") }
+    static var privacy: URL { RemoteContent.link("privacy", "https://cogniticteam.com/privacy/") }
+    static var feedback: URL { RemoteContent.link("feedback", "https://github.com/CogniticTeam/CoveyAI/issues") }
 }
 
 /// Own the complete row, including the chevron and padding, as a single native button.
@@ -770,6 +786,8 @@ struct SettingsRow: View {
     var icon: String
     var title: String
     var value: String? = nil
+    /// A blue dot before the value: something new is there.
+    var showsDot = false
     var avatar: AccountProfile? = nil
     var showsChevron = true
     var accessory = "chevron.forward"
@@ -784,11 +802,11 @@ struct SettingsRow: View {
                     HStack(spacing: 8) {
                         SettingsRowTitle(text: title)
                         Spacer(minLength: 8)
-                        SettingsRowValue(text: value)
+                        dottedValue(value)
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         SettingsRowTitle(text: title)
-                        SettingsRowValue(text: value)
+                        dottedValue(value)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -803,6 +821,13 @@ struct SettingsRow: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private func dottedValue(_ value: String) -> some View {
+        HStack(spacing: 6) {
+            if showsDot { AppUpdateDot() }
+            SettingsRowValue(text: value)
+        }
     }
 }
 

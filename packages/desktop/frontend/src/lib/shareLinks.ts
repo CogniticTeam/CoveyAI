@@ -5,6 +5,8 @@
  */
 import { MASK, maskSecrets as maskText } from '../../../../core/src/secret-text.js';
 import { sessionApi } from '@/api/session';
+import i18n from '@/i18n';
+import { serviceMessage } from '@/lib/serviceError';
 import { cloudFetch } from '@/utils/modelSync';
 
 export interface ShareLink {
@@ -43,14 +45,17 @@ export function shareSnapshot(messages: Message[]): { role: 'user' | 'assistant'
 async function cloud<T>(path: string, init?: RequestInit): Promise<T> {
 	const response = await cloudFetch(path, init);
 	const body = await response.json().catch(() => ({}));
-	if (!response.ok) throw new Error((body as { detail?: string }).detail || `HTTP ${response.status}`);
+	if (!response.ok) {
+		const { code, detail } = body as { code?: string; detail?: string };
+		throw new Error(serviceMessage({ code, detail, status: response.status }));
+	}
 	return body as T;
 }
 
 export async function createShareLink({ sessionId, agentId, title }: { sessionId: string; agentId: string; title: string }): Promise<ShareLink> {
 	const { messages } = await sessionApi.messages(sessionId, agentId);
 	const snapshot = shareSnapshot(messages as unknown as Message[]);
-	if (!snapshot.length) throw new Error('这段对话还没有可以分享的文字');
+	if (!snapshot.length) throw new Error(i18n.t('sessionImport.error.no_chat_messages'));
 	return cloud<ShareLink>('/shares', { method: 'POST', body: JSON.stringify({ title: shareTitle(title), messages: snapshot, source: 'desktop' }) });
 }
 

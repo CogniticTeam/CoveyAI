@@ -147,7 +147,7 @@ export function FindInConversation({ rootRef, sessionId, target }: {
 		<div
 			role="search"
 			data-testid="find-in-conversation"
-			className="app-no-drag absolute top-14 right-4 z-30 flex h-10 items-center gap-1 rounded-xl border border-border bg-popover py-1 pr-1 pl-3 text-popover-foreground shadow-[0_8px_24px_-8px_rgba(0,0,0,0.25)] data-open:animate-in"
+			className="app-no-drag absolute top-14 end-4 z-30 flex h-10 items-center gap-1 rounded-xl border border-border bg-popover py-1 pe-1 ps-3 text-popover-foreground shadow-[0_8px_24px_-8px_rgba(0,0,0,0.25)] data-open:animate-in"
 		>
 			<Search className="size-4 shrink-0 text-muted-foreground" aria-hidden />
 			<input
@@ -163,7 +163,7 @@ export function FindInConversation({ rootRef, sessionId, target }: {
 				aria-label={t('findInConversation.placeholder')}
 				className="h-full w-52 min-w-0 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
 			/>
-			<span data-testid="find-count" aria-live="polite" className={cn('min-w-12 shrink-0 text-right text-xs tabular-nums text-muted-foreground', terms.length && !matches.length && 'text-destructive')}>{status}</span>
+			<span data-testid="find-count" aria-live="polite" className={cn('min-w-12 shrink-0 text-end text-xs tabular-nums text-muted-foreground', terms.length && !matches.length && 'text-destructive')}>{status}</span>
 			<div className="mx-1 h-5 w-px bg-border" aria-hidden />
 			<button type="button" onClick={() => step(-1)} disabled={!matches.length} aria-label={t('findInConversation.previous')} title={t('findInConversation.previous')}
 				className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-row-hover hover:text-foreground disabled:opacity-40">

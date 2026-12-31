@@ -197,7 +197,7 @@ struct ImageTaskView: View {
         if image == nil, let text = badgeText {
             Text(text).font(.subheadline.weight(.medium)).foregroundStyle(CoveyColor.stone)
                 .padding(.horizontal, 12).frame(minHeight: 37)
-                .glassEffect(.regular, in: Capsule())
+                .coveyGlass(.regular, in: Capsule())
         }
     }
 
@@ -236,7 +236,7 @@ private struct ImagePercentBadge: View {
             let value = done ? 100 : ImageProgress.percent(task, now: timeline.date, advances: !task.isCancelling)
             Text(verbatim: "\(value)%").font(.subheadline.weight(.medium)).monospacedDigit().foregroundStyle(CoveyColor.stone)
                 .padding(.horizontal, 12).frame(minHeight: 37)
-                .glassEffect(.regular, in: Capsule())
+                .coveyGlass(.regular, in: Capsule())
                 .onChange(of: value / 10, initial: true) { _, tens in step(tens * 10) }
                 .accessibilityIdentifier("image-percent")
         }

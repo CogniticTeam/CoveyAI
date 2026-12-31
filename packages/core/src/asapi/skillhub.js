@@ -211,7 +211,6 @@ function normalizeDetail(d) {
 		// detail 的字段名和 list 不同：summary/summary_zh 才是描述。
 		description: s.description ?? d.description,
 		description_zh: s.description_zh ?? d.description_zh,
-		stats: s.stats ?? d.stats,
 		// markdown：上游字段名是 overviewMd，给个 markdown 别名
 		markdown: s.overviewMd ?? s.markdown ?? d.markdown ?? null,
 	});

@@ -23,7 +23,7 @@ export function ComputerAccessCard({ access }: { access: ComputerAccess }) {
 			<div className="flex items-center gap-2.5">
 				<MousePointer2 className="size-[18px] shrink-0 text-muted-foreground" aria-hidden />
 				<div className="min-w-0 flex-1 truncate text-[14px] text-muted-foreground">{t('computerAccess.card.label')}</div>
-				<Button type="button" variant="ghost" size="icon-sm" className="-mr-1.5 text-muted-foreground" aria-label={t('computerAccess.later')} title={t('computerAccess.later')} onClick={() => void postponeComputerAccess()}>
+				<Button type="button" variant="ghost" size="icon-sm" className="-me-1.5 text-muted-foreground" aria-label={t('computerAccess.later')} title={t('computerAccess.later')} onClick={() => void postponeComputerAccess()}>
 					<X />
 				</Button>
 			</div>

@@ -8,14 +8,18 @@ export const OFFICIAL_DEEPSEEK_MODELS = Object.freeze(['deepseek-flash']);
 export const isOfficialDeepSeekModel = id => OFFICIAL_DEEPSEEK_MODELS.includes(id);
 // Official Claude models. The service lists them only while they are on sale, in `modelPool` of the quota answer.
 export const OFFICIAL_CLAUDE_MODELS = Object.freeze(['claude-haiku-5-5','claude-sonnet-5-6','claude-opus-5-6','claude-fable-5-2']);
-export const isOfficialClaudeModel = id => OFFICIAL_CLAUDE_MODELS.includes(id);
+// A newer one needs no new version: it counts as soon as the service sells it.
+export const isOfficialClaudeModel = id => /^claude-[a-z0-9][a-z0-9.-]{0,60}$/.test(String(id ?? ''));
 const isOfficialModel = id => isOfficialDeepSeekModel(id) || isOfficialClaudeModel(id);
 /** Joins the Claude models of the quota answer to its model list, so the rest of the app sees one catalog. */
 export function withPoolModels(quota) {
   const pool = quota?.modelPool;
-  if (!Array.isArray(quota?.models) || !pool?.enabled || !Array.isArray(pool.models)) return quota;
-  const extra = pool.models.filter(model => isOfficialClaudeModel(model?.id) && !quota.models.some(item => item.id === model.id));
-  return { ...quota, models: [...quota.models, ...extra.map(model => ({ ...model, enabled: true, pool: true }))] };
+  if (!Array.isArray(quota?.models)) return quota;
+  // Claude models of earlier generations can still be in the plain list; only what is on sale here is added to it.
+  const listed = quota.models.filter(model => !isOfficialClaudeModel(model?.id) || OFFICIAL_CLAUDE_MODELS.includes(model.id));
+  if (!pool?.enabled || !Array.isArray(pool.models)) return { ...quota, models: listed };
+  const extra = pool.models.filter(model => isOfficialClaudeModel(model?.id) && !listed.some(item => item.id === model.id));
+  return { ...quota, models: [...listed, ...extra.map(model => ({ ...model, enabled: true, pool: true }))] };
 }
 // Desktop shows DeepSeek's full version for Flash; the API model ID stays deepseek-flash.
 export const OFFICIAL_MODEL_NAMES = Object.freeze({'deepseek-flash':'DeepSeek-V4.1-Flash-1214'});
@@ -66,6 +70,10 @@ let officialConcurrency = 2;
 /** Official requests this account may have open at a time, as the service last reported it. */
 export const builtinConcurrency = () => officialConcurrency;
 export const setBuiltinConcurrency = value => { officialConcurrency = Number.isSafeInteger(value) && value > 0 ? value : 2; };
+let officialContextLimit = 0;
+/** Context tokens the account's plan allows, as the service last reported it; 0 while unknown. */
+export const builtinContextLimit = () => officialContextLimit;
+export const setBuiltinContextLimit = value => { officialContextLimit = Number.isSafeInteger(value) && value >= 1024 ? value : 0; };
 /** The most an official model may write in one response. */
 export const builtinModelMaxOutput = id => (runtimeCatalog ?? BUILTIN_MODELS).find(model => model.id === id)?.maxOutput || 16384;
 /** Display name of an official model, from the live catalog when loaded. */
@@ -77,4 +85,4 @@ export const builtinModelAllowed = (id,mode) => {
  const model=getBuiltinModels().find(item=>item.id===id);return !!model&&model.enabled!==false&&(!model.modes||model.modes.includes(mode));};
 let runtimeAuth = null;
 export const builtinAuth = cfg => runtimeAuth ?? cfg.tochat ?? {};
-export const setBuiltinAuth = auth => {if(runtimeAuth?.authToken!==auth.authToken||runtimeAuth?.baseURL!==auth.baseURL){runtimeCatalog=null;runtimeCatalogRevision=0;officialConcurrency=2;}runtimeAuth = {...auth};};
+export const setBuiltinAuth = auth => {if(runtimeAuth?.authToken!==auth.authToken||runtimeAuth?.baseURL!==auth.baseURL){runtimeCatalog=null;runtimeCatalogRevision=0;officialConcurrency=2;officialContextLimit=0;}runtimeAuth = {...auth};};

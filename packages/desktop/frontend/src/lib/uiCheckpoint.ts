@@ -19,9 +19,9 @@ export function restoreUIState<T>(key:string,fallback:T):T{
  const draft=DRAFT_KEYS.includes(key)?readUpdateDraft():null;
  return draft&&Object.hasOwn(draft.values,key)?draft.values[key] as T:fallback;
 }
-// Unsent composer text survives the required-update page and the restart that installs it. Unlike the hot-UI
+// Unsent composer text survives the restart that installs an update. Unlike the hot-UI
 // snapshot it lives in localStorage, and it is not tied to one conversation because the composer is not either.
-const DRAFT_KEYS=['draft-text','draft-commands','draft-elements'];
+const DRAFT_KEYS=['draft-text','draft-commands','draft-elements'].flatMap(key=>[key,key+':beside']); // a project shows two composers
 const DRAFT_STORE='covey:update-draft:v1';
 const DRAFT_TTL=7*24*60*60*1000;
 type UpdateDraft={account:string;page:string;time:number;values:Record<string,unknown>};
@@ -38,12 +38,19 @@ function writeUpdateDraft(draft:UpdateDraft){
   const data=JSON.stringify(draft);if(data.length<=1024*1024)localStorage.setItem(DRAFT_STORE,data);
  }catch{/* Storage failure must never stop the update. */}
 }
+/** Whether the composer holds something that cannot be kept across a restart: attachments, a recording. */
+export const UNSAVABLE_DRAFT='draft-unsavable';
+export function hasUnsavableDraft(){
+ let found=false;
+ window.dispatchEvent(new CustomEvent(UI_CHECKPOINT_EVENT,{detail:{force:true,save:(key:string,value:unknown)=>{if(key===UNSAVABLE_DRAFT&&value===true)found=true;},deny:()=>{}}}));
+ return found;
+}
 export function saveUpdateDraft(){
  // Text typed into a temporary chat never reaches the disk.
  if(onTemporaryChat())return;
  const values:Record<string,unknown>={};
  window.dispatchEvent(new CustomEvent(UI_CHECKPOINT_EVENT,{detail:{force:true,save:(key:string,value:unknown)=>{if(DRAFT_KEYS.includes(key))values[key]=value;},deny:()=>{}}}));
- // No composer on screen (or the page is already up): keep whatever was saved before.
+ // No composer on screen: keep whatever was saved before.
  if(Object.keys(values).length)writeUpdateDraft({account:account(),page:page(),time:Date.now(),values});
 }
 export function useUICheckpoint(key:string,value:unknown,blocked:boolean|(()=>boolean)=false){
@@ -54,7 +61,7 @@ export function useUICheckpoint(key:string,value:unknown,blocked:boolean|(()=>bo
     snapshot.values[key]=value;const data=JSON.stringify(snapshot);if(data.length<=1024*1024)sessionStorage.setItem(KEY,data);
    }
   }catch{/* Storage failure only postpones the next update. */}
-  // Same for the text saved by the update page: editing or sending it replaces the saved copy.
+  // Same for the text saved before an update: editing or sending it replaces the saved copy.
   if(DRAFT_KEYS.includes(key)&&!onTemporaryChat()){const draft=readUpdateDraft();if(draft)writeUpdateDraft({...draft,values:{...draft.values,[key]:value}});}
   const save=(event:Event)=>{const detail=(event as CheckpointEvent).detail;if(typeof blocked==='function'?blocked():blocked){detail.deny();if(!detail.force)return;}detail.save(key,value);};
   window.addEventListener(UI_CHECKPOINT_EVENT,save);return()=>window.removeEventListener(UI_CHECKPOINT_EVENT,save);
@@ -64,7 +71,7 @@ export function captureUICheckpoint():boolean{
  if(onTemporaryChat())return false;
  if(document.querySelector('[role="dialog"],[role="menu"],[data-slot="popover-content"][data-state="open"],webview,.xterm'))return false;
  // Other forms can contain unsaved credentials or edits; wait until they are closed/cleared.
- if([...document.querySelectorAll<HTMLInputElement|HTMLTextAreaElement>('input,textarea')].some(input=>input.id!=='tour-chat-textarea'&&input.type!=='hidden'&&!!input.value))return false;
+ if([...document.querySelectorAll<HTMLInputElement|HTMLTextAreaElement>('input,textarea')].some(input=>!input.hasAttribute('data-composer-input')&&input.type!=='hidden'&&!!input.value))return false;
  let blocked=false;const values:Record<string,unknown>={};
  window.dispatchEvent(new CustomEvent(UI_CHECKPOINT_EVENT,{detail:{save:(key:string,value:unknown)=>{values[key]=value;},deny:()=>{blocked=true;}}}));
  if(blocked)return false;

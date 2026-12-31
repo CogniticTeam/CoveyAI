@@ -3,12 +3,13 @@ import { client } from './client';
 /**
  * One long-term memory record (core 侧 `~/.tora/asapi/memories.json`，
  * 见 packages/core/src/asapi/memory.js）。跨会话注入 system 提示词，
- * 来源：AI 工具写入（tool）/ 自动提炼（distill）/ 手动创建（manual，API 强制）。
+ * 来源：用户在对话中要求（tool）/ 自动记忆（distill）/ 手动创建（manual，API 强制）。
  */
 export interface MemoryRecord {
 	id: string;
 	content: string;
-	kind: 'preference' | 'fact' | 'pitfall' | 'convention';
+	/** `profile` is about the person: name, place, age … */
+	kind: 'profile' | 'preference' | 'fact' | 'pitfall' | 'convention';
 	scope: 'global' | 'project';
 	/** 归一化后的项目绝对路径；scope=global 时为空串 */
 	project_key: string;
@@ -20,9 +21,9 @@ export interface MemoryRecord {
 }
 
 export interface MemoryConfig {
-	distill_enabled: boolean;
+	/** The assistant saves on its own what is worth remembering. */
+	auto_save_enabled: boolean;
 	inject_enabled: boolean;
-	plan_memory_limit?: number | null;
 }
 
 export const memoryApi = {

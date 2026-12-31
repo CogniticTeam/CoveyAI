@@ -13,7 +13,7 @@ struct GeneralSettingsView: View {
                 Button {
                     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                 } label: {
-                    SettingsRow(icon: "globe", title: L10n.text("语言"), value: model.language.nativeName)
+                    SettingsRow(icon: "globe", title: L10n.text("语言"), value: model.language.resolved().nativeName)
                 }
                 .accessibilityIdentifier("app-language-settings")
                 SettingsDivider()

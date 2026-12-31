@@ -133,8 +133,10 @@ struct ChatTextInput: UIViewRepresentable {
         if view.isSelectable != canEdit { view.isSelectable = canEdit }
         if view.isAccessibilityElement != canEdit { view.isAccessibilityElement = canEdit }
         // The system's own Writing Tools stay available in the composer wherever iOS offers them.
-        let behavior: UIWritingToolsBehavior = UIWritingToolsCoordinator.isWritingToolsAvailable ? .complete : .none
-        if view.writingToolsBehavior != behavior { view.writingToolsBehavior = behavior }
+        if #available(iOS 18.2, *) {
+            let behavior: UIWritingToolsBehavior = UIWritingToolsCoordinator.isWritingToolsAvailable ? .complete : .none
+            if view.writingToolsBehavior != behavior { view.writingToolsBehavior = behavior }
+        }
         let font = UIFont.preferredFont(forTextStyle: .body, compatibleWith: view.traitCollection)
         if view.font != font { view.font = font; view.invalidateIntrinsicContentSize() }
         context.coordinator.updatePlaceholder(in: view)

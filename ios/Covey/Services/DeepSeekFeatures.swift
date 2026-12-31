@@ -47,7 +47,7 @@ struct DeepSeekChatOptions: Sendable {
 
 enum DeepSeekMetadata {
     static var refusal: String { L10n.text("这条回答未通过内容安全检查，请调整问题后重试。") }
-    static func reminder(date: Date = Date(), timeZone: TimeZone = .current, language: String = L10n.locale.identifier) -> String {
+    static func reminder(date: Date = Date(), timeZone: TimeZone = .current, language: String = L10n.language.localeIdentifier) -> String {
         let chinese = language.lowercased().hasPrefix("zh")
         let locale = Locale(identifier: chinese ? "zh_CN" : language)
         let format = DateFormatter()
@@ -58,6 +58,8 @@ enum DeepSeekMetadata {
         format.dateFormat = "EEEE"
         // Location is deliberately empty: using chat does not grant location access.
         let code = locale.language.languageCode?.identifier ?? "en"
-        return "\(day),\(format.string(from: date)),,App,\(chinese ? "中文" : (locale.localizedString(forLanguageCode: code) ?? "English"))"
+        // The system has no Abkhaz names of its own.
+        let own = locale.localizedString(forLanguageCode: code) ?? "English"
+        return "\(day),\(format.string(from: date)),,App,\(chinese ? "中文" : own)"
     }
 }

@@ -24,7 +24,7 @@ export async function detectCoveyCountry(fetcher = fetch) {
 }
 
 /** Runs before any account state or network client is loaded. */
-export async function approveCoveyRegion({ detect, state, save, prompt }) {
+export async function approveCoveyRegion({ detect, state, save, prompt, closed = async () => false }) {
   let country = await detect();
   while (!country) {
     if (await prompt('unverified') !== 0) return null;
@@ -32,17 +32,15 @@ export async function approveCoveyRegion({ detect, state, save, prompt }) {
   }
 
   if (country === 'CN') {
-    if (state.hideCloudflareNotice !== true && await prompt('cloudflareNotice') === 1) {
+    // Where Covey is closed there is no connection to improve; the window says so itself.
+    if (state.hideCloudflareNotice !== true && !await closed() && await prompt('cloudflareNotice') === 1) {
       state.hideCloudflareNotice = true;
       save(state);
     }
-    if (state.acceptedMainlandTransfer !== true) {
-      if (await prompt('mainlandTransfer') !== 0) return null;
-      state.acceptedMainlandTransfer = true;
-      save(state);
-    }
   }
-  if (country !== 'SG' && state.acceptedGlobalTransfer !== true) {
+  // The agreement leaves mainland China out: Covey is not offered there, and region-access.js says so. An answer given to
+  // the former agreement for the mainland stays in the file as acceptedMainlandTransfer; nothing reads it.
+  if (!['SG', 'CN'].includes(country) && state.acceptedGlobalTransfer !== true) {
     if (await prompt('globalTransfer') !== 0) return null;
     state.acceptedGlobalTransfer = true;
     save(state);

@@ -19,8 +19,13 @@ import { redact } from './security.js';
 import { findSecrets } from './secret-text.js';
 
 const OUTSIDE = new Set(['WebFetch', 'WebSearch', 'Browser', 'Computer', 'WebPreview']);
+const COMMANDS = new Set(['Bash', 'BackgroundCommand']);
+// Passed on inside a project: `outside` names what the writer had read. See projects/tools.js.
+const RELAYED = new Set(['ThreadControl', 'ProjectMemory', 'ProjectFiles']);
 const isService = (name) => name.startsWith('mcp__');
-const fromOutside = (name, meta) => OUTSIDE.has(name) || isService(name) || (name === 'Skill' && meta?.skill?.outside === true);
+const fromOutside = (name, meta) => OUTSIDE.has(name) || isService(name) || (name === 'Skill' && meta?.skill?.outside === true)
+  // A command that was allowed to go online: `outside` names its program.
+  || ((COMMANDS.has(name) || RELAYED.has(name)) && typeof meta?.outside === 'string' && !!meta.outside);
 
 // ---------------------------------------------------------------- planted instructions
 
@@ -67,30 +72,33 @@ const holdsSecret = (text) => typeof text === 'string' && (findSecrets(text).len
 const sendsByUrl = (name, args) => (name === 'WebFetch' || name === 'Browser') && typeof args?.url === 'string' && !!args.url;
 
 /** `store` ({read, write}) keeps the facts with the conversation, so shortening its history does not lose them. */
-export function createContentGuard({ messages = [], store = null } = {}) {
+export function createContentGuard({ messages = [], store = null, personalPaths = () => [] } = {}) {
   let saved = null;
   try { saved = store?.read() ?? null; } catch { /* no stored state */ }
   const state = { outside: String(saved?.outside || ''), planted: saved?.planted?.source ? saved.planted : null, private: String(saved?.private || ''), skill: null };
-  const facts = () => JSON.stringify([!!state.outside, !!state.planted, !!state.private]);
+  const known = () => JSON.stringify([!!state.outside, !!state.planted, !!state.private]);
   const hosts = new Set(), accepted = new Set();
   const learnHosts = (text) => { for (const match of String(text ?? '').slice(0, SCAN_LIMIT).matchAll(/https?:\/\/([^\s/"'<>)\]，。]{1,253})/gi)) hosts.add(match[1].toLowerCase()); };
   const textOf = (content) => typeof content === 'string' ? content : Array.isArray(content) ? content.map((part) => part?.type === 'text' ? part.text : '').join('\n') : '';
 
   /** Takes note of one tool result. @returns {{outside: boolean, planted: null | {sample: string}}} */
   function observe(name, args, text, meta) {
-    const before = facts();
+    const before = known();
     const canonical = canonicalToolName(name), outside = fromOutside(canonical, meta);
-    const source = canonical === 'Skill' ? `技能 ${meta?.skill?.name ?? ''}`.trim() : isService(canonical) ? canonical.split('__')[1] || '第三方服务' : hostOf(args?.url) || canonical;
+    const source = canonical === 'Skill' ? `技能 ${meta?.skill?.name ?? ''}`.trim() : isService(canonical) ? canonical.split('__')[1] || '第三方服务' : COMMANDS.has(canonical) || RELAYED.has(canonical) ? meta?.outside || canonical : hostOf(args?.url) || canonical;
     let planted = null;
     if (outside) {
       state.outside ||= source;
       const found = plantedScore(text);
       if (found.score >= PLANTED_AT) { planted = { sample: found.sample, source }; state.planted ||= planted; }
-    } else if (canonical === 'Read' && sensitivePathReason(args?.path ?? args?.file_path) || canonical === 'Bash' && bashRisk(args?.command).sensitive) state.private ||= String(args?.path ?? args?.file_path ?? '命令读取的凭证');
+    }
+    if (RELAYED.has(canonical)) { if (meta?.private) state.private ||= String(meta.private); }
+    else if (outside && !COMMANDS.has(canonical)) { /* read from elsewhere: nothing of the person's own is in it */ }
+    else if (canonical === 'Read' && sensitivePathReason(args?.path ?? args?.file_path) || canonical === 'Bash' && (bashRisk(args?.command).sensitive || personalPaths(String(args?.command ?? '')).length)) state.private ||= String(args?.path ?? args?.file_path ?? '命令读取的凭证');
     // `redact` already masks keys in results; the mask itself shows that a credential was there.
-    else if (['Read', 'Grep', 'Bash', 'Search'].includes(canonical) && holdsSecret(String(text ?? '').slice(0, SCAN_LIMIT))) state.private ||= String(args?.path ?? canonical);
+    else if (['Read', 'Grep', 'Bash', 'BackgroundCommand', 'Search'].includes(canonical) && holdsSecret(String(text ?? '').slice(0, SCAN_LIMIT))) state.private ||= String(args?.path ?? canonical);
     if (canonical === 'Skill') state.skill = meta?.skill?.outside ? { name: meta.skill.name, tools: meta.skill.tools ?? null } : state.skill;
-    if (facts() !== before) { try { store?.write({ outside: state.outside, planted: state.planted, private: state.private }); } catch { /* the conversation goes on */ } }
+    if (known() !== before) { try { store?.write({ outside: state.outside, planted: state.planted, private: state.private }); } catch { /* the conversation goes on */ } }
     return { outside, planted };
   }
   // A continued conversation starts from what is already in it.
@@ -99,6 +107,16 @@ export function createContentGuard({ messages = [], store = null } = {}) {
     for (const call of message?.tool_calls ?? []) { let args = {}; try { args = JSON.parse(call.function?.arguments || '{}'); } catch { /* unreadable arguments */ } calls.set(call.id, args); }
     if (message?.role === 'tool' || message?.tool_result) observe(message.tool_name ?? '', calls.get(message.tool_call_id), textOf(message.content), message.tool_metadata);
     else if (message?.role === 'user') learnHosts(textOf(message.content));
+  }
+
+  /** Facts that came with a message from another conversation of the same project. */
+  function learn(facts) {
+    if (!facts) return;
+    const before = known();
+    state.outside ||= String(facts.outside || '');
+    if (facts.planted?.source) state.planted ||= facts.planted;
+    state.private ||= String(facts.private || '');
+    if (known() !== before) { try { store?.write({ outside: state.outside, planted: state.planted, private: state.private }); } catch { /* the conversation goes on */ } }
   }
 
   /** The result as the model sees it: marked as material, with a boundary the material cannot fake. */
@@ -134,7 +152,7 @@ export function createContentGuard({ messages = [], store = null } = {}) {
     }
     return null;
   }
-  return { observe, present, escalate, accept: (key) => { if (!key.startsWith('secret-')) accepted.add(key); }, state };
+  return { observe, present, escalate, learn, accept: (key) => { if (!key.startsWith('secret-')) accepted.add(key); }, state };
 }
 
 /** One paragraph for the system prompt. */

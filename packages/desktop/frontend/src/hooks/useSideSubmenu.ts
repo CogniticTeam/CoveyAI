@@ -43,7 +43,9 @@ export function useSideSubmenu<Key extends string>() {
 	const measureSide = useCallback((): SubmenuSide => {
 		const box = menuRef.current?.getBoundingClientRect();
 		if (!box) return 'right';
-		return box.right + SUBMENU_SPACE <= window.innerWidth ? 'right' : box.left >= SUBMENU_SPACE ? 'left' : 'inline';
+		const right = box.right + SUBMENU_SPACE <= window.innerWidth, left = box.left >= SUBMENU_SPACE;
+		if (document.documentElement.dir === 'rtl') return left ? 'left' : right ? 'right' : 'inline';
+		return right ? 'right' : left ? 'left' : 'inline';
 	}, []);
 	const keepSubmenu = useCallback(() => clearTimeout(timer.current), []);
 	useEffect(() => keepSubmenu, [keepSubmenu]);

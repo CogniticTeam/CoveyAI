@@ -6,6 +6,7 @@ import { Group } from './settings/shared';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Skeleton, SkeletonGroup } from '@/components/ui/skeleton';
+import { formatLocale } from '@/i18n';
 import { useTranslation } from '@/i18n/useI18n';
 import {
 	accountDeletionCapability, deleteAccount, desktopDeviceId, listAccountDevices, registerDesktopDevice,
@@ -28,7 +29,7 @@ export function AccountDevicesSection({ disabled }: { disabled?: boolean }) {
 	const [actionError, setActionError] = useState<string | null>(null);
 	const [now, setNow] = useState(0);
 	const self = useMemo(() => desktopDeviceId(), []);
-	const relative = useMemo(() => new Intl.RelativeTimeFormat(i18n.language, { numeric: 'auto' }), [i18n.language]);
+	const relative = useMemo(() => new Intl.RelativeTimeFormat(formatLocale(i18n.language), { numeric: 'auto' }), [i18n.language]);
 
 	const load = useCallback(async (signal?: AbortSignal) => {
 		setLoadError(false);

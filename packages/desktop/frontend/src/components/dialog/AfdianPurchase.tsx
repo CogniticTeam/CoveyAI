@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
+import { formatLocale } from '@/i18n';
 import { useTranslation } from '@/i18n/useI18n';
 import { announceAccountChange, SUBSCRIPTION_CHANGED } from '@/lib/accountSync';
 import { afdian, AfdianError, savePendingPayment, type AfdianOrder, type AfdianPlan, type AppStorePlan, type PendingPayment } from '@/lib/afdian';
@@ -24,7 +25,7 @@ function useErrorText() {
 /** What became of a payment. The order number stays visible while someone may need to ask about it. */
 function OrderState({ order }: { order: AfdianOrder }) {
 	const { t, i18n } = useTranslation();
-	const day = (time: number) => new Intl.DateTimeFormat(i18n.language, { year: 'numeric', month: 'long', day: 'numeric' }).format(time);
+	const day = (time: number) => new Intl.DateTimeFormat(formatLocale(i18n.language), { year: 'numeric', month: 'long', day: 'numeric' }).format(time);
 	const Icon = order.state === 'active' ? CircleCheck : order.state === 'review' || order.state === 'held' ? Clock : RotateCcw;
 	const note = order.state !== 'active' ? t(`subscription.afdian.pay.${order.state}Note`)
 		: !order.expiresAt ? null
@@ -154,7 +155,7 @@ export function ClaimDialog({ onClose }: { onClose: () => void }) {
 /** While there is an App Store subscription nothing is for sale here; it is managed where it was bought. */
 export function AppStoreNotice({ plan, showPlan }: { plan: AppStorePlan; showPlan: boolean }) {
 	const { t, i18n } = useTranslation();
-	const time = new Intl.DateTimeFormat(i18n.language, { year: 'numeric', month: 'long', day: 'numeric' }).format(plan.expiresAt);
+	const time = new Intl.DateTimeFormat(formatLocale(i18n.language), { year: 'numeric', month: 'long', day: 'numeric' }).format(plan.expiresAt);
 	return (
 		<div role="note" data-testid="app-store-subscription" className="flex items-start gap-2.5 border-t border-border px-4 py-3">
 			<Info className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />

@@ -1,9 +1,9 @@
 /**
  * 设置窗口「记忆」板块（Memory 批次6）：
- *   · 顶部两个开关：使用记忆（inject_enabled）/ 自动记忆（distill_enabled）
+ *   · 顶部两个开关：使用记忆（inject_enabled）/ 自动记忆（auto_save_enabled，不使用记忆时也不保存）
  *   · 记忆列表：项目 / 全局 分组 + kind 徽标 + 来源标签 + 置顶切换
  *   · 搜索（边输入边走服务端评分检索，没有记忆时不显示）、手动新增、行内编辑、两段式删除
- *   · 一键清除（全局 / 项目 / 全部，二次确认）；全局记忆随聊天记录同步到其他设备
+ *   · 一键清除（全局 / 项目 / 全部，二次确认）
  * 数据来自 /memories、/memory-config（core 侧 asapi/server.js + memory.js）。
  * 操作后 refetch，不做 SSE 推送（设置面板低频场景足够）。
  */
@@ -18,12 +18,14 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
+import { currentFormat } from '@/i18n';
 import { useTranslation } from '@/i18n/useI18n';
 
-const KINDS = ['preference', 'fact', 'pitfall', 'convention'] as const;
+const KINDS = ['profile', 'preference', 'fact', 'pitfall', 'convention'] as const;
 type Kind = (typeof KINDS)[number];
 
 const KIND_CLASS: Record<Kind, string> = {
+  profile: 'bg-cyan-500/10 text-cyan-700 dark:text-cyan-400',
   preference: 'bg-blue-500/10 text-blue-600 dark:text-blue-400',
   fact: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
   pitfall: 'bg-orange-500/10 text-orange-600 dark:text-orange-400',
@@ -38,14 +40,12 @@ function shortPath(p: string): string {
   return parts[parts.length - 1] || p;
 }
 
-function fmtDate(iso: string, isZh: boolean): string {
+function fmtDate(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
   const pad = (n: number) => String(n).padStart(2, '0');
   const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  return isZh
-    ? `${d.getMonth() + 1}月${d.getDate()}日 ${hm}`
-    : `${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} ${hm}`;
+  return `${d.toLocaleDateString(currentFormat(), { month: 'short', day: 'numeric' })} ${hm}`;
 }
 
 /** 置顶在前，其余按 updated_at 新→旧 */
@@ -79,8 +79,7 @@ function MemoryOrigin({ id }: { id: string }) {
 }
 
 export function MemorySection() {
-  const { t, i18n } = useTranslation();
-  const isZh = String(i18n?.language ?? 'zh').toLowerCase().startsWith('zh');
+  const { t } = useTranslation();
 
   const [items, setItems] = useState<MemoryRecord[] | null>(null);
   const [cfg, setCfg] = useState<MemoryConfig | null>(null);
@@ -142,7 +141,7 @@ export function MemorySection() {
     };
   }, [items]);
 
-  const toggleConfig = async (key: 'inject_enabled' | 'distill_enabled', v: boolean) => {
+  const toggleConfig = async (key: 'inject_enabled' | 'auto_save_enabled', v: boolean) => {
     try {
       setCfg(await memoryApi.saveConfig({ [key]: v }));
     } catch { /* toast 已由 client 弹出 */ }
@@ -298,7 +297,7 @@ export function MemorySection() {
                 {sourceLabel(m.source)}
               </Badge>
               {m.pinned && <Pin className="size-3 text-primary" />}
-              <span className="ml-auto text-[10px] text-muted-foreground">{fmtDate(m.updated_at, isZh)}</span>
+              <span className="ms-auto text-[10px] text-muted-foreground">{fmtDate(m.updated_at)}</span>
             </div>
             {m.origin && <MemoryOrigin key={m.origin.message_id} id={m.id} />}
           </>
@@ -313,11 +312,11 @@ export function MemorySection() {
     <div className="flex flex-col gap-4">
       {/* 两个行为开关 */}
       <div className="border-t border-border">
-        {(['inject_enabled', 'distill_enabled'] as const).map((key) => (
+        {(['inject_enabled', 'auto_save_enabled'] as const).map((key) => (
           <Row key={key}
             title={t(key === 'inject_enabled' ? 'settings.memory.inject' : 'settings.memory.distill')}
             description={t(key === 'inject_enabled' ? 'settings.memory.injectDesc' : 'settings.memory.distillDesc')}>
-            <Switch size="sm" aria-label={t(key === 'inject_enabled' ? 'settings.memory.inject' : 'settings.memory.distill')} checked={!!cfg?.[key]} onCheckedChange={(v) => void toggleConfig(key, v)} />
+            <Switch size="sm" aria-label={t(key === 'inject_enabled' ? 'settings.memory.inject' : 'settings.memory.distill')} checked={!!cfg?.[key] && cfg.inject_enabled} disabled={!cfg || (key === 'auto_save_enabled' && !cfg.inject_enabled)} onCheckedChange={(v) => void toggleConfig(key, v)} />
           </Row>
         ))}
       </div>
@@ -412,7 +411,7 @@ export function MemorySection() {
           {grouped.project.length > 0 && (
             <section>
               <h4 className="mb-2 text-xs font-medium text-muted-foreground">
-                {t('settings.memory.projectGroup')}（{grouped.project.length}）
+                {t('settings.memory.projectGroup')} ({grouped.project.length})
               </h4>
               <div className="space-y-2">{grouped.project.map(renderCard)}</div>
             </section>
@@ -420,7 +419,7 @@ export function MemorySection() {
           {grouped.global.length > 0 && (
             <section>
               <h4 className="mb-2 text-xs font-medium text-muted-foreground">
-                {t('settings.memory.globalGroup')}（{grouped.global.length}）
+                {t('settings.memory.globalGroup')} ({grouped.global.length})
               </h4>
               <div className="space-y-2">{grouped.global.map(renderCard)}</div>
             </section>

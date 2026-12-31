@@ -18,40 +18,39 @@ function startup(countries, answers, state = {}) {
   return { service, pages, saved, state };
 }
 
-test('mainland startup keeps the notice separate from both agreements', async () => {
-  const first = startup(['CN'], [0, 0, 0]);
+test('mainland startup asks for no agreement about sending data abroad', async () => {
+  const first = startup(['CN'], [0]);
   assert.deepEqual(await first.service, { edition: 'china', origin: TORA_REGIONS.china });
-  assert.deepEqual(first.pages, ['cloudflareNotice', 'mainlandTransfer', 'globalTransfer']);
-  assert.deepEqual(first.saved[0], { acceptedMainlandTransfer: true });
+  assert.deepEqual(first.pages, ['cloudflareNotice']);
+  assert.deepEqual(first.saved, []);
 
-  const repeat = startup(['CN'], [1], first.state);
-  await repeat.service;
-  assert.deepEqual(repeat.pages, ['cloudflareNotice']);
-  assert.equal(repeat.state.hideCloudflareNotice, true);
-  const silent = startup(['CN'], [], repeat.state);
+  // An answer from an earlier version is a record: it is neither used nor lost.
+  const former = startup(['CN'], [1], { acceptedMainlandTransfer: true });
+  await former.service;
+  assert.deepEqual(former.state, { acceptedMainlandTransfer: true, hideCloudflareNotice: true });
+  const silent = startup(['CN'], [], former.state);
   assert.equal((await silent.service).origin, TORA_REGIONS.china);
   assert.deepEqual(silent.pages, []);
 });
 
-test('rejecting an agreement leaves it unaccepted and blocks access', async () => {
-  const mainland = startup(['CN'], [1, 1]);
-  assert.equal(await mainland.service, null);
-  assert.deepEqual(mainland.state, { hideCloudflareNotice: true });
-  const global = startup(['CN'], [0, 1], mainland.state);
-  assert.equal(await global.service, null);
-  assert.deepEqual(global.pages, ['mainlandTransfer', 'globalTransfer']);
-  assert.equal(global.state.acceptedMainlandTransfer, true);
-  assert.equal(global.state.acceptedGlobalTransfer, undefined);
-});
-
-test('Singapore skips both agreements and other overseas regions show the global agreement once', async () => {
+test('the global agreement is asked once outside the mainland and Singapore', async () => {
   const singapore = startup(['SG'], []);
   assert.equal((await singapore.service).origin, DEFAULT_TORA_SERVICE);
   const overseas = startup(['US'], [0]);
   assert.equal((await overseas.service).origin, DEFAULT_TORA_SERVICE);
   assert.deepEqual(overseas.pages, ['globalTransfer']);
-  assert.equal(overseas.state.acceptedMainlandTransfer, undefined);
   await startup(['HK'], [], overseas.state).service;
+  // Someone who first opened Covey in the mainland is asked after leaving it.
+  const travelled = startup(['JP'], [0], { hideCloudflareNotice: true });
+  await travelled.service;
+  assert.deepEqual(travelled.pages, ['globalTransfer']);
+});
+
+test('rejecting the agreement leaves it unaccepted and blocks access', async () => {
+  const refused = startup(['US'], [1]);
+  assert.equal(await refused.service, null);
+  assert.deepEqual(refused.state, {});
+  assert.deepEqual(refused.saved, []);
 });
 
 test('unknown location offers a retry or exit without entering the app', async () => {

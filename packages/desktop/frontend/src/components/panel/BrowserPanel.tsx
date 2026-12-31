@@ -24,9 +24,12 @@ import {DropdownMenu,DropdownMenuContent,DropdownMenuItem,DropdownMenuSeparator,
 import './BrowserChrome.css';
 import { useTranslation } from '@/i18n/useI18n';
 import {browserConversationPath,browserRecommendations,queueBrowserPanel} from '@/lib/browserStart';
+import { backwardKey, forwardKey } from '@/lib/direction';
 import { insertElementRef, type ElementRef } from '@/lib/insertChatText';
 import {requestPanel} from '@/lib/openPanel';
 import {openSettings} from '@/lib/openSettings';
+import { plainError } from '@/lib/plainError';
+import { coveyLink } from '@/lib/remoteContentState';
 import { normalizeUrl, resolveAddressInput } from '@/lib/searchEngine';
 
 /** 在页面里"读正文"的脚本。返回 JSON 字符串（跨进程传输更稳）。 */
@@ -760,7 +763,7 @@ export function BrowserPanel({ initialUrl, enableElementPicker = true, presentat
 		try {
 			await tab.surface.evaluate(PICKER_START_SCRIPT);
 		} catch (e) {
-			setError(e instanceof Error ? e.message : String(e));
+			setError(plainError(e instanceof Error ? e.message : String(e)));
 			return;
 		}
 		pickTabRef.current = tab;
@@ -884,7 +887,7 @@ export function BrowserPanel({ initialUrl, enableElementPicker = true, presentat
 				await tab.surface.navigate(url);
 				notifyTabs();
 			} catch (e) {
-				setError(e instanceof Error ? e.message : String(e));
+				setError(plainError(e instanceof Error ? e.message : String(e)));
 			}
 		},
 		[kind],
@@ -1095,7 +1098,7 @@ export function BrowserPanel({ initialUrl, enableElementPicker = true, presentat
 			fn(tab.surface);
 			notifyTabs();
 		} catch (e) {
-			setError(e instanceof Error ? e.message : String(e));
+			setError(plainError(e instanceof Error ? e.message : String(e)));
 		}
 	};
 
@@ -1112,14 +1115,14 @@ export function BrowserPanel({ initialUrl, enableElementPicker = true, presentat
 	const recommendations=browserRecommendations(infos.filter(tab=>tab.id!==active?.id),[
 		{url:'https://cogniticteam.com/',title:'Cognitic'},
 		{url:'https://cogniticteam.com/products/tora/',title:'Covey'},
-		{url:'https://cogniticteam.com/policies/agent-model-usage/',title:t('settings.about.usagePolicy')},
+		{url:coveyLink('usagePolicy'),title:t('settings.about.usagePolicy')},
 		{url:'https://github.com/CogniticTeam/CoveyAI',title:t('browserPanel.redesign.sourceCode')},
 	]);
 	const selectWebTab=(id:number)=>{onSelectTool?.(null);setActiveTab(id);};
 	const moveTab=(event:React.KeyboardEvent<HTMLButtonElement>)=>{
 		const buttons=Array.from(event.currentTarget.closest('[role=tablist]')?.querySelectorAll<HTMLButtonElement>('[role=tab]')??[]);
 		const index=buttons.indexOf(event.currentTarget),count=buttons.length;
-		const target=event.key==='ArrowRight'?(index+1)%count:event.key==='ArrowLeft'?(index+count-1)%count:event.key==='Home'?0:event.key==='End'?count-1:null;
+		const target=event.key===forwardKey()?(index+1)%count:event.key===backwardKey()?(index+count-1)%count:event.key==='Home'?0:event.key==='End'?count-1:null;
 		if(target!==null){event.preventDefault();buttons[target]?.click();buttons[target]?.focus();}
 	};
 	return <section className="browser-chrome" aria-label={web?t('common.browser'):t('panelDock.tools')} data-presentation={presentation} data-web={web}>

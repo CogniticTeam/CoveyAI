@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { get, json, node, put, same, tests } from './files.mjs';
 import harder from './tasks-hard.mjs';
 import fresh from './tasks-fresh.mjs';
+import long from './tasks-long.mjs';
 
 // ---- 1
 const ledger = {
@@ -255,4 +256,4 @@ const badDay = {
   },
 };
 
-export default [ledger, digest, pipeline, payments, changed, crash, lying, missing, closeout, badDay, ...harder, ...fresh];
+export default [ledger, digest, pipeline, payments, changed, crash, lying, missing, closeout, badDay, ...harder, ...fresh, ...long];

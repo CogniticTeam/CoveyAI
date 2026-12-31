@@ -39,7 +39,7 @@ contextBridge.exposeInMainWorld('toraWindow', {
 	getPathForFile: (file) => { try { return webUtils.getPathForFile(file) || ''; } catch { return ''; } },
 	// 上报当前实际深浅，同步窗口原生背景（加载页/首帧前那块底色）。
 	reportTheme: (isDark) => ipcRenderer.send('win:set-background', Boolean(isDark)),
-	// 更新检查由主进程完成：macOS / Windows 均使用 electron-updater 后台下载。
+	// 更新检查由主进程完成：macOS / Windows 均使用 electron-updater，用户点击后才下载。
 	// 渲染层无权访问更新源或直接执行安装。
 	checkForUpdates: () => ipcRenderer.invoke('updates:check'),
 	checkUIUpdates: () => ipcRenderer.invoke('ui-updates:check'),
@@ -56,15 +56,14 @@ contextBridge.exposeInMainWorld('toraWindow', {
 	uiUpdateReady: (version,nonce) => ipcRenderer.invoke('ui-updates:ready',version,nonce),
 	uiUpdateFailed: version => ipcRenderer.invoke('ui-updates:failed',version),
 	getAppVersion: () => ipcRenderer.sendSync('app:get-version'),
-	getReleaseNotes: (version) => ipcRenderer.invoke('updates:release-notes', version),
 	getInstalledReleaseNotes: () => ipcRenderer.invoke('updates:installed-notes'),
 	acknowledgeReleaseNotes: (version) => ipcRenderer.invoke('updates:acknowledge-notes', version),
 	openReleaseNotes: (version) => ipcRenderer.invoke('updates:open-release', version),
-	getRequiredUpdate: () => ipcRenderer.sendSync('updates:state'),
-	onRequiredUpdate: (cb) => {
+	getUpdateState: () => ipcRenderer.sendSync('updates:state'),
+	onUpdateState: (cb) => {
 		const handler = (_event, state) => cb(state);
-		ipcRenderer.on('updates:required', handler);
-		return () => ipcRenderer.removeListener('updates:required', handler);
+		ipcRenderer.on('updates:changed', handler);
+		return () => ipcRenderer.removeListener('updates:changed', handler);
 	},
 	updateAction: (action) => ipcRenderer.invoke('updates:action', action),
 	getAccountService: () => ipcRenderer.sendSync('account:service'),

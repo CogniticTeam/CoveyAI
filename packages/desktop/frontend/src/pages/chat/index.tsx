@@ -4,6 +4,7 @@ import { useLocation, useNavigate, useParams, useSearchParams } from 'react-rout
 import { ChatViewport } from './ChatViewport';
 import { hasFreshlyCreated } from '@/api/session';
 import { FindInConversation, type FindTarget } from '@/components/chat/FindInConversation';
+import { threadPath } from '@/components/project/ProjectScope';
 import { AudioProvider } from '@/context/AudioContext';
 import { useAgents } from '@/hooks/useAgents';
 import { useSessions } from '@/hooks/useSessions';
@@ -83,10 +84,19 @@ const ChatPageInner = () => {
 	// from another page, or from a new tab — reopens it instead of
 	// making them pick the same pair again.
 	useEffect(() => {
-		if (!urlAgentId || !urlSessionId || isTemporarySession(urlSessionId)) return;
+		// A project's conversations are found in the project, not by reopening the chat page.
+		if (!urlAgentId || !urlSessionId || isTemporarySession(urlSessionId) || !currentView || currentView.session.config.project) return;
 		localStorage.setItem(LAST_AGENT_KEY, urlAgentId);
 		localStorage.setItem(LAST_SESSION_KEY, urlSessionId);
-	}, [urlAgentId, urlSessionId]);
+	}, [urlAgentId, urlSessionId, currentView]);
+
+	// A project's conversations are shown on its page (a notification opens them by their id); a thread also fills the page when asked to.
+	const inProject = currentView?.session.config.project;
+	const wholePage = !!(location.state as { wholePage?: boolean } | null)?.wholePage;
+	useEffect(() => {
+		if (inProject?.role === 'chat') navigate(`/projects/${inProject.id}`, { replace: true });
+		else if (inProject && urlSessionId && !wholePage) navigate(threadPath(inProject.id, { id: urlSessionId }), { replace: true });
+	}, [inProject?.role, inProject?.id, urlSessionId, wholePage, navigate]);
 
 	// Redirect: URL is missing an agent → reopen the last one viewed,
 	// falling back to the first, and rewrite the URL in-place (replace

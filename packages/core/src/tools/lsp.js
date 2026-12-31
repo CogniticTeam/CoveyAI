@@ -8,16 +8,16 @@
 //     进程崩）都静默回退到本地层，并在结果里注明来源，不让模型误以为拿到了类型信息。
 //
 // 索引落盘在 ~/.tora/index/<rootHash>.symbols.json，按 mtime 增量重建。
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { extname, join, relative, sep } from 'node:path';
-import { IGNORE_DIRS, langOf, walkCodeFiles } from './repomap.js';
+import { langOf, walkCodeFiles } from './repomap.js';
 import { TORA_DIR } from '../config.js';
 import { buildChildEnv, resolveInRoots } from '../security.js';
+import { prepareShellSandbox } from './shell-sandbox.js';
 
 export const INDEX_DIR = join(TORA_DIR, 'index');
-const MAX_FILE_BYTES = 512 * 1024;
 const MAX_LINE_SCAN = 8000;
 
 // ---------------------------------------------------------------- 文件遍历
@@ -373,10 +373,14 @@ class LspClient {
     // 失败原因必须留下来。"静默回退"是给用户看的体验，不是给排障看的 ——
     // 配错了却只看到"用了本地索引"，用户会以为功能没做，而不是自己配错了。
     this.lastError = null;
-    this.proc = spawn(command, args, {
+    // A language server loads plugins and build scripts from the project, which the agent can write.
+    const launch = opts.sandbox && process.platform !== 'win32'
+      ? prepareShellSandbox(cwd, { enabled: true, roots: [cwd], networkAccess: true })
+      : { executable: null, args: [], env: {}, cleanup() {} };
+    this.proc = spawn(launch.executable || command, launch.executable ? [...launch.args, command, ...args] : args, {
       cwd,
       stdio: ['pipe', 'pipe', 'pipe'],
-      env: buildChildEnv(process.env, { FORCE_COLOR: '0', ...(opts.env || {}) })
+      env: buildChildEnv(process.env, { FORCE_COLOR: '0', ...launch.env, ...(opts.env || {}) })
     });
     const fail = (msg) => {
       this.dead = true;
@@ -384,6 +388,7 @@ class LspClient {
       for (const [, p] of this.pending) p.reject(new Error(this.lastError));
       this.pending.clear();
     };
+    this.proc.on('close', launch.cleanup);
     this.proc.on('error', (e) => fail(`启动失败：${e?.message || e}`));
     this.proc.on('exit', (code, signal) => fail(`进程退出（code=${code}${signal ? ', signal=' + signal : ''}）`));
     this.proc.stdout.on('data', (d) => this._onData(d));
@@ -489,7 +494,8 @@ function getLspClient(cwd, cfg, filePath) {
   try {
     c = new LspClient(conf.command, conf.args, cwd, {
       initializationOptions: conf.initializationOptions,
-      env: conf.env
+      env: conf.env,
+      sandbox: cfg?.shellSandbox !== false
     });
     clientCache.set(key, c);
     return c;

@@ -25,6 +25,8 @@ import { readFileSync, writeFileSync, mkdirSync, renameSync, rmSync, existsSync 
 import { dirname, join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 
+import { nativeTexts } from './native-i18n.js';
+
 export const DEFAULT_POWER = Object.freeze({ preventSleep: false, lidClosed: false });
 
 export const powerStorePath = userData => join(userData, 'power.json');
@@ -97,7 +99,7 @@ const PROMPTS = {
   'zh-Hant': { lid: 'Covey 需要管理員權限，才能在闔上螢幕後讓正在執行的任務繼續。任務結束或結束 Covey 後會自動恢復系統睡眠。', restore: 'Covey 需要管理員權限，恢復系統的闔上螢幕睡眠設定。' },
   en: { lid: 'Covey needs administrator permission to keep running tasks going with the lid closed. Normal sleep comes back when tasks finish or you quit Covey.', restore: 'Covey needs administrator permission to restore your Mac’s lid-closed sleep setting.' },
 };
-export const powerPrompts = language => (/^zh-(hk|tw|mo|hant)/i.test(language) ? PROMPTS['zh-Hant'] : /^zh/i.test(language) ? PROMPTS.zh : PROMPTS.en);
+export const powerPrompts = language => (/^zh-(hk|tw|mo|hant)/i.test(language) ? PROMPTS['zh-Hant'] : /^zh/i.test(language) ? PROMPTS.zh : nativeTexts(language, 'power') ?? PROMPTS.en);
 
 /** SleepDisabled 的当前值；读不到返回 null。 */
 export function parseSleepDisabled(pmsetOutput) {

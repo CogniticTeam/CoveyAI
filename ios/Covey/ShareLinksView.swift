@@ -19,7 +19,7 @@ struct ShareLinksView: View {
                         ForEach(links) { link in
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(link.title).lineLimit(2)
-                                Text(L10n.text("\(link.createdAt.formatted(date: .abbreviated, time: .omitted)) · \(link.message_count) 条消息 · 查看 \(link.views ?? 0) 次"))
+                                Text(L10n.text("\(link.createdAt.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, locale: L10n.locale))) · \(link.message_count) 条消息 · 查看 \(link.views ?? 0) 次"))
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                             .contextMenu {

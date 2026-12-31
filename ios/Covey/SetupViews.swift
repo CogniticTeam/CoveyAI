@@ -206,7 +206,7 @@ struct AIProviderIcon: View {
         case .openAI: .openAI
         case .anthropic: .claude
         case .image("volcengine", _): .volcengine
-        case .image, .custom: nil
+        case .image, .breeze, .custom: nil
         }
     }
 
@@ -214,6 +214,7 @@ struct AIProviderIcon: View {
         switch provider {
         case .image("cloudflare", _): "cloud"
         case .custom: "server.rack"
+        case .breeze: "waveform"
         default: "photo"
         }
     }

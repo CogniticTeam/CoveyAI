@@ -255,7 +255,7 @@ private struct ComposerPicker: ViewModifier {
             .frame(maxWidth: fill ? .infinity : nil)
             .padding(.horizontal, 10)
             .frame(minWidth: 44, minHeight: 32)
-            .glassEffect(.regular.tint(CoveyColor.accent.opacity(0.12)).interactive(), in: Capsule())
+            .coveyGlass(.regular.tint(CoveyColor.accent.opacity(0.12)).interactive(), in: Capsule())
             .clipShape(Capsule())
             .frame(minHeight: 44)
             .contentShape([.interaction, .contextMenuPreview], Capsule())
@@ -424,7 +424,7 @@ struct ChromeButtonStyle: ButtonStyle {
             .foregroundStyle(CoveyColor.ink)
             .frame(width: CoveyLayout.controlSize(rail), height: CoveyLayout.controlSize(rail))
             .contentShape(Rectangle())
-            .glassEffect(.regular.interactive(), in: Circle())
+            .coveyGlass(.regular.interactive(), in: Circle())
             .opacity(!isEnabled ? 0.35 : configuration.isPressed ? 0.65 : 1)
     }
 }
@@ -540,7 +540,7 @@ struct CoveyErrorAlertPresenter: UIViewRepresentable {
 
         private var activePresenter: UIViewController? {
             guard let sceneWindow, let scene = sceneWindow.windowScene, scene.activationState == .foregroundActive,
-                  var presenter = (scene.keyWindow ?? sceneWindow).rootViewController else { return nil }
+                  var presenter = (scene.keyWindow ?? sceneWindow).rootViewController, !(presenter is HoldsAlerts) else { return nil }
             while let next = presenter.presentedViewController {
                 guard !(next is UIAlertController), !next.isBeingPresented, !next.isBeingDismissed else { return nil }
                 presenter = next
@@ -621,7 +621,7 @@ private struct CoveyFeedbackCard: View {
             .padding(.leading, 4)
             .padding(.trailing, 20)
             .frame(maxWidth: 408, minHeight: 55)
-            .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 27.5, style: .continuous))
+            .coveyGlass(.regular.interactive(), in: RoundedRectangle(cornerRadius: 27.5, style: .continuous))
             .padding(.horizontal, 12)
             // Flicked up and away, like a system banner.
             .gesture(DragGesture(minimumDistance: 10).onEnded { if $0.translation.height < -10 { model.dismissFeedback(notice.id) } })

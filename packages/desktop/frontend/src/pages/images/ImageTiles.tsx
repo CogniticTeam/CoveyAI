@@ -10,6 +10,7 @@ import { clampRatio } from '@/lib/images/collage';
 import type { TrackedJob } from '@/lib/images/jobs';
 import { usePicture } from '@/lib/images/pictures';
 import { jobPercent, lastPercent, workStart } from '@/lib/images/progress';
+import { SERVICE_LANGUAGES, serviceMessage } from '@/lib/serviceError';
 import { cn } from '@/lib/utils';
 
 const FRAME = 'image-frame group/tile relative size-full overflow-hidden rounded-[14px] bg-muted';
@@ -29,7 +30,7 @@ function Percent({ value, label, className }: { value: number; label: string; cl
 	const step = value >= 100 ? 100 : Math.floor(value / 10) * 10;
 	return (
 		<span role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={step} aria-valuetext={t('images.job.about', { percent: step })} title={t('images.job.estimated')} data-percent={value}
-			className={cn('absolute bottom-3 left-3 rounded-[10px] border border-border bg-card px-2.5 py-1 text-[13px] leading-5 font-medium text-muted-foreground tabular-nums select-none', className)}>
+			className={cn('absolute bottom-3 start-3 rounded-[10px] border border-border bg-card px-2.5 py-1 text-[13px] leading-5 font-medium text-muted-foreground tabular-nums select-none', className)}>
 			<span aria-hidden>{value}%</span>
 		</span>
 	);
@@ -56,7 +57,7 @@ export const TEXT_CARD = 0.78;
 /** Written by us only where the picture does not show the mark itself. */
 export function AiMark() {
 	const { t } = useTranslation();
-	return <span className="pointer-events-none absolute right-2 bottom-2 rounded-md bg-black/70 px-1.5 py-0.5 text-[11px] leading-4 font-medium text-white">{t('images.aiGenerated')}</span>;
+	return <span className="pointer-events-none absolute end-2 bottom-2 rounded-md bg-black/70 px-1.5 py-0.5 text-[11px] leading-4 font-medium text-white">{t('images.aiGenerated')}</span>;
 }
 
 function useAfterPause(wanted: boolean) {
@@ -104,7 +105,7 @@ export function PictureTile({ image, width, tabIndex, arrival, onOpen, onEdit, o
 			</button>
 			{!failed && image.aiGenerated && (!image.visibleLabel || clampRatio(ratio) !== ratio) && <AiMark />}
 			{!failed && (
-				<div className="pointer-events-none absolute top-2 right-2 flex gap-1.5 opacity-0 transition-opacity duration-150 group-hover/tile:pointer-events-auto group-hover/tile:opacity-100 motion-reduce:transition-none">
+				<div className="pointer-events-none absolute top-2 end-2 flex gap-1.5 opacity-0 transition-opacity duration-150 group-hover/tile:pointer-events-auto group-hover/tile:opacity-100 motion-reduce:transition-none">
 					{onEdit && <TileAction label={t('images.action.edit')} onClick={onEdit}><Pencil /></TileAction>}
 					<TileAction label={t('images.action.save')} onClick={onSave}><Download /></TileAction>
 				</div>
@@ -145,7 +146,7 @@ export function TemplateTile({ template, width, tabIndex, onOpen, onRatio }: {
 			<button type="button" data-tile-main tabIndex={tabIndex} onClick={onOpen} aria-label={template.title} className={COVER} />
 			{pictured && state === 'shown' && (
 				/* A label of its own, so the AI mark in the other corner is never dimmed. */
-				<span aria-hidden className="pointer-events-none absolute bottom-2 left-2 max-w-[58%] truncate rounded-lg bg-black/65 px-2 py-0.5 text-[13px] leading-5 font-medium text-white opacity-0 transition-opacity duration-150 group-focus-within/tile:opacity-100 group-hover/tile:opacity-100 motion-reduce:transition-none">{template.title}</span>
+				<span aria-hidden className="pointer-events-none absolute bottom-2 start-2 max-w-[58%] truncate rounded-lg bg-black/65 px-2 py-0.5 text-[13px] leading-5 font-medium text-white opacity-0 transition-opacity duration-150 group-focus-within/tile:opacity-100 group-hover/tile:opacity-100 motion-reduce:transition-none">{template.title}</span>
 			)}
 		</div>
 	);
@@ -160,8 +161,8 @@ export function JobTile({ entry, tabIndex, busy, stopping, onCancel, onRetry, on
 	const percent = useJobPercent(job, stopping || job.state === 'failed');
 	if (job.state === 'failed') return (
 		<div className={cn(FRAME, 'flex flex-col p-4')} data-job-state="failed">
-			<Button variant="ghost" size="icon-sm" className="absolute top-2 right-2" aria-label={t('images.job.dismiss')} onClick={onDismiss}><X /></Button>
-			<p className="mt-auto text-[13px] leading-5 text-foreground" role="alert">{job.error?.detail || t('images.error.generic')}</p>
+			<Button variant="ghost" size="icon-sm" className="absolute top-2 end-2" aria-label={t('images.job.dismiss')} onClick={onDismiss}><X /></Button>
+			<p className="mt-auto text-[13px] leading-5 text-foreground" role="alert">{job.error ? serviceMessage({ code: job.error.code === 'internal_error' ? 'image_failed' : job.error.code, detail: job.error.detail, status: 500 }, SERVICE_LANGUAGES) : t('images.error.generic')}</p>
 			<p className="mt-1 line-clamp-2 text-xs leading-[18px] text-muted-foreground" title={job.prompt}>{job.prompt}</p>
 			<div className="mt-3 flex flex-wrap gap-2">
 				{job.error?.retryable && <Button data-tile-main tabIndex={tabIndex} variant="outline" size="sm" disabled={busy} onClick={onRetry}><RotateCw />{t('images.job.retry')}</Button>}
@@ -176,11 +177,11 @@ export function JobTile({ entry, tabIndex, busy, stopping, onCancel, onRetry, on
 		<div className={cn(FRAME, WAITING)} data-job-state={job.state} title={job.prompt}>
 			<ImageFlock since={job.timings.createdAt} start={start} quiet={!!said || start === null} />
 			{start !== null && <Percent value={percent} label={t(`images.job.${job.kind === 'edit' ? 'editing' : 'generating'}`)} />}
-			<span role="status" className={said ? 'absolute right-3 bottom-3 rounded-[10px] border border-border bg-card px-3 py-1.5 text-[13px] leading-5 font-medium text-muted-foreground' : 'sr-only'}>
+			<span role="status" className={said ? 'absolute end-3 bottom-3 rounded-[10px] border border-border bg-card px-3 py-1.5 text-[13px] leading-5 font-medium text-muted-foreground' : 'sr-only'}>
 				{t(`images.job.${said ?? (job.kind === 'edit' ? 'editing' : 'generating')}`)}
 			</span>
 			<span className="sr-only">{job.prompt}</span>
-			{job.cancellable && !stopping && <Button data-tile-main tabIndex={tabIndex} variant="ghost" size="icon-sm" className="absolute top-2 right-2 bg-card text-muted-foreground" tooltip={t('images.job.stop')} aria-label={t('images.job.stop')} disabled={busy} onClick={onCancel}><X /></Button>}
+			{job.cancellable && !stopping && <Button data-tile-main tabIndex={tabIndex} variant="ghost" size="icon-sm" className="absolute top-2 end-2 bg-card text-muted-foreground" tooltip={t('images.job.stop')} aria-label={t('images.job.stop')} disabled={busy} onClick={onCancel}><X /></Button>}
 		</div>
 	);
 }

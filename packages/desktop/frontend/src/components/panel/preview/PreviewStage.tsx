@@ -207,7 +207,7 @@ export function PreviewStage({ item, sessionId, agentId, dark, alternate, run }:
 					<div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-3 overflow-auto bg-background p-6 text-center">
 						<TriangleAlert className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
 						<p className="text-sm">{t(`livePreview.problem.${fatal.kind}`)}</p>
-						{fatal.text && <pre className="max-w-full overflow-hidden rounded-lg bg-muted px-3 py-2 text-left font-mono text-xs break-words whitespace-pre-wrap text-muted-foreground">{fatal.text}</pre>}
+						{fatal.text && <pre className="max-w-full overflow-hidden rounded-lg bg-muted px-3 py-2 text-start font-mono text-xs break-words whitespace-pre-wrap text-muted-foreground">{fatal.text}</pre>}
 						{fixButton(fatal)}
 					</div>
 				)}

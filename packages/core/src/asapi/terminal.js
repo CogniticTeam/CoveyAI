@@ -106,7 +106,7 @@ function elapsedSeconds(text) {
 }
 
 /**
- * 有没有终端正在执行用户输入的命令（更新页据此等待，见 packages/desktop/update-controller.js）。
+ * 有没有终端正在执行用户输入的命令（重启更新前据此提醒，见 packages/desktop/update-controller.js）。
  * 比第一条命令更早启动的子进程是 shell 配置自带的后台程序，不算。
  */
 export function terminalCommandRunning() {

@@ -6,7 +6,6 @@ export type ReleaseNotes = {
 	status: 'loading' | 'ready' | 'empty' | 'error';
 };
 export type ReleaseNotesBridge = {
-	getReleaseNotes?: (version?: string) => Promise<ReleaseNotes | null>;
 	getInstalledReleaseNotes?: () => Promise<ReleaseNotes | null>;
 	acknowledgeReleaseNotes?: (version: string) => Promise<unknown>;
 	openReleaseNotes?: (version: string) => Promise<unknown>;
@@ -19,7 +18,7 @@ const CHINESE_HEADING = /^#{1,3}\s*(?:简体中文|中文|繁體中文|Chinese)\
 /**
  * Release notes are written once with a Chinese section and an "## English" section.
  * Show only the part that matches the interface language, without the language links
- * or the top-level title (the update page already names the version).
+ * or the top-level title (the dialog already names the version).
  */
 export function localizeReleaseNotes(text: string, language: string): string {
 	const english = !/^zh|^lzh/i.test(language || '');

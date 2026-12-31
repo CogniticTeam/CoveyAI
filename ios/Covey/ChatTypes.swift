@@ -38,17 +38,17 @@ enum OfficialChatPolicy {
     static let deepSeekProID = "deepseek-v4-pro"
     /// Sold through the shared allowance. The service names them in `modelPool`, with the plan each one needs.
     static let claudeIDs: Set<String> = ["claude-haiku-5-5", "claude-sonnet-5-6", "claude-opus-5-6", "claude-fable-5-2"]
-    static let modelIDs: Set<String> = claudeIDs.union([modelID, deepSeekProID])
+    static func isOfficial(_ model: String) -> Bool { model == modelID || model == deepSeekProID || isClaude(model) }
 
-    static func allowedIDs(for edition: CoveyServiceEdition?) -> Set<String> {
+    static func allows(_ model: String, for edition: CoveyServiceEdition?) -> Bool {
         switch edition {
-        case .china: [modelID]
-        case .global: modelIDs
-        case nil: [modelID]
+        case .global: isOfficial(model)
+        case .china, nil: model == modelID
         }
     }
 
-    static func isClaude(_ model: String) -> Bool { claudeIDs.contains(model) }
+    /// A newer one needs no new version of the app: it counts as soon as the service sells it (see `OfficialCatalog`).
+    static func isClaude(_ model: String) -> Bool { model.hasPrefix("claude-") }
     /// The most DeepSeek writes in one reply, thinking included. The service lowers it to what the model and the context
     /// allow, but takes 8,192 when the request names no number. Claude's own limit applies when none is named.
     static let deepSeekMaxOutput = 393_216
@@ -214,6 +214,8 @@ struct ChatMessage: Identifiable, Codable, Equatable, Sendable {
     var serverToolCalls: [JSONValue]?
     var citations: [ChatCitation]?
     var imageSearch: ReplyImageSearch?
+    /// What this reply saved to the memory or removed from it.
+    var memoryChanges: [ReplyMemoryChange]?
     var replyVersions: [AssistantReplyVersion]?
     var selectedReplyVersion: Int?
     var responseModelID: String?
@@ -228,6 +230,8 @@ struct ChatMessage: Identifiable, Codable, Equatable, Sendable {
     var activityTrace: ReplyActivityTrace?
     var pluginActivities: [LegacyPluginActivity]?
     var tokenUsage: ChatTokenUsage?
+    /// Set on a message that was spoken, and on a reply that is read aloud instead of written.
+    var voice: VoiceNote?
     /// From the time chats were synced with Covey for desktop, for messages that came from there: the id there when it is
     /// not a UUID, which device wrote it, and the tools a desktop reply used. Nothing sets them any more.
     var syncRemoteID: String?
@@ -254,6 +258,8 @@ struct Conversation: Identifiable, Codable, Equatable, Sendable {
     var contextEstimatedTokens: Int?
     var policyClosed: Bool?
     var policyReason: String?
+    /// The conversation the service counts abuse for, set once there was some: a copy made to rewrite a message counts on.
+    var policyID: UUID?
     // Older conversations can contain private plugin results in their history.
     var officialPluginIDs: [String]?
     var workspace: ChatWorkspace?
@@ -304,6 +310,10 @@ struct ConversationSummary: Identifiable, Equatable, Sendable {
 struct WireMessage: Encodable, Equatable, Sendable {
     let role: MessageRole
     var personalPrompt: String? = nil
+    /// Whether the reply to this may add to the memory; nil in a temporary chat and while memory is off.
+    var memoryNotes: MemoryNotes.Mode? = nil
+    /// The answer to this goes out as a voice message.
+    var answeredByVoice = false
     var content: String
     var attachments: [WireAttachment] = []
     var latestReminder: String? = nil
@@ -409,7 +419,9 @@ struct OfficialCatalog: Decodable, Sendable {
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: Keys.self)
+        // Claude models of earlier generations can still be in the plain list.
         let listed = try values.decode([OfficialModel].self, forKey: .models)
+            .filter { !OfficialChatPolicy.isClaude($0.id) || OfficialChatPolicy.claudeIDs.contains($0.id) }
         limits = try values.decodeIfPresent(PlanLimits.self, forKey: .limits)
         // Claude comes next to the list, and only while it is on sale. An answer that cannot be read never hides DeepSeek.
         let pool = try? values.decode(Pool.self, forKey: .modelPool)
@@ -446,7 +458,7 @@ struct OfficialModel: Decodable, Sendable {
     }
 
     var option: ChatModel {
-        ChatModel(id: "official-" + id, name: name, model: id, source: .official, baseURL: nil, efforts: efforts, allowed: allowed, inputTypes: input_modalities, priceSchedule: schedule, minimumPlan: minimumPlan)
+        ChatModel(id: "official-" + id, name: RemoteContent.modelName(id) ?? name, model: id, source: .official, baseURL: nil, efforts: efforts, allowed: allowed, inputTypes: input_modalities, priceSchedule: schedule, minimumPlan: minimumPlan)
     }
 }
 

@@ -83,6 +83,11 @@ struct WindowGeometryReader: UIViewRepresentable {
             onChange(geometry)
         }
 
+        private static func coordinateSpace(of scene: UIWindowScene) -> any UICoordinateSpace {
+            if #available(iOS 26.0, *) { return scene.effectiveGeometry.coordinateSpace }
+            return scene.coordinateSpace
+        }
+
         private func readGeometry(from window: UIWindow) -> AppWindowGeometry {
             // Window bounds stay independent of SwiftUI's keyboard-adjusted viewport.
             let bounds = window.bounds
@@ -100,7 +105,7 @@ struct WindowGeometryReader: UIViewRepresentable {
                 let sceneFrame = manager.statusBarFrame
                 statusBarFrame = sceneFrame.isEmpty
                     ? .zero
-                    : window.convert(sceneFrame, from: scene.effectiveGeometry.coordinateSpace)
+                    : window.convert(sceneFrame, from: Self.coordinateSpace(of: scene))
             } else {
                 statusBarFrame = .zero
             }

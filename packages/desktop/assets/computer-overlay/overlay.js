@@ -66,7 +66,7 @@
   function status(message) {
     if (message.title) $('title').textContent = message.title;
     if (message.label != null) $('label').textContent = message.label;
-    if (message.stop) $('stop-text').textContent = message.stop;
+    if (message.stop) { $('stop-text').textContent = message.stop; pill.dir = /[\u0600-\u06ff]/.test(message.stop) ? 'rtl' : 'ltr'; }
     if (message.shortcut) $('shortcut').textContent = message.shortcut;
   }
 

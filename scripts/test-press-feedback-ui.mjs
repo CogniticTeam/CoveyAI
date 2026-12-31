@@ -200,8 +200,8 @@ try {
 		await h.shot(page, `press-chat-${theme}.png`);
 
 		const nav = name => page.locator('.nav-highlight-host > [data-sidebar=menu-button]').filter({ hasText: name }).first();
-		await jumps(page, nav('自动化'), '[data-nav-highlight]', '侧栏选中底色（对话 → 自动化）');
-		await jumps(page, nav('按钮点击检查'), '[data-nav-highlight]', '侧栏选中底色（自动化 → 对话）');
+		await jumps(page, nav('定时任务'), '[data-nav-highlight]', '侧栏选中底色（对话 → 定时任务）');
+		await jumps(page, nav('按钮点击检查'), '[data-nav-highlight]', '侧栏选中底色（定时任务 → 对话）');
 
 		for (const path of ['schedule', 'skill', 'mcp', 'knowledge']) {
 			await page.goto(`${h.base}/${path}`, { waitUntil: 'domcontentloaded' });

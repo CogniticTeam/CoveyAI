@@ -37,6 +37,8 @@ enum L10n {
         /// The app's own words, looked up again for every row that is drawn. There are as many as there are phrases in the code.
         var phrases: [AppLanguage: [String: String]] = [:]
         var locales: [AppLanguage: Locale] = [:]
+        /// Wording the service changed, in one language (see `RemoteContent`).
+        var replaced: (code: String, texts: [String: String]) = ("", [:])
         /// The language that following the system means now.
         var system: AppLanguage?
 
@@ -62,7 +64,7 @@ enum L10n {
         let language = self.language
         return state.lock.withLock {
             if let ready = state.locales[language] { return ready }
-            let locale = Locale(identifier: language.localeIdentifier)
+            let locale = language.locale
             state.locales[language] = locale
             return locale
         }
@@ -70,17 +72,23 @@ enum L10n {
     static var isRTL: Bool { language.isRTL }
     static func use(_ language: AppLanguage) { state.lock.withLock { state.language = language; state.system = nil } }
 
+    static func replace(_ texts: [String: String], for code: String) { state.lock.withLock { state.replaced = (code, texts) } }
+
     static func text(_ phrase: LocalizedPhrase) -> String {
         let language = self.language
         let translated: String
-        if let ready = state.lock.withLock({ state.phrases[language]?[phrase.key] }) { translated = ready }
+        let changed = state.lock.withLock { state.replaced.texts[phrase.key].map { ($0, state.replaced.code) } }
+        let replacement = changed.flatMap { $0.1 == RemoteContent.code(for: language) ? $0.0 : nil }
+        if let replacement { translated = replacement }
+        else if let ready = state.lock.withLock({ state.phrases[language]?[phrase.key] }) { translated = ready }
         else {
             translated = runtime(phrase.key, language: language)
             state.lock.withLock { state.phrases[language, default: [:]][phrase.key] = translated }
         }
         guard !phrase.arguments.isEmpty else { return translated }
-        let locale = Locale(identifier: language.localeIdentifier)
-        let format = validFormat(translated, arguments: phrase.arguments.count) ? translated : phrase.key
+        let locale = self.locale
+        let counted = replacement ?? counted(phrase, language: language) ?? translated
+        let format = validFormat(counted, arguments: phrase.arguments.count) ? counted : phrase.key
         let range = NSRange(format.startIndex..<format.endIndex, in: format)
         var result = ""
         var cursor = format.startIndex
@@ -96,6 +104,16 @@ enum L10n {
         result += format[cursor...]
         return result
     }
+    /// The wording for this number where a language needs another one, kept next to the plain text as `key#one` and `key#few`.
+    private static func counted(_ phrase: LocalizedPhrase, language: AppLanguage) -> String? {
+        let number = phrase.arguments.lazy.compactMap { if case .integer(let value) = $0 { value } else { nil } }.first
+        guard let number, let form = language.pluralForm(number) else { return nil }
+        let key = phrase.key + "#" + form.rawValue
+        if let ready = state.lock.withLock({ state.phrases[language]?[key] }) { return ready.isEmpty ? nil : ready }
+        let found = translation(key, code: language.resourceCode, bundle: .main, table: "Localizable") ?? ""
+        state.lock.withLock { state.phrases[language, default: [:]][key] = found }
+        return found.isEmpty ? nil : found
+    }
     static func validFormat(_ format: String, arguments: Int) -> Bool {
         let range = NSRange(format.startIndex..<format.endIndex, in: format)
         let matches = formatTokens.matches(in: format, range: range)
@@ -110,21 +128,23 @@ enum L10n {
     }
     static func runtime(_ key: String, language: AppLanguage? = nil, bundle: Bundle = .main, table: String = "Localizable") -> String {
         let selected = (language ?? self.language).resolved()
-        let missing = "\u{e000}missing-localization\u{e000}"
         for code in [selected.resourceCode, "en"] {
-            let cacheKey = bundle.bundlePath + "|" + code
-            let cached = state.lock.withLock { state.bundles[cacheKey] }
-            let localized: Bundle?
-            if let cached { localized = cached }
-            else if let path = bundle.path(forResource: code, ofType: "lproj"), let loaded = Bundle(path: path) {
-                state.lock.withLock { state.bundles[cacheKey] = loaded }
-                localized = loaded
-            } else { localized = nil }
-            if let localized {
-                let value = localized.localizedString(forKey: key, value: missing, table: table)
-                if value != missing { return value }
-            }
+            if let value = translation(key, code: code, bundle: bundle, table: table) { return value }
         }
         return key
+    }
+    /// One language's own text for a key, or nil when it has none.
+    private static func translation(_ key: String, code: String, bundle: Bundle, table: String) -> String? {
+        let missing = "\u{e000}missing-localization\u{e000}"
+        let cacheKey = bundle.bundlePath + "|" + code
+        let cached = state.lock.withLock { state.bundles[cacheKey] }
+        let localized: Bundle
+        if let cached { localized = cached }
+        else if let path = bundle.path(forResource: code, ofType: "lproj"), let loaded = Bundle(path: path) {
+            state.lock.withLock { state.bundles[cacheKey] = loaded }
+            localized = loaded
+        } else { return nil }
+        let value = localized.localizedString(forKey: key, value: missing, table: table)
+        return value == missing ? nil : value
     }
 }

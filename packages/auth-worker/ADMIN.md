@@ -38,7 +38,7 @@ node scripts/test-account-ui.mjs
 
 每条消息可按应用语言中英互译，同时翻译标题和正文，并可切回原文。同语言或无可识别文字的消息不会请求模型。中英混合内容根据正文的主要文字判定语言，链接、代码和常见产品名不计入判定。
 
-Worker 的 `/account/messages/translate` 仅接受消息 ID 和 `zh` / `en`，校验当前用户的消息归属。固定使用智谱 `glm-5.3-flash`，独立密钥通过 `npx wrangler secret put MESSAGE_TRANSLATION_API_KEY --config packages/auth-worker/wrangler.toml` 设置，不影响语音识别密钥。译文按消息和目标语言缓存在 D1，每账户每小时最多 30 次未缓存调用，不扣除用户积分。可运行 `node --test packages/auth-worker/test/message-translation.test.mjs` 验证语言组合、权限、缓存、限流及上游错误处理。
+Worker 的 `/account/messages/translate` 仅接受消息 ID 和 `zh` / `en`，校验当前用户的消息归属。固定使用官方 DeepSeek 模型 `deepseek-flash`（关闭思考、JSON 输出），地址和密钥取自模型目录里该模型所在的渠道，与官方聊天共用，在管理后台轮换密钥后翻译随之生效；该模型或渠道停用、没有密钥时返回 `TRANSLATION_UNAVAILABLE`。不再使用智谱和 `MESSAGE_TRANSLATION_API_KEY`。译文按消息和目标语言缓存在 D1，每账户每小时最多 30 次未缓存调用，不扣除用户积分。可运行 `node --test packages/auth-worker/test/message-translation.test.mjs` 验证语言组合、权限、缓存、限流及上游错误处理。
 
 ## 赞助者名单与首次同意
 

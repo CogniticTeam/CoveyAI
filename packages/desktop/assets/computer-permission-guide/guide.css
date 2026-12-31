@@ -38,7 +38,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--fg) 32%, tran
 
 header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 h1 { margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; }
-.close { width: 24px; height: 24px; margin-right: -6px; border-radius: 6px; display: grid; place-items: center; color: var(--muted); }
+.close { width: 24px; height: 24px; margin-inline-end: -6px; border-radius: 6px; display: grid; place-items: center; color: var(--muted); }
 .close:hover { background: var(--soft); color: var(--fg); }
 .close path, .mark path { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 #detail { color: var(--muted); font-size: 12px; }
@@ -58,9 +58,9 @@ h1 { margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; }
 .stage { padding: 0 0 14px 28px; }
 .how { color: var(--muted); }
 .how.numbered { counter-reset: how; }
-.how.numbered li { counter-increment: how; position: relative; padding-left: 16px; }
+.how.numbered li { counter-increment: how; position: relative; padding-inline-start: 16px; }
 .how.numbered li + li { margin-top: 4px; }
-.how.numbered li::before { content: counter(how) "."; position: absolute; left: 0; font-variant-numeric: tabular-nums; }
+.how.numbered li::before { content: counter(how) "."; position: absolute; inset-inline-start: 0; font-variant-numeric: tabular-nums; }
 
 .target { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 8px 10px; border-radius: 10px; background: var(--soft); }
 .target img { width: 32px; height: 32px; flex: none; }
@@ -85,14 +85,14 @@ h1 { margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } .primary { transition: none; } }
 
 .help { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; line-height: 17px; }
-.help li { position: relative; padding-left: 10px; }
+.help li { position: relative; padding-inline-start: 10px; }
 .help li + li { margin-top: 3px; }
-.help li::before { content: ""; position: absolute; left: 0; top: 7px; width: 3px; height: 3px; border-radius: 50%; background: currentColor; }
+.help li::before { content: ""; position: absolute; inset-inline-start: 0; top: 7px; width: 3px; height: 3px; border-radius: 50%; background: currentColor; }
 .tools { display: flex; gap: 14px; margin-top: 8px; }
 .tools .quiet { color: var(--fg); }
 
 footer { display: flex; align-items: center; padding-top: 10px; border-top: 1px solid var(--line); }
-footer #later { margin-left: auto; }
+footer #later { margin-inline-start: auto; }
 .quiet { color: var(--muted); font-size: 12px; line-height: 18px; }
 .quiet:hover { color: var(--fg); text-decoration: underline; text-underline-offset: 3px; }
 [data-done="true"] { padding-bottom: 8px; }

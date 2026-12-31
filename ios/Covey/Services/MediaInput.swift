@@ -68,6 +68,8 @@ struct ChatAttachment: Identifiable, Codable, Equatable, Sendable {
     let mimeType: String
     let name: String
     let byteCount: Int
+    /// Set when this is a document scanned with the camera; see `ScannedDocument`.
+    var scan: ScanInfo? = nil
 }
 
 struct WireAttachment: Equatable, Sendable {
@@ -86,9 +88,8 @@ struct PlanLimits: Decodable, Sendable, Equatable {
     var contextTokens: Int
     var maxAttachments: Int
     var maxFileBytes: Int
-    var memories: Int?
     /// Before the server reports limits, and for custom models: the app's long-standing limits.
-    static let standard = PlanLimits(contextTokens: 1_048_576, maxAttachments: 10, maxFileBytes: 10 * 1024 * 1024, memories: nil)
+    static let standard = PlanLimits(contextTokens: 1_048_576, maxAttachments: 10, maxFileBytes: 10 * 1024 * 1024)
 }
 
 enum MediaInputPolicy {
@@ -109,6 +110,13 @@ enum MediaInputPolicy {
         guard attachments.count <= 20 else { throw ChatError.invalidResponse(L10n.text("当前对话中的附件过多，请新建对话后继续上传。")) }
         var bytes = 0
         for attachment in attachments {
+            if let scan = attachment.scan {
+                guard capabilities.images || scan.hasText else { throw ChatError.invalidResponse(L10n.text("扫描件里没有识别到文字。请重新扫描，或换一个支持图片的模型。")) }
+                guard attachment.byteCount > 0, attachment.byteCount <= maximumBytes else { throw ChatError.invalidResponse(L10n.text("单个附件最大 \(maximumMegabytes) MB。")) }
+                // Its pages go out as pictures only where they fit; the text always does.
+                bytes += scan.hasText ? scan.textBytes : attachment.byteCount
+                continue
+            }
             if DeepSeekDocumentPolicy.officeTypes.values.contains(attachment.mimeType), !capabilities.documentParsing {
                 throw ChatError.invalidResponse(L10n.text("当前模型不支持这类附件。请移除附件、选择兼容模型，或新建对话。"))
             }
@@ -145,10 +153,13 @@ struct DraftInputContext: Equatable, Sendable {
     let identity: Int
     let draftEpoch: UUID
     let modelID: String?
+    /// The same draft of the same person, whichever model is chosen.
+    func isSameDraft(as other: Self) -> Bool { owner == other.owner && identity == other.identity && draftEpoch == other.draftEpoch }
 }
 
 /// Which text field spoken words go into.
-enum VoiceInputTarget: Equatable, Sendable { case chat, image }
+/// `message` is sent as it was spoken; the others turn into text in a field.
+enum VoiceInputTarget: Equatable, Sendable { case chat, image, message }
 
 struct VoiceInputContext: Equatable, Sendable {
     let id: UUID

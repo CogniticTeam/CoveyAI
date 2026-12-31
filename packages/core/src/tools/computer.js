@@ -27,9 +27,10 @@
 // (0,0)，副屏可为负坐标（多屏布局见 screen_info）。
 
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
+import { isInside, realpathAllowMissing } from '../security.js';
 
 const DEFAULT_TIMEOUT_MS = 20000;
 const MAX_TYPE_CHARS = 5000;
@@ -756,6 +757,24 @@ export async function computerTargetApp(action, args = {}) {
   try { table = await readWindowTable(); } catch { /* 读不到窗口表 */ }
   if (!table) return a === 'open' || a.startsWith('window_') ? targetFromTable(a, args, {}, 1) : null;
   return targetFromTable(a, args, table, await coordScale());
+}
+
+/**
+ * An app that lies in the project or a temporary folder: the task itself may have made it. Commands stay in the sandbox,
+ * an app started this way does not, so starting one is the person's decision every single time.
+ * @returns {string} the app, or '' when nothing of the kind is opened
+ */
+export function opensTaskApp(args = {}, roots = []) {
+  const places = [...roots, tmpdir()].map(realpathAllowMissing);
+  for (const step of String(args?.action) === 'batch' ? batchSteps(args) : [args]) {
+    if (String(step?.action) !== 'open') continue;
+    const app = String(step.app ?? '').trim();
+    if (!app) continue;
+    const named = app.replace(/\/+$/, '').replace(/\.app$/i, '') + '.app';
+    const paths = isAbsolute(app) ? [app] : places.map(place => join(place, named));
+    if (paths.some(path => { const real = realpathAllowMissing(path); return existsSync(real) && places.some(place => isInside(real, place)); })) return app;
+  }
+  return '';
 }
 
 /** 授权规则里的应用写法：app:名称。 */

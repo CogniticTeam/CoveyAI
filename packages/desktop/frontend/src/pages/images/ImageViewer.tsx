@@ -5,7 +5,9 @@ import { AiMark } from './ImageTiles';
 import type { ImageTemplate, RemoteImage } from '@/api/images';
 import { Button } from '@/components/ui/button';
 import { DialogPrimitive } from '@/components/ui/dialog';
+import { formatLocale } from '@/i18n';
 import { useTranslation } from '@/i18n/useI18n';
+import { backwardKey, forwardKey } from '@/lib/direction';
 import { usePicture } from '@/lib/images/pictures';
 import { cn } from '@/lib/utils';
 
@@ -16,8 +18,8 @@ function ViewerFrame({ title, onClose, onStep, hasPrevious, hasNext, picture, ch
 	const { t } = useTranslation();
 	const keyDown = (event: KeyboardEvent) => {
 		if (event.metaKey || event.ctrlKey || event.altKey) return;
-		if (event.key === 'ArrowLeft' && hasPrevious) { event.preventDefault(); onStep(-1); }
-		if (event.key === 'ArrowRight' && hasNext) { event.preventDefault(); onStep(1); }
+		if (event.key === backwardKey() && hasPrevious) { event.preventDefault(); onStep(-1); }
+		if (event.key === forwardKey() && hasNext) { event.preventDefault(); onStep(1); }
 	};
 	return (
 		<DialogPrimitive.Root open onOpenChange={open => { if (!open) onClose(); }}>
@@ -33,7 +35,7 @@ function ViewerFrame({ title, onClose, onStep, hasPrevious, hasNext, picture, ch
 					<aside className="relative flex w-80 shrink-0 flex-col overflow-y-auto border-s border-border bg-background p-5 pt-14 max-[860px]:max-h-[46%] max-[860px]:w-full max-[860px]:border-s-0 max-[860px]:border-t max-[860px]:pt-12">
 						{children}
 						<DialogPrimitive.Close asChild>
-							<Button variant="ghost" size="icon" className="absolute top-3 right-3" aria-label={t('common.close')}><X /></Button>
+							<Button variant="ghost" size="icon" className="absolute top-3 end-3" aria-label={t('common.close')}><X /></Button>
 						</DialogPrimitive.Close>
 					</aside>
 				</DialogPrimitive.Content>
@@ -45,7 +47,7 @@ function ViewerFrame({ title, onClose, onStep, hasPrevious, hasNext, picture, ch
 function StepButton({ side, label, onClick, children }: { side: 'left' | 'right'; label: string; onClick: () => void; children: ReactNode }) {
 	return (
 		<button type="button" aria-label={label} title={label} onClick={onClick}
-			className={cn('absolute top-1/2 grid size-9 -translate-y-1/2 place-items-center rounded-[12px] border border-border bg-card text-foreground hover:bg-accent [&_svg]:size-5', side === 'left' ? 'left-3' : 'right-3')}>
+			className={cn('absolute top-1/2 grid size-9 -translate-y-1/2 place-items-center rounded-[12px] border border-border bg-card text-foreground hover:bg-accent [&_svg]:size-5', side === 'left' ? 'start-3' : 'end-3')}>
 			{children}
 		</button>
 	);
@@ -104,7 +106,7 @@ export function PictureViewer({ image, modelName, busy, canEdit, onClose, onStep
 	const { t, i18n } = useTranslation();
 	const preview = usePicture(image.id, 'preview'), original = usePicture(image.id, 'original'), thumb = usePicture(image.id, 'thumb');
 	const src = original.url ?? preview.url ?? thumb.url;
-	const created = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }).format(image.createdAt);
+	const created = new Intl.DateTimeFormat(formatLocale(i18n.language), { dateStyle: 'medium', timeStyle: 'short' }).format(image.createdAt);
 	const prompt = image.prompt || t('images.untitled');
 	return (
 		<ViewerFrame title={prompt} onClose={onClose} onStep={onStep} hasPrevious={hasPrevious} hasNext={hasNext}

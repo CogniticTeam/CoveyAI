@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 
 import type { ImageModel } from '@/api/images';
 import type { useAccountQuota } from '@/hooks/useAccountQuota';
+import { formatLocale } from '@/i18n';
 import { useTranslation } from '@/i18n/useI18n';
 import { requestQuotaRefresh } from '@/lib/accountSync';
 import { subscriptionTiers } from '@/lib/coveySubscriptions';
@@ -24,12 +25,12 @@ export function ImageUsage({ quota, model, resolution, online }: { quota: Return
 	const canUpgrade = quota?.subscription?.planId !== subscriptionTiers.at(-1)?.id;
 	const upgrade = canUpgrade && <button type="button" className={LINK} onClick={() => openSettings('subscription')}>{t('images.usage.upgrade')}</button>;
 	if (tightest.remainingPercent <= 0) {
-		const time = shortResetTime(tightest.resetAt, i18n.language);
+		const time = shortResetTime(tightest.resetAt, formatLocale(i18n.language));
 		return <span role="status" data-testid="image-usage" data-level="empty">{time ? t('images.usage.emptyUntil', { time }) : t('images.usage.empty')} {upgrade}</span>;
 	}
 	const size = model?.resolutions.find(item => item.id === resolution) ?? model?.resolutions.find(item => item.default) ?? model?.resolutions[0];
 	const share = size?.usage?.fiveHourPercent, fiveHour = items.find(item => item.key === 'fiveHour');
-	const percent = (value: number) => new Intl.NumberFormat(i18n.language, { maximumFractionDigits: value < 1 ? 1 : 0 }).format(value);
+	const percent = (value: number) => new Intl.NumberFormat(formatLocale(i18n.language), { maximumFractionDigits: value < 1 ? 1 : 0 }).format(value);
 	const short = share && fiveHour && fiveHour.remainingPercent < share;
 	return (
 		<span data-testid="image-usage" data-level={short ? 'short' : 'normal'}>

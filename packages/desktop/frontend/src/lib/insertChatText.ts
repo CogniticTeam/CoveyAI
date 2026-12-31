@@ -7,9 +7,9 @@
 
 export const INSERT_CHAT_TEXT_EVENT = 'tora:insert-chat-text';
 
-/** 向聊天输入框追加一段文本（保留原文，非空时另起一行）。 */
-export function insertChatText(text: string) {
-	window.dispatchEvent(new CustomEvent(INSERT_CHAT_TEXT_EVENT, { detail: { text } }));
+/** 向聊天输入框追加一段文本（保留原文，非空时另起一行）。conversation：页面上有两个对话时指定哪一个（data-conversation）。 */
+export function insertChatText(text: string, conversation?: string) {
+	window.dispatchEvent(new CustomEvent(INSERT_CHAT_TEXT_EVENT, { detail: { text, conversation } }));
 }
 
 export const SEND_CHAT_TEXT_EVENT = 'covey:send-chat-text';

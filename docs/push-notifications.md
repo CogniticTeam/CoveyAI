@@ -32,7 +32,7 @@ iOS 通过 Apple 推送服务接收服务端通知，目前用于两类场景：
 | `holiday-2026-pro-ending` | 2026-12-31 00:00（纽约时间） | 正在使用节日 Pro 的用户 | 打开订阅页 |
 
 - Max、Ultra 等高于 Pro 的付费用户不受这次活动影响，所以收不到这两条推送。
-- 推送正文不直接发送文字，而是发送本地化 key（`title-loc-key` / `loc-key`），由 App 的 `Localizable.strings` 按手机语言显示对应译文。
+- 推送的文字由服务端按账号最近使用的语言写好（`tora-push-texts.mjs`，表 `account_language`）。账号还没有记录时，仍发送本地化 key，由 App 的 `Localizable.strings` 显示；App 里没有的 key 发英文。App 找不到 key 时会把 key 原样显示，所以新增推送要先在这个文件里写齐各语言。
 - Node 宿主每 5 分钟触发一次 Worker 的 `scheduled` 处理。
 - 每条推送只会被认领一次，不会重复发送。
 - 服务长时间停机时不补发：开始推送超过 12 小时、结束提醒超过结束前 6 小时，就不再发送。

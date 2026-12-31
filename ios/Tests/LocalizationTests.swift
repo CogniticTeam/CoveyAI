@@ -6,15 +6,27 @@ final class LocalizationTests: XCTestCase {
     override func tearDown() { L10n.use(.system); super.tearDown() }
 
     func testDesktopLanguageCatalogAndSystemFallbacks() {
-        XCTAssertEqual(Set(AppLanguage.allCases), [.system, .englishUK, .englishUS, .simplifiedChinese, .traditionalHongKong, .traditionalTaiwan])
+        XCTAssertEqual(AppLanguage.allCases.count, 10)
         XCTAssertEqual(AppLanguage.system.resolved(preferred: ["en_AU"]), .englishUS)
         XCTAssertEqual(AppLanguage.system.resolved(preferred: ["en-GB"]), .englishUK)
         XCTAssertEqual(AppLanguage.system.resolved(preferred: ["zh-Hant-HK"]), .traditionalHongKong)
         XCTAssertEqual(AppLanguage.system.resolved(preferred: ["zh-Hant-TW"]), .traditionalTaiwan)
-        XCTAssertEqual(AppLanguage.system.resolved(preferred: ["fi-FI", "ja-JP", "zh-Hant-HK"]), .traditionalHongKong)
-        XCTAssertEqual(AppLanguage.system.resolved(preferred: ["fi-FI"]), .englishUS)
-        XCTAssertEqual(AppLanguage.system.resolved(preferred: ["ar-SA", "ja-JP"]), .englishUS)
+        XCTAssertEqual(AppLanguage.system.resolved(preferred: ["ja-JP", "pl-PL", "zh-Hant-HK"]), .traditionalHongKong)
+        XCTAssertEqual(AppLanguage.system.resolved(preferred: ["ar-EG"]), .arabic)
+        XCTAssertEqual(AppLanguage.system.resolved(preferred: ["ja-JP", "es-MX"]), .spanish)
+        XCTAssertEqual(AppLanguage.system.resolved(preferred: ["de-DE"]), .englishUS)
         XCTAssertFalse(AppLanguage.englishUS.isRTL)
+        XCTAssertTrue(AppLanguage.arabic.isRTL)
+    }
+
+    func testCountedNumbersFollowTheLanguage() {
+        XCTAssertEqual([1, 21, 101].map { AppLanguage.russian.pluralForm($0) }, [.one, .one, .one])
+        XCTAssertEqual([2, 4, 23].map { AppLanguage.russian.pluralForm($0) }, [.few, .few, .few])
+        XCTAssertEqual([0, 5, 11, 12, 20, 111].map { AppLanguage.russian.pluralForm($0) }, Array(repeating: nil, count: 6))
+        XCTAssertEqual([0, 1, 2].map { AppLanguage.french.pluralForm($0) }, [.one, .one, nil])
+        XCTAssertEqual([0, 1, 2].map { AppLanguage.spanish.pluralForm($0) }, [nil, .one, nil])
+        XCTAssertEqual([0, 2, 3, 10, 11, 103].map { AppLanguage.arabic.pluralForm($0) }, [nil, nil, .few, .few, nil, .few])
+        XCTAssertEqual(1234.formatted(.number.grouping(.never).locale(AppLanguage.arabic.locale)), "1234")
     }
 
     func testLanguageChoicePersistsWithoutChangingAuthenticationOrModelPreference() {

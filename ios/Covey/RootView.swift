@@ -1,5 +1,6 @@
 import CoreSpotlight
 import SwiftUI
+import VisionKit
 import UIKit
 import UserNotifications
 import Darwin
@@ -8,7 +9,6 @@ struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var push = PushNotifications.shared
-    @ObservedObject private var updateGate = AppUpdateGate.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -16,6 +16,9 @@ struct RootView: View {
     @ObservedObject private var quickEntries = QuickEntryRouter.shared
     @StateObject private var permissions = SystemPermissions()
     @State private var presentation = AppPresentationState()
+    @State private var signInStaysOn = false
+    /// The opening has given way to the first page.
+    @State private var opened = false
     @State private var sidebar = AppSidebarState()
     @State private var sidebarSearch: SidebarSearchOrigin?
     @State private var pendingDuoEvent = false
@@ -28,11 +31,13 @@ struct RootView: View {
     @State private var receivingShare = false
     @State private var historyNavigationBusy = false
     @State private var windowGeometry: AppWindowGeometry?
-    @State private var voiceCancelling: Bool?
+    /// A voice message is being recorded: its page rises from the bottom, where the tab bar is.
+    @State private var recordingVoice = false
     @State private var composerBottomInset = CoveyLayout.composerBottomInset
     @State private var homeTab = HomeTab.home
     /// Pages that stay built behind the one on show, so changing tabs only changes which one is seen.
     @State private var builtTabs: Set<HomeTab> = []
+    @State private var leftForBackground = false
     /// The conversation started on the image page has slid over it.
     @State private var imagesShowChat = false
     @State private var sidebarSettleRequest = UUID()
@@ -47,17 +52,23 @@ struct RootView: View {
         nonmutating set { UserDefaults.standard.set(newValue, forKey: "covey.dockedHistoryCollapsed") }
     }
 
+    private var shownReminder: Reminder? {
+        #if DEBUG
+        if let fixture = ReminderFixture.shown { return fixture }
+        #endif
+        return model.isBootstrapping ? nil : model.reminder
+    }
     private var signInVisible: Bool {
         setupStep == nil && signInNeeded
     }
     private var signInNeeded: Bool {
-        !model.isBootstrapping && model.regionConsentPage == nil && !model.networkRegionUnverified
+        !model.isBootstrapping && !model.networkRegionUnverified
             && (model.requiresAuthentication || model.sheet == .login)
     }
     /// The first-run pages: the phone's permissions, then third-party services. They come before signing in and
     /// before anything that was asked for from outside: a share, a widget, a notification.
     private var setupStep: SetupStep? {
-        guard model.asksForSetup, !model.isBootstrapping, model.regionConsentPage == nil, !model.networkRegionUnverified else { return nil }
+        guard model.asksForSetup, !model.isBootstrapping, !model.networkRegionUnverified else { return nil }
         guard let missing = permissions.missing else { return .checking }
         if !missing.isEmpty { return .permissions(missing) }
         // For an account that signs in later, the page follows the sign-in instead of covering it.
@@ -66,6 +77,10 @@ struct RootView: View {
     }
     /// Something the person has to finish first covers the chat.
     private var loginVisible: Bool { signInVisible || setupStep != nil }
+    private var openingWay: OpeningView.Way {
+        if model.isBootstrapping || setupStep == .checking { return .waiting }
+        return setupStep == nil && !model.networkRegionUnverified ? .home : .elsewhere
+    }
     private var contentDirection: LayoutDirection { model.language.isRTL ? .rightToLeft : .leftToRight }
 
     private func directionalClearance(_ physical: AppHeaderClearance?) -> AppHeaderClearance {
@@ -92,15 +107,7 @@ struct RootView: View {
             CoveyColor.paper.ignoresSafeArea()
             Group {
                 if model.isBootstrapping {
-                    CoveyMark(size: 58)
-                        .foregroundStyle(CoveyColor.ink)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("Covey")
-                        .accessibilityIdentifier("startup-logo")
-                } else if let page = model.regionConsentPage {
-                    RegionConsentView(page: page)
-                        .id(page)
-                        .accessibilityAddTraits(.isModal)
+                    Color.clear.accessibilityHidden(true)
                 } else if model.networkRegionUnverified {
                     NetworkRegionVerificationView()
                 } else if loginVisible && !model.isAuthenticated {
@@ -112,16 +119,27 @@ struct RootView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .overlay {
-            if signInVisible { authenticationViewport }
+            if signInVisible || signInStaysOn { authenticationViewport }
         }
         .overlay {
-            if let setupStep {
+            if model.showsRegionNotice, !model.isBootstrapping {
+                RegionNoticeView()
+                    .environment(\.layoutDirection, contentDirection)
+                    .transition(.opacity)
+                    .zIndex(1)
+            }
+        }
+        .overlay {
+            if !model.showsRegionNotice, let setupStep {
                 SetupView(step: setupStep, permissions: permissions)
                     .environment(\.layoutDirection, contentDirection)
                     .transition(.opacity)
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: setupStep)
+        // The sign-in page takes the mark over where the opening shows it.
+        .overlay { if !opened, !signInVisible { OpeningView(way: openingWay) { opened = true } } }
+        .onAppear { if !model.isBootstrapping { opened = true } }
         .task { if model.asksForSetup { await permissions.check() } }
         // iOS keeps a picture of the screen for the app switcher; a temporary chat is not left in it.
         .overlay {
@@ -145,7 +163,7 @@ struct RootView: View {
             pendingDuoEvent = true
         }
 
-        .coveyFeedback(isActive: !model.isBootstrapping && model.regionConsentPage == nil && !model.networkRegionUnverified && model.sheet?.isModalSheet != true)
+        .coveyFeedback(isActive: !model.isBootstrapping && !model.networkRegionUnverified && model.sheet?.isModalSheet != true)
         .background {
             CoveyErrorAlertPresenter(model: model)
                 .allowsHitTesting(false)
@@ -177,6 +195,7 @@ struct RootView: View {
             while !Task.isCancelled, model.canUseAccount {
                 await model.refreshPromotionNotice()
                 await model.refreshAllowanceState()
+                await model.refreshRegionAccess()
                 await model.synchronizeCloud()
                 do { try await Task.sleep(for:.seconds(60)) } catch { return }
             }
@@ -186,15 +205,39 @@ struct RootView: View {
             await model.registerDevice(name: UIDevice.current.model, pushToken: token, pushEnvironment: PushNotifications.environment)
         }
         .onChange(of: scenePhase) { _, phase in
+            if phase == .background { leftForBackground = true }
+            if phase == .active, leftForBackground { leftForBackground = false; model.reopenedForRegion() }
             if phase == .active { model.returnedToForeground(); Task { await push.refresh() } }
         }
-        // Forced update: checked at launch and on every return to the foreground.
+        .task(id: LoginRecoveryTrigger(identity: model.identityGeneration, active: scenePhase == .active && !model.isBootstrapping)) {
+            guard scenePhase == .active, !model.isBootstrapping else { return }
+            await model.refreshRegionAccess()
+        }
+        // Texts, links and names that change without a new version.
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
-            await updateGate.check(serviceBases: AppUpdateGate.serviceBases(active: model.activeServiceURL))
+            while !Task.isCancelled {
+                await model.refreshContent()
+                do { try await Task.sleep(for: .seconds(600)) } catch { return }
+            }
         }
+        // A newer version in the App Store is announced, never forced.
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            while !Task.isCancelled {
+                await AppUpdateNotice.shared.check()
+                do { try await Task.sleep(for: .seconds(6 * 3600)) } catch { return }
+            }
+        }
+        .coveyUpdateQuestion(isCalm: canAskForUpdate, isCovered: { PresentedPages.isOpen })
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            await NewYearClock.shared.run { await model.askNewYear() }
+        }
+        .coveyNewYear(isCalm: canAskForUpdate, owner: model.owner, name: model.account?.username.flatMap { $0.isEmpty ? nil : $0 },
+                      giftUntil: model.promotionEndsAt, isCovered: { PresentedPages.isOpen })
         .background {
-            AppUpdateWindowAnchor(requirement: updateGate.requirement)
+            ReminderWindowAnchor(reminder: shownReminder, model: model)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
@@ -206,8 +249,16 @@ struct RootView: View {
         .onChange(of: setupStep == nil) { _, finished in
             if finished { Task { await handleOpenRequest() } }
         }
+        // The page stays a moment after signing in and hands its mark to the home page.
+        .task(id: signInVisible) {
+            if signInVisible { signInStaysOn = true; return }
+            guard signInStaysOn else { return }
+            try? await Task.sleep(for: .seconds(SignInMotion.exit))
+            if !Task.isCancelled { signInStaysOn = false }
+        }
         .onChange(of: signInVisible) { _, visible in
             if visible {
+                opened = true
                 resetSidebar()
                 openRouter.request = nil
             }
@@ -295,13 +346,13 @@ struct RootView: View {
                                          compactHeight: verticalSizeClass == .compact,
                                          accessibilityText: dynamicTypeSize.isAccessibilitySize)
             let closedDuo = Self.isDuoHardware && windowGeometry?.hasDisplayFold == false
-            AuthenticationView(closedDuo: closedDuo, hidesDuoChrome: duoLogin)
+            AuthenticationView(closedDuo: closedDuo, hidesDuoChrome: duoLogin, leaving: !signInVisible)
             .environment(\.appWindowLayout, layout)
             .environment(\.layoutDirection, contentDirection)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(CoveyColor.paper.ignoresSafeArea())
-        .accessibilityAddTraits(.isModal)
+        .accessibilityAddTraits(signInVisible ? .isModal : [])
+        .accessibilityHidden(!signInVisible)
     }
 
     private var chatViewport: some View {
@@ -455,7 +506,10 @@ struct RootView: View {
                                           y: rail != nil ? fullHeight - AppSideRail.margin - HomeTabBar.railSize(model.homeTabs.count).height / 2
                                               : fullHeight - CoveyLayout.tabBarCenter(bottomInset: screenBottom))
                                 .modifier(HidesWithKeyboard())
-                                .accessibilityHidden(overlayHistory || covered)
+                                .opacity(recordingVoice ? 0 : 1)
+                                .allowsHitTesting(!recordingVoice)
+                                .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: recordingVoice)
+                                .accessibilityHidden(overlayHistory || covered || recordingVoice)
                         }
                     }
                     .environment(\.sideRail, rail)
@@ -500,20 +554,8 @@ struct RootView: View {
                     .accessibilityHidden(!sidebar.isOpen || loginVisible || modalVisible || !model.isAuthenticated)
                 }
                 .frame(width: CGFloat(canvasWidth), height: geometry.size.height, alignment: .topLeading)
-                .overlay(alignment: .bottomLeading) {
-                    if let voiceCancelling {
-                        ZStack {
-                            CoveyColor.voiceRecording
-                            if voiceCancelling { Color.red.opacity(0.3) }
-                        }
-                        .frame(width: CGFloat(layout.chatWidth(historyProgress: progress)), height: geometry.safeAreaInsets.bottom)
-                        .offset(x: CGFloat(layout.chatOffset(historyProgress: progress)), y: geometry.safeAreaInsets.bottom)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                    }
-                }
             }
-            .onPreferenceChange(VoiceRecordingAppearanceKey.self) { voiceCancelling = $0 }
+            .onPreferenceChange(VoiceRecordingKey.self) { recordingVoice = $0 }
             .coordinateSpace(name: "appCanvas")
             .contentShape(Rectangle())
             .gesture(SidebarPanGesture(
@@ -551,7 +593,7 @@ struct RootView: View {
                 pendingDuoEvent = false
             }
             .task(id: QuickEntryTrigger(request: quickEntries.request?.id, ready: scenePhase == .active && model.canUseAccount
-                                        && !model.isBootstrapping && !loginVisible && updateGate.requirement == nil)) {
+                                        && !model.isBootstrapping && !loginVisible)) {
                 await openQuickEntry(in: layout)
             }
             .task(id: SharedInboxTrigger(check: shareCheck, ready: canReceiveShare, busy: composerIsBusy)) {
@@ -685,7 +727,7 @@ struct RootView: View {
     /// Runs again with every change of the trigger, so a request made during start-up or sign-in waits for its end.
     private func openQuickEntry(in layout: AppWindowLayout) async {
         guard let request = quickEntries.request, scenePhase == .active, model.canUseAccount, !model.isBootstrapping,
-              !loginVisible, updateGate.requirement == nil else { return }
+              !loginVisible else { return }
         // The camera is open already, or someone is speaking: that is what is being written, and it stays.
         if model.isVoiceBusy || (request.entry == .camera && PresentedPages.cameraIsOpen) { return quickEntries.discard(request) }
         uncoverChat(in: layout)
@@ -726,7 +768,12 @@ struct RootView: View {
     }
 
     private var canReceiveShare: Bool {
-        scenePhase == .active && model.canUseAccount && !model.isBootstrapping && !loginVisible && updateGate.requirement == nil
+        scenePhase == .active && model.canUseAccount && !model.isBootstrapping && !loginVisible
+    }
+    /// Signed in, past every page that has to be finished first, and nothing under way.
+    private var canAskForUpdate: Bool {
+        opened && canReceiveShare && shownReminder == nil && !composerIsBusy && !recordingVoice
+            && model.sheet?.isModalSheet != true && sidebarSearch == nil
     }
     private var composerIsBusy: Bool {
         model.isGenerating || model.isVoiceBusy || model.isEditingMessage || model.isImportingAttachments
@@ -814,7 +861,11 @@ private enum PresentedPages {
     private static var open: [UIViewController] {
         Array(sequence(first: root?.presentedViewController, next: { $0?.presentedViewController }).compactMap { $0 })
     }
-    static var cameraIsOpen: Bool { open.contains { ($0 as? UIImagePickerController)?.sourceType == .camera } }
+    static var isOpen: Bool { !open.isEmpty }
+    static var cameraIsOpen: Bool {
+        // SwiftUI puts a camera page into a page of its own.
+        open.flatMap { [$0] + $0.children }.contains { ($0 as? UIImagePickerController)?.sourceType == .camera || $0 is VNDocumentCameraViewController }
+    }
 
     /// Closes them. False while something is still there; a question is never closed, it waits for its answer.
     static func close(unless asking: @MainActor () -> Bool) async -> Bool {
@@ -857,27 +908,9 @@ private struct NetworkRegionVerificationView: View {
     }
 }
 
-private struct RegionConsentView: View {
+/// Covers the app where Covey is not offered, until the person goes on to their chats and account.
+private struct RegionNoticeView: View {
     @EnvironmentObject private var model: AppModel
-    let page: RegionConsentPage
-
-    private var title: String {
-        switch page {
-        case .cloudflareNotice: L10n.text("Covey 正在使用Cloudflare服务")
-        case .mainlandTransfer: L10n.text("Covey 中国大陆数据跨境传输协议")
-        case .globalTransfer: L10n.text("Covey 全球用户数据跨境传输协议")
-        case .declined: L10n.text("已拒绝数据跨境传输")
-        }
-    }
-
-    private var detail: String {
-        switch page {
-        case .cloudflareNotice: L10n.text("根据你当前地区的相关法律法规，我们不得在您的地区提供服务。为保障您在当前地区的访问体验，我们将为您切换到 Cloudflare 节点，节点数据与我们的数据库互通，以获得更快的访问体验。请注意，切换到 Cloudflare 节点并不意味着 Covey 在你的地区是受支持的。")
-        case .mainlandTransfer: L10n.text("我们的系统检测到您当前地区位于中国大陆地区，当您位于中国大陆地区时，我们需要您同意我们将您的账号数据上传至 Cognitic 的海外数据库，请放心，您的信息将保密，不会用于其它途径。")
-        case .globalTransfer: L10n.text("我们检测到您位于新加坡以外的地区进行访问 Covey，为了用户的数据安全，我们特此通知您，您的数据将会被 Cognitic 保存在位于新加坡的 Cognitic 服务器上，您需要同意才可以继续使用 Covey，否则您需要退出软件。")
-        case .declined: L10n.text("请从系统退出 Covey。重新打开后，您可以再次查看协议。")
-        }
-    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -885,17 +918,19 @@ private struct RegionConsentView: View {
                 VStack(spacing: 18) {
                     CoveyMark(size: 44)
                         .foregroundStyle(CoveyColor.brand)
-                    Text(title)
+                        .accessibilityHidden(true)
+                    Text(L10n.text("Covey 暂不向中国大陆提供服务"))
                         .font(.title.weight(.semibold))
                         .foregroundStyle(CoveyColor.ink)
                         .accessibilityAddTraits(.isHeader)
-                    Text(detail)
+                    Text(L10n.text("你仍可以查看和导出本机对话、管理订阅、申请退款或注销账号。离开中国大陆后，Covey 会恢复正常使用。"))
                         .font(.body)
                         .foregroundStyle(CoveyColor.stone)
-                        .multilineTextAlignment(.leading)
-                    actions
+                    Button(L10n.text("查看对话和账号")) { model.readRegionNotice() }
+                        .buttonStyle(InkButtonStyle())
                         .frame(maxWidth: 340)
                         .padding(.top, 8)
+                        .accessibilityIdentifier("region-notice-continue")
                 }
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -905,32 +940,9 @@ private struct RegionConsentView: View {
             }
             .scrollBounceBehavior(.basedOnSize)
         }
-    }
-
-    @ViewBuilder private var actions: some View {
-        switch page {
-        case .cloudflareNotice:
-            Button(L10n.text("下一页并每次提醒")) {
-                Task { await model.continueRegionConsent(page) }
-            }
-            .buttonStyle(InkButtonStyle())
-            Button(L10n.text("下一页并不再提醒")) {
-                Task { await model.continueRegionConsent(page, hideCloudflareNotice: true) }
-            }
-            .buttonStyle(MonochromeButtonStyle())
-        case .mainlandTransfer, .globalTransfer:
-            Button(L10n.text("同意并继续")) {
-                Task { await model.continueRegionConsent(page) }
-            }
-            .buttonStyle(InkButtonStyle())
-            Button(L10n.text("不同意并退出")) {
-                model.declineRegionConsent()
-            }
-            .buttonStyle(MonochromeButtonStyle())
-        case .declined:
-            EmptyView()
-        }
+        .background(CoveyColor.paper.ignoresSafeArea())
+        .accessibilityIdentifier("region-notice")
+        .accessibilityAddTraits(.isModal)
+        .onAppear { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
     }
 }
-
-

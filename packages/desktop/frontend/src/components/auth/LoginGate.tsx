@@ -21,6 +21,7 @@ import { Button } from '@/components/ui/button';
 import { useMotionSettings } from '@/hooks/useMotionSettings';
 import { useTranslation } from '@/i18n/useI18n';
 import { authBaseURL as authApi } from '@/lib/coveyService';
+import { coveyLink } from '@/lib/remoteContentState';
 import { signOutAccount } from '@/utils/authLogout';
 import { getToken, delToken, delEmail } from '@/utils/authStore';
 import { syncModelsFromCloud } from '@/utils/modelSync';
@@ -173,7 +174,7 @@ export function LoginGate({ children, preload }: {
             <p className="mt-3 text-sm text-muted-foreground">{t('inbox.blockedReason')}</p>
             <div className="mt-6 flex flex-wrap justify-center gap-2">
               <Button onClick={retry}>{t('error.retry')}</Button>
-              <Button variant="outline" asChild><a href="https://cogniticteam.com/appeal/" target="_blank" rel="noopener noreferrer">{t('authFlow.appeal')}</a></Button>
+              <Button variant="outline" asChild><a href={coveyLink('appeal')} target="_blank" rel="noopener noreferrer">{t('authFlow.appeal')}</a></Button>
               <Button variant="outline" onClick={() => void signOutAccount()}>{t('inbox.signOut')}</Button>
             </div>
           </div>

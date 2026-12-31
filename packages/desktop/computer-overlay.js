@@ -12,6 +12,8 @@
 import { readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
+import { nativeTexts } from './native-i18n.js';
+
 export const DEFAULT_OVERLAY = Object.freeze({ enabled: true });
 export const STOP_ACCELERATOR = 'CommandOrControl+Shift+Escape';
 const IDLE_HIDE_MS = 4000;
@@ -53,6 +55,8 @@ TEXT['zh-HK'] = TEXT['zh-TW'];
 TEXT['en-GB'] = TEXT['en-US'];
 
 export function overlayStrings(language) {
+  const texts = nativeTexts(language, 'overlay');
+  if (texts) return { ...TEXT['en-US'], ...texts };
   return TEXT[language] || (String(language).startsWith('zh') ? TEXT.zh : TEXT['en-US']);
 }
 

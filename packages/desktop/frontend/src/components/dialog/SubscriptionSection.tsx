@@ -7,26 +7,29 @@ import { Button } from '@/components/ui/button';
 import { Skeleton, SkeletonGroup } from '@/components/ui/skeleton';
 import { useAccountQuota } from '@/hooks/useAccountQuota';
 import { useAfdianOffers } from '@/hooks/useAfdianOffers';
+import { formatLocale, isRightToLeft } from '@/i18n';
 import { useTranslation } from '@/i18n/useI18n';
 import { readPendingPayment } from '@/lib/afdian';
-import { planAllowance, subscriptionName, subscriptionTiers } from '@/lib/coveySubscriptions';
+import { planAllowance, planCredits, planTitle, subscriptionName, subscriptionTiers } from '@/lib/coveySubscriptions';
+import { useRemoteContent } from '@/lib/remoteContent';
 import { cn } from '@/lib/utils';
 
-// Pro is the first plan with Claude Sonnet and Opus, so it is the suggested step up.
-const recommendedTier = 'pro';
 const tierRank = (id: string | null) => subscriptionTiers.findIndex(tier => tier.id === id);
-const recommendedRank = tierRank(recommendedTier);
+const proRank = tierRank('pro');
 type Tier = (typeof subscriptionTiers)[number];
 
 /** Everything up to Pro differs in kind; the plans above it are Pro with a larger allowance. */
-const mainTiers = subscriptionTiers.slice(0, recommendedRank + 1);
-const largerTiers = subscriptionTiers.slice(recommendedRank + 1);
+const mainTiers = subscriptionTiers.slice(0, proRank + 1);
+const largerTiers = subscriptionTiers.slice(proRank + 1);
 const modelsKey = (id: string) => id === 'free' || id === 'plus' ? 'basic' : id === 'ultra' ? 'max20' : id;
 
 /** `onSignIn` is for a page that can be read without an account; `note` says what differs where it is shown. */
 export function SubscriptionSection({ onViewQuota, onSignIn, note }: { onViewQuota?: () => void; onSignIn?: () => void; note?: string }) {
 	const { t, i18n } = useTranslation();
 	const account = useAccountQuota();
+	// Pro is the first plan with Claude Sonnet and Opus, so it is the suggested step up unless the service names another.
+	const suggested = useRemoteContent().plans.recommended;
+	const recommendedTier = suggested && tierRank(suggested) > 0 ? suggested : 'pro', recommendedRank = tierRank(recommendedTier);
 	const { data } = account;
 	const currentId = data ? data.subscription?.planId ?? 'free' : null;
 	const currentRank = tierRank(currentId);
@@ -41,23 +44,28 @@ export function SubscriptionSection({ onViewQuota, onSignIn, note }: { onViewQuo
 	const [payment, setPayment] = useState(readPendingPayment), [checking, setChecking] = useState(false);
 	const refreshPayment = () => setPayment(readPendingPayment());
 
-	const money = (value: number, currency: 'USD' | 'CNY') => new Intl.NumberFormat(i18n.language, {
-		style: 'currency', currency, currencyDisplay: 'narrowSymbol',
-		minimumFractionDigits: Number.isInteger(value) ? 0 : 2,
-	}).format(value);
-	const day = (time: number | string) => new Intl.DateTimeFormat(i18n.language, { year: 'numeric', month: 'long', day: 'numeric' }).format(new Date(time));
-	const number = new Intl.NumberFormat(i18n.language);
+	const money = (value: number, currency: 'USD' | 'CNY') => {
+		const rightToLeft = isRightToLeft(i18n.language);
+		const price = new Intl.NumberFormat(rightToLeft ? 'en-US' : formatLocale(i18n.language), {
+			style: 'currency', currency, currencyDisplay: 'narrowSymbol',
+			minimumFractionDigits: Number.isInteger(value) ? 0 : 2,
+		}).format(value);
+		// Kept together from left to right inside Arabic text.
+		return rightToLeft ? `\u2066${price}\u2069` : price;
+	};
+	const day = (time: number | string) => new Intl.DateTimeFormat(formatLocale(i18n.language), { year: 'numeric', month: 'long', day: 'numeric' }).format(new Date(time));
+	const number = new Intl.NumberFormat(formatLocale(i18n.language));
 
 	const features = (tier: Tier) => {
-		const allowance = planAllowance(tier.id);
+		const allowance = planAllowance(tier.id), credits = planCredits(tier.id);
 		const list = [
 			allowance
 				? t(allowance.atLeast ? 'subscription.allowance.atLeast' : 'subscription.allowance.times', { base: allowance.base, times: number.format(allowance.times) })
 				: t('subscription.allowance.base'),
 			t(`subscription.models.${modelsKey(tier.id)}`),
 		];
-		if (tier.credits && !tier.credits.fiveHour) list.push(t('subscription.allowance.noFiveHour'));
-		if (tierRank(tier.id) <= recommendedRank) {
+		if (credits && !credits.fiveHour) list.push(t('subscription.allowance.noFiveHour'));
+		if (tierRank(tier.id) <= proRank) {
 			const level = tier.id === 'free' ? 'free' : 'paid';
 			list.push(...['context', 'attachments', 'memories'].map(key => t(`subscription.included.${level}.${key}`)));
 		}
@@ -85,7 +93,7 @@ export function SubscriptionSection({ onViewQuota, onSignIn, note }: { onViewQuo
 					className={cn('flex w-full min-w-0 flex-col rounded-xl border bg-card p-4', current ? 'border-primary shadow-[0_0_0_1px_var(--primary)]' : 'border-border')}
 				>
 					<div className="flex min-h-6 items-center justify-between gap-2">
-						<h4 id={`plan-${tier.id}`} className="text-sm font-semibold leading-6">{tier.name}</h4>
+						<h4 id={`plan-${tier.id}`} className="text-sm font-semibold leading-6"><bdi>{planTitle(tier.id)}</bdi></h4>
 						{(current || recommended) && (
 							<span className={cn('shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium leading-4', current ? 'bg-primary text-primary-foreground' : 'bg-foreground/8 text-foreground')}>
 								{t(current ? 'subscription.current' : 'subscription.recommended')}
@@ -98,7 +106,7 @@ export function SubscriptionSection({ onViewQuota, onSignIn, note }: { onViewQuo
 							{tier.monthlyUSD > 0 && <span className="text-xs text-muted-foreground">{t('subscription.perMonth')}</span>}
 						</p>
 						{/* The main row keeps the line, so its three lists start level. */}
-						{(priceNote || rank <= recommendedRank) && <p className="min-h-5 text-xs leading-5 text-muted-foreground tabular-nums @max-xl:empty:hidden">{priceNote}</p>}
+						{(priceNote || rank <= proRank) && <p className="min-h-5 text-xs leading-5 text-muted-foreground tabular-nums @max-xl:empty:hidden">{priceNote}</p>}
 					</>}
 					<ul className="mt-3 grid gap-x-4 gap-y-1.5 text-xs leading-5 @max-xl:grid-cols-2">
 						{features(tier).map((text, index) => (
@@ -157,7 +165,7 @@ export function SubscriptionSection({ onViewQuota, onSignIn, note }: { onViewQuo
 			</div>
 			<ul className={grid} aria-labelledby="subscription-more">{largerTiers.map(card)}</ul>
 
-			<p className="mt-3 text-xs leading-5 text-muted-foreground">{t('subscription.models.coveyOnly')}{note && <><br />{note}</>}{buyable && <><br />{t('subscription.afdian.note')}</>}</p>
+			{(note || buyable) && <p className="mt-3 text-xs leading-5 text-muted-foreground">{note}{note && buyable && <br />}{buyable && t('subscription.afdian.note')}</p>}
 
 			<Group className="mt-6">
 				{offers && !guest && (

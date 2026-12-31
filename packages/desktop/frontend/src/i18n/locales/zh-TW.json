@@ -48,6 +48,8 @@
     "command": "啟動指令",
     "arguments": "引數（JSON 陣列）",
     "environment": "環境變數（每行 KEY=VALUE）",
+    "fileAccess": "允許存取本機檔案",
+    "fileAccessDesc": "關閉時在沙箱中執行，無法修改你的檔案。",
     "invalidConfig": "請輸入有效的引數陣列與環境變數。",
     "addSkill": "匯入技能資料夾",
     "appName": "應用程式名稱",
@@ -203,7 +205,6 @@
     "loading": "正在讀取更新內容…",
     "empty": "此版本未提供版本說明。",
     "error": "暫時無法讀取更新內容。",
-    "retry": "重試",
     "open": "在官網查看完整更新說明",
     "continue": "繼續使用 Covey",
     "view": "查看更新內容"
@@ -274,40 +275,6 @@
     "unbanHint": "管理員解封后將自動恢復，無需重新登入。",
     "signOut": "退出登入"
   },
-  "requiredUpdate": {
-    "speedLabel": "下載速度",
-    "remainingLabel": "預計剩餘",
-    "estimating": "正在估算…",
-    "downloadLabel": "正在下載",
-    "title": "請更新 Covey",
-    "description": "新版本 {{version}} 已釋出，更新後即可繼續使用。",
-    "download": "開啟官網下載頁",
-    "macHint": "自動更新暫不可用時，可從官網下載新版 DMG 手動替換。",
-    "downloading": "正在下載更新… {{percent}}%",
-    "install": "重啟並安裝",
-    "retry": "重試下載",
-    "error": "自動更新失敗，請重試或前往官網下載。",
-    "quit": "退出 Covey",
-    "manualHint": "請前往官網下載並安裝新版本，安裝後即可繼續使用。",
-    "badge": "必要更新",
-    "versionsLabel": "版本",
-    "currentVersion": "目前版本",
-    "newVersion": "新版本",
-    "summary": {
-      "preparing": "Covey {{version}} 已發佈，即將在背景下載。",
-      "downloading": "正在下載 Covey {{version}}，下載完成後重新啟動即可安裝。",
-      "ready": "Covey {{version}} 已準備就緒，重新啟動後完成安裝。",
-      "error": "更新至 {{version}} 未完成。請重試，或前往官網下載安裝檔。",
-      "manual": "目前版本已停止支援。請前往官網安裝 Covey {{version}} 後繼續使用。"
-    },
-    "preparing": "正在開始下載…",
-    "readyTitle": "下載完成",
-    "readyBody": "Covey 會關閉並以 {{version}} 重新開啟，只需幾秒鐘。",
-    "errorTitle": "下載失敗",
-    "manualTitle": "請從官網安裝",
-    "notesTitle": "更新內容",
-    "installAfterDownload": "重啟並安裝"
-  },
   "sponsors": {
     "title": "本月贊助者名單",
     "description": "感謝本月在愛發電支持 Covey 的朋友，僅顯示暱稱",
@@ -334,7 +301,6 @@
     "chat": "聊天",
     "new-task": "新對話",
     "model-switch-warning": "任務中途換模型可能遺失上下文並增加用量",
-    "automation": "自動化",
     "close": "關閉",
     "confirm": "確認",
     "create": "建立",
@@ -386,7 +352,12 @@
     "tts": "TTS",
     "embedding": "向量",
     "select": "請選擇",
-    "workflow": "工作流"
+    "workflow": "工作流",
+    "sidebar": "側邊欄",
+    "toggleSidebar": "顯示或隱藏側邊欄",
+    "messages": "訊息",
+    "notifications": "通知",
+    "keySpace": "空白鍵"
   },
   "error": {
     "description": "頁面遇到意外錯誤。你可以重試或返回首頁。",
@@ -437,7 +408,14 @@
       "Word": "Word 文件",
       "Excel": "Excel 試算表",
       "PowerPoint": "PPT",
-      "ApplyChanges": "合入變更"
+      "ApplyChanges": "合入變更",
+      "SubagentControl": "管理子代理",
+      "BackgroundCommand": "背景指令",
+      "DeliverChanges": "放入改動",
+      "StartThread": "開執行緒",
+      "ThreadControl": "管理執行緒",
+      "ProjectMemory": "專案記憶",
+      "ProjectFiles": "共用檔案"
     },
     "input": "輸入",
     "output": "輸出",
@@ -552,7 +530,8 @@
         "interrupted": "已中斷",
         "denied": "已拒絕",
         "running": "執行中",
-        "exitCode": "結束代碼 {{code}}"
+        "exitCode": "結束代碼 {{code}}",
+        "background": "在背景執行"
       },
       "shell": "Shell",
       "copy": "複製",
@@ -640,7 +619,18 @@
         "performance": "效能最佳化"
       },
       "changedFiles_other": "{{count}} 個檔案",
-      "changedFiles_one": "{{count}} 個檔案"
+      "changedFiles_one": "{{count}} 個檔案",
+      "agentControl": {
+        "wait": "子代理的結果",
+        "message": "給子代理補充要求",
+        "stop": "停止子代理",
+        "list": "檢視子代理"
+      },
+      "background": {
+        "read": "檢視背景指令",
+        "stop": "停止背景指令",
+        "list": "列出背景指令"
+      }
     }
   },
   "textInput": {
@@ -754,7 +744,12 @@
       "secretOut": "要傳給「{{source}}」的內容裡有疑似金鑰或密碼，確認傳送嗎？",
       "secretTyped": "要輸入的內容裡有疑似金鑰或密碼，確認輸入嗎？",
       "skill": "技能「{{source}}」沒有聲明要使用這個工具，允許嗎？",
-      "privateOut": "這個對話讀取過憑證，也看過外部內容。允許把資料傳到「{{source}}」嗎？"
+      "privateOut": "這個對話讀取過憑證，也看過外部內容。允許把資料傳到「{{source}}」嗎？",
+      "networkLocal": "這個指令要在這台電腦上使用本機網路，例如啟動網頁服務。它仍不能存取網際網路；同一區域網路內的裝置也可能開啟它啟動的服務。允許嗎？",
+      "networkWide": "這個指令要使用本機網路，例如啟動網頁服務。這個系統無法把本機網路和網際網路分開，允許後它也能存取網際網路。允許嗎？",
+      "networkPrivate": "這個指令需要連線到網際網路，還會讀取登入憑證或專案以外的個人檔案，內容可能被傳送出去。只有確定要這樣做時才允許。",
+      "taskApp": "「{{source}}」位於專案或暫存資料夾，可能是這次任務產生的。它啟動後不受沙箱限制，能讀取你的檔案，也能連線到網際網路。確定要執行它時才允許。",
+      "networkInternet": "這個指令需要連線到網際網路。允許後它可以存取網際網路和這台電腦上的其他程式，仍不能讀取登入憑證和個人資料夾。允許嗎？"
     },
     "toConfirm": "確認",
     "yesWithRule": "本次對話內都允許 {{toolName}} 執行 {{ruleContent}}",
@@ -769,7 +764,9 @@
     "deny": "拒絕",
     "replyPlaceholder": "或告訴 Covey 該怎麼做",
     "denyAndReply": "拒絕並回覆",
-    "alwaysInFolder": "在這個資料夾裡一律允許"
+    "alwaysInFolder": "在這個資料夾裡一律允許",
+    "localNetworkInChat": "本次對話內都允許使用本機網路",
+    "commandOnlineInChat": "本次對話內都允許這個指令連網"
   },
   "messageBubble": {
     "image": "圖片",
@@ -837,7 +834,9 @@
       "connection": "無法連線模型服務 —— 網路錯誤或超時。",
       "internal": "發生了未預期的內部錯誤。",
       "setup": "會話準備失敗 —— 請檢查該智慧體的模型、工具和知識庫配置。",
-      "unknown": "回覆因未知錯誤失敗。"
+      "unknown": "回覆因未知錯誤失敗。",
+      "silent": "模型長時間沒有傳來任何內容，已停止等待。已收到的內容會保留，點「繼續」可以接著做。",
+      "content_filter": "這則回答未通過內容安全檢查，請調整問題後重試。"
     },
     "copy": "複製",
     "share": "分享對話",
@@ -906,6 +905,7 @@
     "confirm": "結束並刪除"
   },
   "chat": {
+    "closedForAbuse": "由於多次辱罵 AI，此對話已結束。",
     "inputPlaceholder": "隨心輸入",
     "confirmToolCall": "允許此操作？",
     "subagentConfirmTitle": "{{name}} 請求確認",
@@ -980,6 +980,11 @@
       "description": "繼續時會沿用原本的任務和已儲存的進度。"
     },
     "modelRetry": "模型服務繁忙，{{seconds}} 秒後自動重試",
+    "modelResume": "連線中斷，{{seconds}} 秒後從中斷處接著寫",
+    "modelQuiet": {
+      "text": "模型超過 {{minutes}} 分鐘沒有傳來新內容，可能還在思考。可以繼續等，或先停止，再點「繼續」。",
+      "stop": "停止"
+    },
     "context": {
       "compact": {
         "title": "上下文已自動壓縮",
@@ -1003,7 +1008,8 @@
       "emptyHasAgent": "建立會話開始對話。",
       "today": "今天",
       "earlier": "更早"
-    }
+    },
+    "scrollToEnd": "捲動到底部"
   },
   "dialog-session-delete": {
     "entity": "會話",
@@ -1310,17 +1316,12 @@
     "subtitleWeb": "讓 Covey 按計畫自動執行任務。網頁版需要保持頁面開啟",
     "calendar": "日曆",
     "createSchedule": {
-      "description": "設定定時或一次性的自動化任務，讓智慧體按計劃執行工作流。",
-      "descriptionLabel": "描述",
-      "descriptionPlaceholder": "描述這個自動化任務的用途...",
-      "namePlaceholder": "例如：每日報告",
-      "title": "建立自動化任務"
+      "title": "新增排程任務"
     },
     "deleteSchedule": {
-      "entity": "自動化任務"
+      "entity": "排程任務"
     },
     "endAt": "結束日期",
-    "end_at": "結束時間",
     "executionHistory": "執行歷史",
     "freqDaily": "每天",
     "freqMonthly": "每月",
@@ -1333,16 +1334,15 @@
     "more": "更多",
     "nextMonth": "下個月",
     "nextYear": "下一年",
-    "noSchedules": "暫無自動化任務",
-    "noSchedulesDescription": "新建一個自動化任務，讓 Covey 按計劃執行工作流。",
+    "noSchedules": "還沒有排程任務",
+    "noSchedulesDescription": "寫下要 Covey 做的事，選好時間就行。",
     "pickDate": "選擇日期",
     "permissionMode": "許可權模式",
     "timezone": "時區",
     "triggerTime": "觸發時間",
-    "createdAt": "建立時間",
     "dayOfMonthSuffix": "日",
-    "stateful": "有狀態",
-    "statefulDesc": "開啟後，每次觸發複用同一個會話以累積上下文；關閉則每次觸發都建立新會話。",
+    "stateful": "接續同一個對話",
+    "statefulDesc": "每次執行都接在同一個對話裡；關閉則每次新增對話。",
     "previousMonth": "上個月",
     "previousYear": "上一年",
     "saturday": "週六",
@@ -1354,7 +1354,7 @@
     "brief": {
       "kind": "任務類型",
       "kinds": {
-        "task": "自動化任務",
+        "task": "任務",
         "brief": "定時簡報"
       },
       "kindsDesc": {
@@ -1371,6 +1371,36 @@
       "short": "簡短（每個主題 3～5 條）",
       "long": "詳細（每個主題 5～8 條）",
       "note": "只連網搜尋，不碰本機檔案；重點附來源，略過上期內容。錯過時 12 小時內補發。"
+    },
+    "timezoneSearch": "搜尋時區",
+    "timezoneEmpty": "沒有找到時區",
+    "title": "排程任務",
+    "editTitle": "編輯排程任務",
+    "instructions": "要 Covey 做什麼？",
+    "instructionsPlaceholder": "例如：找出本週上映的電影，挑三部值得看的",
+    "namePlaceholder": "可留空",
+    "deleteNote": "以前執行產生的對話會保留。",
+    "runNow": "立即執行",
+    "nextRun": "下次執行：{{time}}",
+    "noRuns": "還沒有執行過",
+    "pastTime": "請選擇一個將來的時間。",
+    "monthlyShort": "沒有這一天的月份，在最後一天執行。",
+    "freqCustom": "自訂",
+    "permissionNote": "風險操作會等你確認，並傳送通知提醒你。",
+    "whenOpen": "任務在 Covey 開啟、電腦未休眠時執行。",
+    "whenMissed": "錯過的任務會在 Covey 恢復後補執行一次，最多晚 12 小時，超過就略過。",
+    "status": {
+      "needsAction": "等你處理",
+      "interrupted": "執行途中 Covey 關閉了",
+      "missed": "已錯過",
+      "paused": "已暫停",
+      "ended": "已結束",
+      "waitingBusy": "等前面的任務執行完",
+      "waitingOffline": "等待網路連線"
+    },
+    "trigger": {
+      "manual": "手動執行",
+      "late": "補執行"
     }
   },
   "model-parameters": {
@@ -1741,6 +1771,7 @@
       "originMissing": "來源訊息已無法查看。",
       "originError": "來源訊息載入失敗，請重新展開後再試。",
       "kinds": {
+        "profile": "關於你",
         "preference": "偏好",
         "fact": "事實",
         "pitfall": "坑點",
@@ -1826,16 +1857,10 @@
         "en": "English",
         "enGB": "English (UK)",
         "enUS": "English (US)",
-        "ja": "日語",
-        "ko": "韓語",
         "fr": "法語",
-        "de": "德語",
-        "it": "義大利語",
         "ar": "阿拉伯語",
         "es": "西班牙語",
-        "pt": "葡萄牙語",
         "ru": "俄語",
-        "hi": "印地語",
         "lzh": "文言文"
       },
       "streamMotion": {
@@ -1931,7 +1956,7 @@
       },
       "maxTurns": {
         "title": "最大 Agent 迭代輪數",
-        "desc": "超出即停止（預設 40）",
+        "desc": "超出即停止；計畫仍在推進時會自動繼續，最多 3 倍（預設 40）",
         "suffix": "輪"
       },
       "shellSandbox": {
@@ -1948,7 +1973,8 @@
       "subtitle": "清除本地與服務端的會話資料",
       "wipe": {
         "title": "清空所有會話",
-        "desc": "刪除本機全部會話、技能和憑證，無法復原",
+        "desc": "刪除本機全部一般對話，無法復原。專案和其中的執行緒、技能、憑證和設定會保留。",
+        "partial": "部分會話沒有刪除，請重試",
         "button": "清空",
         "confirm": "確認清空",
         "cancel": "取消",
@@ -1962,19 +1988,19 @@
       "runtimeTitle": "執行方式",
       "update": {
         "title": "軟體更新",
-        "desc": "背景下載，完成後提示重新啟動安裝",
         "check": "檢查更新",
         "checking": "檢查中…",
         "uiReady": "介面更新已下載，將在閒置時自動套用。",
         "upToDate": "當前已是最新版本。",
-        "available": "發現 Covey {{version}}，請按更新提示繼續。",
-        "downloading": "發現 Covey {{version}}，正在後臺下載。",
-        "deferred": "發現 Covey {{version}}，等工作、終端機指令和輸入停下後會提示更新。",
-        "ready": "Covey {{version}} 已下載，等待重啟安裝。",
+        "available": "發現 Covey {{version}}。",
+        "downloading": "正在下載 Covey {{version}}，可以繼續使用。",
+        "ready": "Covey {{version}} 已下載，重新啟動後完成更新。",
         "development": "開發環境無法檢測正式釋出版本。",
         "unavailable": "此平臺暫不支援自動更新。",
         "desktopOnly": "請在 Covey 桌面應用中檢查更新。",
-        "failed": "檢查更新失敗：{{error}}"
+        "failed": "檢查更新失敗：{{error}}",
+        "installing": "正在重新啟動並更新到 Covey {{version}}。",
+        "error": "更新到 Covey {{version}} 沒有完成。"
       },
       "usagePolicy": "AI 模型使用準則",
       "viewPolicy": "查看準則",
@@ -2501,7 +2527,7 @@
       "free": {
         "context": "128K 上下文",
         "attachments": "每則 5 個附件，單個 10 MB",
-        "memories": "20 條記憶"
+        "memories": "記憶不限條數"
       },
       "paid": {
         "context": "1M 上下文",
@@ -2513,9 +2539,8 @@
     "models": {
       "basic": "DeepSeek、Claude Haiku",
       "pro": "另含 Claude Sonnet、Opus",
-      "max5": "與 Pro 相同的模型",
-      "max20": "另含 Claude Fable",
-      "coveyOnly": "Claude 模型僅限 Covey 模式，Corvo 模式不提供。"
+      "max5": "另含 Claude Fable",
+      "max20": "與 Max 相同的模型"
     },
     "allowance": {
       "base": "基礎額度",
@@ -2832,7 +2857,8 @@
       "rejected": "已駁回"
     },
     "autoRestore": "本項自動限制將於期限屆滿時解除；其他獨立限制需另行審核。",
-    "observing": "此帳戶處於觀察期，適用已公示的較低請求頻率限制。"
+    "observing": "此帳戶處於觀察期，適用已公示的較低請求頻率限制。",
+    "reasonFallback": "依據使用政策作出的限制"
   },
   "conversationSearch": {
     "nav": "搜尋",
@@ -3040,7 +3066,14 @@
     "tooMany": "一次最多加入 {{count}} 個檔案",
     "failed": "無法加入「{{name}}」：{{reason}}",
     "dropTitle": "放開即可加入對話",
-    "dropHint": "PDF、Office、文字和圖片，最多 {{count}} 個"
+    "dropHint": "PDF、Office、文字和圖片，最多 {{count}} 個",
+    "problem": {
+      "empty": "檔案是空的",
+      "password": "PDF 有密碼保護，請先解除密碼",
+      "pdf": "無法開啟這個 PDF",
+      "pdfText": "沒能從這個 PDF 中讀出文字",
+      "imageText": "沒能從這張圖片中辨識出文字，目前的模型不能直接看圖"
+    }
   },
   "shareLinks": {
     "menu": "分享連結…",
@@ -3081,7 +3114,6 @@
     "coveyDesc": "聊天與工作",
     "corvo": "Corvo",
     "corvoDesc": "建置與寫程式碼",
-    "claudeCoveyOnly": "官方 Claude 模型只能在 Covey 模式使用，請換一個模型",
     "chatOnly": "本月 Covey 額度已用完，仍可一般聊天；工具和操作將於 {{date}} 恢復",
     "quotaTitle": "Covey 額度",
     "quotaResets": "{{time}} 重置",
@@ -3228,7 +3260,11 @@
       "aspect": "長寬比",
       "resolution": "清晰度",
       "auto": "自動",
-      "usage": "用量 {{times}} 倍"
+      "usage": "用量 {{times}} 倍",
+      "about": {
+        "flash": "速度快，用量低",
+        "pro": "畫質更高，用量更多"
+      }
     },
     "usage": {
       "fiveHour": "5 小時額度剩餘 {{percent}}%",
@@ -3405,7 +3441,11 @@
       "line": "{{path}} 第 {{line}} 行",
       "removed": "{{path}} 第 {{line}} 行（變更前的行號，這一行已被刪除）",
       "outdated": "{{path}} 原第 {{line}} 行（程式碼之後有變更，以下是寫意見時的內容）"
-    }
+    },
+    "noText": "沒有文字改動",
+    "moreLines_one": "再顯示 {{count}} 行",
+    "moreLines_other": "再顯示 {{count}} 行",
+    "unchangedLines": "未變更的行：{{count}}"
   },
   "officeFile": {
     "preview": "預覽",
@@ -3483,5 +3523,518 @@
       "plan": "研究計畫",
       "note": "記錄結論"
     }
+  },
+  "hooksPanel": {
+    "active_one": "{{count}} 個生效",
+    "active_other": "{{count}} 個生效",
+    "none": "未設定",
+    "refresh": "重新整理",
+    "untrusted": "工作目錄裡有 .tora/hooks.json，但未信任專案鉤子。請先檢查儲存庫中的命令。",
+    "trust": "信任此目錄",
+    "trusted": "已信任此目錄的專案鉤子",
+    "revoke": "撤銷信任"
+  },
+  "checkpointPanel": {
+    "justNow": "剛剛",
+    "restored": "已回到該檢查點。回復前的狀態也存了一份，可以再退回去。",
+    "failed": "回復失敗：{{message}}",
+    "restoring": "正在回復…",
+    "total_one": "共 {{count}} 個節點",
+    "total_other": "共 {{count}} 個節點",
+    "empty": "還沒有檢查點",
+    "emptyHint": "每一輪出現寫入或執行類工具呼叫之前，Covey 都會先給工作目錄拍一張快照。改動出問題時可以回到任意一輪之前，回復後繼續工作會形成時間線分支。",
+    "beforeTurn": "第 {{index}} 輪之前",
+    "branch": "分支",
+    "current": "目前",
+    "files_one": "{{count}} 個檔案",
+    "files_other": "{{count}} 個檔案",
+    "beforeRollback": "回復前的狀態",
+    "confirm": "會覆寫這之後的所有改動並刪除新增檔案，確定？",
+    "confirmAction": "確定回復",
+    "restoreHere": "回復到此"
+  },
+  "terminalPanel": {
+    "exitCode": "結束代碼 {{code}}",
+    "lost": "連線已中斷",
+    "home": "使用者主目錄",
+    "connecting": "連線中",
+    "lineMode": "逐行命令",
+    "reopen": "重新開啟終端機",
+    "exited": "終端機已結束。",
+    "failed": "連線失敗：{{message}}",
+    "unknownError": "未知錯誤"
+  },
+  "slashCommand": {
+    "project": "專案",
+    "user": "使用者"
+  },
+  "regionNotice": {
+    "title": "Covey 暫不向中國大陸提供服務",
+    "body": "你仍可以查看和匯出本機對話、管理訂閱、申請退款或刪除帳號。離開中國大陸後，Covey 會恢復正常使用。",
+    "view": "查看對話和帳號"
+  },
+  "quickAsk": {
+    "title": "快速提問",
+    "placeholder": "問 Covey 任何問題",
+    "selection": "選取的文字",
+    "screenshot": "截圖",
+    "new": "新問題",
+    "continue": "在 Covey 中繼續",
+    "open": "打開 Covey",
+    "signedOut": "登入 Covey 後即可提問。",
+    "offline": "目前離線，連線後再試。",
+    "permission": "需要先為 {{app}} 開啟「{{permission}}」權限。",
+    "selectionNone": "沒有讀到選取的文字。有些應用程式不提供，可以複製後貼到這裡。",
+    "failed": "沒有成功，請重試。"
+  },
+  "speech": {
+    "stop": "停止",
+    "playSample": "試聽 {{name}}",
+    "speed": "語速",
+    "gender": {
+      "female": "女聲",
+      "male": "男聲"
+    },
+    "error": {
+      "generic": "出了點問題，請重試",
+      "connection": "無法連線，請檢查網路後重試",
+      "busy": "語音服務忙碌，請稍後重試"
+    },
+    "fallback": {
+      "usedUp": "剩餘額度不足，已改用 Covey 語音朗讀",
+      "unavailable": "所選音色暫時無法使用，已改用 Covey 語音朗讀"
+    },
+    "consent": {
+      "title": "將文字傳送給 BreezeBlue？",
+      "body": "為了朗讀回答，回答的文字會傳送給 BreezeBlue（RESONIA, INC.）。",
+      "usage": "產生語音會計入你的額度。",
+      "agree": "同意",
+      "policy": "BreezeBlue 隱私權政策"
+    },
+    "settings": {
+      "title": "朗讀",
+      "voice": "朗讀回答的音色",
+      "covey": "Covey 語音",
+      "coveyNote": "不占用額度",
+      "breezeNote": "計入額度",
+      "live": "邊寫邊讀",
+      "liveNote": "新回答還沒寫完就開始朗讀"
+    }
+  },
+  "reminder": {
+    "region1": "你所在地位於不支援地區清單裡，為此我們想提醒你幾件事情。",
+    "region2": "你剛才暴露了你的 IP 位址，看起來你像是在{{place}}，而這個地區不屬於我們支援的地區。",
+    "region3": "你之前的 IP 並不符合你現在的 IP，但不管是用 VPN 存取，還是你旅遊到達了此處，又或者你的 VPN 失效了，我們的支援地區政策必須要求你在支援的地區進行存取，否則你將在這段時間無法存取，直至你到達支援的地區進行存取。",
+    "region4": "現在你將被禁止存取，直至你下次開啟 Covey，我們將再次偵測你的地區，核查你是否在支援的地區。",
+    "mainland": "中國大陸",
+    "age1": "你看似是一位年齡低於 18 歲的使用者，為此我們想提醒你幾件事情。",
+    "age2": "根據 Covey 的使用條款，我們僅向年滿 18 歲的使用者提供服務。我們系統偵測到你的行為疑似是一位未成年人，為遵守使用條款，我們需要停下來先驗證你的年齡。",
+    "age3": "現在，你需要拍一張自拍照，DeepSeek 會辨識你的照片並判斷你的年齡，若你的年齡疑似低於 18 歲，你的帳號將面臨停權。但 DeepSeek 難免會有誤判的時候，如果你對停權後的結果不滿，你可以進行申訴，提交有力的證明你是成年人的證據能夠幫助我們更快審核你的申訴。",
+    "consent": "照片會傳送給 DeepSeek（伺服器位於中國）估測年齡，Covey 不儲存照片。是否使用由你決定，也可以換一種方式證明。",
+    "agree": "同意並拍照",
+    "other": "換一種方式",
+    "checking": "正在估測年齡…",
+    "retry": "這張照片無法判斷。請在光線充足的地方重拍，畫面裡只有你一個人的臉。",
+    "cleared": "謝謝，年齡驗證已完成。",
+    "review": "這次無法確定你的年齡，我們會人工核查。核查期間，你可以繼續使用 Covey。",
+    "held": "照片顯示你可能未滿 18 歲，你的帳號已暫停使用。如果有誤判，你可以申訴。",
+    "failed": "現在無法完成檢查。你可以先繼續使用，我們稍後再請你驗證。",
+    "explain": "請說明你如何證明自己已年滿 18 歲，不要填寫證件號碼。",
+    "later": "稍後驗證",
+    "verify": "驗證年齡",
+    "onHold": "驗證年齡後才能繼續使用"
+  },
+  "serviceError": {
+    "signedOut": "登入已過期。請重新登入後繼續。",
+    "forbidden": "目前帳號沒有使用權限。請檢查帳號和方案，或稍後再試。",
+    "notFound": "內容不存在或已被刪除。請重新整理後再試。",
+    "changed": "內容剛剛有變更。請重新整理後再試。",
+    "timedOut": "請求逾時。網路較慢或服務繁忙，請稍後再試。",
+    "tooLarge": "檔案太大。請選擇較小的檔案。",
+    "tooOften": "請求過於頻繁。請稍等片刻再試。",
+    "unavailable": "Covey 服務暫時無法使用。請稍後再試。",
+    "confirmIdentity": "無法確認帳號身分。請使用已連結的帳號重新確認刪除。",
+    "plan": "目前方案不包含此模型。升級方案後即可使用，也可以改選其他模型。",
+    "allowance": "額度不足。請等額度恢復後再試，也可以升級方案。",
+    "shareTooLong": "對話太長，無法分享。請選擇較短的一段對話。",
+    "shareLimit": "分享連結數量已達上限。請先在設定中撤銷一些連結。",
+    "fileUnreadable": "無法讀取此檔案。請檢查檔案是否完好，或換一個檔案。",
+    "imagePrompt": "描述未通過安全檢查。請修改圖片描述後再試。",
+    "imageInput": "參考圖片未通過安全檢查。圖片可能包含真人或受版權保護的內容，請換一張圖片。",
+    "imageOutput": "產生的圖片未通過安全檢查。請再試一次，或修改圖片描述。",
+    "imageBusy": "圖片服務繁忙。請稍後再試，或換一個圖像模型。",
+    "imageTimeout": "產生圖片逾時。請再試一次。",
+    "imageInterrupted": "圖片產生中斷了。請再試一次。",
+    "imageQueue": "正在產生的圖片較多。請等其中一張完成後再試。",
+    "imageOff": "圖片產生暫未開放。請稍後再試。",
+    "imagePromptLong": "圖片描述太長。請縮短描述後再試。",
+    "imageUnusable": "無法使用這張圖片。請換一張 JPEG、PNG 或 WebP 圖片。",
+    "imageMissing": "找不到要使用的圖片。圖片可能已被刪除，請選擇另一張。",
+    "imageFailed": "圖片沒有產生。請重試。如果持續發生，請聯絡支援。"
+  },
+  "toolOutput": {
+    "noMatch": "沒有符合項目：{{text}}",
+    "cut": "…已省略 {{number}} 個字元…",
+    "cutTotal": "…共 {{number}} 個字元，中間部分已省略…",
+    "cutMiddle": "輸出過長，只保留開頭和結尾。",
+    "commandStopped": "指令已停止。",
+    "commandTimeout": "指令執行 {{number}} 毫秒後逾時停止，可能已執行一部分。",
+    "commandUnknown": "無法確認指令是否執行完成。",
+    "shellRestarted": "終端機已結束，下一個指令會啟動新的終端機。",
+    "shellFolder": "終端機現在位於 {{path}}",
+    "sandbox": "指令只能寫入工作目錄和暫存目錄，不能讀取個人資料夾和登入憑證。",
+    "noFolder": "未選擇工作目錄。",
+    "stopped": "已停止",
+    "folder": "資料夾，共 {{number}} 項",
+    "created": "已建立 {{path}}（{{number}} 行）",
+    "changed": "已修改 {{path}}（+{{added}}/-{{removed}}）",
+    "firstOf": "…共 {{total}} 個符合項目，顯示前 {{number}} 個",
+    "limit": "…已達到 {{number}} 筆結果上限",
+    "skippedFolders": "未搜尋存放產生檔案的目錄：{{path}}",
+    "checkpoints": "檢查點",
+    "checkpointMade": "已建立檢查點 {{number}}",
+    "checkpointRestored": "已還原至檢查點 {{number}}",
+    "files": "{{number}} 個檔案",
+    "memorySaved": "已存入記憶：",
+    "memoryUpdated": "已更新記憶：",
+    "memoryDeleted": "已刪除記憶",
+    "memories": "記憶：",
+    "noMemories": "沒有找到記憶",
+    "taskMade": "已建立任務 {{id}}：{{text}}",
+    "taskUpdated": "已更新任務 {{id}}：{{text}}",
+    "tasks": "共 {{total}} 個任務，已完成 {{number}} 個",
+    "noTasks": "沒有任務",
+    "searchFound": "「{{text}}」的搜尋結果：{{number}} 筆",
+    "noOutput": "（無輸出）",
+    "unknownTool": "此工具無法使用：{{text}}",
+    "badArguments": "模型呼叫這個工具時提供的資訊不完整或無效。",
+    "failed": "這個步驟沒有成功。",
+    "done": "已完成",
+    "fileLines": "{{path}} · 共 {{number}} 行",
+    "fileMissing": "檔案不存在。",
+    "editNoMatch": "沒有唯一找到要修改的內容，檔案未變更。",
+    "fileSaved": "已儲存 {{path}}",
+    "fileChecked": "檔案檢查正常。",
+    "fileRenamed": "同名檔案已存在，新檔案名為 {{path}}",
+    "fileWarnings": "檢查發現檔案有可以改善的地方。",
+    "pageSize": "{{title}} · {{width}} × {{height}}",
+    "pageErrors": "頁面錯誤：{{number}} 則",
+    "noPageErrors": "頁面沒有錯誤",
+    "pageTooWide": "頁面內容寬 {{number}}，會橫向捲動。",
+    "scriptResult": "指令碼結果：{{text}}",
+    "opened": "已開啟 {{text}}",
+    "tabs": "分頁：{{number}} 個",
+    "agentResult": "「{{text}}」的結果：",
+    "agentStarted": "「{{text}}」已在背景開始。",
+    "agentTold": "已轉告「{{text}}」。",
+    "agentsWorking": "還沒有結果：",
+    "agentLine": "- {{text}}",
+    "agentSteps": "（使用工具 {{number}} 次）",
+    "agentStopped": "「{{text}}」沒有完成。",
+    "noChanges": "沒有變更檔案",
+    "pendingChanges": "變更尚未合併，共 {{number}} 個檔案",
+    "merged": "已合併變更：{{path}}",
+    "previewReady": "網頁預覽已就緒：{{url}}",
+    "commandMoved": "指令沒有在等待時間內結束，已轉到背景繼續執行（{{id}}）",
+    "commandInBackground": "已在背景執行（{{id}}）",
+    "commandEnded": "已停止（{{id}}）",
+    "noNewOutput": "沒有新的輸出",
+    "olderLines": "更早的 {{number}} 行輸出已不再保留",
+    "noCommands": "沒有背景指令",
+    "sandboxOffline": "沙箱裡沒有網路，指令需要你允許後才能連網。",
+    "networkDenied": "你沒有允許這個指令使用網路。"
+  },
+  "runningAgents": {
+    "title": "正在工作的子代理 · {{count}}",
+    "queued": "排隊中",
+    "stop": "停止",
+    "stopFailed": "無法停止這個子代理，請重試"
+  },
+  "runningCommands": {
+    "title": "正在執行的指令 · {{count}}",
+    "showOutput": "檢視輸出",
+    "hideOutput": "收合輸出",
+    "stop": "停止",
+    "noOutput": "還沒有輸出",
+    "local": "本機網路",
+    "internet": "已連網",
+    "stopFailed": "無法停止這個指令，請再試一次"
+  },
+  "projects": {
+    "title": "專案",
+    "project": "專案",
+    "subtitle": "說出想做的事，Covey 拆成多個執行緒同時進行",
+    "create": "新增專案",
+    "edit": "專案設定",
+    "back": "所有專案",
+    "empty": "還沒有專案",
+    "emptyHint": "適合有共同目標、需要分成幾件事推進的工作，資料夾和記憶共用",
+    "namePlaceholder": "例如：新官網",
+    "goal": "目標",
+    "goalPlaceholder": "做成之後是什麼樣子？",
+    "instructions": "專案指令",
+    "instructionsPlaceholder": "每個執行緒都要遵守的規則",
+    "folders": "資料夾",
+    "foldersHint": "執行緒在資料夾的副本裡修改，經你允許後才放進原資料夾。",
+    "removeFolder": "取消關聯",
+    "permission": "新執行緒的權限",
+    "chatHint": "說出想做的事。小事在這裡回答，大的會單獨開執行緒。",
+    "thread": "執行緒",
+    "threads": "執行緒",
+    "noThreads": "還沒有執行緒",
+    "noThreadsHint": "在對話裡提出較大的事情後，會出現在這裡",
+    "fromCoordinator": "來自專案協調者",
+    "more": "展開",
+    "less": "收合",
+    "showAll": "全部顯示 · {{count}}",
+    "waitsFor": "等 {{name}} 用完這個資料夾",
+    "roundsUsedUp": "協調者已經自動推進多輪，傳一則訊息後繼續",
+    "changesWaiting": "改動還沒有放進資料夾 · {{count}} 個檔案",
+    "changesInCopy": "在副本裡做的改動，原資料夾：",
+    "noChanges": "這個執行緒沒有改動檔案",
+    "allDelivered": "改動已全部放進資料夾",
+    "delivered": "已放進資料夾：{{count}} 個檔案",
+    "undone": "已恢復原樣：{{count}} 個檔案",
+    "undoKept": "之後又被改過，保持不動：{{count}} 個檔案",
+    "deleteThread": "這段對話會被刪除，無法復原。資料夾裡的檔案會保留。",
+    "deleteThreadChanges": "這段對話和還沒有放進資料夾的改動會一起刪除，無法復原。",
+    "deleteProject": "專案的對話、執行緒、記憶和共用檔案都會刪除，無法復原。你的資料夾不受影響。",
+    "deleteProjectChanges": "專案的對話、執行緒、記憶和共用檔案，以及還沒有放進資料夾的改動都會刪除，無法復原。",
+    "memory": "專案記憶",
+    "memoryHint": "所有執行緒都知道的決定和事實。AI 可以補充，但不會改動你寫的內容。",
+    "memoryPlaceholder": "例如：3 月 1 日上線",
+    "memoryEmpty": "還沒有記憶",
+    "clearMemory": "清空",
+    "clearMemoryTitle": "清空專案記憶？",
+    "clearMemoryBody": "共 {{count}} 則，包括你寫的，清空後無法復原。",
+    "file": "檔案",
+    "files": "共用檔案",
+    "filesEmpty": "把檔案拖到這裡，所有執行緒都能使用",
+    "fileTruncated": "只顯示了前面的部分",
+    "source": {
+      "user": "你",
+      "coordinator": "協調者",
+      "thread": "執行緒"
+    },
+    "groups": {
+      "review": "待審閱",
+      "needs_you": "等你處理",
+      "working": "進行中",
+      "idle": "閒置",
+      "done": "已完成",
+      "pinned": "已置頂"
+    },
+    "count": {
+      "needsYou": "等你處理 {{count}}",
+      "working": "進行中 {{count}}",
+      "review": "待審閱 {{count}}"
+    },
+    "state": {
+      "approval": "等你確認",
+      "question": "有問題問你",
+      "running": "進行中",
+      "preparing": "正在開始",
+      "done": "已完成",
+      "offline": "等待網路",
+      "quota": "額度已用完",
+      "paused": "已暫停",
+      "steps": "已到步數上限",
+      "failed": "出錯了",
+      "stopped": "已停止",
+      "changes": "改動待處理 · {{count}}",
+      "ready": "有結果",
+      "waiting": {
+        "slot": "排隊中",
+        "folder": "等待資料夾",
+        "after": "等前面的執行緒",
+        "offline": "等待網路",
+        "paused": "已暫停",
+        "blocked": "等待 Covey"
+      }
+    },
+    "paused": {
+      "restart": "Covey 關閉過，執行緒等待繼續",
+      "offline": "沒有網路",
+      "quota": "額度已用完",
+      "user": "專案已暫停",
+      "quotaBack": "額度已用完，{{time}} 後自動繼續"
+    },
+    "news": {
+      "title": "執行緒有新結果",
+      "finished": "完成了",
+      "failed": "出錯停止",
+      "message": "傳來了訊息"
+    },
+    "change": {
+      "added": "新增",
+      "deleted": "刪除",
+      "binary": "非文字"
+    },
+    "conflict": {
+      "title": "這些檔案在你的資料夾裡也改過",
+      "body": "沒有覆寫它們。可以先放入其他檔案，或在執行緒裡讓它合併兩邊的內容。"
+    },
+    "actions": {
+      "open": "開啟",
+      "continue": "繼續",
+      "startNow": "不等了，現在開始",
+      "stop": "停止",
+      "done": "標為已完成",
+      "reopen": "重新開啟",
+      "changes": "查看改動",
+      "review": "查看",
+      "deliver": "放進資料夾",
+      "deliverRest": "放入其他檔案",
+      "discard": "放棄改動",
+      "discardSure": "確定放棄？",
+      "undo": "復原上次放入",
+      "saveFile": "存到電腦",
+      "resumeAll": "恢復專案",
+      "newChat": "開始新的專案對話",
+      "delete": "刪除專案",
+      "pause": "暫停專案",
+      "resume": "恢復",
+      "wholePage": "整頁開啟",
+      "archive": "封存專案",
+      "unarchive": "恢復專案",
+      "pin": "置頂",
+      "unpin": "取消置頂"
+    },
+    "tool": {
+      "start": "開了執行緒",
+      "list": "查看了執行緒狀態",
+      "read": "閱讀了執行緒",
+      "message": "給執行緒補充了要求",
+      "stop": "停止了執行緒",
+      "done": "把執行緒標為已完成",
+      "memoryRead": "查看了專案記憶",
+      "memoryChanged": "更新了專案記憶",
+      "fileRead": "讀取了共用檔案",
+      "fileSaved": "儲存了共用檔案"
+    },
+    "errors": {
+      "project_missing": "這個專案已不存在",
+      "thread_missing": "這個執行緒已不存在",
+      "thread_running": "執行緒還在執行，請先停止或等它結束",
+      "folder_busy": "另一個執行緒正在這個資料夾裡工作，等它結束後再試",
+      "folder_missing": "找不到資料夾，可能已被移動，或所在的磁碟沒有連接",
+      "file_changed": "同名檔案剛被改過"
+    },
+    "goalQuestion": "你想做什麼？（選填）",
+    "contextOptional": "資料（選填）",
+    "context": "資料",
+    "createButton": "建立專案",
+    "addFiles": "加入檔案",
+    "foldersEmpty": "加入資料夾後，執行緒才能處理裡面的檔案",
+    "overview": "概覽",
+    "backToThreads": "返回執行緒列表",
+    "steer": "引導這個執行緒…",
+    "settings": {
+      "general": "一般",
+      "environment": "環境",
+      "memory": "記憶",
+      "usage": "用量",
+      "advanced": "進階",
+      "coordinatorModel": "協調者",
+      "coordinatorModelHint": "在專案對話裡回答你",
+      "threadModel": "執行緒",
+      "threadModelHint": "只用於之後新開的執行緒",
+      "sameModel": "與協調者相同",
+      "save": "儲存變更",
+      "discard": "捨棄",
+      "conversation": "專案對話",
+      "noUsage": "還沒有用量",
+      "pause": "暫停",
+      "paused": "專案已暫停",
+      "pauseHint": "執行緒停在目前位置，恢復後接著做",
+      "newChatHint": "執行緒、記憶和檔案會保留",
+      "startOver": "開始",
+      "notifications": "通知",
+      "icon": "圖示",
+      "nameAndIcon": "名稱和圖示",
+      "models": "模型",
+      "useDefault": "使用預設值",
+      "behavior": "運作方式",
+      "continue_after_reset": "額度恢復後自動繼續執行緒",
+      "continue_after_reset_hint": "只適用於 Covey 官方模型，自訂模型要手動恢復。",
+      "readable": "允許其他專案讀取這個專案",
+      "readable_hint": "包括執行緒、記憶和檔案",
+      "messages": "允許和其他專案互相傳話",
+      "messages_hint": "兩個專案都開啟才有效",
+      "archive": "封存",
+      "archiveHint": "停止工作並從側欄移除，內容都會保留。",
+      "danger": "危險區域",
+      "notifyOn": "接收這個專案的通知",
+      "notifyHint": "Covey 設定裡的系統通知也要開啟",
+      "notifyCoordinator": "回覆完成或有問題問你時",
+      "notify": {
+        "needs_you": "執行緒需要你時",
+        "all": "執行緒完成時也通知",
+        "off": "不通知"
+      },
+      "linked": "關聯的資料夾",
+      "default": "預設",
+      "makeDefault": "設為預設",
+      "trusted": "無需詢問",
+      "trust": "放入變更時無需詢問",
+      "untrust": "放入變更前先詢問",
+      "trustHint": ".env 等敏感檔案和有風險的指令仍會詢問。",
+      "rights": "權限",
+      "network": "指令連網",
+      "networkHint": "不影響網頁搜尋",
+      "network_ask": "需要時詢問",
+      "network_off": "不允許",
+      "firstGoal": "初始目標",
+      "firstGoalHint": "這個專案最初要做成的事。工作方式和規則寫在「一般」的專案指令裡。",
+      "allowance": "帳號剩餘額度",
+      "shares": "這個專案的用量占比",
+      "restart": "重新啟動協調者",
+      "restartHint": "它在專案對話裡沒有反應時使用",
+      "restartButton": "重新啟動",
+      "restarted": "協調者已重新啟動"
+    },
+    "mine": "我的專案",
+    "plan": "步驟",
+    "searchThreads": "搜尋執行緒",
+    "filter": "依狀態篩選",
+    "clearFilter": "清除篩選",
+    "nothingFound": "沒有符合的執行緒",
+    "enlarge": "放大",
+    "shrink": "還原大小",
+    "archived": "專案已封存",
+    "archivedGroup": "已封存",
+    "views": {
+      "view": "自訂檢視",
+      "add": "新增自訂檢視",
+      "empty": "還沒有內容",
+      "emptyHint": "讓 Covey 在這裡做儀表板、清單或週報，並隨時更新",
+      "ask": "讓 Covey 來做",
+      "request": "在檢視「{{name}}」裡做一份",
+      "updated": "更新於 {{time}}"
+    }
+  },
+  "appUpdate": {
+    "download": "下載更新",
+    "downloading": "正在下載更新",
+    "restart": "重新啟動並更新",
+    "installing": "正在重新啟動…",
+    "retry": "更新失敗，重試",
+    "website": "從官網下載",
+    "later": "稍後",
+    "confirmTitle": "重新啟動並更新？",
+    "lose": {
+      "tasks": "仍有工作在執行，重新啟動會停止它們。",
+      "commands": "終端機或背景指令仍在執行，重新啟動會停止它們。",
+      "attachments": "尚未傳送的附件或錄音不會保留。",
+      "temporary": "臨時對話會結束，內容不會保留。"
+    }
+  },
+  "newYear": {
+    "until": "距離 2027 年",
+    "greeting": "新年快樂",
+    "greetingName": "{{name}}，新年快樂",
+    "thanks": "謝謝你和 Covey 一起走過 2026。",
+    "gift": "一份新年心意：Pro 免費使用至 {{date}}",
+    "hide": "隱藏"
   }
 }

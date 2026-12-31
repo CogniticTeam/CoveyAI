@@ -26,6 +26,7 @@ test('macOS 关闭并重开窗口不重复 IPC，不改变服务端口，不泄�
   let servers = 0;
   const nativeTheme = new EventEmitter();
   const context = vm.createContext({
+    systemLocale: () => 'zh-CN', ACCOUNT_CHECKING: 'fixture',
     app: { getLocale: () => 'zh-CN', getPath: () => '/fixture-only', isPackaged: false },
     process: { platform: 'darwin', argv: [] }, console,
     normalizeNativeLanguage: value => value, installApplicationMenu() {}, scheduleUpdateChecks() {}, setDesktopAccessBlocked() {}, closeTemporarySessions() {},
@@ -40,7 +41,8 @@ test('macOS 关闭并重开窗口不重复 IPC，不改变服务端口，不泄�
     readFileSync: () => '', writeFileSync() {}, safeStorage: { isEncryptionAvailable: () => false },
     clearBrowserDriver() {}, attachBrowserDriver() {}, win: null, serverUrl: '', notificationLanguage: '', reportedDark: false,
     // Services created at module scope; the window code only forwards events to them.
-    taskNotifier: service(), quickAccess: service(), power: service(),
+    taskNotifier: service(), quickAccess: service(), quickAsk: service(), power: service(),
+    regionAccess: null, startRegionAccess: () => service(), refreshAccountAccess: async () => {},
   });
   vm.runInContext(windowCode, context);
   for (let i = 0; i < 3; i++) {

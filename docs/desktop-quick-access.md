@@ -1,11 +1,12 @@
 # 随时唤起 Covey（全局快捷键 + 菜单栏 / 托盘图标）
 
 实现：`packages/desktop/quick-access.js`（主进程）、`frontend/src/components/settings/QuickAccessSection.tsx`（设置 → 通用 → 随时唤起）。
-设置保存在 `userData/quick-access.json`：`{ shortcutEnabled, shortcut, trayEnabled }`，默认 `CommandOrControl+Shift+Space`（macOS 是 ⌘⇧Space，Windows 是 Ctrl+Shift+Space），快捷键和图标默认都开。
+快捷提问的小窗口是另一个快捷键，见 `docs/desktop-quick-ask.md`。
+设置保存在 `userData/quick-access.json`：`{ shortcutEnabled, shortcut, trayEnabled, askEnabled, askShortcut }`，默认 `CommandOrControl+Shift+Space`（macOS 是 ⌘⇧Space，Windows 是 Ctrl+Shift+Space），快捷键和图标默认都开。
 
 行为：
 - 按快捷键：显示主窗口并新建对话（与菜单“新任务”相同）；Covey 已在前台时再按一次会收起（macOS 隐藏应用；Windows 开着托盘时隐藏窗口，否则最小化）。
-- 菜单栏 / 托盘菜单：新对话、显示 Covey、退出 Covey。Windows / Linux 单击图标显示窗口，右键出菜单。
+- 菜单栏 / 托盘菜单：新对话、快捷提问、显示 Covey、退出 Covey。Windows / Linux 单击图标显示窗口，右键出菜单。
 - Windows / Linux 开着托盘图标时，关闭窗口不退出，从托盘或快捷键再打开；关掉图标后恢复原来的“关窗口即退出”。
 - 冲突：`globalShortcut.register` 失败时提示“已被其他应用占用”，保留原来的快捷键，不保存新值。系统和常用组合（⌘Q、⌘Space、Alt+Tab、Alt+F4 等）直接拒绝。注意：macOS 不一定能察觉所有被其他应用占用的组合，此时注册会“成功”但按下去由先注册的应用响应。
 

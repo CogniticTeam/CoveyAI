@@ -15,6 +15,7 @@ import type { CheckpointView } from '@/api';
 import { PanelEmpty } from '@/components/panel/PanelEmpty';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { currentFormat } from '@/i18n';
 import { useTranslation } from '@/i18n/useI18n';
 
 interface CheckpointPanelProps {
@@ -25,25 +26,24 @@ interface CheckpointPanelProps {
 	onRefresh: () => void;
 }
 
-/** "3 分钟前" / "2 小时前" */
-function ago(at: number, zh: boolean): string {
-	const m = Math.floor((Date.now() - at) / 60000);
-	if (m < 1) return zh ? '刚刚' : 'just now';
-	if (m < 60) return zh ? `${m} 分钟前` : `${m} min ago`;
-	const h = Math.floor(m / 60);
-	if (h < 24) return zh ? `${h} 小时前` : `${h} hr ago`;
-	return zh ? `${Math.floor(h / 24)} 天前` : `${Math.floor(h / 24)} days ago`;
+/** "3 minutes ago", in the interface language */
+function ago(at: number, now: string): string {
+	const minutes = Math.floor((Date.now() - at) / 60000);
+	if (minutes < 1) return now;
+	const format = new Intl.RelativeTimeFormat(currentFormat(), { numeric: 'always' });
+	if (minutes < 60) return format.format(-minutes, 'minute');
+	const hours = Math.floor(minutes / 60);
+	return hours < 24 ? format.format(-hours, 'hour') : format.format(-Math.floor(hours / 24), 'day');
 }
 
 function fmtTime(at: number): string {
-	return new Date(at).toLocaleString('zh-CN', {
+	return new Date(at).toLocaleString(currentFormat(), {
 		month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
 	});
 }
 
 export function CheckpointPanel({ checkpoints, loading, onRestore, onRefresh }: CheckpointPanelProps) {
-	const { i18n } = useTranslation();
-	const zh = i18n.language.startsWith('zh');
+	const { t } = useTranslation();
 	const [confirming, setConfirming] = useState<number | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [note, setNote] = useState<string | null>(null);
@@ -57,10 +57,10 @@ export function CheckpointPanel({ checkpoints, loading, onRestore, onRefresh }: 
 		setNote(null);
 		try {
 			await onRestore(id);
-			setNote(zh ? '已回到该检查点。回滚前的状态也存了一份，可以再退回去。' : 'Restored. The state before the rollback was saved too, so you can go back to it.');
+			setNote(t('checkpointPanel.restored'));
 			onRefresh();
 		} catch (e) {
-			setNote(`${zh ? '回滚失败' : 'Rollback failed'}: ${(e as Error)?.message ?? String(e)}`);
+			setNote(t('checkpointPanel.failed', { message: (e as Error)?.message ?? String(e) }));
 		} finally {
 			setBusy(false);
 			setConfirming(null);
@@ -85,8 +85,8 @@ export function CheckpointPanel({ checkpoints, loading, onRestore, onRefresh }: 
 	return (
 		<div className="flex flex-1 flex-col gap-2 min-h-0">
 			<div className="flex items-center justify-between gap-x-2 px-1 py-1 text-xs text-muted-foreground">
-				<span>{busy ? (zh ? '正在回滚…' : 'Rolling back…') : loading ? (zh ? '读取中…' : 'Loading…') : (zh ? `共 ${sorted.length} 个节点` : `${sorted.length} checkpoints`)}</span>
-				<Button variant="ghost" size="sm" onClick={onRefresh} disabled={busy}>{zh ? '刷新' : 'Refresh'}</Button>
+				<span>{busy ? t('checkpointPanel.restoring') : loading ? t('common.loading') : t('checkpointPanel.total', { count: sorted.length })}</span>
+				<Button variant="ghost" size="sm" onClick={onRefresh} disabled={busy}>{t('hooksPanel.refresh')}</Button>
 			</div>
 
 			{note ? (
@@ -96,13 +96,13 @@ export function CheckpointPanel({ checkpoints, loading, onRestore, onRefresh }: 
 			{sorted.length === 0 ? (
 				<PanelEmpty
 					icon={History}
-					title={zh ? '还没有检查点' : 'No checkpoints yet'}
-					description={zh ? '每一轮出现写入或执行类工具调用之前，Covey 都会先给工作目录拍一张快照。改动出问题时可以回到任意一轮之前，回滚后继续工作会形成时间线分支。' : 'Covey snapshots the workspace before write or execution tools. Restore any earlier point and continue on a new timeline branch.'}
+					title={t('checkpointPanel.empty')}
+					description={t('checkpointPanel.emptyHint')}
 				/>
 			) : (
-				<div className="relative pl-5">
+				<div className="relative ps-5">
 					{/* 时间线竖线 */}
-					<div className="absolute left-[7px] top-1 bottom-1 w-px bg-border" />
+					<div className="absolute start-[7px] top-1 bottom-1 w-px bg-border" />
 					<ul className="flex flex-col gap-1">
 						{sorted.map((cp, idx) => {
 							const d = delta(cp);
@@ -112,7 +112,7 @@ export function CheckpointPanel({ checkpoints, loading, onRestore, onRefresh }: 
 									{/* 节点圆点 */}
 									<span
 										className={
-											'absolute -left-[18px] top-1.5 size-3.5 rounded-full border-2 ' +
+											'absolute -start-[18px] top-1.5 size-3.5 rounded-full border-2 ' +
 											(cp.current
 												? 'border-primary bg-primary'
 												: branched
@@ -127,44 +127,44 @@ export function CheckpointPanel({ checkpoints, loading, onRestore, onRefresh }: 
 										}
 									>
 										<div className="flex items-center gap-x-2 text-sm">
-							<span className="font-medium">{zh ? `第 ${cp.turn} 轮之前` : `Before turn ${cp.turn}`}</span>
+							<span className="font-medium">{t('checkpointPanel.beforeTurn', { index: cp.turn })}</span>
 											{branched ? (
 												<Badge variant="outline" className="gap-x-1 text-[10px]">
-									<GitBranch className="size-3" /> {zh ? '分支' : 'Branch'}
+									<GitBranch className="size-3" /> {t('checkpointPanel.branch')}
 												</Badge>
 											) : null}
-							{cp.current ? <Badge variant="default" className="text-[10px]">{zh ? '当前' : 'Current'}</Badge> : null}
-							<Badge variant="secondary">{cp.fileCount} {zh ? '文件' : 'files'}</Badge>
+							{cp.current ? <Badge variant="default" className="text-[10px]">{t('checkpointPanel.current')}</Badge> : null}
+							<Badge variant="secondary">{t('checkpointPanel.files', { count: cp.fileCount })}</Badge>
 											{d != null && d !== 0 ? (
 												<span className={'text-[10px] ' + (d > 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400')}>
 													{d > 0 ? `+${d}` : d}
 												</span>
 											) : null}
-											<span className="ml-auto text-xs text-muted-foreground" title={fmtTime(cp.at)}>
-												{ago(cp.at, zh)}
+											<span className="ms-auto text-xs text-muted-foreground" title={fmtTime(cp.at)}>
+												{ago(cp.at, t('checkpointPanel.justNow'))}
 											</span>
 										</div>
-										{cp.label ? <div className="mt-0.5 text-xs text-muted-foreground">{cp.label === 'before-restore' ? (zh ? '回滚前的状态' : 'State before the rollback') : cp.label}</div> : null}
+										{cp.label ? <div className="mt-0.5 text-xs text-muted-foreground">{cp.label === 'before-restore' ? t('checkpointPanel.beforeRollback') : cp.label}</div> : null}
 										<div className="mt-1 flex items-center gap-x-2 border-t pt-1">
 											{confirming === cp.id ? (
 												<>
 													<ShieldAlert className="size-3.5 shrink-0 text-amber-500" />
-									<span className="text-xs">{zh ? '会覆盖这之后的所有改动并删掉新增文件，确定？' : 'This will overwrite later changes and delete new files. Continue?'}</span>
-													<div className="ml-auto flex gap-x-1">
-										<Button variant="ghost" size="sm" onClick={() => setConfirming(null)} disabled={busy}>{zh ? '取消' : 'Cancel'}</Button>
-										<Button size="sm" onClick={() => void restore(cp.id)} disabled={busy}>{zh ? '确定回滚' : 'Confirm rollback'}</Button>
+									<span className="text-xs">{t('checkpointPanel.confirm')}</span>
+													<div className="ms-auto flex gap-x-1">
+										<Button variant="ghost" size="sm" onClick={() => setConfirming(null)} disabled={busy}>{t('common.cancel')}</Button>
+										<Button size="sm" onClick={() => void restore(cp.id)} disabled={busy}>{t('checkpointPanel.confirmAction')}</Button>
 													</div>
 												</>
 											) : (
 												<Button
 													variant="ghost"
 													size="sm"
-													className="ml-auto"
+													className="ms-auto"
 													onClick={() => setConfirming(cp.id)}
 													disabled={busy}
 												>
 													<RotateCcw />
-									{zh ? '回滚到此' : 'Restore here'}
+									{t('checkpointPanel.restoreHere')}
 												</Button>
 											)}
 										</div>

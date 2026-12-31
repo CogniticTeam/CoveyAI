@@ -211,6 +211,8 @@ struct AccountMessagePage: Decodable, Sendable {
     let messages: [AccountMessage]
     let unread: Int
     let nextOffset: Int?
+    /// What the service can translate a message into. Older releases of it do not say.
+    var translationLanguages: [String]? = nil
 }
 
 struct AccountMessageTranslation: Decodable, Sendable {

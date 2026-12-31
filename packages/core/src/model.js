@@ -3,10 +3,11 @@ import { replyTaskFetch } from './reply-task-fetch.js';
 import { isOfficialClaudeModel, isOfficialDeepSeekModel } from './builtin-models.js';
 import { anthropicCompletion, anthropicThinkingParameters } from './anthropic.js';
 import { CODEX_PROVIDER, CODEX_BASE_URL } from './codex-protocol.js';
-import { randomUUID } from 'node:crypto';
-import { contextLengthError, emptyResponseError, markRefusal, outputLimitError, unsupportedToolsError, modelFetch, modelConnectionError, readModelResponse } from './model-transport.js';
+import { createHash, randomUUID } from 'node:crypto';
+import { brokenReplyError, streamFault, contentFilterError, contextLengthError, emptyResponseError, markRefusal, outputLimitError, unsupportedToolsError, modelFetch, modelConnectionError, readModelResponse } from './model-transport.js';
 import { normalizeProtocol } from './api-protocols.js';
 import { hoistToolImages } from './tool-images.js';
+import { limitPictures } from './harness/official-limits.js';
 import { sanitizeLoneSurrogates, normalizeUsage } from './model-utils.js';
 import { configuredIdentity, withModelIdentity } from './model-identity.js';
 
@@ -172,6 +173,7 @@ export function createClient(cfg) {
     tochatMode: cfg.tochatMode,
     appMode: cfg.appMode,
     coveyMode: cfg.coveyMode === true,
+    unattended: cfg.unattended === true,
     tochatMessageId: cfg.tochatMessageId,
     ...(cfg.backgroundReplies === false ? { backgroundReplies: false } : {}),
     temperature: cfg.temperature,
@@ -206,8 +208,21 @@ export function createClient(cfg) {
  * @param {ReturnType<typeof createClient>} client
  * @param {{messages:Array, tools?:Array, signal?:AbortSignal, onDelta?:(text:string)=>void}} opts
  */
+/**
+ * OpenAI finds the cached start of a conversation again by this key. A one-way hash of the conversation's random id:
+ * the same for every request of it, and nothing about the person or the project can be read from it.
+ * Only for OpenAI itself and the ChatGPT plan; other services may refuse a field they do not know.
+ * Sub-agents begin with other instructions, so they have a key of their own.
+ */
+export function promptCacheKeyFor({ provider, baseURL }, sessionId, part = '') {
+  if (!sessionId || (provider !== CODEX_PROVIDER && !/^https:\/\/api\.openai\.com\/v1\/?$/i.test(baseURL ?? ''))) return null;
+  return createHash('sha256').update(`covey-prompt-cache:${sessionId}:${part}`).digest('hex').slice(0, 32);
+}
+
 /** 深度思考参数的端点档位缓存：`${baseURL}|${model}` → 'enable_thinking' | 'reasoning_effort' | 'none' */
 const thinkingParamCache = new Map();
+/** Endpoints that have said how a reply ended (finish_reason) at least once. */
+const marksEnd = new Set();
 
 export async function chatCompletion(client, { messages, tools, signal, onDelta, onThinking }) {
 	// What the model is told about itself is written here, for the request that is about to leave, from the client that
@@ -237,7 +252,8 @@ export async function chatCompletion(client, { messages, tools, signal, onDelta,
 	// 文本部分 / tool_calls.arguments / name 都过一遍 sanitizeLoneSurrogates，
 	// 修掉 LLM 流式拼接偶尔留下的半截 emoji，否则上游严格解析器会报 400。
 	// 截图从 tool 消息挪到随后的用户消息（见 tool-images.js），历史本身不变。
-	const wire = hoistToolImages(messages).map((m) => {
+	const hoisted = hoistToolImages(messages);
+	const wire = (client.provider === 'tochat-official' ? limitPictures(hoisted) : hoisted).map((m) => {
 		let content = Array.isArray(m.content)
 			? m.content.map((part) => (part?.type === 'text' ? { ...part, text: sanitizeLoneSurrogates(part.text ?? '') } : part))
 			: sanitizeLoneSurrogates(m.content);
@@ -302,6 +318,9 @@ export async function chatCompletion(client, { messages, tools, signal, onDelta,
     baseBody.tools = tools;
     baseBody.tool_choice = 'auto';
   }
+  // Covey's own DeepSeek runs with the provider's content check on, for the input and the whole reply, as on iOS.
+  // Without the field DeepSeek does not run it. A refusal arrives as `content_filter`, see contentFilterError.
+  if (client.provider === 'tochat-official' && isOfficialDeepSeekModel(client.model)) baseBody.safety_check = { level: 'high' };
   if (client.temperature != null && !openAIReasoningModel) baseBody.temperature = client.temperature;
   if (client.maxTokens) baseBody.max_tokens = client.maxTokens;
   if (client.promptCacheKey) baseBody.prompt_cache_key = client.promptCacheKey;
@@ -345,6 +364,7 @@ export async function chatCompletion(client, { messages, tools, signal, onDelta,
         break;
       }
       try { detail = (await res.text()).slice(0, 1000); } catch { /* ignore */ }
+      if (res.status === 400 && /"code"\s*:\s*"content_filter"|Content Exists Risk/.test(detail)) throw contentFilterError({ input: true });
       const lengthError = contextLengthError(res.status, detail);
       if (lengthError) throw lengthError;
       const toolError = toolsEnabled && unsupportedToolsError(res.status, detail);
@@ -376,6 +396,8 @@ export async function chatCompletion(client, { messages, tools, signal, onDelta,
       } catch { /* 非 JSON 响应体，保持原文 */ }
       // Covey 模式本月额度用完：工作（带工具）停止，官方模型普通聊天仍免费，改为不带工具重发一次。
       if (bizCode === 'covey_allowance_exhausted' && client.coveyMode && baseBody.tools) {
+        // 定时运行没有人在场改口：直接说明额度用完，不拿一段做不了事的聊天当结果。
+        if (client.unattended) throw Object.assign(new Error(shown), { code: bizCode });
         Object.assign(baseBody, coveyPlainChatBody(baseBody));
         continue outer;
       }
@@ -387,14 +409,18 @@ export async function chatCompletion(client, { messages, tools, signal, onDelta,
 
     const message = { role: 'assistant', content: '' };
     const toolCalls = new Map();
-    let usage = null, truncated = false;
+    let usage = null, truncated = false, ended = false, streamed = false;
     for await (const { format, data: ev } of readModelResponse(res, signal)) {
-      if (ev.error) throw new Error('模型服务返回了错误响应');
+      if (ev.error) throw streamFault('模型服务返回了错误响应', ev.error);
       const choice = ev.choices?.[0];
       // The gateway ended the reply because the allowance ran out. Final: what is written stays, nothing is run or sent again.
       if (ev.covey_stop?.detail) throw Object.assign(new Error(String(ev.covey_stop.detail)), { code: String(ev.covey_stop.code) });
+      if (choice?.finish_reason) ended = true;
       if (choice?.finish_reason === 'length') truncated = true;
-      if (['content_filter', 'error'].includes(choice?.finish_reason) || choice?.message?.refusal || choice?.delta?.refusal) {
+      if (choice?.finish_reason === 'content_filter' || choice?.message?.refusal || choice?.delta?.refusal) {
+        throw contentFilterError({ usage: ev.usage ? normalizeUsage(ev.usage) : usage });
+      }
+      if (choice?.finish_reason === 'error') {
         throw new Error('模型响应被过滤或未完整生成');
       }
       if (ev.usage) usage = normalizeUsage(ev.usage);
@@ -413,6 +439,7 @@ export async function chatCompletion(client, { messages, tools, signal, onDelta,
         }
         break;
       }
+      streamed = true;
       if (Array.isArray(ev.tora_response_items)) message.tora_response_items = ev.tora_response_items;
       const delta = ev.choices?.[0]?.delta;
       if (!delta) continue;
@@ -430,6 +457,11 @@ export async function chatCompletion(client, { messages, tools, signal, onDelta,
         if (tc.function?.name) current.function.name += tc.function.name;
         if (tc.function?.arguments) current.function.arguments += tc.function.arguments;
       }
+    }
+    // A stream may simply close when the connection is cut. Services that never mark the end are taken at their word.
+    if (streamed) {
+      if (ended) marksEnd.add(thinkingKey);
+      else if (marksEnd.has(thinkingKey)) throw brokenReplyError('与模型服务的连接中断，回答没有写完', { usage });
     }
     if (truncated) throw Object.assign(outputLimitError('模型响应达到输出上限，未完整生成'), { usage });
     if (toolCalls.size) message.tool_calls = [...toolCalls.entries()].sort((a, b) => a[0] - b[0]).map(([, value]) => value);

@@ -16,6 +16,8 @@ export interface McpServerDef {
 	provider?: 'github';
 	enabled: boolean;
 	application: McpApplication | null;
+	/** Runs with the person's own access instead of in the sandbox. */
+	fileAccess?: boolean;
 }
 
 export interface McpTemplate {
@@ -26,6 +28,7 @@ export interface McpTemplate {
 	command: string;
 	args: string[];
 	env: Record<string, string>;
+	fileAccess?: boolean;
 }
 
 export interface McpTool {
@@ -48,13 +51,13 @@ export const mcpWorkshopApi = {
 
 	templates: () => client.get<{ templates: McpTemplate[] }>('/mcp-workshop/templates', {}, { silent: true }),
 
-	addServer: (name: string, command: string, args: string[], env: Record<string, string>, options?: { enabled?: boolean; application?: McpApplication }) =>
+	addServer: (name: string, command: string, args: string[], env: Record<string, string>, options?: { enabled?: boolean; fileAccess?: boolean; application?: McpApplication }) =>
 		client.post<McpServerDef>('/mcp-workshop/servers', { name, command, args, env, ...options }),
 	addRemoteServer: (name: string, url: string, headers: Record<string, string>, application?: McpApplication) =>
 		client.post<McpServerDef>('/mcp-workshop/servers', { name, url, headers, application, enabled: false }),
 	importServers: (content: string) => client.post<{ servers: McpServerDef[] }>('/mcp-workshop/import', { content }),
 
-	updateServer: (name: string, patch: Partial<{ command: string; args: string[]; env: Record<string, string>; envPatch: Record<string, string>; url: string; headerPatch: Record<string, string>; enabled: boolean; application: McpApplication | null }>) =>
+	updateServer: (name: string, patch: Partial<{ command: string; args: string[]; env: Record<string, string>; envPatch: Record<string, string>; url: string; headerPatch: Record<string, string>; enabled: boolean; fileAccess: boolean; application: McpApplication | null }>) =>
 		client.patch<McpServerDef>(`/mcp-workshop/servers/${name}`, patch),
 
 	removeServer: (name: string) => client.delete<{ status: string }>(`/mcp-workshop/servers/${name}`),

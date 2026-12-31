@@ -81,7 +81,7 @@ test('large Bash logs preserve the first diagnostic, final summary and actual ex
 test('one-shot shell distinguishes timeout, cancellation and a signalled process after output', { skip: process.platform === 'win32' }, async () => {
   const cwd = tmpdir();
   const term = await runOnce('kill -TERM $$', cwd, 5000);
-  assert.equal(term.exitCode, null);
+  assert.equal(term.exitCode, 143); // 128 + SIGTERM, as the lasting shell reports it
   assert.equal(term.timedOut, false);
   const timeout = await runOnce('printf started; exec sleep 5', cwd, 150);
   assert.equal(timeout.timedOut, true);

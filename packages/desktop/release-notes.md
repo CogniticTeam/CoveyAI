@@ -1,17 +1,19 @@
-[简体中文](#covey-desktop-v1113) · [English](#english)
+[简体中文](#covey-desktop-v121) · [English](#english)
 
-# Covey Desktop v1.1.13
+# Covey Desktop v1.2.1
 
-- 登录页全新设计，并有随深浅色变化的动态画面。Google、Apple 和 GitHub 直接在浏览器授权，完成后自动回到 Covey。
-- 订阅页全新设计：当前套餐放在最上方，每个套餐的价格和权益都写在卡片里。
-- 可以通过爱发电购买套餐。付款页在独立窗口打开，到账后自动关闭并更新套餐，也可以用订单号找回购买。
-- 技能中心全新设计，来源改为 SkillHub.cn、ClawHub、Anthropic 和 ModelScope。发现和管理技能都在同一页，安装来自 ClawHub 的技能前会检查安全状态。
-- 回答下方的操作更简洁：复制、评价、朗读和分享放在一行，重新生成、分出新对话和删除移到“更多”里。分享会打开整个对话的只读链接。
-- 制作网页时，Covey 可以在后台查看页面的实际效果，并检查报错和内容超出的问题，不会弹出窗口。
-- 工具搜索更准确，过大的图片会先缩小，不再让任务中断。
-- 官方 Claude 模型现在只在 Covey 模式中提供。Corvo 模式里使用 Claude 的旧对话会保留记录，继续前需要换一个模型。
-- 语音输入较长的内容时，会自动换行并显示末尾。
-- 对话没有选择文件夹时，也能在面板中查看一次回答的全部改动。
+- 新增“项目”。写下目标，关联文件夹，Covey 会把较大的事分给多个线程同时进行，并在项目对话里汇报结果。线程默认在文件夹的副本里工作，改动放回原文件夹前会按你设置的权限确认，最近一次放入可以撤销。项目里的线程共享记忆和文件。
+- 更新不再强制。有新版本时，侧栏账号上方会出现下载按钮，下载和重启都由你决定。重启会中断任务或命令时，Covey 会先问你。
+- 服务器、较长的构建和测试可以在后台继续运行，输入框上方能看到它们，也可以随时停止。退出 Covey 时它们会一起结束。
+- 子代理可以在后台工作，主任务不用等它们。
+- 在 macOS 上，沙箱里的命令需要联网时会单独询问，可以只允许这一次，也可以在这段对话里一直允许。
+- 长任务更稳定：对话很长时会先整理再继续；回答中途断开会自动接着写；计划有进展时，任务不会因为步数上限停下。使用自己的 API Key 时，自动接着写会产生新的请求，由你的服务商计费。
+- 创建和更新计划不再需要确认。
+- 模型超过 3 分钟没有新内容时，Covey 会提示你，你可以停下后继续。
+- “清空所有会话”只删除对话。API Key、技能、登录状态和设置都会保留，项目里的对话也会保留。
+- 你在设置里保存的 API Key 如果出现在工具结果中，会自动遮住。
+- 使用官方 DeepSeek 模型时，如果在同一段对话里连续 4 次（原为 7 次）或累计 10 次辱骂 AI，这段对话会关闭。历史仍可查看和导出，账号和其他对话不受影响。
+- 跨年倒计时和零点祝福。
 
 macOS 通用安装包支持 macOS 13 及以上版本，适用于 Apple 芯片和 Intel 芯片，已通过 Developer ID 签名和 Apple 公证。Windows 提供未签名的 x64 安装包，使用 Bash 工具需安装 Git for Windows。已安装 1.1.4 及以上版本的用户可以在应用内直接更新；1.1.3 及更早版本请从官网下载安装一次。
 
@@ -19,16 +21,18 @@ macOS 通用安装包支持 macOS 13 及以上版本，适用于 Apple 芯片和
 
 ## English
 
-- A new sign-in screen with a live picture that follows light and dark mode. Google, Apple and GitHub now authorize in your browser, then Covey signs you in by itself.
-- A new subscription page, with your current plan on top and the price and benefits of each plan on its card.
-- Buy a plan through Afdian. The payment page opens in its own window, then closes and updates your plan once the payment arrives. You can also recover a purchase with its order number.
-- A new skill center with SkillHub.cn, ClawHub, Anthropic and ModelScope as sources. Discover and manage skills on one page. Covey checks the security status of ClawHub skills before installing them.
-- Simpler actions under answers: copy, rate, read aloud and share are in one row, while regenerate, branch and delete are under “More”. Share opens a read-only link to the whole conversation.
-- When building a web page, Covey can check how it really looks in the background, including errors and overflowing content, without opening a window.
-- More accurate tool search, and oversized pictures are made smaller first so they no longer interrupt a task.
-- Official Claude models are now available in Covey mode only. Older Corvo conversations that use Claude keep their history, and need another model to continue.
-- Long voice input now wraps and shows its end.
-- All changes of an answer can be viewed in the panel even when the conversation has no folder.
+- New: Projects. Write down a goal and link your folders, and Covey splits larger work into threads that run side by side and reports back in the project's chat. Threads work in a copy of the folder by default. Changes go back to the original folder under the permissions you chose, and the latest one can be undone. Threads in a project share memory and files.
+- Updates are no longer forced. When there is a new version, a download button appears above your account in the sidebar. You decide when to download and when to restart, and Covey asks first if a restart would interrupt tasks or commands.
+- Servers, long builds and tests can keep running in the background. You can see them above the composer and stop them at any time. They end when you quit Covey.
+- Sub-agents can work in the background while the main task goes on.
+- On macOS, a sandboxed command that needs the network now asks for it separately. You can allow it once or for the whole conversation.
+- Long tasks are more reliable: very long conversations are condensed before going on, a reply that breaks off continues by itself, and a task no longer stops at the step limit while its plan is moving forward. With your own API key, continuing a reply sends a new request that your provider bills.
+- Creating and updating a plan no longer needs a confirmation.
+- If a model sends nothing new for 3 minutes, Covey tells you, and you can stop and go on.
+- "Clear all sessions" now deletes conversations only. API keys, skills, sign-ins and settings are kept, and so are conversations inside projects.
+- API keys saved in your settings are now masked when they appear in tool results.
+- With the official DeepSeek models, a conversation closes after 4 abusive messages to the AI in a row (previously 7) or 10 in total. Its history can still be read and exported, and your account and other conversations are not affected.
+- A New Year countdown and a greeting at midnight.
 
 The universal macOS installer supports macOS 13 or later on Apple silicon and Intel, and is signed with Developer ID and notarized by Apple. The Windows x64 installer is unsigned. Bash tools require Git for Windows. If you have 1.1.4 or later, update from within the app; from 1.1.3 or earlier, download and install this version from the website once.
 

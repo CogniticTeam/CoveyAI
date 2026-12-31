@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { contextLengthError, emptyResponseError, markRefusal, outputLimitError, unsupportedToolsError, modelConnectionError, modelFetch, readModelResponse } from './model-transport.js';
+import { brokenReplyError, streamFault, contextLengthError, emptyResponseError, markRefusal, outputLimitError, unsupportedToolsError, modelConnectionError, modelFetch, readModelResponse } from './model-transport.js';
 import { sanitizeLoneSurrogates } from './model-utils.js';
 import { hoistToolImages } from './tool-images.js';
 
@@ -136,7 +136,7 @@ export async function geminiCompletion(client, { messages, tools, signal, onDelt
   const message = { role: 'assistant', content: '' }, toolCalls = [], nativeParts = [];
   let usage = null, complete = false, truncated = false;
   const absorb = event => {
-    if (event.error) throw new Error(event.error.message || 'Gemini 返回错误');
+    if (event.error) throw streamFault(event.error.message || 'Gemini 返回错误', event.error);
     if (event.promptFeedback?.blockReason) throw new Error(`Gemini 请求被拦截：${event.promptFeedback.blockReason}`);
     const candidate = event.candidates?.[0];
     const reason = candidate?.finishReason;
@@ -170,7 +170,7 @@ export async function geminiCompletion(client, { messages, tools, signal, onDelt
     if (format === 'json') complete = true;
   }
   if (truncated) throw Object.assign(outputLimitError('Gemini 回复达到输出上限，未完整生成'), { usage });
-  if (!complete) throw new Error('Gemini 流式响应中断，回复未完成');
+  if (!complete) throw brokenReplyError('Gemini 流式响应中断，回复未完成', { usage });
   message.content = clean(message.content);
   if (toolCalls.length) {
     message.tool_calls = toolCalls;

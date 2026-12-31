@@ -1,6 +1,5 @@
 // What a session that was not started by hand in this app needs to be continued here.
 import { loadConfig } from '../config.js';
-import { modelAllowedInSession } from '../workspace-models.js';
 import { listAgents, listSessionRecords } from './store.js';
 
 /**
@@ -9,9 +8,7 @@ import { listAgents, listSessionRecords } from './store.js';
  * use (a stale key there answers "401 Incorrect API key").
  */
 function desktopModelChoice() {
-  // Imported sessions belong to Corvo, so a model that only Covey offers is passed over.
-  const own = listSessionRecords().filter(record => (record.origin?.type || 'user') === 'user' && record.config?.chat_model_config?.model
-    && modelAllowedInSession({ ...record.config, workspace_mode: undefined }));
+  const own = listSessionRecords().filter(record => (record.origin?.type || 'user') === 'user' && record.config?.chat_model_config?.model);
   const pick = own.find(record => record.config.application_mode !== 'tochat') || own[0];
   if (!pick) return null;
   return {

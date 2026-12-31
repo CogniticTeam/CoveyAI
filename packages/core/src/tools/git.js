@@ -7,8 +7,9 @@
 // 只放行已知子命令；写类子命令（add/commit/checkout/reset/...）在权限层
 // 归到 write 类，会被 default / explore 模式拦下。
 import { spawn } from 'node:child_process';
+import { dirname } from 'node:path';
 import { buildChildEnv, redact } from '../security.js';
-import { prepareShellSandbox, sandboxOptionsForContext } from './shell-sandbox.js';
+import { prepareShellSandbox, sandboxAvailable, sandboxOptionsForContext } from './shell-sandbox.js';
 
 const GIT_TIMEOUT = 20000;
 
@@ -49,8 +50,27 @@ export function gitIsWrite(cmd, args = []) {
   return argv.some((a) => WRITE_INTENT.has(a) || a.startsWith('--set'));
 }
 
+// Covey reads repositories on its own, for the changes panel and the sidebar. A repository can name programs for Git to
+// start on a mere `status` (fsmonitor, filters), so these run in the sandbox too, without network or anywhere to write.
+const OWN_READS = new Set(['status', 'diff', 'log', 'rev-parse', 'ls-files']);
+function ownRead(args, cwd, env) {
+  let i = 0;
+  while (args[i]?.startsWith('-')) i += args[i] === '-c' || args[i] === '-C' ? 2 : 1;
+  // The changes panel adds new files to an index of its own in a scratch folder.
+  const scratch = env.GIT_INDEX_FILE && dirname(env.GIT_INDEX_FILE);
+  if (!cwd || !(OWN_READS.has(args[i]) || (args[i] === 'add' && scratch))) return null;
+  return { enabled: true, networkAccess: false, readable: [cwd], ...(scratch ? { roots: [scratch] } : { readOnly: true }) };
+}
+
 /** 执行一次 git，返回 { ok, code, stdout, stderr }。env 只追加给这一次调用。 */
 export function runGit(args, cwd, { timeout = GIT_TIMEOUT, maxBuffer = 400000, sandbox = {}, env = {} } = {}) {
+  const own = sandbox.enabled === undefined ? ownRead(args, cwd, env) : null;
+  if (own) {
+    args = ['-c', 'core.fsmonitor=false', ...args];
+    env = { GIT_OPTIONAL_LOCKS: '0', ...env };
+    // Without a sandbox on this system these stay as they were, minus fsmonitor.
+    if (sandboxAvailable()) sandbox = own;
+  }
   return new Promise((resolve) => {
     let proc;
     let launch;

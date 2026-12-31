@@ -1,6 +1,5 @@
 import { ArrowUpRight, ChevronDown, Download, FileText } from 'lucide-react';
 import { useState } from 'react';
-import { useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 
 import { DiffStats } from './_shared';
@@ -9,6 +8,7 @@ import { DiffPreview } from './DiffPreview';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useTranslation } from '@/i18n/useI18n';
+import { useConversationIds } from '@/lib/conversationScope';
 import { requestPanel } from '@/lib/openPanel';
 import { downloadCoreFile } from '@/lib/runtime';
 import { useMaskedText } from '@/lib/secretScope';
@@ -24,7 +24,7 @@ function MaskedDiff({ diff }: { diff: string }) {
  */
 export function ChangedFilesCard({ files, verification }: { files: ChangedFileEntry[]; verification?: unknown }) {
 	const { t } = useTranslation();
-	const { sessionId } = useParams();
+	const { sessionId } = useConversationIds();
 	const [open, setOpen] = useState(true);
 	const [expandedPath, setExpandedPath] = useState<string | null>(null);
 
@@ -37,16 +37,16 @@ export function ChangedFilesCard({ files, verification }: { files: ChangedFileEn
 
 	return (
 		<div className="mt-2 w-full overflow-hidden rounded-rect border border-border bg-muted/40 text-sm">
-			<div className="flex items-center gap-1.5 py-1.5 pr-1.5 pl-3">
+			<div className="flex items-center gap-1.5 py-1.5 pe-1.5 ps-3">
 				<button
 					type="button"
 					onClick={() => setOpen((v) => !v)}
-					className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
+					className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-start"
 				>
 					<ChevronDown
 						className={cn(
 							'size-3.5 shrink-0 text-muted-foreground transition-transform',
-							!open && '-rotate-90',
+							!open && '-rotate-90 rtl:rotate-90',
 						)}
 					/>
 					<FileText className="size-4 shrink-0 text-muted-foreground" />
@@ -97,7 +97,7 @@ export function ChangedFilesCard({ files, verification }: { files: ChangedFileEn
 									if (file.diff) setExpandedPath(p => p === file.path ? null : file.path);
 									else requestPanel('diff');
 								}}
-								className={cn('flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left transition-colors hover:bg-muted', downloadCoreFile && 'pe-10')}
+								className={cn('flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-start transition-colors hover:bg-muted', downloadCoreFile && 'pe-10')}
 							>
 								<FileText className="size-3.5 shrink-0 text-amber-500" />
 								<span className="shrink-0 font-medium">{file.name}</span>
@@ -109,7 +109,7 @@ export function ChangedFilesCard({ files, verification }: { files: ChangedFileEn
 								<DiffStats
 									insertions={file.added}
 									deletions={file.removed}
-									className="ml-auto shrink-0"
+									className="ms-auto shrink-0"
 								/>
 							</button>
 							{expandedPath === file.path && (

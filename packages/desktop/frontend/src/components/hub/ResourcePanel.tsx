@@ -49,9 +49,9 @@ export function ResourcePanel({ title, description, icon, action, search, childr
 				{search && (
 					<div className="app-no-drag flex items-center gap-2">
 						<div className="relative min-w-0 flex-1">
-							<Search className="absolute left-3 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
+							<Search className="absolute start-3 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
 							<Input
-								className="border-0 bg-secondary pl-8 shadow-none"
+								className="border-0 bg-secondary ps-8 shadow-none"
 								placeholder={search.placeholder}
 								value={search.value}
 								onChange={(e) => search.onChange(e.target.value)}

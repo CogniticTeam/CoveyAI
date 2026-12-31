@@ -9,6 +9,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const port = Number(process.argv[2] || 8791), budget = Number(process.argv[3] || 6_000_000), log = process.argv[4], places = Number(process.argv[5] || 2);
+// What it has cost at DeepSeek's peak price for Flash (cache miss 0.3, hit 0.006, output 1.2 dollars per million tokens).
+const maxDollars = Number(process.argv[6] || Infinity);
+const dollars = () => ((used.prompt_tokens - used.cached_tokens) * 0.3 + used.cached_tokens * 0.006 + used.completion_tokens * 1.2) / 1e6;
 const home = mkdtempSync(join(tmpdir(), 'covey-live-broker-'));
 process.env.TORA_HOME = home;
 const { startASAPIServer } = await import('../../../packages/core/src/asapi/server.js');
@@ -25,10 +28,10 @@ const leave = () => { const next = waiting.shift(); if (next) next(); else open-
 
 const proxy = createServer(async (req, res) => {
   const { baseURL, authToken } = builtinAuth({});
-  if (req.url === '/status') return res.end(JSON.stringify({ signedIn: Boolean(authToken), budget, ...used }));
+  if (req.url === '/status') return res.end(JSON.stringify({ signedIn: Boolean(authToken), budget, maxDollars, dollars: dollars(), ...used }));
   if (req.method !== 'POST' || req.url !== '/v1/chat/completions') { res.statusCode = 404; return res.end(); }
   if (!authToken) { res.statusCode = 401; return res.end('{"detail":"请先登录"}'); }
-  if (used.prompt_tokens >= budget) { res.statusCode = 402; return res.end('{"detail":"评测预算已用完"}'); }
+  if (used.prompt_tokens >= budget || dollars() >= maxDollars) { res.statusCode = 402; return res.end('{"detail":"评测预算已用完"}'); }
   const chunks = []; for await (const chunk of req) chunks.push(chunk);
   const headers = { 'content-type': 'application/json', authorization: `Bearer ${authToken}` };
   for (const [name, value] of Object.entries(req.headers)) if (name.startsWith('x-tora') || name.startsWith('x-tochat')) headers[name] = value;

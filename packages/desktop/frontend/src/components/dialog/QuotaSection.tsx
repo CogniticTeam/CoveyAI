@@ -7,6 +7,7 @@ import { Disclosure, Group, PageHeader, Row } from './settings/shared';
 import { Button } from '@/components/ui/button';
 import { Skeleton, SkeletonGroup } from '@/components/ui/skeleton';
 import { type QuotaOverview, useAccountQuota } from '@/hooks/useAccountQuota';
+import { formatLocale } from '@/i18n';
 import { useTranslation } from '@/i18n/useI18n';
 import { subscriptionName } from '@/lib/coveySubscriptions';
 import type { BuiltinQuota, CoveyAllowance } from '@/lib/tochatModels';
@@ -85,9 +86,9 @@ export function QuotaSection({ onViewPlans }: { onViewPlans: () => void }) {
 	const { t, i18n } = useTranslation();
 	const account = useAccountQuota();
 	const quota = account.data;
-	const dates = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' });
-	const days = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' });
-	const number = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 0 });
+	const dates = new Intl.DateTimeFormat(formatLocale(i18n.language), { dateStyle: 'medium', timeStyle: 'short' });
+	const days = new Intl.DateTimeFormat(formatLocale(i18n.language), { dateStyle: 'medium' });
+	const number = new Intl.NumberFormat(formatLocale(i18n.language), { maximumFractionDigits: 0 });
 	const builtin = useQuery({
 		queryKey: ['builtin-quota'],
 		enabled: account.signedIn,

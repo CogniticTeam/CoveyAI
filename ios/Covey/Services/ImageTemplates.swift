@@ -109,6 +109,17 @@ struct ImageIdeas: Decodable, Sendable {
         return min(shape.max() ?? 0, Int((Double(shape.max() ?? 0) * scale).rounded(.up)))
     }
 
+    /// The language now shown, when it is neither Chinese nor English: the ideas' words are then in `ImageIdeas.strings`.
+    private static func translated(_ language: String) -> AppLanguage? {
+        guard let known = AppLanguage(rawValue: language), known == L10n.language else { return nil }
+        return [.englishUK, .englishUS, .simplifiedChinese, .traditionalHongKong, .traditionalTaiwan].contains(known) ? nil : known
+    }
+    private static func words(_ key: String, _ language: AppLanguage?) -> String? {
+        guard let language else { return nil }
+        let value = L10n.runtime(key, language: language, table: "ImageIdeas")
+        return value == key ? nil : value
+    }
+
     private static func text(_ language: String) -> Int {
         let code = language.lowercased()
         if ["zh-hant", "zh-tw", "zh-hk", "zh-mo"].contains(where: code.hasPrefix) { return 1 }
@@ -120,14 +131,28 @@ struct ImageIdeas: Decodable, Sendable {
     func dress(_ catalog: ImageTemplateCatalog, language: String) -> ImageTemplateCatalog {
         guard !shapes.isEmpty else { return catalog }
         let known = Set(catalog.templates.map(\.id)), categories = Set(catalog.categories.map(\.id)), text = Self.text(language)
-        var all = catalog.templates
+        var all = catalog.templates, titles = catalog.categories
+        let own = Self.translated(language)
+        if own != nil {
+            // The service writes its list in Chinese and English only. What the app knows itself, it shows in the person's language.
+            let inApp = ImageTemplateCatalog.builtIn
+            all = all.map { template in
+                guard let mine = inApp.templates.first(where: { $0.id == template.id }) else { return template }
+                var copy = ImageTemplate(id: template.id, category: template.category, title: mine.title, prompt: mine.prompt)
+                copy.aspectRatio = template.aspectRatio; copy.needsPhoto = template.needsPhoto; copy.thumb = template.thumb; copy.image = template.image
+                return copy
+            }
+            titles = titles.map { category in inApp.categories.first { $0.id == category.id } ?? category }
+        }
         for idea in ideas where shapes[idea.id] != nil && !known.contains(idea.id) && categories.contains(idea.category) && idea.title.count == 3 && idea.prompt.count == 3 {
-            var template = ImageTemplate(id: idea.id, category: idea.category, title: idea.title[text], prompt: idea.prompt[text], aspect: ImageAspect(idea.aspectRatio))
+            var template = ImageTemplate(id: idea.id, category: idea.category, title: Self.words(idea.id + ".title", own) ?? idea.title[text],
+                                         prompt: Self.words(idea.id + ".prompt", own) ?? idea.prompt[text], aspect: ImageAspect(idea.aspectRatio))
             template.needsPhoto = false
             all.append(template)
         }
         let place = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
         var result = catalog
+        result.categories = titles
         result.templates = all.enumerated().map { index, template -> (Int, Int, ImageTemplate) in
             var template = template
             if shapes[template.id] != nil { template.thumb = Self.scheme + template.id; template.image = template.thumb }

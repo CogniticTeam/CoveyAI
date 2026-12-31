@@ -1,4 +1,4 @@
-// 独立临时 ASAPI + 无头 Chrome：验证导航栏顺序（新对话、搜索、自动化、浏览器、更多）、
+// 独立临时 ASAPI + 无头 Chrome：验证导航栏顺序（新对话、搜索、定时任务、浏览器、更多）、
 // 「更多」分组平滑展开/收起（遵守减少动态效果、收起时不可聚焦、记住状态、所在页面自动展开）、
 // 「新对话」文案、⌘K 与菜单命令仍可用。
 // 不调用任何真实模型。需要先构建前端：npm --prefix packages/desktop/frontend run build
@@ -82,7 +82,7 @@ try {
 	// 1. 中文浅色：顺序、新对话、默认收起、平滑展开、记住状态
 	{
 		const { page, errors, context } = await openPage({ locale: 'zh', theme: 'light' });
-		assert.deepEqual(await navLabels(page), ['新对话', '搜索', '自动化', '浏览器', '更多', '[技能中心|知识库]']);
+		assert.deepEqual(await navLabels(page), ['新对话', '搜索', '定时任务', '浏览器', '更多', '[技能中心|知识库]']);
 		const toggle = page.getByTestId('nav-more-toggle');
 		assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
 		assert.equal(await groupHeight(page), 0, '默认收起，不占位');

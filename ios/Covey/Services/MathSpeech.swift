@@ -4,7 +4,7 @@ import Foundation
 enum MathSpeech {
     static func spoken(_ latex: String, locale: Locale = L10n.locale) -> String {
         let id = locale.identifier.lowercased()
-        let words: Words = !id.hasPrefix("zh") ? .english : id.contains("hant") || id.contains("hk") || id.contains("tw") ? .traditional : .simplified
+        let words: Words = !id.hasPrefix("zh") ? .translated(L10n.language) ?? .english : id.contains("hant") || id.contains("hk") || id.contains("tw") ? .traditional : .simplified
         var reader = Reader(latex, words)
         return reader.list(until: nil).replacingOccurrences(of: " +", with: " ", options: .regularExpression)
             .replacingOccurrences(of: " ,", with: ",").trimmingCharacters(in: .whitespaces)
@@ -43,6 +43,24 @@ enum MathSpeech {
                     "int": "積分", "iint": "二重積分", "oint": "環路積分", "lim": "極限", "to": "趨於", "partial": "偏", "nabla": "梯度算子", "in": "屬於", "notin": "不屬於", "subset": "包含於",
                     "cup": "聯集", "cap": "交集", "forall": "任意", "exists": "存在", "implies": "推出", "iff": "若且唯若", "dots": "等等", "degree": "度", "sim": "相似於",
                     "propto": "正比於", "perp": "垂直於", "parallel": "平行於", "angle": "角", "emptyset": "空集", "%": "百分號"])
+
+        /// The words of the other languages are in `MathSpeech.strings`. Nil when a language has none, or not all of them.
+        static func translated(_ language: AppLanguage) -> Words? {
+            if language == .englishUS || language == .englishUK { return nil }
+            var complete = true
+            func word(_ key: String) -> String {
+                let value = L10n.runtime(key, language: language, table: "MathSpeech")
+                if value == key { complete = false }
+                return value
+            }
+            guard word("fraction") != "fraction" else { return nil }
+            let words = Words(
+                fraction: word("fraction"), root: word("root"), nthRoot: word("nthRoot"), squared: word("squared"), cubed: word("cubed"),
+                power: word("power"), sub: word("sub"), from: word("from"), to: word("to"), over: word("over"), vector: word("vector"),
+                bar: word("bar"), hat: word("hat"), prime: word("prime"), binomial: word("binomial"), row: word("row"),
+                signs: Dictionary(uniqueKeysWithValues: english.signs.keys.map { ($0, word("sign." + $0)) }))
+            return complete ? words : nil
+        }
 
         static func fill(_ form: String, _ first: String, _ second: String = "") -> String {
             form.replacingOccurrences(of: "%1", with: first).replacingOccurrences(of: "%2", with: second)

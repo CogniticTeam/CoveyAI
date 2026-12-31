@@ -4,8 +4,10 @@ import { useEffect, useRef, useState } from 'react';
 import { useAccountPresence } from '@/components/auth/AccountPresence';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { currentFormat, formatLocale } from '@/i18n';
 import { LANGUAGE_OPTIONS, messageTranslationLanguage, normalizeLanguage } from '@/i18n/languages';
 import { useTranslation } from '@/i18n/useI18n';
+import { serviceMessage } from '@/lib/serviceError';
 import { cloudFetch } from '@/utils/modelSync';
 
 type Message = { id: string; title: string; body: string; created_at: string; read_at: string | null; source_language?: string | null };
@@ -17,7 +19,8 @@ function messagePreview(body: string) {
 export function MessagesDialog({ onClose }: { onClose: () => void }) {
   const { t, i18n } = useTranslation();
   const targetLanguage = normalizeLanguage(i18n.language) ?? 'en-US';
-  const translationLanguage = messageTranslationLanguage(targetLanguage)!;
+  const [offered, setOffered] = useState<string[]>();
+  const translationLanguage = messageTranslationLanguage(targetLanguage, offered);
   const languageOption = LANGUAGE_OPTIONS.find(option => option.value === targetLanguage)!;
   const { revision } = useAccountPresence();
   const [messages, setMessages] = useState<Message[]>([]);
@@ -39,7 +42,7 @@ export function MessagesDialog({ onClose }: { onClose: () => void }) {
   async function translate(message: Message) {
     const key = translationKey(message);
     const state = translations[key];
-    if (inFlight.current.has(key) || messageTranslationLanguage(message.source_language) === translationLanguage) return;
+    if (!translationLanguage || inFlight.current.has(key) || messageTranslationLanguage(message.source_language, offered) === translationLanguage) return;
     if (state?.result) {
       setTranslations(previous => ({ ...previous, [key]: { ...previous[key], show: !previous[key]?.show } }));
       return;
@@ -60,13 +63,15 @@ export function MessagesDialog({ onClose }: { onClose: () => void }) {
     } finally { inFlight.current.delete(key); }
   }
   function translationControl(message: Message) {
+    // The service cannot translate into this language: no button that could only fail.
+    if (!translationLanguage) return null;
     const state = translations[translationKey(message)];
     // 不确定语言不禁用翻译，服务端模型会核对原文是否已是目标语言。
-    const unnecessary = messageTranslationLanguage(message.source_language) === translationLanguage || state?.skipped;
+    const unnecessary = messageTranslationLanguage(message.source_language, offered) === translationLanguage || state?.skipped;
     return <div className="space-y-1">
       <Button variant="ghost" size="sm" className="h-7 gap-1.5 px-2 text-xs text-muted-foreground" disabled={!!unnecessary || state?.loading} onClick={() => void translate(message)}>
         {state?.loading ? <Loader2 className="size-3.5 animate-spin" /> : <Languages className="size-3.5" />}
-        {t(`inbox.${state?.loading ? 'translating' : unnecessary ? 'noTranslationNeeded' : state?.show ? 'showOriginal' : state?.result ? 'showTranslation' : 'translateToLanguage'}`, { language: t(`settings.general.language.${languageOption.key}`) })}
+        {t(`inbox.${state?.loading ? 'translating' : unnecessary ? 'noTranslationNeeded' : state?.show ? 'showOriginal' : state?.result ? 'showTranslation' : 'translateToLanguage'}`, { language: t(`settings.general.language.${languageOption.key}`, { defaultValue: languageOption.nativeName }) })}
       </Button>
       {state?.error && <p role="alert" className="text-xs text-destructive">{t(`inbox.${state.error}`)}</p>}
     </div>;
@@ -78,9 +83,10 @@ export function MessagesDialog({ onClose }: { onClose: () => void }) {
       const response = await cloudFetch('/account/messages?platform=desktop&offset=' + (more ? offset : 0));
       const data = await response.json();
       if (version !== loadVersion.current) return;
-      if (!response.ok) throw new Error(data.detail || t('inbox.loadError'));
+      if (!response.ok) throw new Error(serviceMessage({ code: data.code, status: response.status, detail: data.detail }));
       setMessages(previous => more ? [...previous, ...data.messages] : data.messages);
       setOffset(data.nextOffset);
+      if (Array.isArray(data.translationLanguages)) setOffered(data.translationLanguages);
       const current = selectedRef.current;
       if (current) {
         let updated = data.messages.find((item: Message) => item.id === current.id) as Message | undefined;
@@ -113,21 +119,21 @@ export function MessagesDialog({ onClose }: { onClose: () => void }) {
   }
   return <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
     <DialogContent className="min-w-0 max-h-[80vh] grid-cols-[minmax(0,1fr)] overflow-x-hidden overflow-y-auto sm:max-w-xl">
-      <DialogHeader className="min-w-0 pr-8"><DialogTitle>{t(selected ? 'inbox.detail' : 'inbox.title')}</DialogTitle></DialogHeader>
+      <DialogHeader className="min-w-0 pe-8"><DialogTitle>{t(selected ? 'inbox.detail' : 'inbox.title')}</DialogTitle></DialogHeader>
       {error && <p role="alert" className="text-sm text-destructive">{error}<Button variant="ghost" size="sm" onClick={() => void load()}>{t('inbox.retry')}</Button></p>}
       {selected ? <article className="min-w-0 space-y-4">
         <Button variant="ghost" size="sm" onClick={() => setSelected(null)}>← {t('inbox.back')}</Button>
         <h2 className="text-base font-medium [overflow-wrap:anywhere]">{displayed(selected).title}</h2>
-        <time className="text-xs text-muted-foreground">{new Date(selected.created_at).toLocaleString()}</time>
+        <time className="text-xs text-muted-foreground">{new Date(selected.created_at).toLocaleString(currentFormat())}</time>
         <p className="whitespace-pre-wrap text-sm leading-7 [overflow-wrap:anywhere]">{displayed(selected).body}</p>
         {translationControl(selected)}
       </article> : <div className="min-w-0 space-y-2">
         {!messages.length && <p className="py-10 text-center text-sm text-muted-foreground">{loading ? t('inbox.loading') : t('inbox.empty')}</p>}
-        {messages.map(message => <button key={message.id} onClick={() => void open(message)} className="flex w-full min-w-0 items-center gap-3 rounded-xl border border-border px-4 py-3 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        {messages.map(message => <button key={message.id} onClick={() => void open(message)} className="flex w-full min-w-0 items-center gap-3 rounded-xl border border-border px-4 py-3 text-start transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-center gap-2"><span className="min-w-0 flex-1 truncate text-sm font-medium">{message.title}</span>{!message.read_at && <span aria-label={t('inbox.unread')} className="size-2 shrink-0 rounded-full bg-foreground" />}</div>
             <p className="mt-1 line-clamp-2 text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]">{messagePreview(message.body)}</p>
-            <time className="mt-2 block text-xs text-muted-foreground">{new Date(message.created_at).toLocaleString(i18n.resolvedLanguage, { dateStyle: 'short', timeStyle: 'short' })}</time>
+            <time className="mt-2 block text-xs text-muted-foreground">{new Date(message.created_at).toLocaleString(formatLocale(i18n.language), { dateStyle: 'short', timeStyle: 'short' })}</time>
           </div>
           <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
         </button>)}

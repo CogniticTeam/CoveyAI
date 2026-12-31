@@ -6,6 +6,7 @@ struct CoveyApp: App {
     @StateObject private var model: AppModel
 
     init() {
+        ShownLanguage.putFirst(AppLanguage.system.localeIdentifier)
         let model = AppModel(regionalRouting: true)
         model.asksForSetup = true
         model.generationLifecycle = IOSGenerationLifecycle()

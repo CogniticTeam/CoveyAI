@@ -102,7 +102,18 @@ actor AttachmentStore {
         }
         let attachment = ChatAttachment(id: UUID(), kind: kind, mimeType: mime, name: name.isEmpty ? L10n.text("附件") : name, byteCount: data.count)
         try MediaInputPolicy.validate([attachment], capabilities: capabilities)
-        if inMemory { held[attachment.id] = data; return attachment }
+        try keep(data, as: attachment, owner: owner, inMemory: inMemory)
+        return attachment
+    }
+
+    func addScan(_ data: Data, info: ScanInfo, named name: String, owner: String, inMemory: Bool) throws -> ChatAttachment {
+        let attachment = ChatAttachment(id: UUID(), kind: .file, mimeType: "application/pdf", name: name, byteCount: data.count, scan: info)
+        try keep(data, as: attachment, owner: owner, inMemory: inMemory)
+        return attachment
+    }
+
+    private func keep(_ data: Data, as attachment: ChatAttachment, owner: String, inMemory: Bool) throws {
+        if inMemory { held[attachment.id] = data; return }
         let directory = folder(owner)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let file = path(attachment.id, owner)
@@ -111,7 +122,6 @@ actor AttachmentStore {
         #if os(iOS)
         try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: file.path)
         #endif
-        return attachment
     }
 
     /// Moves files added before the conversation was made temporary off the disk, or back when it no longer is.
@@ -145,6 +155,12 @@ actor AttachmentStore {
         WireAttachment(kind: attachment.kind, mimeType: attachment.mimeType, name: attachment.name, data: try bytes(attachment, owner: owner), localID: attachment.id)
     }
 
+    /// What is sent for one attachment: itself, or for a scan its pages as pictures, as text, or both.
+    func wires(_ attachment: ChatAttachment, owner: String, pictured: [Int]) throws -> [WireAttachment] {
+        guard attachment.scan != nil else { return [try wire(attachment, owner: owner)] }
+        return try ScannedDocument.wire(attachment, data: try bytes(attachment, owner: owner), pictured: pictured)
+    }
+
     func documentReference(for id: UUID, owner: String, credentialScope: String) -> DeepSeekFileReference? {
         if held[id] != nil { return heldReferences[id.uuidString + credentialScope].flatMap { $0.usable ? $0 : nil } }
         let url = folder(owner).appending(path: id.uuidString + ".deepseek." + ChatPreferences.scope(credentialScope) + ".json")
@@ -166,7 +182,7 @@ actor AttachmentStore {
 
     func duplicate(_ attachment: ChatAttachment, owner: String) throws -> ChatAttachment {
         _ = try bytes(attachment, owner: owner)
-        let copy = ChatAttachment(id: UUID(), kind: attachment.kind, mimeType: attachment.mimeType, name: attachment.name, byteCount: attachment.byteCount)
+        let copy = ChatAttachment(id: UUID(), kind: attachment.kind, mimeType: attachment.mimeType, name: attachment.name, byteCount: attachment.byteCount, scan: attachment.scan)
         if let data = held[attachment.id] { held[copy.id] = data; return copy }
         do {
             try FileManager.default.copyItem(at: path(attachment.id, owner), to: path(copy.id, owner))

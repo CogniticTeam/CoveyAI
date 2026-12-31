@@ -15,6 +15,7 @@ import { Skeleton, SkeletonGroup } from '@/components/ui/skeleton';
 import { useAccountQuota } from '@/hooks/useAccountQuota';
 import { useImageLibrary, useImageService, useImageTemplates, useImageWatermark, useOnline } from '@/hooks/useImages';
 import { useTranslation } from '@/i18n/useI18n';
+import { backwardKey, forwardKey } from '@/lib/direction';
 import { matchesSearch, ratioOf, standsOut } from '@/lib/images/collage';
 import { missingConsent, saveConsent, type ImageRecipient } from '@/lib/images/consent';
 import { discoverIdeas } from '@/lib/images/ideas';
@@ -116,11 +117,11 @@ export function ImagesPage() {
 
 	// ---------------------------------------------------------------- what is shown
 
-	const categories = catalog.data?.categories ?? [];
+	const categories = useMemo(() => (catalog.data?.categories ?? []).map(item => ({ ...item, title: i18n.t(`images.ideaCategory.${item.id}`, { lng: i18n.language, defaultValue: item.title }) })), [catalog.data, i18n, i18n.language]);
 	const mine = tab === MINE, category = categories.some(item => item.id === tab) ? tab : null;
 	const saved = useMemo(() => library.data?.pages.flatMap(page => page.images).filter(image => !image.deleted) ?? [], [library.data]);
 	const images = useMemo(() => saved.filter(image => matchesSearch(query, image.prompt)), [query, saved]);
-	const ideas = useMemo(() => (catalog.data ? discoverIdeas(catalog.data, i18n.language, IDEA_PICTURES) : []), [catalog.data, i18n.language]);
+	const ideas = useMemo(() => (catalog.data ? discoverIdeas(catalog.data, i18n.language, IDEA_PICTURES, (key, defaultValue) => i18n.t(`images.ideas.${key}`, { lng: i18n.language, defaultValue })) : []), [catalog.data, i18n, i18n.language]);
 	const templates = useMemo(() => ideas.filter(item => (!category || item.category === category) && matchesSearch(query, item.title, item.prompt)), [category, ideas, query]);
 	const tiles = useMemo<PageTile[]>(() => {
 		if (!mine) return templates.map((template, index) => ({
@@ -439,7 +440,7 @@ function Tabs({ tab, items, onTab }: { tab: string; items: { id: string; title: 
 	const list = useRef<HTMLDivElement>(null);
 	const keyDown = (event: KeyboardEvent) => {
 		const at = items.findIndex(item => item.id === tab), last = items.length - 1;
-		const next = { ArrowLeft: at ? at - 1 : last, ArrowRight: at < last ? at + 1 : 0, Home: 0, End: last }[event.key];
+		const next = { [backwardKey()]: at ? at - 1 : last, [forwardKey()]: at < last ? at + 1 : 0, Home: 0, End: last }[event.key];
 		if (next === undefined) return;
 		event.preventDefault();
 		onTab(items[next].id);

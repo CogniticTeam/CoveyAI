@@ -1,14 +1,12 @@
 /**
  * The row under a finished assistant reply: copy, rate, read aloud, share, and a menu with the rest.
  *
- * Read aloud uses the account's speech service (the same one as iOS) and falls
- * back to the system voice when it is unavailable. Feedback is sent to the
+ * Read aloud is in lib/voice/readAloud.ts. Feedback is sent to the
  * account service's `/tochat/feedback`, which expects UUIDs: desktop ids are
  * mapped to stable name-based UUIDs so a later change updates the same record.
  */
 import { Loader2, ThumbsDown, ThumbsUp, Trash2 } from 'lucide-react';
 import { useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 
 import { ActionIcon, type MessageAction } from './MessageBranchActions';
@@ -17,80 +15,15 @@ import { MASK, maskSecrets } from '../../../../../core/src/secret-text.js';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { formatLocale } from '@/i18n';
 import { useTranslation } from '@/i18n/useI18n';
+import { useConversationIds } from '@/lib/conversationScope';
 import { ReplyFeedbackScope } from '@/lib/replyFeedbackScope';
 import { useMaskedText } from '@/lib/secretScope';
 import { cn } from '@/lib/utils';
+import { currentPlayback, startReadAloud, stopReadAloud, subscribePlayback } from '@/lib/voice/readAloud';
 import { copyToClipboard } from '@/utils/common';
 import { cloudFetch } from '@/utils/modelSync';
-
-// ---------- Read aloud ----------
-
-type Playback = { id: string; state: 'loading' | 'playing' } | null;
-let playback: Playback = null;
-let stopCurrent: (() => void) | null = null;
-const listeners = new Set<() => void>();
-const setPlayback = (next: Playback) => { playback = next; listeners.forEach(listener => listener()); };
-const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
-
-function stopReadAloud() {
-	stopCurrent?.();
-	stopCurrent = null;
-	setPlayback(null);
-}
-
-/** Markdown read literally sounds wrong ("asterisk asterisk"); keep the words only. */
-function speakable(markdown: string): string {
-	return markdown
-		.replace(/```[\s\S]*?```/g, ' ')
-		.replace(/`([^`]*)`/g, '$1')
-		.replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
-		.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-		.replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+/gm, '')
-		.replace(/[*_~|]+/g, '')
-		.replace(/\n{2,}/g, '\n')
-		.trim();
-}
-
-function speakWithSystemVoice(id: string, text: string) {
-	if (!('speechSynthesis' in window)) throw new Error('speech unavailable');
-	const utterance = new SpeechSynthesisUtterance(text);
-	utterance.lang = /[一-鿿]/.test(text) ? 'zh-CN' : document.documentElement.lang || 'en-US';
-	utterance.onend = utterance.onerror = () => { if (playback?.id === id) { stopCurrent = null; setPlayback(null); } };
-	stopCurrent = () => window.speechSynthesis.cancel();
-	window.speechSynthesis.cancel();
-	window.speechSynthesis.speak(utterance);
-	setPlayback({ id, state: 'playing' });
-}
-
-async function startReadAloud(id: string, markdown: string) {
-	stopReadAloud();
-	// Never said aloud, whatever the message currently shows.
-	const plain = speakable(maskSecrets(markdown, { mask: () => MASK }).replaceAll(MASK, ' '));
-	const text = [...plain].slice(0, 10_000).join('');
-	if (!text) return;
-	const controller = new AbortController();
-	stopCurrent = () => controller.abort();
-	setPlayback({ id, state: 'loading' });
-	try {
-		const response = await cloudFetch('/tochat/audio/speech', { method: 'POST', body: JSON.stringify({ text }), signal: controller.signal });
-		if (!response.ok) throw new Error(`speech ${response.status}`);
-		const url = URL.createObjectURL(await response.blob());
-		if (controller.signal.aborted) { URL.revokeObjectURL(url); return; }
-		const audio = new Audio(url);
-		const finish = () => { URL.revokeObjectURL(url); if (playback?.id === id) { stopCurrent = null; setPlayback(null); } };
-		audio.onended = finish;
-		audio.onerror = finish;
-		stopCurrent = () => { audio.pause(); URL.revokeObjectURL(url); };
-		await audio.play();
-		setPlayback({ id, state: 'playing' });
-	} catch (error) {
-		if (controller.signal.aborted) return;
-		// The account voice is optional; the system voice keeps the button useful offline.
-		try { speakWithSystemVoice(id, text); }
-		catch { setPlayback(null); throw error; }
-	}
-}
 
 /** One place in the row. Its size is the step from icon to icon. */
 function ReplyButton({ label, className, ...props }: { label: string } & React.ComponentProps<typeof Button>) {
@@ -125,19 +58,27 @@ function CopyReplyButton({ text }: { text: string }) {
 
 function ReadAloudButton({ id, text }: { id: string; text: string }) {
 	const { t } = useTranslation();
-	const current = useSyncExternalStore(subscribe, () => playback);
+	const current = useSyncExternalStore(subscribePlayback, currentPlayback);
 	const mine = current?.id === id ? current.state : null;
-	useEffect(() => () => { if (playback?.id === id) stopReadAloud(); }, [id]);
+	useEffect(() => () => { if (currentPlayback()?.id === id) stopReadAloud(); }, [id]);
 	const label = mine ? t('messageBubble.readAloud.stop') : t('messageBubble.readAloud.start');
 	return (
 		<ReplyButton label={label} className={cn(mine && 'text-foreground')} aria-pressed={!!mine} data-reading={mine ?? undefined}
-			onClick={() => {
+			onClick={event => {
 				if (mine) { stopReadAloud(); return; }
-				startReadAloud(id, text).catch(() => toast.error(t('messageBubble.readAloud.failed')));
+				startReadAloud(id, text, event.currentTarget.closest<HTMLElement>('[data-slot="message"]'), error => toast(t(error.code === 'model_pool_exhausted' ? 'speech.fallback.usedUp' : 'speech.fallback.unavailable')))
+					.catch(() => toast.error(t('messageBubble.readAloud.failed')));
 			}}>
 			{mine === 'loading' ? <Loader2 className="animate-spin" /> : mine === 'playing' ? <StopReadingIcon /> : <ReadAloudIcon />}
 		</ReplyButton>
 	);
+}
+
+/** While a reply is read as it is written, its row is not there yet. This is the way to stop the voice until then. */
+export function LiveReadingStop({ id }: { id: string }) {
+	const { t } = useTranslation();
+	const reading = useSyncExternalStore(subscribePlayback, () => currentPlayback()?.id === id);
+	return reading && <ReplyButton label={t('messageBubble.readAloud.stop')} className="text-foreground" onClick={stopReadAloud}><StopReadingIcon /></ReplyButton>;
 }
 
 // ---------- Feedback ----------
@@ -191,7 +132,7 @@ async function sendFeedback(input: { sessionId: string; messageId: string; answe
 function RatingButton({ messageId, answer, question, model: defaultModel }: { messageId: string; answer: string; question: string; model: string }) {
 	const { t } = useTranslation();
 	const scope = useContext(ReplyFeedbackScope);
-	const { sessionId: routeSession = '' } = useParams();
+	const { sessionId: routeSession = '' } = useConversationIds();
 	const sessionId = scope?.conversationId ?? routeSession;
 	const model = scope?.model ?? defaultModel;
 	const key = `${sessionId}:${messageId}`;
@@ -291,7 +232,7 @@ function MoreMenu({ time, actions, remove }: { time?: string; actions: MessageAc
 				<ReplyButton label={t('messageBubble.more')}><MoreIcon /></ReplyButton>
 			</DropdownMenuTrigger>
 			<ReplyMenu className="min-w-40">
-				{shown && <DropdownMenuLabel className="font-normal"><time dateTime={time}>{new Intl.DateTimeFormat(i18n.language, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(shown)}</time></DropdownMenuLabel>}
+				{shown && <DropdownMenuLabel className="font-normal"><time dateTime={time}>{new Intl.DateTimeFormat(formatLocale(i18n.language), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(shown)}</time></DropdownMenuLabel>}
 				{actions.map(action => (
 					<DropdownMenuItem key={action.key} data-message-action={action.key} disabled={action.disabled} onSelect={action.run}>
 						<ActionIcon action={action.key} />{action.label}
@@ -315,7 +256,7 @@ export function ReplyActionBar({ messageId, text, question, rateable, time, acti
 	// Copied as shown: masked, unless the person chose to see the secrets.
 	const visible = useMaskedText(text);
 	return (
-		<span className="message-actions reply-actions" data-visibility="hover" dir="ltr" onPointerDown={event => event.stopPropagation()}>
+		<span className="message-actions reply-actions" data-visibility="hover" onPointerDown={event => event.stopPropagation()}>
 			{text && <CopyReplyButton text={visible} />}
 			{rateable && <RatingButton messageId={messageId} answer={text} question={question} model="covey-desktop" />}
 			{text && <ReadAloudButton id={messageId} text={text} />}

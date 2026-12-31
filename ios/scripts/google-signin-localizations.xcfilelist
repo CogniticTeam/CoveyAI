@@ -1,5 +1,3 @@
-$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleSignIn_GoogleSignIn.bundle/ar.lproj
-$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleSignIn_GoogleSignIn.bundle/ar.lproj/GoogleSignIn.strings
 $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleSignIn_GoogleSignIn.bundle/ca.lproj
 $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleSignIn_GoogleSignIn.bundle/ca.lproj/GoogleSignIn.strings
 $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleSignIn_GoogleSignIn.bundle/cs.lproj
@@ -10,16 +8,8 @@ $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleSignIn_GoogleSign
 $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleSignIn_GoogleSignIn.bundle/de.lproj/GoogleSignIn.strings
 $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleSignIn_GoogleSignIn.bundle/el.lproj
 $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleSignIn_GoogleSignIn.bundle/el.lproj/GoogleSignIn.strings
-$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleSignIn_GoogleSignIn.bundle/es.lproj
-$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleSignIn_GoogleSignIn.bundle/es.lproj/GoogleSignIn.strings
-$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleSignIn_GoogleSignIn.bundle/es_MX.lproj
-$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleSignIn_GoogleSignIn.bundle/es_MX.lproj/GoogleSignIn.strings
 $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleSignIn_GoogleSignIn.bundle/fi.lproj
 $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleSignIn_GoogleSignIn.bundle/fi.lproj/GoogleSignIn.strings
-$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleSignIn_GoogleSignIn.bundle/fr.lproj
-$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleSignIn_GoogleSignIn.bundle/fr.lproj/GoogleSignIn.strings
-$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleSignIn_GoogleSignIn.bundle/fr_CA.lproj
-$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleSignIn_GoogleSignIn.bundle/fr_CA.lproj/GoogleSignIn.strings
 $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleSignIn_GoogleSignIn.bundle/he.lproj
 $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleSignIn_GoogleSignIn.bundle/he.lproj/GoogleSignIn.strings
 $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleSignIn_GoogleSignIn.bundle/hi.lproj
@@ -52,8 +42,6 @@ $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleSignIn_GoogleSign
 $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleSignIn_GoogleSignIn.bundle/pt_PT.lproj/GoogleSignIn.strings
 $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleSignIn_GoogleSignIn.bundle/ro.lproj
 $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleSignIn_GoogleSignIn.bundle/ro.lproj/GoogleSignIn.strings
-$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleSignIn_GoogleSignIn.bundle/ru.lproj
-$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleSignIn_GoogleSignIn.bundle/ru.lproj/GoogleSignIn.strings
 $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleSignIn_GoogleSignIn.bundle/sk.lproj
 $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleSignIn_GoogleSignIn.bundle/sk.lproj/GoogleSignIn.strings
 $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleSignIn_GoogleSignIn.bundle/sv.lproj

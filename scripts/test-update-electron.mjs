@@ -1,4 +1,4 @@
-// 真实的 main.js + electron-updater + 本地更新源：切回窗口时检查、应用内下载、离线、下载失败、服务器开关。
+// 真实的 main.js + electron-updater + 本地更新源：切回窗口时检查、点击后下载、离线、下载失败、重启后接着完成。
 // cogniticteam.com 的所有请求都转到本机 HTTPS 服务，更新源地址与正式版完全一致；窗口始终隐藏。
 // 覆盖不到：签名包的重启安装（Squirrel 要求正式签名）和 macOS 真正派发的焦点事件（这里用同名事件代替）。
 // Usage: node scripts/test-update-electron.mjs（需要先构建前端）
@@ -24,8 +24,8 @@ writeFileSync(join(resources, 'app-update.yml'), 'provider: generic\nurl: https:
 execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=cogniticteam.com', '-keyout', join(home, 'key.pem'), '-out', join(home, 'cert.pem')], { stdio: 'ignore' });
 
 const installer = randomBytes(6_000_000);
-const feed = { version: null, online: true, corrupt: false, policy: null };
-const hits = { feed: 0, policy: 0, installer: 0 };
+const feed = { version: null, online: true, corrupt: false };
+const hits = { feed: 0, installer: 0 };
 const server = createServer({ key: readFileSync(join(home, 'key.pem')), cert: readFileSync(join(home, 'cert.pem')) }, (req, res) => {
 	const url = new URL(req.url, 'https://x');
 	// 地区检查先于更新检查；SG 不需要任何确认弹窗。
@@ -39,10 +39,6 @@ const server = createServer({ key: readFileSync(join(home, 'key.pem')), cert: re
 	} else if (/\.(zip|exe)$/.test(url.pathname)) {
 		hits.installer += 1;
 		res.writeHead(200, { 'content-length': installer.length }); res.end(installer);
-	} else if (url.pathname === '/mobile/app-version') {
-		hits.policy += 1;
-		res.setHeader('content-type', 'application/json');
-		res.end(JSON.stringify({ platform: 'desktop', minimumVersion: null, requireLatest: true, latestVersion: feed.policy, message: null }));
 	} else { res.statusCode = 404; res.end('{}'); }
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -65,7 +61,7 @@ const wait = async (check, label, timeout = 20_000) => {
 	}
 };
 async function start(run) {
-	Object.assign(hits, { feed: 0, policy: 0, installer: 0 });
+	Object.assign(hits, { feed: 0, installer: 0 });
 	app = await _electron.launch({ executablePath: require('electron'), env, timeout: 60_000, args: [
 		'-r', join(root, 'scripts/lib/update-electron-hook.cjs'), join(root, 'packages/desktop'),
 		`--user-data-dir=${join(home, `data-${run}`)}`, '--ignore-certificate-errors', '--no-proxy-server', '--use-mock-keychain',
@@ -77,7 +73,8 @@ async function start(run) {
 	return page;
 }
 const stop = () => app.close().catch(() => {});
-const state = page => page.evaluate(() => window.toraWindow.getRequiredUpdate());
+const state = page => page.evaluate(() => window.toraWindow.getUpdateState());
+const act = (page, action) => page.evaluate(name => { void window.toraWindow.updateAction(name); }, action);
 const waitFor = (page, status) => wait(async () => { const s = await state(page); return s?.status === status ? s : null; }, status);
 const settled = count => wait(() => hits.feed >= count, `第 ${count} 次检查`).then(() => new Promise(resolve => setTimeout(resolve, 500)));
 /** 切回窗口；advance 把主进程时钟拨快若干分钟。 */
@@ -91,61 +88,50 @@ const focus = (advance = 0, times = 1) => app.evaluate(({ BrowserWindow }, { adv
 }, { advance, times });
 
 try {
-	// 1. 无新版 → 反复切换不重复检查 → 10 分钟后切回发现新版，应用内下载到就绪。
+	// 1. 无新版 → 反复切换不重复检查 → 10 分钟后切回发现新版，点击后才下载，任务运行时也能下载。
 	feed.version = current;
 	let page = await start('new');
 	await settled(1);
-	assert.equal(await state(page), null, '无新版：不显示更新页');
+	assert.equal(await state(page), null, '无新版：不显示');
 	assert.equal(await focus(0, 30), 0, '测试窗口保持隐藏');
 	await new Promise(resolve => setTimeout(resolve, 500));
 	assert.equal(hits.feed, 1, '限流：反复切换不重复检查');
 	feed.version = '99.0.0';
-	const setRunning = running => app.evaluate(async (_electron, { file, running }) => {
-		(await globalThis.__coveyImport(file)).setRunActivity('chat:update-test', running);
-	}, { file: join(root, 'packages/core/src/asapi/run-activity.js'), running });
-	await setRunning(true);
+	await app.evaluate(async (_electron, file) => { (await globalThis.__coveyImport(file)).setRunActivity('chat:update-test', true); }, join(root, 'packages/core/src/asapi/run-activity.js'));
 	await focus(11, 5);
-	await wait(() => hits.installer === 1, '任务运行期间在后台下载');
-	const manual = await wait(async () => { const r = await page.evaluate(() => window.toraWindow.checkForUpdates()); return r.status === 'ready' ? r : null; }, '后台下载完成');
-	assert.deepEqual(manual, { status: 'ready', version: '99.0.0', deferred: true });
-	assert.equal(await state(page), null, '任务运行期间不显示更新页');
-	await setRunning(false);
-	const ready = await waitFor(page, 'ready');
-	assert.equal(ready.version, '99.0.0');
-	assert.deepEqual([hits.feed, hits.installer], [2, 1], '只检查一次、只下载一次');
-	await page.locator('[data-required-update=ready]').waitFor({ state: 'attached' });
+	await waitFor(page, 'available');
+	await new Promise(resolve => setTimeout(resolve, 1000));
+	assert.equal(hits.installer, 0, '没有点击就不下载');
+	await act(page, 'download');
+	assert.equal((await waitFor(page, 'ready')).version, '99.0.0');
+	assert.equal(hits.installer, 1, '只下载一次');
+	assert.deepEqual(await page.evaluate(() => window.toraWindow.updateAction('install')), { status: 'busy', tasks: 1, commands: false }, '有任务在运行：先确认');
 	await focus(60, 5);
-	await new Promise(resolve => setTimeout(resolve, 500));
-	assert.deepEqual([hits.feed, hits.installer], [2, 1], '就绪后不再检查或下载');
-	console.log('ok 切回窗口发现新版，应用内下载完成');
+	assert.deepEqual([(await state(page)).status, hits.installer], ['ready', 1], '就绪后等用户点击');
+	console.log('ok 发现新版，点击后下载完成，不打断任务');
 	await stop();
 
-	// 2. 离线启动不打扰；恢复后切回即可发现；安装包校验失败显示错误页，手动重试成功。
+	// 2. 退出后再打开：接着上次点过的下载，不用再点。
+	page = await start('new');
+	await waitFor(page, 'ready');
+	console.log('ok 重新打开后直接就绪');
+	await stop();
+
+	// 3. 离线启动不打扰；恢复后切回即可发现；安装包校验失败可以重试。
+	rmSync(updaterCache, { recursive: true, force: true });
 	Object.assign(feed, { online: false, corrupt: true });
 	page = await start('offline');
 	await settled(1);
-	assert.equal(await state(page), null, '离线：不显示更新页');
+	assert.equal(await state(page), null, '离线：不显示');
 	feed.online = true;
 	await focus(2);
+	await waitFor(page, 'available');
+	await act(page, 'download');
 	await waitFor(page, 'error');
 	feed.corrupt = false;
-	await page.evaluate(() => { void window.toraWindow.updateAction('retry'); });
+	await act(page, 'download');
 	await waitFor(page, 'ready');
 	console.log('ok 离线安静重试，校验失败后可重试');
-	await stop();
-
-	// 3. 服务器开关打开：更新源有新版 → 应用内更新；没有 → 引导官网；关闭 → 收起。
-	feed.policy = '99.0.0';
-	page = await start('policy');
-	await waitFor(page, 'ready');
-	await stop();
-	feed.version = current;
-	page = await start('manual');
-	await waitFor(page, 'manual');
-	feed.policy = null;
-	await focus(11);
-	await wait(async () => await state(page) === null, '开关关闭后收起更新页');
-	console.log('ok 服务器开关打开与关闭');
 } finally {
 	await stop();
 	server.closeAllConnections(); server.close();

@@ -44,6 +44,8 @@ test('a successful website turn auto-starts preview, emits its card event and pe
   globalThis.fetch=async(url,init)=>{
    if(String(url).endsWith('/tochat/title'))return Response.json({title:'Website'});
    assert.match(String(url),/^http:\/\/127\.0\.0\.1:9\//);
+   // Neither is the abuse check, which runs beside it.
+   if(String(url).endsWith('/tochat/conduct'))return new Response('',{status:404});
    // Memory notes are taken after the reply and are not part of the task.
    if(String(init.body).includes('记忆提炼器'))return Response.json({choices:[{message:{role:'assistant',content:'[]'}}]});
    calls++;

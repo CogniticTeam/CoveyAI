@@ -1,5 +1,8 @@
 import { toast } from 'sonner';
 
+import i18n from '@/i18n';
+import { plainError } from '@/lib/plainError';
+
 export const getBaseUrl = () => localStorage.getItem('server_url') ?? '';
 export const getUserId = () => localStorage.getItem('username') ?? '';
 
@@ -13,10 +16,12 @@ export class ApiError extends Error {
 	readonly code?: string;
 
 	constructor(status: number, detail: string, code?: string) {
-		super(detail);
+		// The core words its errors in Chinese; the person reads them in the interface language.
+		const shown = plainError(detail);
+		super(shown);
 		this.name = 'ApiError';
 		this.status = status;
-		this.detail = detail;
+		this.detail = shown;
 		this.code = code;
 	}
 }
@@ -46,7 +51,7 @@ function buildHeaders(hasBody: boolean, userId?: string): Record<string, string>
 }
 
 /** Preserve a structured code without changing the existing detail/text fallback. */
-async function extractError(res: Response): Promise<{ detail: string; code?: string }> {
+export async function extractError(res: Response): Promise<{ detail: string; code?: string }> {
 	const text = await res.text();
 	try {
 		const json = JSON.parse(text) as { detail?: unknown; code?: unknown };
@@ -100,10 +105,10 @@ async function streamRequest(path: string, options: RequestOptions = {}): Promis
 		// server: wrong address, DNS failure, refused connection, blocked
 		// preflight. Status 0 distinguishes that from any HTTP-level failure.
 		const error = timedOut
-			? new ApiError(TIMEOUT_STATUS, 'The server took too long to respond.')
+			? new ApiError(TIMEOUT_STATUS, i18n.t('setup.errorTimeout'))
 			: new ApiError(
 					0,
-					'Cannot reach the server. Check the server address and your network.',
+					i18n.t('setup.errorUnreachable'),
 				);
 		if (!silent) toast.error(error.detail);
 		throw error;
@@ -112,7 +117,7 @@ async function streamRequest(path: string, options: RequestOptions = {}): Promis
 	if (!res.ok) {
 		const { detail, code } = await extractError(res);
 		const error = new ApiError(res.status, detail, code);
-		if (!silent) toast.error(detail);
+		if (!silent) toast.error(error.detail);
 		throw error;
 	}
 

@@ -39,7 +39,14 @@ const PERMISSION_MODES = [
 	},
 ] as const;
 
-type SelectableMode = typeof PERMISSION_MODES[number]['value'] | typeof AUTO_MODE['value'];
+/** Refuses instead of asking: for runs nobody watches. */
+const DONT_ASK_MODE = {
+	value: 'dont_ask',
+	labelKey: 'permission-mode.dont_ask',
+	descKey: 'permission-mode.dont_ask-desc',
+} as const;
+
+type SelectableMode = typeof PERMISSION_MODES[number]['value'] | typeof AUTO_MODE['value'] | typeof DONT_ASK_MODE['value'];
 
 interface Props extends Omit<React.ComponentPropsWithoutRef<typeof Button>, 'onChange' | 'value'> {
 	className?: string;
@@ -50,6 +57,8 @@ interface Props extends Omit<React.ComponentPropsWithoutRef<typeof Button>, 'onC
 	learnMore?: boolean;
 	/** Covey 模式：把「自动授权」列为第一档。 */
 	covey?: boolean;
+	/** 定时任务：不提供「完全访问」，另有「无人值守」。 */
+	unattended?: boolean;
 	onChange?: (value: SelectableMode) => void;
 }
 
@@ -60,12 +69,14 @@ export function PermissionModeSelect({
 	disabled,
 	learnMore,
 	covey = false,
+	unattended = false,
 	onChange,
 	...props
 }: Props) {
 	const { t } = useTranslation();
 	const [open, setOpen] = useState(false);
-	const modes = covey || value === 'auto' ? [AUTO_MODE, ...PERMISSION_MODES] : PERMISSION_MODES;
+	const modes = unattended ? [AUTO_MODE, ...PERMISSION_MODES.filter((mode) => mode.value === 'default' || (mode.value === value && mode.value !== 'bypass')), DONT_ASK_MODE]
+		: covey || value === 'auto' ? [AUTO_MODE, ...PERMISSION_MODES] : PERMISSION_MODES;
 
 	const selectedMode = modes.find((mode) => mode.value === value);
 	const displayLabel = selectedMode
@@ -125,7 +136,7 @@ export function PermissionModeSelect({
 						<DropdownMenuRadioItem
 							key={mode.value}
 							value={mode.value}
-							className="items-start! rounded-lg! py-2! pl-2.5! pr-9! focus:bg-accent! [&_[data-slot=dropdown-menu-radio-item-indicator]]:top-2.5 [&_[data-slot=dropdown-menu-radio-item-indicator]_svg]:size-[18px]! [&_[data-slot=dropdown-menu-radio-item-indicator]_svg]:text-(--toggle)"
+							className="items-start! rounded-lg! py-2! ps-2.5! pe-9! focus:bg-accent! [&_[data-slot=dropdown-menu-radio-item-indicator]]:top-2.5 [&_[data-slot=dropdown-menu-radio-item-indicator]_svg]:size-[18px]! [&_[data-slot=dropdown-menu-radio-item-indicator]_svg]:text-(--toggle)"
 						>
 							<span className="flex min-w-0 flex-col gap-0.5">
 								<span className={cn('text-sm leading-5', mode.value === 'bypass' && 'text-orange-600 dark:text-orange-400')}>{t(mode.labelKey)}</span>

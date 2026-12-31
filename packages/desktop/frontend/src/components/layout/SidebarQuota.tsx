@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Skeleton, SkeletonGroup } from '@/components/ui/skeleton';
 import { useAccountQuota } from '@/hooks/useAccountQuota';
+import { formatLocale } from '@/i18n';
 import { useTranslation } from '@/i18n/useI18n';
 import { requestQuotaRefresh } from '@/lib/accountSync';
 import { subscriptionName } from '@/lib/coveySubscriptions';
@@ -80,7 +81,7 @@ export function SidebarQuota({ account, triggerRef, onViewAll }: {
 	const items = allowanceItems(quota, builtin?.covey);
 	const tightest = tightestAllowance(items);
 	const level = tightest && allowanceLevel(tightest.remainingPercent);
-	const number = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 0 });
+	const number = new Intl.NumberFormat(formatLocale(i18n.language), { maximumFractionDigits: 0 });
 	const nameOf = (item: AllowanceItem) => t(item.key === 'covey' ? 'workspaceMode.quotaTitle' : `subscription.${item.key}`);
 	const percentOf = (item: AllowanceItem) => t('quotaSettings.remainingPercent', { value: number.format(Math.floor(item.remainingPercent)) });
 	const levelText = { normal: null, low: t('quotaSettings.low'), empty: t('quotaSettings.empty') };
@@ -109,7 +110,7 @@ export function SidebarQuota({ account, triggerRef, onViewAll }: {
 	useEffect(() => () => setLive(false), [setLive]);
 
 	const stale = !!quota && (!online || account.isError);
-	const updated = updatedAt ? new Intl.DateTimeFormat(i18n.language, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(updatedAt) : '';
+	const updated = updatedAt ? new Intl.DateTimeFormat(formatLocale(i18n.language), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(updatedAt) : '';
 	const notice = !online ? (quota ? t('quotaSettings.offlineStale', { time: updated }) : t('quotaSettings.offline'))
 		: account.isError ? (quota ? t('quotaSettings.stale', { time: updated }) : t('quotaSettings.loadFailed'))
 		: null;
@@ -142,7 +143,7 @@ export function SidebarQuota({ account, triggerRef, onViewAll }: {
 						<h2 className="min-w-0 truncate text-[13px] text-muted-foreground">{t('quotaSettings.title')}{quota && ` · ${subscriptionName(quota.subscription)}`}</h2>
 						<button type="button" data-testid="sidebar-quota-view-all" className="-my-1 -me-1.5 inline-flex shrink-0 cursor-default items-center gap-1 rounded-md px-1.5 py-1 text-[13px] text-foreground outline-none hover:bg-(--row-hover) focus-visible:ring-2 focus-visible:ring-ring"
 							onClick={() => { keepFocus.current = true; setOpen(false); setLive(false); onViewAll(); }}>
-							{t('quotaSettings.viewAll')}<ArrowRight className="size-3.5 rtl:rotate-180" aria-hidden />
+							{t('quotaSettings.viewAll')}<ArrowRight className="size-3.5" aria-hidden />
 						</button>
 					</div>
 					{notice && <div role="status" className="mt-3 flex items-center gap-2 rounded-lg bg-muted py-1.5 ps-3 pe-1.5 text-xs leading-[18px] text-muted-foreground">
@@ -165,13 +166,13 @@ export function SidebarQuota({ account, triggerRef, onViewAll }: {
 					{nextCard && <div data-testid="sidebar-quota-card" className="mt-3 flex items-center justify-between gap-3 rounded-lg bg-muted px-3 py-2.5">
 						<div className="min-w-0 text-xs leading-[18px]">
 							<p className="text-[13px] text-foreground">{t('quotaSettings.resetCards')}{cards.length > 1 && ` × ${number.format(cards.length)}`}</p>
-							<p className="text-muted-foreground">{t('quotaSettings.cardExpires', { time: shortResetTime(new Date(nextCard.expires_at).toISOString(), i18n.language) })}</p>
+							<p className="text-muted-foreground">{t('quotaSettings.cardExpires', { time: shortResetTime(new Date(nextCard.expires_at).toISOString(), formatLocale(i18n.language)) })}</p>
 						</div>
 						<Button size="sm" variant="outline" disabled={!cardReady} onClick={() => { keepFocus.current = true; setOpen(false); setLive(false); setCard(nextCard.id); }}>{t('quotaSettings.use')}</Button>
 					</div>}
 					{items.map(item => {
 						const itemLevel = allowanceLevel(item.remainingPercent);
-						const returns = shortResetTime(item.resetAt, i18n.language);
+						const returns = shortResetTime(item.resetAt, formatLocale(i18n.language));
 						const id = `sidebar-quota-${item.key}`;
 						return (
 							<div key={item.key} data-testid={id} className="mt-3.5">

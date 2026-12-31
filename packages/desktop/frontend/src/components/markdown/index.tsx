@@ -8,7 +8,9 @@ import { Block, parseMarkdownIntoBlocks, Streamdown, type BlockProps } from 'str
 
 import { fadeCode, rehypeReplyFade, type Piece } from '@/components/markdown/replyFade';
 import { type PacedReply, usePacedReply, usePlayReplyFades, useReplyFadeEnabled } from '@/components/markdown/useReplyFade';
+import { useThreadLinks } from '@/components/project/ThreadMention';
 import { useTranslation } from '@/i18n/useI18n';
+import { rightToLeft } from '@/lib/direction';
 import { normalizeMath, withoutPendingMath } from '@/lib/mathMarkup';
 import { cn } from '@/lib/utils';
 
@@ -62,6 +64,7 @@ function Markdown({
 	opening?: boolean;
 }) {
 	const { t } = useTranslation();
+	const threadLinks = useThreadLinks();
 	// 系统“减少动态效果”或设置里关闭动效时：文字按到达原样上屏。
 	const fading = useReplyFadeEnabled(animated === true) && typeof children === 'string';
 	// 公式统一写成渲染库认识的 $$；正在写的公式先不上屏，写完整再出现，不会闪出源码。
@@ -97,12 +100,16 @@ function Markdown({
 		close: t('markdown.close'),
 	}), [t]);
 
+	// Where Arabic or Hebrew is involved, each block runs in the direction of its own first letters (styles/rtl.css).
+	const directed = rightToLeft() || (typeof children === 'string' && /[\u0590-\u08ff]/.test(children));
+
 	return (
 		<FadeContext.Provider value={fadeValue}>
 			{/* display:contents 不影响排版，只用来找到正在淡入的元素。 */}
 			<div ref={root} style={{ display: 'contents' }}>
 			<Streamdown
 				data-slot="markdown"
+				dir={directed ? 'auto' : undefined}
 				plugins={fadingPlugins}
 				controls={controls}
 				animated={false}
@@ -110,6 +117,7 @@ function Markdown({
 				BlockComponent={fading ? FadeAwareBlock : undefined}
 				parseMarkdownIntoBlocksFn={fading ? parseBlocks : undefined}
 				translations={translations}
+				components={threadLinks}
 				className={cn('cn-markdown w-full min-w-0 overflow-hidden', live && 'cn-markdown-live', className)}
 				{...props}
 			>

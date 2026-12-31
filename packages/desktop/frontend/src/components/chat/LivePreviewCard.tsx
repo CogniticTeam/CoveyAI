@@ -1,9 +1,9 @@
 import { AppWindow, Globe, LoaderCircle, Shapes, Workflow } from 'lucide-react';
-import { useParams } from 'react-router-dom';
 
 import { useBuiltinBrowserPreview } from '@/components/chat/WebPreviewCard';
 import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/i18n/useI18n';
+import { useConversationIds } from '@/lib/conversationScope';
 import type { PreviewItem, PreviewKind } from '@/lib/livePreview';
 import { requestPanel } from '@/lib/openPanel';
 import { useWorkspaceMode } from '@/lib/workspaceMode';
@@ -36,7 +36,7 @@ function PreviewRow({ item }: { item: PreviewItem }) {
 
 /** Pages and charts from this reply, each with a way to run it beside the conversation. */
 export function LivePreviewCard({ items }: { items: PreviewItem[] }) {
-	const { sessionId } = useParams();
+	const { sessionId } = useConversationIds();
 	if (!sessionId) return null;
 	return (
 		<div data-live-previews className="mt-2 w-full divide-y divide-border overflow-hidden rounded-rect border border-border bg-muted/40 text-sm">

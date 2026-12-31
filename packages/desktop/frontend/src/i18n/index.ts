@@ -1,13 +1,16 @@
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 
-import { normalizeLanguage, SUPPORTED_LANGUAGES, type AppLanguage } from './languages';
+import { formatLocale, isRightToLeft, normalizeLanguage, SUPPORTED_LANGUAGES, type AppLanguage } from './languages';
 import enTranslations from './locales/en.json';
 import zhTwTranslations from './locales/zh-TW.json';
 import zhTranslations from './locales/zh.json';
 
-export { LANGUAGE_OPTIONS, normalizeLanguage, SUPPORTED_LANGUAGES } from './languages';
+export { formatLocale, isRightToLeft, LANGUAGE_OPTIONS, normalizeLanguage, SUPPORTED_LANGUAGES } from './languages';
 export type { AppLanguage } from './languages';
+
+/** Sent by lib/remoteContent.ts after it replaced texts, so that everything on screen reads them again. */
+export const CONTENT_CHANGED = 'contentChanged';
 
 /** 只有用户主动切换后才写入；系统自动检测结果不会持久化。 */
 export const LANGUAGE_PREFERENCE_KEY = 'tora_language_preference';
@@ -45,9 +48,14 @@ export function getInitialLanguage(): AppLanguage {
 	return getSystemLanguage();
 }
 
+/** English and Chinese come with the app; every other language is its own file, read when it is chosen. */
 const localeLoaders: Partial<Record<AppLanguage, () => Promise<{ default: Record<string, unknown> }>>> = {
 	'en-GB': () => import('./locales/en-GB.json'),
 	'zh-HK': () => import('./locales/zh-HK.json'),
+	ar: () => import('./locales/ar.json'),
+	es: () => import('./locales/es.json'),
+	fr: () => import('./locales/fr.json'),
+	ru: () => import('./locales/ru.json'),
 };
 
 const initPromise = i18n.use(initReactI18next)
@@ -66,6 +74,7 @@ const initPromise = i18n.use(initReactI18next)
 		interpolation: {
 			escapeValue: false,
 		},
+		react: { bindI18n: `languageChanged ${CONTENT_CHANGED}` },
 	});
 
 async function ensureLanguageResources(language: AppLanguage): Promise<void> {
@@ -102,7 +111,7 @@ export async function initializeI18n(): Promise<void> {
 function syncDocumentLanguage(language: string) {
 	if (typeof document === 'undefined') return;
 	document.documentElement.lang = normalizeLanguage(language) ?? 'en-US';
-	document.documentElement.dir = 'ltr';
+	document.documentElement.dir = isRightToLeft(language) ? 'rtl' : 'ltr';
 	(window as unknown as { toraWindow?: { reportLanguage?: (language: string) => void } })
 		.toraWindow?.reportLanguage?.(normalizeLanguage(language) ?? 'en-US');
 }
@@ -137,5 +146,8 @@ export async function followSystemLanguage(): Promise<void> {
 		localStorage.removeItem('i18nextLng');
 	}
 }
+
+/** The `Intl` locale of the language on screen. */
+export const currentFormat = (): string => formatLocale(i18n.language);
 
 export default i18n;

@@ -8,6 +8,7 @@ import { readLocale } from './lib/locales.mjs';
 const require = createRequire(new URL('../packages/desktop/frontend/package.json', import.meta.url));
 const ts = require('typescript');
 const base = new URL('../packages/desktop/frontend/src/', import.meta.url);
+const english = readLocale('en');
 const tick = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
 
@@ -36,7 +37,7 @@ function harness(mocks = {}, globals = {}) {
   const imports = {
     '@/lib/uiCheckpoint':{restoreUIState:(_key,fallback)=>fallback,useUICheckpoint(){},restoreUIScroll:()=>()=>{},reportUIFailure(){}},
     './adapters/authStore': {getToken:()=> 'fixture-web-token'},
-    '@/i18n': {__esModule:true,default:{language:'zh'}},
+    '@/i18n': {__esModule:true,default:{language:'zh',t:key=>key.split('.').reduce((texts,part)=>texts?.[part],english)??key}},
     react: { ...react, default: react }, 'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'Fragment' },
     '@/i18n/useI18n': { useTranslation: () => ({ t: key => key, i18n: { language: 'zh' } }) },
     '@/i18n/useI18n.ts': { useTranslation: () => ({ t: key => key, i18n: { language: 'zh' } }) },
@@ -50,6 +51,8 @@ function harness(mocks = {}, globals = {}) {
     // Hooks that talk to the local service: nothing queued, no branches, no allowance read yet.
     '@/hooks/useMessageQueue': {useMessageQueue:()=>({items:[],paused:false,refresh:async()=>{},enqueue:async()=>false})},
     '@/hooks/useMessageBranches': {useMessageBranches:()=>({versions:{},busy:false})},
+    '@/hooks/useRunningCommands': {useRunningCommands:()=>({items:[],refresh(){}}),useRunningAgents:()=>({items:[],refresh(){}})},
+    '@/hooks/useProjects': {useProjects:()=>({projects:[],loading:false,failed:false,refetch(){}}),useProject:()=>({project:null,loading:false,failed:false,error:null,refetch(){},show(){},refresh:async()=>{}})},
     '@/components/ui/sidebar': new Proxy({useSidebar:()=>({isMobile:false,openMobile:false,setOpenMobile(){},open:true})}, {get:(own,key)=>key in own?own[key]:key==='__esModule'?true:String(key)}),
     '@/hooks/useAccountQuota': {useAccountQuota:()=>({data:null,loading:false,refetch(){}})},
     '@/lib/utils': { cn: (...values) => values.filter(Boolean).join(' ') },
@@ -62,6 +65,8 @@ function harness(mocks = {}, globals = {}) {
   // Tests that replace the router keep the hooks they leave out, so a component that starts
   // reading the location does not break unrelated cases.
   imports['react-router-dom'] = { useNavigate: () => () => {}, useParams: () => ({}), useLocation: () => ({ pathname: '/chat', search: '', hash: '', state: null }), useSearchParams: () => [new URLSearchParams(), () => {}], ...imports['react-router-dom'] };
+  // One conversation on screen, named by the address.
+  imports['@/lib/conversationScope'] ??= { ConversationScope: { Provider: 'Provider', value: null }, useConversationIds: () => { const { agentId, sessionId } = imports['react-router-dom'].useParams(); return { agentId, sessionId }; }, useIsBeside: () => false, isForComposer: () => true };
   // Modules a test does not mock: PascalCase exports render as named host elements; camelCase
   // exports (hooks, helpers) are no-ops, so a new helper import does not fail every case that renders it.
   const noops = new Map();
@@ -78,8 +83,9 @@ function harness(mocks = {}, globals = {}) {
   const sharedModelRules = ['deepseek-model.js', 'retired-doubao.js', 'provider-presets.js', 'api-protocols.js', 'secret-text.js'];
   // Logic without I/O that the components rely on runs for real; a no-op would hide what they do with it.
   const realModules = new Map([['@/lib/messageOrder', 'lib/messageOrder.ts'], ['@/lib/secretScope', 'lib/secretScope.ts'], ['@/lib/secretDraft', 'lib/secretDraft.ts'], ['@/hooks/useSecretDraft', 'hooks/useSecretDraft.ts'],
-    ['@/lib/officeFiles', 'lib/officeFiles.ts'], ['@/lib/livePreview', 'lib/livePreview.ts'], ['@/lib/research', 'lib/research.ts'],
+    ['@/lib/plainError', 'lib/plainError.ts'], ['@/lib/officeFiles', 'lib/officeFiles.ts'], ['@/lib/livePreview', 'lib/livePreview.ts'], ['@/lib/research', 'lib/research.ts'],
     ['@/lib/workspaceMode', 'lib/workspaceMode.ts'], ['@/lib/runtime', 'lib/runtime.ts'], ['@/lib/browserHandoff', 'lib/browserHandoff.ts'], ['@/lib/smartCompletion', 'lib/smartCompletion.ts'], ['@/lib/smartInput', 'lib/smartInput.ts'],
+    ['@/lib/memoryChanges', 'lib/memoryChanges.ts'], ['@/lib/toolOutput', 'lib/toolOutput.ts'], ['./remoteContentState', 'lib/remoteContentState.ts'], ['@/lib/remoteContentState', 'lib/remoteContentState.ts'],
     ['./tool-renderers/ToolResultMedia', 'components/chat/tool-renderers/ToolResultMedia.tsx'], ['./WebImageGallery', 'components/chat/tool-renderers/WebImageGallery.tsx']]);
   const realModule = name => realModules.has(name) ? load(realModules.get(name)) : undefined;
   function loadSharedModelRule(name) {
@@ -90,7 +96,7 @@ function harness(mocks = {}, globals = {}) {
     const source = readFileSync(new URL(path, base), 'utf8') + append;
     const output = ts.transpileModule(source, { fileName: path, compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText;
     const exports = {};
-    vm.runInNewContext(output, { ...context, exports, require: name => imports[name] ?? loadSharedModelRule(name) ?? realModule(name) ?? (name === '@/hooks/useRoleModel' ? load('hooks/useRoleModel.ts') : name === './shared' && path.startsWith('components/dialog/settings/') ? load('components/dialog/settings/shared.tsx') : ['./modelProviders','./ModelPicker','./ModelForm'].includes(name) && path.startsWith('components/dialog/settings/') ? load('components/dialog/settings/'+name.slice(2)+'.tsx') : name === '@/lib/sessionPins' ? load('lib/sessionPins.ts') : name === '@/lib/greetings' ? load('lib/greetings.ts') : name === '@/lib/chatFileAttachments' ? load('lib/chatFileAttachments.ts') : name === '@/lib/panelTabs' ? load('lib/panelTabs.ts') : name === '@/lib/browserStart' ? load('lib/browserStart.ts') : name === '@/lib/tochatModels' ? load('lib/tochatModels.ts') : name === '@/lib/subscription' ? load('lib/subscription.ts') : name === '@/lib/toolDisplayName' ? load('lib/toolDisplayName.ts') : name.endsWith('/chat-media.js') ? load('../../../core/src/chat-media.js') : name === '@/lib/chatAttachments' ? load('lib/chatAttachments.ts') : name.endsWith('/session-mode.js') ? load('../../../core/src/session-mode.js') : name.endsWith('/builtin-models.js') ? load('../../../core/src/builtin-models.js') : name.endsWith('/title-rules.js') ? load('../../../core/src/title-rules.js') : undefined) ?? unmockedModule }, { filename: path });
+    vm.runInNewContext(output, { ...context, exports, require: name => imports[name] ?? loadSharedModelRule(name) ?? realModule(name) ?? (name === '@/hooks/useRoleModel' ? load('hooks/useRoleModel.ts') : name === './shared' && path.startsWith('components/dialog/settings/') ? load('components/dialog/settings/shared.tsx') : ['./modelProviders','./ModelPicker','./ModelForm'].includes(name) && path.startsWith('components/dialog/settings/') ? load('components/dialog/settings/'+name.slice(2)+'.tsx') : name === '@/lib/sessionPins' ? load('lib/sessionPins.ts') : name === '@/lib/greetings' ? load('lib/greetings.ts') : name === '@/lib/chatFileAttachments' ? load('lib/chatFileAttachments.ts') : name === '@/lib/panelTabs' ? load('lib/panelTabs.ts') : name === '@/lib/browserStart' ? load('lib/browserStart.ts') : name === '@/lib/tochatModels' ? load('lib/tochatModels.ts') : name === '@/lib/subscription' ? load('lib/subscription.ts') : name === '@/lib/toolDisplayName' ? load('lib/toolDisplayName.ts') : name.endsWith('/chat-media.js') ? load('../../../core/src/chat-media.js') : name.endsWith('/session-mode.js') ? load('../../../core/src/session-mode.js') : name.endsWith('/builtin-models.js') ? load('../../../core/src/builtin-models.js') : name.endsWith('/title-rules.js') ? load('../../../core/src/title-rules.js') : undefined) ?? unmockedModule }, { filename: path });
     return exports;
   }
   const flushLayouts=()=>{for(const run of layouts.splice(0))run();};
@@ -285,11 +291,11 @@ test('API client keeps network, cancellation and timeout errors unchanged', asyn
   h.context.localStorage.setItem('server_url','https://fixture.invalid');
   const {client,ApiError,TIMEOUT_STATUS}=h.load('api/client.ts');
   failure=Error('synthetic network failure');
-  await assert.rejects(client.get('/failure'),error=>error instanceof ApiError&&error.status===0&&error.code===undefined&&error.detail==='Cannot reach the server. Check the server address and your network.');
+  await assert.rejects(client.get('/failure'),error=>error instanceof ApiError&&error.status===0&&error.code===undefined&&error.detail===english.setup.errorUnreachable);
   failure=new DOMException('cancelled','AbortError');const count=notifications.length;
   await assert.rejects(client.get('/failure'),error=>error===failure);assert.equal(notifications.length,count);
   failure=new DOMException('deadline','TimeoutError');
-  await assert.rejects(client.stream('/failure',{silent:true}),error=>error instanceof ApiError&&error.status===TIMEOUT_STATUS&&error.code===undefined&&error.detail==='The server took too long to respond.');
+  await assert.rejects(client.stream('/failure',{silent:true}),error=>error instanceof ApiError&&error.status===TIMEOUT_STATUS&&error.code===undefined&&error.detail===english.setup.errorTimeout);
   assert.equal(notifications.length,count);h.dispose();
 });
 
@@ -338,7 +344,7 @@ for (const mode of ['tocode']) test(`${mode} remembers only successful manual mo
     '@/hooks/useCoveyData':{useCoveyData:()=>({checkpoints:[],refresh:asyncNoop})},
     '@/lib/projectNaming':{getProjectDisplayName:()=>'',PROJECT_NAMES_CHANGED_EVENT:'project-changed'},
     '@/lib/openPanel':{OPEN_PANEL_EVENT:'tora:open-panel'},'@/utils/authStore':{getToken:()=>null},
-    '@/lib/applicationModes':{modeCopy:()=>key=>key},'framer-motion':{motion:{span:'span'}},
+    'framer-motion':{motion:{span:'span'}},
   });
   const Page=h.load('pages/chat/ChatViewport.tsx').ChatViewport;
   const render=()=>h.render(()=>Page({agentId:'agent',sessionId:params.sessionId??null}));
@@ -913,8 +919,7 @@ test('IME candidate Enter never sends, including Safari compositionend ordering;
 });
 
 test('retired Doubao stays out of Covey Chat and Covey Code menus',()=>{
- const id='doubao-seed-2-1-lite-260915',h=harness();
- const {chatAttachmentTypes}=h.load('lib/chatAttachments.ts');assert.ok(!chatAttachmentTypes(id,'chat').includes('audio/wav'));assert.ok(!chatAttachmentTypes(id,'chat').includes('video/mp4'));assert.ok(!chatAttachmentTypes(id,'work').includes('video/mp4'));assert.ok(!chatAttachmentTypes('gpt-6-sol','chat').includes('audio/wav'));h.dispose();
+ const id='doubao-seed-2-1-lite-260915';
  const code=harness({'@/hooks/useAvailableModels':{useAvailableModels:()=>({groups:{tora_official:[{credential:{id:'tora-official',data:{type:'tora_official'}},models:[{name:id,input_types:['text']},{name:'gpt-6-sol',input_types:['text']}]}]},loading:false,refetch(){}})}});
  const {LlmSelect}=code.load('components/select/LlmSelect.tsx');const tree=code.render(()=>LlmSelect({}));assert.equal(find(tree,node=>node.type==='button'&&find(node,child=>child.props?.children==='Doubao Seed 2.1 Lite')),null);code.dispose();
 });
@@ -1128,7 +1133,6 @@ test('remote catalog updates the public model labels, efforts, permissions, mode
  const{modelGroupsWithQuota}=h.load('hooks/useAvailableModels.ts');const groups={tora_official:[{credential:{id:'tora-official',data:{type:'tora_official'}},models:[{name:'deepseek-flash'}]}]};
  const result=modelGroupsWithQuota(groups,{catalogRevision:10,models:models.slice(0,1),enabled:true},false);assert.equal(result.tora_official[0].models[0].name,'deepseek-flash');assert.equal(result.tora_official[0].models[0].label,'DeepSeek-V4.1-Flash-1214');assert.equal(result.tora_official[0].models[0].context_size,256000);assert.deepEqual(Array.from(result.tora_official[0].models[0].input_types),['text']);
  const emptied=modelGroupsWithQuota(groups,{catalogRevision:11,models:[],enabled:false},true);assert.equal(emptied.tora_official[0].models.length,0);
- const {chatAttachmentTypes}=h.load('lib/chatAttachments.ts');assert.deepEqual(Array.from(chatAttachmentTypes('deepseek-flash','chat',models)),[]);
  h.dispose();
 });
 test('Browser iframe new tabs stay local while a navigation is pending',async()=>{
@@ -1143,11 +1147,12 @@ test('Tool dock delegates web pages and tools to one built-in browser strip',()=
  const {PanelDock}=h.load('components/panel/PanelDock.tsx');const closed=[],opened=[];
  let layout=[['browser','plan'],['terminal','plan']],active='plan',visible=true;
  const render=()=>h.render(()=>PanelDock({layout:visible?layout:[],activePanel:active,onActivePanelChange:key=>active=key,panels:{browser:{title:'Browser',content:'Unused wrapper'},plan:{title:'Plan',content:'Plan content'},terminal:{title:'Terminal',content:'Terminal content'}},onOpenPanel:key=>opened.push(key),onCloseDock:()=>visible=false,onClosePanel:key=>{closed.push(key);layout=layout.map(col=>col.filter(value=>value!==key));}}));
- let tree=render(),browser=find(tree,node=>node.type==='Lazy');const motion=find(tree,node=>typeof node.type==='function'&&node.type.name==='DockMotion');const motionTree=h.render(()=>motion.type(motion.props));assert.match(motionTree.props.className,/flex h-full min-h-0 min-w-0 flex-col/);assert.ok(browser);assert.equal(find(tree,node=>node.type==='TabsList'),null);assert.equal(browser.props.toolTabs.length,2);
+ const column=find(render(),node=>typeof node.type==='function'&&node.type.name==='DockColumn');const columnTree=h.render(()=>column.type(column.props));assert.ok(find(columnTree,node=>node.type==='ResizablePanel'&&node.props.id==='tool-dock'));
+ let tree=render(),browser=find(tree,node=>node.type==='Lazy');const motion=find(columnTree,node=>typeof node.type==='function'&&node.type.name==='DockMotion');const motionTree=h.render(()=>motion.type(motion.props));assert.match(motionTree.props.className,/flex h-full min-h-0 min-w-0 flex-col/);assert.ok(browser);assert.equal(find(tree,node=>node.type==='TabsList'),null);assert.equal(browser.props.toolTabs.length,2);
  assert.equal(browser.props.activeTool,'plan');browser.props.onSelectTool('terminal');tree=render();browser=find(tree,node=>node.type==='Lazy');assert.equal(browser.props.activeTool,'terminal');
  browser.props.onCloseTool('terminal');tree=render();browser=find(tree,node=>node.type==='Lazy');assert.equal(browser.props.activeTool,'plan');assert.deepEqual(closed,['terminal']);
  browser.props.onCloseTool('plan');tree=render();browser=find(tree,node=>node.type==='Lazy');assert.equal(active,'browser');assert.equal(browser.props.activeTool,null);
- browser.props.onOpenTool('terminal');assert.deepEqual(opened,['terminal']);browser.props.onClose();assert.equal(find(render(),node=>node.type==='ResizablePanel'),null);assert.ok(layout.flat().includes('browser'));h.dispose();
+ browser.props.onOpenTool('terminal');assert.deepEqual(opened,['terminal']);browser.props.onClose();assert.equal(find(render(),node=>typeof node.type==='function'&&node.type.name==='DockColumn'),null);assert.ok(layout.flat().includes('browser'));h.dispose();
 });
 
 test('Built-in browser uses its own tab bar for tools and hides web chrome on a tool page',()=>{

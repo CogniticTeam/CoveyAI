@@ -16,7 +16,7 @@ function release(build=2,options={}){
 }
 async function fixture(t){
  const root=await mkdtemp(join(tmpdir(),'tora-hot-ui-')),bundled=join(root,'bundled');await mkdir(bundled);await writeFile(join(bundled,'index.html'),'bundled');
- t.after(()=>rm(root,{recursive:true,force:true}));let current=release(),offline=false,calls=0;
+ t.after(()=>rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:20}));let current=release(),offline=false,calls=0;
  const options={directory:join(root,'updates'),publicKey:pair.publicKey,shellVersion:'1.1.0',bundledDirectory:bundled,bundledBuild:1,feed,fetcher:async url=>{calls++;if(offline)throw Error('offline');return url===feed?Response.json(current.envelope):new Response(current.data);}};
  const updater=createUIUpdater(options);await updater.initialize();return {root,bundled,updater,options,set:value=>current=value,offline:()=>offline=true,calls:()=>calls};
 }
@@ -71,4 +71,11 @@ test('staged UI can activate on cold startup before a window exists, with the sa
  const controller=createUIUpdateController({updater:f.updater,getWindow:()=>null,acquireLock:()=>{held=true;return()=>held=false;},setTimer:()=>1,clearTimer(){}});
  assert.equal(await controller.bootstrap(),true);assert.equal(controller.state().active,'ui-2');assert.equal(held,true);
  assert.equal(await controller.ready('ui-2',controller.state().nonce),true);assert.equal(held,false);
+});
+
+test('the New Year interface for 1.2.0 stays off an installer built after it, cached, staged or offered again',async t=>{
+ const live=1798639074305,f=await fixture(t),old={...f.options,shellVersion:'1.2.0'};f.set(release(live,{minimumShell:'1.2.0'}));
+ const before=createUIUpdater(old);await before.initialize();await before.check();await before.activate();assert.equal(await before.confirm(`ui-${live}`),true);
+ const after=createUIUpdater({...old,shellVersion:'1.2.1',bundledBuild:live+1});await after.initialize();
+ assert.equal(after.info().active,'bundled');assert.equal(after.resources().versions.size,0);assert.equal((await after.check()).staged,null);assert.equal(after.resources().activeDirectory,f.bundled);
 });

@@ -9,7 +9,9 @@ import { Box, Loader2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 
+import { currentFormat } from '@/i18n';
 import { useTranslation } from '@/i18n/useI18n';
+import { formatRemainingTime } from '@/lib/updateDownload';
 
 const apiBase = () => (localStorage.getItem('server_url') || 'http://127.0.0.1:3210').replace(/\/+$/, '');
 
@@ -28,46 +30,15 @@ interface UsageStats {
   daily: Record<string, { tokens: number; runs: number }>;
 }
 
-/** 数量级格式化：中文用 亿/万，其他语言用 K/M/B（react-i18next 的 useTranslation 返回 { t, i18n }） */
-function makeFmtTokens(isZh: boolean) {
-  if (isZh) {
-    return (n: number): string => {
-      if (n >= 1e8) return `${(n / 1e8).toFixed(1)}亿`;
-      if (n >= 1e4) return `${(n / 1e4).toFixed(1)}万`;
-      return String(n);
-    };
-  }
-  return (n: number): string => {
-    if (n >= 1e9) return `${(n / 1e9).toFixed(1)}B`;
-    if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
-    if (n >= 1e3) return `${(n / 1e3).toFixed(1)}K`;
-    return String(n);
-  };
-}
-
-function makeFmtDuration(isZh: boolean) {
-  return (ms: number): string => {
-    if (ms <= 0) return isZh ? '0 秒' : '0s';
-    const totalSec = Math.round(ms / 1000);
-    const h = Math.floor(totalSec / 3600);
-    const m = Math.floor((totalSec % 3600) / 60);
-    const s = totalSec % 60;
-    if (isZh) {
-      if (h > 0) return `${h} 小时 ${m} 分`;
-      if (m > 0) return `${m} 分 ${s} 秒`;
-      return `${s} 秒`;
-    }
-    if (h > 0) return `${h}h ${m}m`;
-    if (m > 0) return `${m}m ${s}s`;
-    return `${s}s`;
-  };
-}
-
-/** 日期带年份：zh「2026年9月13日」/ en「Sep 13, 2026」 */
-function makeFmtDate(isZh: boolean) {
-  return (d: Date): string => {
-    if (isZh) return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
-    return d.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+/** 数量级、时长和日期都按界面语言写：中文 1.2亿、3 小时 5 分钟，英文 120M、3 hr 5 min。 */
+function makeFormats() {
+  const locale = currentFormat();
+  const compact = new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 });
+  const day = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' });
+  return {
+    fmtTokens: (n: number): string => compact.format(n),
+    fmtDuration: (ms: number): string => formatRemainingTime(Math.max(0, Math.round(ms / 1000)), locale),
+    fmtDate: (d: Date): string => day.format(d),
   };
 }
 
@@ -85,11 +56,8 @@ function shade(v: number, max: number): string {
 type Mode = 'daily' | 'weekly' | 'cumulative';
 
 export function UsageSection() {
-  const { t, i18n } = useTranslation();
-  const isZh = String(i18n?.language ?? 'zh').toLowerCase().startsWith('zh');
-  const fmtTokens = makeFmtTokens(isZh);
-  const fmtDuration = makeFmtDuration(isZh);
-  const fmtDate = makeFmtDate(isZh);
+  const { t } = useTranslation();
+  const { fmtTokens, fmtDuration, fmtDate } = makeFormats();
   const [stats, setStats] = useState<UsageStats | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode>('daily');
@@ -277,7 +245,7 @@ export function UsageSection() {
             {insights.map((i) => (
               <div key={i.label} className="flex items-center justify-between text-sm">
                 <span className="text-muted-foreground">{i.label}</span>
-                <span className="truncate pl-4 font-medium tabular-nums">{i.value}</span>
+                <span className="truncate ps-4 font-medium tabular-nums">{i.value}</span>
               </div>
             ))}
           </div>

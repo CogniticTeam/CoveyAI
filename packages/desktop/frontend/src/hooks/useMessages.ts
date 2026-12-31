@@ -100,6 +100,8 @@ export interface RunStatus {
 	state: 'starting' | 'planning' | 'running' | 'waiting' | 'paused' | 'verifying' | 'completed' | 'failed' | 'cancelled';
 	/** A pause was asked for; it takes effect after the step under way (``state`` is then ``paused``). */
 	pauseRequested: boolean;
+	/** The model has sent nothing new for some minutes. It may be thinking, or stuck; the request is still open. */
+	quiet?: boolean;
 }
 
 /** Something the user said to a task under way. It stands inside the reply, where it was taken into account. */
@@ -107,6 +109,8 @@ export interface SteerBlock {
 	type: 'steer';
 	id: string;
 	text: string;
+	/** Set when the project's coordinator said it, not the person. */
+	from?: 'coordinator';
 	files: ContentBlock[];
 	created_at: string;
 	finished_at: string;
@@ -180,8 +184,8 @@ export function useMessages(
 		 * Intended for surfacing a non-blocking notice so the user knows
 		 * why earlier detail may no longer be available.
 		 */
-		/** The model service refused a request for now; it is sent again after this many milliseconds. */
-		onModelRetry?: (delayMs: number) => void;
+		/** The model service refused a request for now, or a reply broke off; it goes on after this many milliseconds. */
+		onModelRetry?: (delayMs: number, broken: boolean) => void;
 		onContextCompacted?: (info: {
 			evicted: number;
 			compacted: boolean;
@@ -208,6 +212,10 @@ export function useMessages(
 		beforeSend?: () => Promise<void>;
 		/** The messages waiting behind the running reply changed (see useMessageQueue). */
 		onQueueUpdated?: () => void;
+		/** A background command started or ended (see useRunningCommands). */
+		onCommandsUpdated?: () => void;
+		/** A sub-agent in the background started or ended (see useRunningCommands). */
+		onAgentsUpdated?: () => void;
 	},
 ) {
 	const [msgs, setMsgs] = useState<Msg[]>([]);
@@ -303,6 +311,10 @@ export function useMessages(
 					optionsRef.current?.onSessionUpdated?.();
 				} else if (custom.name === 'queue_updated') {
 					optionsRef.current?.onQueueUpdated?.();
+				} else if (custom.name === 'agents_updated') {
+					optionsRef.current?.onAgentsUpdated?.();
+				} else if (custom.name === 'commands_updated') {
+					optionsRef.current?.onCommandsUpdated?.();
 				} else if (custom.name === 'queued_message_sent' && custom.value) {
 					// The local service sent the next queued message; nothing showed it optimistically.
 					const { message } = custom.value as unknown as { message: Msg };
@@ -326,6 +338,9 @@ export function useMessages(
 				} else if (custom.name === 'run_state' && custom.value) {
 					const { state } = custom.value as { state: RunStatus['state'] };
 					setRun((prev) => ['completed', 'failed', 'cancelled'].includes(state) ? null : { state, pauseRequested: prev?.pauseRequested ?? false });
+				} else if (custom.name === 'model_quiet' && custom.value) {
+					const { quiet_ms } = custom.value as { quiet_ms: number | null };
+					setRun((prev) => prev && { ...prev, quiet: quiet_ms !== null });
 				} else if (custom.name === 'pause_changed' && custom.value) {
 					const { paused } = custom.value as { paused: boolean };
 					setRun((prev) => prev && { ...prev, pauseRequested: paused });
@@ -352,7 +367,7 @@ export function useMessages(
 					if (index >= 0 && Array.isArray(block_ids)) {
 						const previous = msgsRef.current[index];
 						const ids = new Set(block_ids);
-						const content = previous.content.filter(block => block.type !== 'text' || !ids.has(block.id));
+						const content = previous.content.filter(block => !['text', 'thinking'].includes(block.type) || !ids.has(block.id));
 						if (content.length !== previous.content.length) {
 							const updated = { ...previous, content };
 							msgsRef.current[index] = updated;
@@ -361,7 +376,8 @@ export function useMessages(
 						}
 					}
 				} else if (custom.name === 'model_retry' && custom.value) {
-					optionsRef.current?.onModelRetry?.((custom.value as { delay_ms: number }).delay_ms);
+					const { delay_ms, broken } = custom.value as { delay_ms: number; broken?: boolean };
+					optionsRef.current?.onModelRetry?.(delay_ms, !!broken);
 				} else if (custom.name === 'context_compacted' && custom.value) {
 					optionsRef.current?.onContextCompacted?.(
 						custom.value as {
@@ -482,8 +498,9 @@ export function useMessages(
 					if (event.type === EventType.REQUIRE_USER_CONFIRM) {
 						for (const tc of (event as RequireUserConfirmEvent).tool_calls ?? []) {
 							const known = reply.content.find((b) => b.type === 'tool_call' && b.id === tc.id);
-							// ``appendEvent`` copies only the fields it knows; the reason for asking is ours.
-							if (known) Object.assign(known, { caution: (tc as { caution?: unknown }).caution });
+							// ``appendEvent`` copies only the fields it knows; the reason for asking is ours. The input is the one
+							// that will run if allowed: the core adds what the person must see, such as the files to be written.
+							if (known) Object.assign(known, { caution: (tc as { caution?: unknown }).caution, ...(typeof tc.input === 'string' ? { input: tc.input } : {}) });
 							else reply.content.push({ ...tc });
 						}
 						// 有确认卡在等用户拍板 —— 提示音（引擎内部防抖）。

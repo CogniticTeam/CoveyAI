@@ -35,6 +35,12 @@ struct ChatView: View {
     @Environment(\.mobileRecorderFactory) private var recorderFactory
     @StateObject private var voice = MobileVoiceController()
     @StateObject private var readout = ChatReadoutController()
+    /// Records voice messages. `voice` stays with dictation, which may listen with another recorder.
+    @StateObject private var talk = MobileVoiceController()
+    /// The person switched to the keyboard in a chat held by voice.
+    @State private var typesInVoiceChat = false
+    /// The reply that was asked for on this page and has been waited for since: only this one plays by itself.
+    @State private var awaitedVoice: UUID?
     @State private var composerFocus = ChatTextFocus(focused: false)
     /// The thinking opened by hand. Unlike on Desktop it never opens by itself, not even while it runs.
     @State private var expandedReasoning: Set<UUID> = []
@@ -142,7 +148,7 @@ struct ChatView: View {
                 ZStack(alignment: .top) {
                     ScrollView {
                         Group {
-                            if messages.isEmpty || !model.canUseAccount {
+                            if (messages.isEmpty && model.pendingVoiceMessage == nil) || !model.canUseAccount {
                                 NowView().frame(minHeight: readingHeight)
                                     .opacity(composerExpanded ? 0 : 1)
                                     .accessibilityHidden(composerExpanded)
@@ -153,6 +159,9 @@ struct ChatView: View {
                                     // An answer without a question before it cannot be asked for again.
                                     let unasked = Set(messages.prefix { $0.role != .user }.map(\.id))
                                     ForEach(messages) { message in messageRow(message, access: access, unasked: unasked.contains(message.id)) }
+                                    if let pending = model.pendingVoiceMessage {
+                                        PendingVoiceRow(pending: pending, readout: readout)
+                                    }
                                     Color.clear
                                         .frame(height: 1)
                                         .onScrollVisibilityChange(threshold: 0.01) { visible in
@@ -210,12 +219,12 @@ struct ChatView: View {
                                 .allowsHitTesting(false).accessibilityHidden(true)
                         }
                     }
-                    .safeAreaBar(edge: .top, spacing: 0) {
+                    .coveySafeAreaBar(edge: .top, fade: CoveyColor.chatCanvas) {
                         header
                             .padding(.top, topSystemInset)
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
                     }
-                    .scrollEdgeEffectStyle(.soft, for: .top)
+                    .coveySoftTopEdge()
                     .scrollDismissesKeyboard(.interactively)
                     .defaultScrollAnchor(messages.isEmpty ? .top : .bottom, for: .initialOffset)
                     .defaultScrollAnchor(.top, for: .alignment)
@@ -230,7 +239,7 @@ struct ChatView: View {
                     // The scroll view is moved directly: nothing of this page has to be worked out again for a new line.
                     .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height + $0.contentInsets.bottom } action: { before, after in
                         // A sent message moves the page itself, on its own curve.
-                        if after != before, canFollowBottom, !animateNextMessagePosition, model.isGenerating || scrollController.followsWriting { scrollController.followLatest(end: after) }
+                        if after != before, canFollowBottom, !animateNextMessagePosition, model.isGenerating || scrollController.followsWriting || model.pendingVoiceMessage != nil { scrollController.followLatest(end: after) }
                     }
                     .onScrollPhaseChange { _, phase in
                         isUserScrolling = phase == .tracking || phase == .interacting || phase == .decelerating
@@ -280,6 +289,12 @@ struct ChatView: View {
                         } else if !scrollController.isRidingKeyboard { proxy.scrollTo(bottomID, anchor: .bottom) }
                     }
                     .erasedChatView()
+                    .onChange(of: model.pendingVoiceMessage?.id) { _, id in
+                        // The page follows as soon as the bubble has made it longer, see the scroll geometry above.
+                        guard id != nil else { return }
+                        scrollController.stopMomentum()
+                        isUserScrolling = false; followsBottom = true; scrollRequest += 1
+                    }
                     .onChange(of: scrollController.isAnimatingMessageJump) { _, active in
                         if !active && canFollowBottom { scrollRequest += 1 }
                     }
@@ -321,7 +336,8 @@ struct ChatView: View {
                                 // A typed message flies in from the composer; one sent any other way fades in where it stands.
                                 flight.markSent()
                                 // `send` lets go of the keyboard for a typed one.
-                                if flight.message != last.id { enteringMessage = last.id; setComposerFocus(false) }
+                                // A voice message already stands there, where it was recognized.
+                                if flight.message != last.id { if last.voice == nil { enteringMessage = last.id }; setComposerFocus(false) }
                             }
                             scrollRequest += 1
                         }
@@ -353,7 +369,9 @@ struct ChatView: View {
                     SendFlightStage(controller: flight).allowsHitTesting(false).accessibilityHidden(true)
                 }
                 .overlay(alignment: .bottom) {
-                    composer(canvasHeight: container.size.height)
+                    Group {
+                        if conversationClosed { closedComposer(canvasHeight: container.size.height) } else { composer(canvasHeight: container.size.height) }
+                    }
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
                         .padding(.bottom, foldPlacement.map {
                             max(0, container.size.height - CGFloat($0.composerTop) - composerHeight)
@@ -376,6 +394,12 @@ struct ChatView: View {
                 }
             }
         }
+        .overlay {
+            // Animated on its own: around the page, the animation held back the new height of the conversation.
+            ZStack { if talk.isCapturing { VoiceRecordingOverlay(controller: talk).transition(.opacity) } }
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: talk.isCapturing)
+        }
+        .preference(key: VoiceRecordingKey.self, value: talk.isCapturing)
         .coordinateSpace(name: "chat-composer-canvas")
         .background(CoveyColor.chatCanvas)
         .sideRailControls(rail) { headerActions }
@@ -460,13 +484,18 @@ struct ChatView: View {
         .onAppear { configureVoiceRecorder() }
         .onChange(of: model.speechInputProvider) { _, _ in voice.cancel(model: model, leaveMode: true); configureVoiceRecorder(replace: true) }
         .onChange(of: model.speechLocale) { _, _ in voice.cancel(model: model, leaveMode: true); configureVoiceRecorder(replace: true) }
-        .onDisappear { flight.finish(); scrollController.cancelMessageJump(); cancelEditing(); voice.cancel(model: model, leaveMode: true); readout.invalidate(); MarkdownRenderCache.clear(); CoveyHaptics.suspendVoice() }
-        .onChange(of: model.voiceRequestID) { _, id in voice.synchronize(requestID: id); if id != nil { readout.stop() } }
-        .onChange(of: model.composerFocusRequest) { _, _ in setComposerFocus(true) }
+        .onDisappear { flight.finish(); scrollController.cancelMessageJump(); cancelEditing(); voice.cancel(model: model, leaveMode: true); stopTalking(); awaitedVoice = nil; readout.invalidate(); MarkdownRenderCache.clear(); CoveyHaptics.suspendVoice() }
+        .onChange(of: model.voiceRequestID) { _, id in voice.synchronize(requestID: id); talk.synchronize(requestID: id); if id != nil { readout.stop() } }
+        .onChange(of: model.composerFocusRequest) { _, _ in typesInVoiceChat = true; setComposerFocus(true) }
+        .onChange(of: model.voiceChatEnabled) { _, _ in stopTalking(); typesInVoiceChat = false }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification).receive(on: RunLoop.main)) { change in
+            if change.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue { readout.stopNote() }
+        }
         .onReceive(QuickEntryRouter.shared.deliveries) { entry in Task { await begin(entry) } }
         .onChange(of: model.conversation?.id) { _, _ in
             cancelEditing(); readout.stop()
             selectingMessageID = nil
+            if !messages.contains(where: { $0.id == awaitedVoice }) { awaitedVoice = nil; awaitRunningReply() }
             // The first message of a new conversation creates it: that is the same page, and its message is in the air.
             if let flying = flight.message, messages.contains(where: { $0.id == flying }) { return }
             flight.finish(); newestTurn = nil
@@ -492,25 +521,44 @@ struct ChatView: View {
         .onChange(of: model.aiDataAuthorizationRevision) { _, _ in
             readout.invalidate()
         }
-        .onChange(of: model.generationID) { _, id in if id != nil { readout.stop() } }
+        .onChange(of: model.generationID) { _, id in if id != nil { readout.stop(); awaitedVoice = scenePhase == .background ? nil : model.generatingMessageID } }
+        .onReceive(model.voiceNotes.spoken) { playNewReply($0.message, asked: $0.asked) }
         .onChange(of: model.readoutVoice) { _, _ in readout.invalidate() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
-            readout.stop()
+            readout.stop(); awaitedVoice = nil
             flight.finish()
             showsThinking = false
-            voice.cancel(model: model)
+            voice.cancel(model: model); stopTalking()
             CoveyHaptics.suspendVoice()
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in CoveyHaptics.prepareVoice() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in CoveyHaptics.prepareVoice(); awaitRunningReply() }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification).receive(on: RunLoop.main)) { _ in
             readout.stop()
-            if voice.isCapturing { voice.cancel(model: model); model.showError(L10n.text("录音被中断"), L10n.text("其他 App 正在使用音频，请重新录制。")) }
+            if voice.isCapturing || talk.isCapturing { voice.cancel(model: model); stopTalking(); model.showError(L10n.text("录音被中断"), L10n.text("其他 App 正在使用音频，请重新录制。")) }
         }
         .onChange(of: model.sheet) { _, destination in
-            if destination != nil { setComposerFocus(false); voice.cancel(model: model) }
+            if destination != nil { setComposerFocus(false); voice.cancel(model: model); stopTalking() }
         }
         .onChange(of: sidebarInteractionActive) { _, active in
-            if active { setComposerFocus(false); voice.cancel(model: model) }
+            if active { setComposerFocus(false); voice.cancel(model: model); stopTalking() }
+        }
+    }
+
+    /// Back on the page while its answer is still being written: it is waited for again.
+    private func awaitRunningReply() {
+        if let id = model.generatingMessageID, messages.contains(where: { $0.id == id }) { awaitedVoice = id }
+    }
+
+    /// Plays a voice reply that has just become ready, when the person is here and not speaking. It is the kept sound:
+    /// nothing is read again, so nothing more is counted.
+    private func playNewReply(_ id: UUID, asked: Bool) {
+        guard asked || id == awaitedVoice else { return }
+        if id == awaitedVoice { awaitedVoice = nil }
+        readout.whenQuiet {
+            guard model.playsNewVoiceReplies, scenePhase == .active, interactionAllowed, !sidebarInteractionActive, model.sheet == nil,
+                  !model.isVoiceBusy, !model.isGenerating, let note = messages.first(where: { $0.id == id })?.voice, note.state == .ready else { return }
+            // After a failure the bubble is still there to be tapped.
+            readout.toggleNote(id) { try await model.voiceData(note) } failed: { _ in }
         }
     }
 
@@ -532,7 +580,9 @@ struct ChatView: View {
             isStopping: model.isStopping && message.id == model.generatingMessageID,
             canRetry: access.regenerates && !unasked && message.role == .assistant && message.status != .streaming,
             hidesBubble: flight.message == message.id,
-            edit: { beginEditing(message) }
+            showsVoiceText: model.showsVoiceTextByDefault,
+            edit: { beginEditing(message) },
+            share: { if let conversation = model.conversation { request(.share(conversation.id, conversation.title)) } }
         ) {
             readout.stop()
             if message.id == messages.last?.id { followsBottom = true; scrollRequest += 1 }
@@ -636,7 +686,7 @@ struct ChatView: View {
                     .accessibilityIdentifier("chat-share")
                 Button(L10n.text("重命名"), systemImage: "pencil") { request(.rename(conversation.id, conversation.title)) }
                     .accessibilityIdentifier("chat-rename")
-                Button(pinned ? L10n.text("取消置顶") : L10n.text("置顶"), systemImage: pinned ? "pin.slash" : "pin") {
+                Button(pinned ? L10n.text("取消置顶") : L10n.runtime("pin.action"), systemImage: pinned ? "pin.slash" : "pin") {
                     let owner = model.owner
                     Task { if model.owner == owner { await model.setSidebarPin(!pinned, id: conversation.id) } }
                 }
@@ -693,7 +743,7 @@ struct ChatView: View {
                     .padding(6)
                     .accessibilityIdentifier("user-message-edit-header")
                 }
-                if !composerAttachments.isEmpty {
+                if !composerAttachments.isEmpty || (editingMessage == nil && model.scanProgress != nil) {
                     MobileAttachmentStrip(attachments: composerAttachments, removable: editingMessage == nil)
                         .padding(.horizontal, 12)
                         .padding(.top, 8)
@@ -706,11 +756,11 @@ struct ChatView: View {
                     .layoutValue(key: ComposerSlot.self, value: .leading)
 
                     composerEditor
-                        .modifier(GivesWayToDictation(hidden: dictationVisible))
+                        .modifier(GivesWayToDictation(hidden: dictationVisible || holdsToTalk))
                         .layoutValue(key: ComposerSlot.self, value: .editor)
 
                     // Always in place, so it rises with the composer instead of arriving where the composer will be.
-                    let showsModel = composerExpanded && !dictationVisible && editingMessage == nil
+                    let showsModel = composerExpanded && !dictationVisible && !holdsToTalk && editingMessage == nil
                     ZStack(alignment: .leading) {
                         if model.selectedModel != nil { modelButton }
                     }
@@ -722,9 +772,9 @@ struct ChatView: View {
                     .layoutValue(key: ComposerSlot.self, value: .thinking)
 
                     // Without a send button the microphone is at the end, one place right of where the stop button comes in.
-                    dictationButton
+                    Group { if model.voiceChatEnabled && editingMessage == nil { talkButton } else { dictationButton } }
                         .frame(width: 44, height: 44)
-                        .modifier(GivesWayToDictation(hidden: dictationVisible, slides: showsPrimaryAction ? 0 : 45))
+                        .modifier(GivesWayToDictation(hidden: dictationVisible || holdsToTalk, slides: showsPrimaryAction || holdsToTalk ? 0 : 45))
                         .layoutValue(key: ComposerSlot.self, value: .dictation)
 
                     if showsPrimaryAction {
@@ -739,14 +789,16 @@ struct ChatView: View {
                 .overlay {
                     ZStack {
                         if dictationVisible { dictationControls.transition(DictationTransition()) }
+                        else if holdsToTalk { talkControls(besideAction: showsPrimaryAction).transition(.opacity) }
                     }
                     .animation(GivesWayToDictation.motion(reduceMotion), value: dictationVisible)
+                    .animation(GivesWayToDictation.motion(reduceMotion), value: holdsToTalk)
                 }
                 .background(KeyboardDismissExclusion())
                 .background {
                     // The hint is narrower than the field, so the empty space around it focuses too.
                     Color.clear.contentShape(Rectangle())
-                        .onTapGesture { if !dictationVisible { setComposerFocus(true) } }
+                        .onTapGesture { if !dictationVisible && !holdsToTalk { setComposerFocus(true) } }
                         .accessibilityHidden(true)
                 }
                 .animation(composerMotion, value: dictationVisible)
@@ -803,6 +855,50 @@ struct ChatView: View {
         }) {
             ComposerModelSheet(onPlans: { plansAfterModels = true; showsModels = false }).environmentObject(model)
         }
+    }
+
+    /// The service closed this conversation. An answer under way may still be stopped.
+    private var conversationClosed: Bool { model.conversation?.policyClosed == true && !model.isGeneratingInOpenConversation }
+
+    /// Takes the composer's place: the conversation can be read, and the next one is a tap away.
+    private func closedComposer(canvasHeight: CGFloat) -> some View {
+        let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
+            Text(model.conversation?.policyReason == "abuse" ? L10n.text("由于多次辱骂 AI，此对话已结束。") : L10n.text("当前对话已关闭，请开启新对话。"))
+                .font(.subheadline)
+                .foregroundStyle(CoveyColor.stone)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button { startNewConversation() } label: {
+                Text(L10n.text("新对话"))
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(CoveyColor.ink)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 34)
+                    .background(CoveyColor.mist, in: Capsule())
+                    .frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(ComposerButtonStyle())
+            .disabled(isStartingConversation)
+            .accessibilityIdentifier("closed-conversation-new")
+        }
+        .padding(.leading, 18).padding(.trailing, 8).padding(.vertical, dynamicTypeSize.isAccessibilitySize ? 12 : 4)
+        .modifier(ComposerSurface())
+        .onGeometryChange(for: CGFloat.self) { geometry in
+            max(0, canvasHeight - geometry.frame(in: .named("chat-composer-canvas")).maxY)
+        } action: { inset in
+            if !composerOnFold { composerRestingInset = inset; onComposerBottomInsetChange(inset) }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("chat-closed-notice")
+        .frame(maxWidth: CoveyLayout.composerWidth)
+        .padding(.horizontal, CoveyLayout.composerInset)
+        .padding(.top, Self.composerMargin)
+        .padding(.bottom, keyboardVisible ? 12 : restingBottomInset ?? CoveyLayout.composerBottomInset)
+        .frame(maxWidth: .infinity)
+        .padding(.leading, CGFloat(contentClearance.leading))
+        .padding(.trailing, CGFloat(contentClearance.trailing))
+        .onAppear { voice.cancel(model: model, leaveMode: true); stopTalking(); cancelEditing(); setComposerFocus(false) }
     }
 
     private var keyboardVisible: Bool { keyboardWindowFrame != nil }
@@ -894,6 +990,55 @@ struct ChatView: View {
         .accessibilityLabel(L10n.text("语音转文字"))
         .accessibilityIdentifier("composer-dictation")
     }
+
+    /// The composer of a chat held by voice, unless something is being written.
+    private var holdsToTalk: Bool {
+        model.voiceChatEnabled && !typesInVoiceChat && editingMessage == nil && !dictationVisible && model.draft.isEmpty
+    }
+
+    private func talkControls(besideAction: Bool) -> some View {
+        HStack(spacing: 1) {
+            // The plus button stays where it is, and so do send and stop.
+            Spacer().frame(width: 44)
+            VoiceMessageHold(controller: talk) {
+                showsThinking = false
+                readout.stop()
+                setComposerFocus(false)
+            }
+            .disabled(!interactionAllowed || isStartingConversation)
+            Button {
+                withAnimation(composerMotion) { typesInVoiceChat = true }
+                setComposerFocus(true)
+            } label: {
+                Image(systemName: "keyboard").font(.system(size: 18)).foregroundStyle(CoveyColor.ink)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(talk.isCapturing)
+            .accessibilityLabel(L10n.text("切换键盘输入"))
+            .accessibilityIdentifier("composer-type")
+            if besideAction { Spacer().frame(width: 44) }
+        }
+        .padding(.horizontal, 1)
+    }
+
+    /// Back from the keyboard to holding and talking. What was typed stays in the field and has to be sent or removed first.
+    private var talkButton: some View {
+        Button {
+            setComposerFocus(false)
+            withAnimation(composerMotion) { typesInVoiceChat = false }
+        } label: {
+            Image(systemName: "waveform").font(.system(size: 18)).foregroundStyle(CoveyColor.ink)
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!model.draft.isEmpty)
+        .accessibilityLabel(L10n.text("按住说话"))
+        .accessibilityIdentifier("composer-talk")
+    }
+
+    /// Ends a recording. One that was already let go is on its way and stays.
+    private func stopTalking() { if talk.isCapturing { talk.cancel(model: model) } }
 
     private func startDictation() {
         voice.begin(model: model, fromEditor: true, sendWhenReady: false) {
@@ -1013,6 +1158,8 @@ struct ChatView: View {
 
     private var composerNotice: ComposerNotice? {
         guard !model.isBootstrapping else { return nil }
+        if model.regionClosed { return ComposerNotice(message: L10n.text("Covey 暂不向中国大陆提供服务")) }
+        if model.ageHeld { return ComposerNotice(message: L10n.text("验证年龄后才能继续使用"), actionTitle: L10n.text("验证年龄"), action: .verifyAge) }
         guard let selected = model.selectedModel else {
             guard model.conversation != nil else { return nil }
             return ComposerNotice(
@@ -1055,8 +1202,10 @@ struct ChatView: View {
     private func configureVoiceRecorder(replace: Bool = false) {
         if model.speechInputProvider == .onDevice {
             let locale = model.speechLocale
-            voice.configure(MobileRecorderFactory(make: { NativeSpeechRecorder(locale: locale) }), replace: replace)
+            voice.configure(MobileRecorderFactory(make: { OnDeviceSpeech.recorder(locale: locale) }), replace: replace)
         } else { voice.configure(recorderFactory, replace: replace) }
+        // Always a file: it is what the bubble plays, and what a failed recognition is repeated with.
+        talk.configure(recorderFactory)
     }
 
     private func setComposerFocus(_ focused: Bool) { composerFocus = ChatTextFocus(focused: focused) }
@@ -1084,7 +1233,7 @@ struct ChatView: View {
         }
         // Lets the page take in the new chat first; what belongs to the last one is put away with that change.
         do { try await Task.sleep(for: .milliseconds(80)) } catch { return }
-        if entry == .ask { return setComposerFocus(true) }
+        if entry == .ask { typesInVoiceChat = true; return setComposerFocus(true) }
         // Right after start-up the models are still on their way. Their arrival would close a camera opened before it.
         for _ in 0..<100 where model.selectedModel == nil || (entry == .voice && !model.canBeginVoiceInput) {
             do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
@@ -1102,14 +1251,14 @@ struct ChatView: View {
 
     private func startNewConversation() {
         guard !isStartingConversation else { return }
-        voice.cancel(model: model, leaveMode: true)
+        voice.cancel(model: model, leaveMode: true); stopTalking()
         readout.stop()
         isStartingConversation = true
         Task {
             await model.newConversation()
             isStartingConversation = false
             await Task.yield()
-            setComposerFocus(model.canUseAccount)
+            setComposerFocus(model.canUseAccount && !holdsToTalk)
         }
     }
 
@@ -1172,6 +1321,7 @@ struct ChatView: View {
         case .models: openModels()
         case .login: model.sheet = .login
         case .refreshAccount: Task { await model.refreshAccount(reportConnectionFailure: true) }
+        case .verifyAge: model.openAgeReminder()
         }
     }
 
@@ -1264,7 +1414,7 @@ private struct PromotionNoticeBar: View {
 }
 
 private struct ComposerNotice {
-    enum Action { case models, login, refreshAccount }
+    enum Action { case models, login, refreshAccount, verifyAge }
     var message: String?
     var actionTitle: String?
     var action: Action?
@@ -1289,8 +1439,12 @@ private struct MessageRow: View, Equatable {
     var canRetry: Bool
     /// Its bubble is still on the way from the composer.
     var hidesBubble: Bool
+    /// What voice messages do about their words unless one was changed by itself.
+    var showsVoiceText: Bool
     private let languageID = L10n.language.rawValue
     var edit: () -> Void
+    /// Asks to share the whole conversation.
+    var share: () -> Void
     var retry: () -> Void
     @State private var copied = false
     @State private var feedbackPresented = false
@@ -1305,17 +1459,17 @@ private struct MessageRow: View, Equatable {
     nonisolated static func == (a: Self, b: Self) -> Bool {
         a.message == b.message && a.access == b.access && a.reflowLayout == b.reflowLayout
             && a.reasoningExpanded == b.reasoningExpanded && a.selectingText == b.selectingText
-            && a.isStopping == b.isStopping && a.canRetry == b.canRetry && a.hidesBubble == b.hidesBubble && a.languageID == b.languageID
+            && a.isStopping == b.isStopping && a.canRetry == b.canRetry && a.hidesBubble == b.hidesBubble && a.showsVoiceText == b.showsVoiceText && a.languageID == b.languageID
             && a.model === b.model && a.readout === b.readout
     }
 
     init(model: AppModel, message: ChatMessage, access: AppModel.MessageAccess, reflowLayout: ChatReflowLayout?, readout: ChatReadoutController,
          reasoningExpanded: Bool, setReasoningExpanded: @escaping (Bool) -> Void, selectingText: Bool, setSelectingText: @escaping (Bool) -> Void,
-         isStopping: Bool, canRetry: Bool, hidesBubble: Bool, edit: @escaping () -> Void, retry: @escaping () -> Void) {
+         isStopping: Bool, canRetry: Bool, hidesBubble: Bool, showsVoiceText: Bool, edit: @escaping () -> Void, share: @escaping () -> Void, retry: @escaping () -> Void) {
         self.model = model; self.message = message; self.access = access; self.reflowLayout = reflowLayout; self.readout = readout
         self.reasoningExpanded = reasoningExpanded; self.setReasoningExpanded = setReasoningExpanded
         self.selectingText = selectingText; self.setSelectingText = setSelectingText
-        self.isStopping = isStopping; self.canRetry = canRetry; self.hidesBubble = hidesBubble; self.edit = edit; self.retry = retry
+        self.isStopping = isStopping; self.canRetry = canRetry; self.hidesBubble = hidesBubble; self.showsVoiceText = showsVoiceText; self.edit = edit; self.share = share; self.retry = retry
     }
 
     private var selection: Binding<Bool> { Binding(get: { selectingText }, set: { setSelectingText($0) }) }
@@ -1326,7 +1480,8 @@ private struct MessageRow: View, Equatable {
         Group {
             if message.role == .user {
                 VStack(alignment: .trailing, spacing: 8) {
-                    if !message.text.isEmpty {
+                    if message.isVoiceMessage { voiceBubble }
+                    if !message.text.isEmpty, showsWords {
                         HStack(alignment: .top, spacing: 0) {
                             Spacer(minLength: 44)
                             Group {
@@ -1390,6 +1545,21 @@ private struct MessageRow: View, Equatable {
 
     private func menuAction(_ title: LocalizedPhrase, _ symbol: String, enabled: Bool = true, action: @escaping () -> Void) -> MessageMenuAction {
         MessageMenuAction(title: L10n.text(title), symbol: symbol, enabled: enabled, action: action)
+    }
+
+    /// A voice message shows its words when asked to, here or in the settings, or when the sound leaves something out.
+    private var showsWords: Bool { !message.isVoiceMessage || (wordsWanted && message.status != .streaming) }
+    private var wordsWanted: Bool { message.voice?.showsText ?? showsVoiceText }
+
+    private var voiceBubble: some View {
+        VoiceNoteBubble(model: model, notes: model.voiceNotes, readout: readout, message: message)
+            .modifier(MessageLongPressMenu(isEnabled: !selectingText, timestamp: message.createdAt, actions: {
+                let shown = wordsWanted
+                let words = menuAction(shown ? "收起文字" : "转文字", "text.bubble") { setSelectingText(false); model.setVoiceText(!shown, message: message.id) }
+                // The bubble itself reads aloud, and hidden words cannot be selected.
+                return [words] + (message.role == .user ? ownMessageMenuItems : replyMenuItems).filter { $0.symbol != "speaker.wave.2" && (shown || $0.symbol != "text.cursor") }
+            }))
+            .frame(maxWidth: .infinity, alignment: message.role == .user ? .trailing : .leading)
     }
 
     private var ownMessageMenuItems: [MessageMenuAction] {
@@ -1485,7 +1655,8 @@ private struct MessageRow: View, Equatable {
                 ReplyImagesView(search: search, streaming: message.status == .streaming).equatable()
             }
 
-            if !message.text.isEmpty, !isImageAnswer {
+            if message.isVoiceMessage, message.status == .complete { voiceBubble }
+            if !message.text.isEmpty, !isImageAnswer, showsWords {
                 Group {
                     if selectingText, let selectedText {
                         InlineMessageTextSelection(text: selectedText, isSelecting: selection)
@@ -1518,7 +1689,9 @@ private struct MessageRow: View, Equatable {
                 .buttonStyle(.plain).accessibilityLabel(L10n.text("参考来源"))
             }
 
-            if reachedLengthLimit {
+            if message.status == .complete, let changes = message.memoryChanges { ReplyMemoryNote(model: model, changes: changes) }
+
+            if reachedLengthLimit, showsWords {
                 Text(L10n.text("回答达到长度限制，内容可能不完整。"))
                     .font(.footnote)
                     .foregroundStyle(CoveyColor.stone)
@@ -1531,7 +1704,7 @@ private struct MessageRow: View, Equatable {
                     ReplyWaitingDots().accessibilityLabel(isStopping ? L10n.text("正在停止…") : L10n.text("生成中…"))
                         .modifier(ReplySignArrival(since: message.createdAt))
                 }
-            } else if isImageAnswer {
+            } else if isImageAnswer || !showsWords {
                 replyVersions.buttonStyle(.plain).foregroundStyle(CoveyColor.stone)
             } else {
                 messageActions
@@ -1633,20 +1806,19 @@ private struct MessageRow: View, Equatable {
     private var messageActions: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 0) {
-                replyVersions
                 replyActionButtons
+                replyVersions
                 continueButton
             }
             .fixedSize(horizontal: true, vertical: false)
 
             VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 0) { replyActionButtons }
                 replyVersions
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 44, maximum: 44), spacing: 0)], alignment: .leading, spacing: 2) {
-                    replyActionButtons
-                }
                 continueButton
             }
         }
+        .padding(.leading, ReplyActionLabel.inset).padding(.top, ReplyActionLabel.rise)
         .frame(maxWidth: .infinity, alignment: .leading)
         .buttonStyle(.plain)
         .foregroundStyle(CoveyColor.stone)
@@ -1683,31 +1855,50 @@ private struct MessageRow: View, Equatable {
         if !message.text.isEmpty {
             Button {
                 UIPasteboard.general.string = message.text; copied = true
-            } label: { actionIcon(copied ? "checkmark" : "doc.on.doc", selected: copied)
-                    .contentTransition(.symbolEffect(.replace))
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: copied)
-            }
+            } label: { ReplyActionLabel(name: copied ? .copied : .copy, selected: copied) }
             .accessibilityLabel(copied ? L10n.text("已复制回答") : L10n.text("复制回答"))
             .modifier(MessageLongPressMenu(actions: { [menuAction("选择文本", "text.cursor", action: beginTextSelection)] }))
         }
         if message.status == .complete && !message.text.isEmpty && !model.isTemporaryChat {
-            Button { submitHelpful() } label: {
-                actionIcon(message.feedback?.rating == 1 ? "hand.thumbsup.fill" : "hand.thumbsup", selected: message.feedback?.rating == 1)
-            }
-            .accessibilityLabel(L10n.text("有帮助"))
-            .disabled(feedbackBusy || access.isGenerating)
-            Button { reporting = false; feedbackPresented = true } label: {
-                actionIcon(message.feedback?.rating == -1 ? "hand.thumbsdown.fill" : "hand.thumbsdown", selected: message.feedback?.rating == -1)
-            }
-            .accessibilityLabel(L10n.text("没帮助"))
-            .disabled(feedbackBusy || access.isGenerating)
+            Button { submitHelpful() } label: { ReplyActionLabel(name: .up, selected: message.feedback?.rating == 1) }
+                .accessibilityLabel(L10n.text("有帮助"))
+                .accessibilityAddTraits(message.feedback?.rating == 1 ? .isSelected : [])
+                .disabled(feedbackBusy || access.isGenerating)
+            Button { reporting = false; feedbackPresented = true } label: { ReplyActionLabel(name: .down, selected: message.feedback?.rating == -1) }
+                .accessibilityLabel(L10n.text("没帮助"))
+                .accessibilityAddTraits(message.feedback?.rating == -1 ? .isSelected : [])
+                .disabled(feedbackBusy || access.isGenerating)
         }
-        if message.status == .complete && message.finishReason != "content_filter" && !message.text.isEmpty {
+        if message.status == .complete && message.finishReason != "content_filter" && !message.text.isEmpty && !message.isVoiceMessage {
             ChatReadoutButton(controller: readout, message: message)
         }
-        Button(action: retry) { actionIcon("arrow.clockwise") }
-            .accessibilityLabel(L10n.text("重新生成"))
-            .disabled(!canRetry || feedbackBusy)
+        // As in the menu at the top; a temporary chat has nothing to share.
+        if !model.isTemporaryChat {
+            Button(action: share) { ReplyActionLabel(name: .share) }
+                .disabled(!access.canUseAccount)
+                .accessibilityLabel(L10n.text("分享"))
+                .accessibilityIdentifier("reply-share")
+        }
+        Menu {
+            Section(message.createdAt.formatted(.dateTime.weekday(.abbreviated).hour().minute().locale(L10n.locale))) {
+                ForEach(moreMenuItems) { item in
+                    Button(item.title, systemImage: item.symbol, role: item.role, action: item.action).disabled(!item.enabled)
+                }
+            }
+        } label: { ReplyActionLabel(name: .more) }
+        .menuOrder(.fixed)
+        .accessibilityLabel(L10n.text("更多选项"))
+        .accessibilityIdentifier("reply-more")
+    }
+
+    /// What has no icon of its own in the row.
+    private var moreMenuItems: [MessageMenuAction] {
+        var items: [MessageMenuAction] = []
+        if !message.text.isEmpty { items.append(menuAction("选择文本", "text.cursor", action: beginTextSelection)) }
+        items.append(menuAction("重新生成", "arrow.clockwise", enabled: canRetry && !feedbackBusy, action: retry))
+        if message.status == .complete { items.append(menuAction("举报内容", "exclamationmark.bubble") { reporting = true; feedbackPresented = true }) }
+        items.append(deleteMenuItem)
+        return items
     }
 
     @ViewBuilder
@@ -1719,12 +1910,6 @@ private struct MessageRow: View, Equatable {
                     .padding(.horizontal, 8).frame(minHeight: 32).contentShape(Rectangle())
             }
         }
-    }
-
-    private func actionIcon(_ name: String, selected: Bool = false) -> some View {
-        Image(systemName: name).font(.system(size: 16))
-            .foregroundStyle(selected ? CoveyColor.ink : CoveyColor.stone)
-            .frame(width: 44, height: 44, alignment: .leading).contentShape(Rectangle())
     }
 
     private func selectVersion(_ index: Int) {
@@ -2002,23 +2187,19 @@ private struct MarkdownBlockView: View, Equatable {
             else { CodeBlockView(language: language, code: value) }
         case .table(let table):
             ScrollView(.horizontal) {
-                Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
+                TableLayout(columns: table.headers.count) {
                     ForEach(Array(tableRows(table).enumerated()), id: \.offset) { index, cells in
-                        GridRow {
-                            ForEach(Array(cells.enumerated()), id: \.offset) { _, cell in
-                                written(cell.text, ink: cell.ink, inTable: true).fontWeight(index == 0 ? .semibold : .regular)
-                                    .frame(minWidth: 100, maxWidth: 300, alignment: .leading)
-                                    .padding(.horizontal, 12).padding(.vertical, 10)
-                                    // A formula makes one cell higher than its neighbors; the row is filled all the same.
-                                    .frame(maxHeight: .infinity, alignment: .top)
-                                    .background(index == 0 ? CoveyColor.chrome : CoveyColor.paper)
-                                    .overlay(alignment: .bottom) { Rectangle().fill(CoveyColor.line).frame(height: 0.5) }
-                                    .replyRowFade(cells.first?.ink)
-                            }
+                        ForEach(Array(cells.enumerated()), id: \.offset) { _, cell in
+                            written(cell.text, ink: cell.ink, inTable: true).fontWeight(index == 0 ? .semibold : .regular)
+                                .padding(.horizontal, 12).padding(.vertical, 10)
+                                // Every cell fills its column and the height of its row.
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                                .background(index == 0 ? CoveyColor.chrome : CoveyColor.paper)
+                                .overlay(alignment: .bottom) { Rectangle().fill(CoveyColor.line).frame(height: 0.5) }
+                                .replyRowFade(cells.first?.ink)
                         }
                     }
                 }
-                .fixedSize(horizontal: false, vertical: true)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .overlay { RoundedRectangle(cornerRadius: 12).stroke(CoveyColor.line, lineWidth: 0.5).replyRowFade(ink) }
             }.accessibilityIdentifier("markdown-table")
@@ -2072,6 +2253,49 @@ private struct MarkdownBlockView: View, Equatable {
             })
         }
         return rows
+    }
+}
+
+/// A table, cell after cell and row after row. Each column is as wide as its longest text, within limits, and each row as high
+/// as its highest cell is at that width. A `Grid` in a scrolling view takes the height from the text on one single line instead,
+/// and a cell that wraps then runs over the rows below.
+private struct TableLayout: Layout {
+    let columns: Int
+    /// The padding of a cell is part of its width.
+    var narrowest: CGFloat = 124
+    var widest: CGFloat = 324
+
+    private func measure(_ cells: Subviews) -> (widths: [CGFloat], heights: [CGFloat]) {
+        var widths = Array(repeating: narrowest, count: columns)
+        for (index, cell) in cells.enumerated() {
+            let width = cell.sizeThatFits(.unspecified).width.rounded(.up)
+            widths[index % columns] = max(widths[index % columns], min(width, widest))
+        }
+        var heights = Array(repeating: CGFloat(0), count: (cells.count + columns - 1) / columns)
+        for (index, cell) in cells.enumerated() {
+            let height = cell.sizeThatFits(ProposedViewSize(width: widths[index % columns], height: nil)).height
+            heights[index / columns] = max(heights[index / columns], height)
+        }
+        return (widths, heights)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let (widths, heights) = measure(subviews)
+        return CGSize(width: widths.reduce(0, +), height: heights.reduce(0, +))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let (widths, heights) = measure(subviews)
+        var y = bounds.minY
+        for (row, height) in heights.enumerated() {
+            var x = bounds.minX
+            for column in 0..<columns where row * columns + column < subviews.count {
+                subviews[row * columns + column].place(at: CGPoint(x: x, y: y), anchor: .topLeading,
+                                                       proposal: ProposedViewSize(width: widths[column], height: height))
+                x += widths[column]
+            }
+            y += height
+        }
     }
 }
 

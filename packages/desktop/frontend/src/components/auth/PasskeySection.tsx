@@ -6,6 +6,7 @@ import {PasskeyAddDialog} from './PasskeyPrompt';
 import {Row} from '@/components/dialog/settings/shared';
 import {Button} from '@/components/ui/button';
 import {Dialog,DialogContent,DialogDescription,DialogFooter,DialogHeader,DialogTitle} from '@/components/ui/dialog';
+import { formatLocale } from '@/i18n';
 import {useTranslation} from '@/i18n/useI18n';
 import {AuthFlowError} from '@/lib/authFlow';
 import {listPasskeys,removePasskey,type PasskeySummary} from '@/lib/passkeys';
@@ -17,7 +18,7 @@ export function PasskeySection(){
  const[keys,setKeys]=useState<PasskeySummary[]|null>(null),[loadError,setLoadError]=useState(false);
  const[adding,setAdding]=useState(false),[removing,setRemoving]=useState<PasskeySummary|null>(null);
  const[password,setPassword]=useState(''),[needPassword,setNeedPassword]=useState(false),[busy,setBusy]=useState(false),[removeError,setRemoveError]=useState<string|null>(null);
- const date=(value:string|null)=>value?new Intl.DateTimeFormat(i18n.language,{dateStyle:'medium'}).format(new Date(value)):'';
+ const date=(value:string|null)=>value?new Intl.DateTimeFormat(formatLocale(i18n.language),{dateStyle:'medium'}).format(new Date(value)):'';
 
  const load=useCallback((signal?:AbortSignal)=>{
   setLoadError(false);

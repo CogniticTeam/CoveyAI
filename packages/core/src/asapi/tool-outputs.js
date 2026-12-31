@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { TORA_DIR } from '../config.js';
 import { realpathAllowMissing } from '../security.js';
 import { TOOL_OUTPUT_ENTRY_BYTES } from '../tools/output.js';
+import { clearExcept } from './clear-except.js';
 import { isTemporarySessionId, temporaryToolOutputs } from './temporary-sessions.js';
 
 const SESSION_BYTES = 32 * TOOL_OUTPUT_ENTRY_BYTES;
@@ -86,7 +87,8 @@ export function deleteSessionToolOutputs(sessionId) {
   rmSync(dir, { recursive: true, force: true });
 }
 
-export function clearSessionToolOutputs() {
+/** @param {Set<string>} [kept] conversations whose outputs stay */
+export function clearSessionToolOutputs(kept) {
   const root = join(realpathAllowMissing(TORA_DIR), 'asapi', 'tool-outputs');
-  if (realpathAllowMissing(root) === root) rmSync(root, { recursive: true, force: true });
+  if (realpathAllowMissing(root) === root) clearExcept(root, kept);
 }

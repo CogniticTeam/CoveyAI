@@ -124,8 +124,8 @@ final class ClaudeModelTests: XCTestCase {
     }
 
     func testMainlandEditionStaysOnDeepSeek() {
-        XCTAssertEqual(OfficialChatPolicy.allowedIDs(for: .china), [OfficialChatPolicy.modelID])
-        XCTAssertTrue(OfficialChatPolicy.allowedIDs(for: .global).isSuperset(of: OfficialChatPolicy.claudeIDs))
+        XCTAssertTrue(OfficialChatPolicy.claudeIDs.allSatisfy { OfficialChatPolicy.allows($0, for: .global) && !OfficialChatPolicy.allows($0, for: .china) })
+        XCTAssertTrue(OfficialChatPolicy.allows(OfficialChatPolicy.modelID, for: .china))
     }
 
     // MARK: fixtures
@@ -148,7 +148,6 @@ final class ClaudeModelTests: XCTestCase {
         let store = try ConversationStore(url: dir.appending(path: "chat.sqlite3"))
         let prefs = ChatPreferences(defaults: MemoryDefaults(suiteName: nil)!)
         prefs.serviceURL = CoveyServiceEdition.defaultOrigin
-        prefs.acceptedGlobalTransfer = true
         let consent: any AIDataConsentStorage = consented ? ApprovedAIConsentFixture() : NoConsent()
         let model = AppModel(preferences: prefs, credentials: MemoryCredentials(), client: TestURLProtocol.client(), store: store, regionalRouting: true, aiConsent: consent)
         await model.bootstrap()

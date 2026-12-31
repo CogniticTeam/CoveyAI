@@ -1,4 +1,4 @@
-import { getResultText, parseInput, toolLabelClass } from './_shared';
+import { getShownText, parseInput, toolLabelClass } from './_shared';
 import { ToolText } from './ToolText';
 import type { ToolRenderer } from './types';
 import { getToolDisplayName } from '@/lib/toolDisplayName';
@@ -38,7 +38,7 @@ export const BashRenderer: ToolRenderer = {
 	renderBody: (pair, t) => {
 		if (!pair.result) return null;
 
-		const shellRes = getResultText(pair.result);
+		const shellRes = getShownText(pair);
 		return (
 			<div className="flex flex-col bg-muted/40 rounded-sm p-2 text-xs">
 				<div className="text-muted-foreground">{t('tool.input')}</div>

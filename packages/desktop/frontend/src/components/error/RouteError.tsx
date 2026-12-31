@@ -45,7 +45,7 @@ export function RouteError() {
 				<p className="text-muted-foreground text-sm">{t('error.description')}</p>
 			</div>
 			{detail && (
-				<pre className="text-muted-foreground bg-muted max-w-md overflow-auto rounded-md p-3 text-left text-xs whitespace-pre-wrap">
+				<pre className="text-muted-foreground bg-muted max-w-md overflow-auto rounded-md p-3 text-start text-xs whitespace-pre-wrap">
 					{detail}
 				</pre>
 			)}

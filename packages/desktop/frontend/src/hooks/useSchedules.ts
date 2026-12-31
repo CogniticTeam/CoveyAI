@@ -1,62 +1,44 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback } from 'react';
 
 import { scheduleApi } from '../api';
-import type { ScheduleRecord, CreateScheduleRequest, UpdateScheduleRequest } from '../api';
+import type { CreateScheduleRequest, UpdateScheduleRequest } from '../api';
 
-/**
- * Manages scheduled agent tasks with CRUD operations.
- * Fetches on mount and automatically re-fetches after each mutation.
- */
+/** Runs start and end on their own, so what is shown is read again while the page is open. */
+const REFRESH_MS = 5000;
+
+/** The scheduled tasks and what can be done with them. */
 export function useSchedules() {
-	const [schedules, setSchedules] = useState<ScheduleRecord[]>([]);
-	const [loading, setLoading] = useState(false);
-	const [error, setError] = useState<Error | null>(null);
-
-	const refetch = useCallback(async () => {
-		setLoading(true);
-		setError(null);
-		try {
-			const res = await scheduleApi.list();
-			setSchedules(res.schedules);
-		} catch (e) {
-			setError(e as Error);
-		} finally {
-			setLoading(false);
+	const queryClient = useQueryClient();
+	const { data, isPending, error, refetch } = useQuery({
+		queryKey: ['schedules'], queryFn: () => scheduleApi.list().then((res) => res.schedules), refetchInterval: REFRESH_MS,
+	});
+	const changed = useCallback(async <T,>(request: Promise<T>) => {
+		try { return await request; } finally {
+			await Promise.all(['schedules', 'schedule-runs', 'schedule-calendar'].map((key) => queryClient.invalidateQueries({ queryKey: [key] })));
 		}
-	}, []);
+	}, [queryClient]);
+	const create = useCallback((body: CreateScheduleRequest) => changed(scheduleApi.create(body)), [changed]);
+	const update = useCallback((id: string, body: UpdateScheduleRequest) => changed(scheduleApi.update(id, body)), [changed]);
+	const remove = useCallback((id: string) => changed(scheduleApi.delete(id)), [changed]);
+	const run = useCallback((id: string) => changed(scheduleApi.run(id)), [changed]);
+	return { schedules: data ?? [], loading: isPending, failed: !!error && !data, refetch, create, update, remove, run };
+}
 
-	useEffect(() => {
-		refetch();
-	}, [refetch]);
+export function useScheduleRuns(scheduleId: string | null) {
+	const { data, isPending } = useQuery({
+		queryKey: ['schedule-runs', scheduleId], queryFn: () => scheduleApi.listRuns(scheduleId!).then((res) => res.runs),
+		enabled: !!scheduleId, refetchInterval: REFRESH_MS,
+	});
+	return { runs: data ?? [], loading: isPending };
+}
 
-	/** Creates a new schedule, registers it with the scheduler, and refreshes the list. */
-	const create = useCallback(
-		async (body: CreateScheduleRequest) => {
-			const res = await scheduleApi.create(body);
-			await refetch();
-			return res;
-		},
-		[refetch],
-	);
-
-	/** Updates a schedule's config, reschedules the job, and refreshes the list. */
-	const update = useCallback(
-		async (scheduleId: string, body: UpdateScheduleRequest) => {
-			const res = await scheduleApi.update(scheduleId, body);
-			await refetch();
-			return res;
-		},
-		[refetch],
-	);
-
-	/** Deletes a schedule, removes the job from the scheduler, and refreshes the list. */
-	const remove = useCallback(
-		async (scheduleId: string) => {
-			await scheduleApi.delete(scheduleId);
-			await refetch();
-		},
-		[refetch],
-	);
-
-	return { schedules, loading, error, refetch, create, update, remove };
+/** What has run and what is still to come in one month. */
+export function useScheduleCalendar(year: number, month: number) {
+	const { data } = useQuery({
+		queryKey: ['schedule-calendar', year, month],
+		queryFn: () => scheduleApi.calendar(new Date(year, month, 1), new Date(year, month + 1, 0, 23, 59, 59)).then((res) => res.items),
+		refetchInterval: 60_000,
+	});
+	return data ?? [];
 }

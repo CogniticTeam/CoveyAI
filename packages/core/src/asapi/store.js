@@ -18,6 +18,8 @@ import { CHECKPOINTS_DIR, clearCheckpoints } from '../tools/checkpoint.js';
 import { dropSessionCopies } from '../harness/isolated-workspace.js';
 import { clearRunLogs, deleteTrace } from '../harness/run-log.js';
 import { projectKeyOf } from './memory.js';
+import { dropAllJobs, dropSessionJobs } from '../tools/background.js';
+import { clearExcept } from './clear-except.js';
 import { matchSnippet, normalizeSearchText, searchTerms } from '../search-text.js';
 import { maskSecrets } from '../secret-text.js';
 
@@ -450,7 +452,7 @@ export function importSkillFromLocal({ path } = {}) {
   return view;
 }
 
-/** 全清（admin/reset 调用）。 */
+/** 测试用：清空技能库。 */
 export function resetSkills() {
   writeJson(SKILLS_PATH, { skills: [] });
   return { skills_cleared: true };
@@ -638,6 +640,7 @@ export function saveSessionRecord(record, { touch = true } = {}) {
 }
 
 export function deleteSession(id) {
+  void dropSessionJobs(id); // commands it left running, and their output
   if (isTemporarySessionId(id)) { removeTemporarySession(id); return true; }
   const p = sessionPath(id);
   if (existsSync(p)) unlinkSync(p);
@@ -805,10 +808,11 @@ export function writeFork(src, { display, internal, state, cwd, name, branchFrom
   const record = createSessionRecord({ agent_id: src.agent_id, coveyCfg: loadConfig() });
   // 「本次对话内都允许」只属于原来的对话
   if (state) { const { permission_rules: _rules, ...rest } = state; state = rest; }
-  const { pinned_at: _pinned, brief: _brief, branch_from: _origin, ...config } = structuredClone(src.config ?? {});
+  // 分支是普通对话：项目的线程只有一份状态和一份文件夹副本。
+  const { pinned_at: _pinned, brief: _brief, branch_from: _origin, project, ...config } = structuredClone(src.config ?? {});
   record.config = {
     ...record.config, ...config,
-    cwd: cwd || null,
+    cwd: project ? project.folder ?? null : cwd || null,
     name: name || `${src.config?.name || '会话'}（分支）`,
     naming: { auto: false },
     ...(branchFrom ? { branch_from: branchFrom } : {}),
@@ -963,31 +967,39 @@ export function clearPermissionRules() {
 }
 
 /**
- * 清空全部数据（会话 + 凭证 + Agent 重置回默认）。
- * 供设置窗口的"清空所有数据"使用。
- * @returns {{sessions:number, credentials:number, agents:number}} 删除计数
- */export function resetAll() {
-  const sessions = listSessionRecords().length;
-  for (const id of temporarySessionIds()) removeTemporarySession(id);
-  if (existsSync(SESSIONS_DIR)) {
+ * 清空全部对话及其附带记录，供设置窗口的「清空所有会话」使用。
+ * 只删对话：技能、凭证、模型、Agent 和设置都不动。
+ * 一处失败不影响其他；complete 为 false 时调用方必须告诉用户。
+ * @returns {{sessions:number, complete:boolean}}
+ */
+export function clearAllSessions() {
+  // 项目的聊天和线程属于项目：线程的副本里可能还有没放进文件夹的改动，随项目一起删除，不在这里删。
+  const kept = new Set();
+  let complete = true;
+  const attempt = (run) => {
+    try { run(); } catch (error) {
+      complete = false;
+      console.error('[reset] 部分对话未能删除:', error?.code || error?.name);
+    }
+  };
+  let sessions = 0;
+  attempt(() => {
+    for (const record of listSessionRecords()) if (record.config?.project) kept.add(record.id); else sessions += 1;
+  });
+  // 读不出哪些属于项目时什么都不删。
+  if (!complete) return { sessions: 0, complete };
+  attempt(() => { void dropAllJobs(kept); });
+  attempt(() => { for (const id of temporarySessionIds()) removeTemporarySession(id); });
+  attempt(() => {
+    if (!existsSync(SESSIONS_DIR)) return;
     for (const f of readdirSync(SESSIONS_DIR)) {
       // .jsonl 是同一批对话的事件日志，里面有完整内容
-      if (/\.jsonl?(?:\.corrupt-\d+)?$/.test(f)) { try { unlinkSync(join(SESSIONS_DIR, f)); } catch { /* 忽略单个失败 */ } }
+      if (/\.jsonl?(?:\.corrupt-\d+)?$/.test(f) && !kept.has(f.split('.')[0])) attempt(() => rmSync(join(SESSIONS_DIR, f), { force: true }));
     }
-  }
-  rmSync(FORK_SNAPSHOTS_DIR, { recursive: true, force: true });
-  clearSessionToolOutputs();
-  clearRunLogs();
-  rmSync(CHECKPOINTS_DIR, { recursive: true, force: true });
-  rmSync(COUNCILS_DIR, { recursive: true, force: true });
-  const credentials = listCredentials().length;
-  if (existsSync(CREDS_PATH)) { try { unlinkSync(CREDS_PATH); } catch { /* 忽略 */ } }
-  const agents = listAgents().length;
-  if (existsSync(AGENTS_PATH)) { try { unlinkSync(AGENTS_PATH); } catch { /* 忽略 */ } }
-  // 下次 listAgents() 会自动重建默认 Agent
-  listAgents();
-  // Skills 库同样清掉
-  const skills = listSkills().length;
-  if (existsSync(SKILLS_PATH)) { try { unlinkSync(SKILLS_PATH); } catch { /* 忽略 */ } }
-  return { sessions, credentials, agents, skills };
+  });
+  attempt(() => rmSync(COUNCILS_DIR, { recursive: true, force: true }));
+  for (const dir of [FORK_SNAPSHOTS_DIR, CHECKPOINTS_DIR]) attempt(() => clearExcept(dir, kept));
+  attempt(() => clearSessionToolOutputs(kept));
+  attempt(() => clearRunLogs(kept));
+  return { sessions, complete, kept: kept.size };
 }

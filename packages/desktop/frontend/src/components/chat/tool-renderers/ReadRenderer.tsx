@@ -1,6 +1,7 @@
 import {
 	FramedFileBody,
 	getResultText,
+	getShownText,
 	toolArgClass,
 	toolLabelClass,
 	tryGetFileName,
@@ -73,7 +74,7 @@ export const ReadRenderer: ToolRenderer = {
 		if (pair.result.state !== 'success') return defaultRenderBody(pair, t);
 		return (
 			<FramedFileBody filePath={tryGetFilePath(pair.call.input)}>
-				<DiffPreview unifiedDiff={buildContextDiff(getResultText(pair.result))} />
+				<DiffPreview unifiedDiff={buildContextDiff(getShownText(pair))} />
 			</FramedFileBody>
 		);
 	},

@@ -19,7 +19,9 @@ enum QuickEntry: String, AppEnum, CaseIterable {
 /// and none may switch the microphone or the camera on.
 struct OpenQuickEntryIntent: AppIntent {
     static var title: LocalizedStringResource = "打开 Covey 快捷入口"
-    static var supportedModes: IntentModes = .foreground
+    /// iOS 18 reads the first, iOS 26 the second.
+    static var openAppWhenRun: Bool { true }
+    @available(iOS 26.0, *) static var supportedModes: IntentModes { .foreground }
     // The Shortcuts app has "Ask Covey" and "New Chat" already.
     static var isDiscoverable: Bool { false }
 

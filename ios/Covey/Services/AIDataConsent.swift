@@ -3,7 +3,7 @@ import Foundation
 /// What a person is asked to agree to: the companies, and each purpose they receive data for.
 struct AIDataDisclosure: Identifiable {
     enum Provider: Hashable {
-        case deepSeek, openAI, anthropic, custom(String)
+        case deepSeek, openAI, anthropic, breeze, custom(String)
         /// Named by the image service, because who makes and who carries the pictures can change.
         case image(id: String, name: String)
 
@@ -12,6 +12,7 @@ struct AIDataDisclosure: Identifiable {
             case .deepSeek: "DeepSeek"
             case .openAI: "OpenAI"
             case .anthropic: "Anthropic"
+            case .breeze: "BreezeBlue"
             case .image(_, let name): name
             case .custom(let host): host
             }
@@ -25,31 +26,41 @@ struct AIDataDisclosure: Identifiable {
         let provider: Provider
         let explanation: String
 
+        /// The id follows the wording: when the service changes what is said here, the person is asked again.
+        private init(id: String, provider: Provider, wording: LocalizedPhrase) {
+            self.id = RemoteContent.consentID(id, wording: wording.key)
+            self.provider = provider
+            explanation = L10n.text(wording)
+        }
+
         static var moderation: Self { Self(id: "deepseek.moderation", provider: .deepSeek,
-            explanation: L10n.text("你的问题，用于内容安全审核")) }
+            wording: "你的问题，用于内容安全审核") }
         static var deepSeek: Self { Self(id: "deepseek.chat", provider: .deepSeek,
-            explanation: L10n.text("对话内容和附件，用于回答和生成对话标题")) }
+            wording: "对话内容和附件，用于回答和生成对话标题") }
         static var search: Self { Self(id: "deepseek.search", provider: .deepSeek,
-            explanation: L10n.text("搜索词，用于查找网页和图片")) }
+            wording: "搜索词，用于查找网页和图片") }
         static var imageSearch: Self { Self(id: "deepseek.image-search", provider: .deepSeek,
-            explanation: L10n.text("以图搜图时附上的图片")) }
+            wording: "以图搜图时附上的图片") }
         static var chatGPT: Self { Self(id: "openai.chat", provider: .openAI,
-            explanation: L10n.text("通过你连接的 ChatGPT 账户回答时的对话内容和附件")) }
+            wording: "通过你连接的 ChatGPT 账户回答时的对话内容和附件") }
         static var anthropic: Self { Self(id: "anthropic.official-api", provider: .anthropic,
-            explanation: L10n.text("使用 Claude 模型时的对话内容和附件，用于回答")) }
+            wording: "使用 Claude 模型时的对话内容和附件，用于回答") }
         static func imageMaker(_ company: ImageCompany) -> Self { Self(id: "images.maker." + company.id, provider: .image(id: company.id, name: company.name),
-            explanation: L10n.text("图片描述、参考图片和要修改的图片，用于生成图片")) }
+            wording: "图片描述、参考图片和要修改的图片，用于生成图片") }
         static func imageCarrier(_ company: ImageCompany) -> Self { Self(id: "images.carrier." + company.id, provider: .image(id: company.id, name: company.name),
-            explanation: L10n.text("传输生成图片所需的描述和图片")) }
+            wording: "传输生成图片所需的描述和图片") }
         static var speechInput: Self { Self(id: "deepseek.speech-input", provider: .deepSeek,
-            explanation: L10n.text("语音输入的录音，用于转成文字")) }
+            wording: "语音输入的录音，用于转成文字") }
         static var speechOutput: Self { Self(id: "deepseek.speech-output", provider: .deepSeek,
-            explanation: L10n.text("要朗读的回答，用于生成语音")) }
+            wording: "要朗读的回答，用于生成语音") }
+
+        static var breezeSpeech: Self { Self(id: "breeze.speech-output", provider: .breeze,
+            wording: "要朗读的回答，用于生成语音") }
 
         static func custom(_ base: String) -> Self {
             let host = URLComponents(string: base)?.host ?? base
             return Self(id: "custom." + ChatPreferences.scope(base), provider: .custom(host),
-                explanation: L10n.text("使用你添加的模型时的对话内容和附件，用于回答"))
+                wording: "使用你添加的模型时的对话内容和附件，用于回答")
         }
     }
 
@@ -133,7 +144,10 @@ struct AIConsentLedger: Sendable {
     /// nil withdraws everything, including services that are no longer listed.
     func withdraw(_ ids: [String]?, owner: String) {
         let known = storage.aiDataConsents(owner: owner)
-        let removed = ids.map(Set.init) ?? known
+        // Also the agreement to an earlier wording of the same purpose, or it would count again should that one come back.
+        func purpose(_ id: String) -> Substring { id.prefix { $0 != "@" } }
+        let purposes = ids.map { Set($0.map(purpose)) }
+        let removed = purposes.map { purposes in known.filter { purposes.contains(purpose($0)) }.union(ids ?? []) } ?? known
         storage.setAIDataConsents(known.subtracting(removed), owner: owner)
         storage.setAIDataConsentDates(storage.aiDataConsentDates(owner: owner).filter { !removed.contains($0.key) }, owner: owner)
         storage.setAIDataConsentsAsked(storage.aiDataConsentsAsked(owner: owner).union(removed), owner: owner)

@@ -22,6 +22,8 @@ export default defineConfig({
 			'@': path.resolve(__dirname, './src'),
 		},
 	},
+	// The quick ask window (packages/desktop/quick-ask.js) is a page of its own, so it does not load the whole app.
+	build: { rollupOptions: { input: { index: path.resolve(__dirname, 'index.html'), 'quick-ask': path.resolve(__dirname, 'quick-ask.html') } } },
 	optimizeDeps: {
 		include: ['mime-types'],
 	},

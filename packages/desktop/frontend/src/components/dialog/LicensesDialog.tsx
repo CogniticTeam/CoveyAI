@@ -81,7 +81,7 @@ export function LicensesDialog({ onClose }: { onClose: () => void }) {
 									onClick={() => setExpanded(open ? null : id)}
 									className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 py-1.5 text-start text-sm transition-colors hover:bg-accent/70"
 								>
-									<ChevronRight aria-hidden className={cn('size-4 shrink-0 text-muted-foreground transition-transform duration-200', open && 'rotate-90')} />
+									<ChevronRight aria-hidden className={cn('size-4 shrink-0 text-muted-foreground transition-transform duration-200', open && 'rotate-90 rtl:-rotate-90')} />
 									<span className="min-w-0 flex-1 truncate">{item.name}{item.version && <span className="ms-2 text-xs text-muted-foreground">{item.version}</span>}</span>
 									<span className="max-w-[45%] shrink-0 truncate text-xs text-muted-foreground">{item.license}</span>
 								</button>

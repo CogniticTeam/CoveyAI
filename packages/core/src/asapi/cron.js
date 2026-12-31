@@ -69,23 +69,35 @@ export function cronMatches(expr, parts) {
   return (domRestricted && dowRestricted) ? (domMatch || dowMatch) : (domMatch && dowMatch);
 }
 
+/** The five fields as sets of numbers, for computing due times. Throws on an expression that is not valid. */
+export function cronFields(expr) {
+  const seg = String(expr ?? '').trim().split(/\s+/);
+  if (seg.length !== 5) throw new Error('cron 表达式必须为 5 段（分 时 日 月 周）');
+  const [minutes, hours, days, months, weekdays] = seg.map((s, i) => parseField(s, FIELD_BOUNDS[i][0], FIELD_BOUNDS[i][1], ''));
+  return { minutes, hours, days, months, weekdays, dayLimited: seg[2] !== '*', weekdayLimited: seg[4] !== '*' };
+}
+
+const formatters = new Map(); // making one is slow, and due times ask for many
+function formatterFor(timeZone) {
+  let formatter = formatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone, hour12: false,
+      year: 'numeric', month: 'numeric', day: 'numeric',
+      hour: 'numeric', minute: 'numeric', weekday: 'short',
+    });
+    formatters.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
 const WEEKDAY_TO_NUM = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
 
 /** 取某时刻在指定时区下的 cron 时间部件。时区非法时回退 UTC。 */
 export function tzParts(date, timeZone) {
-  let tz = timeZone;
-  const fmt = () => new Intl.DateTimeFormat('en-US', {
-    timeZone: tz, hour12: false,
-    year: 'numeric', month: 'numeric', day: 'numeric',
-    hour: 'numeric', minute: 'numeric', weekday: 'short',
-  });
-  let out;
-  try {
-    out = fmt().formatToParts(date);
-  } catch {
-    tz = 'UTC';
-    out = fmt().formatToParts(date);
-  }
+  let formatter;
+  try { formatter = formatterFor(timeZone); } catch { formatter = formatterFor('UTC'); }
+  const out = formatter.formatToParts(date);
   const map = {};
   for (const p of out) if (p.type !== 'literal') map[p.type] = p.value;
   const hour = Number(map.hour);

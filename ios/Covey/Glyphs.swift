@@ -204,6 +204,121 @@ struct CoveyGlyph: View {
     }()
 }
 
+/// The icons under a reply. They are drawn on a 60-unit grid, three units to a point, with a 1.47-point round stroke,
+/// and measured from the same picture as the row itself: 20-point icons whose middles are 30 points apart.
+struct ReplyGlyph: View {
+    enum Name { case copy, copied, up, down, speak, stop, share, more }
+
+    let name: Name
+    var filled = false
+    var size: CGFloat = 20
+
+    var body: some View {
+        let scale = size / 60
+        Canvas { context, _ in
+            context.scaleBy(x: scale, y: scale)
+            draw(in: &context)
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+
+    private static let line = StrokeStyle(lineWidth: 4.4, lineCap: .round, lineJoin: .round)
+
+    private func draw(in context: inout GraphicsContext) {
+        switch name {
+        case .copy: context.stroke(Self.copy, with: .foreground, style: Self.line)
+        case .copied: context.stroke(Self.check, with: .foreground, style: Self.line)
+        case .up, .down:
+            if name == .down {
+                context.translateBy(x: 60, y: 59.9)
+                context.rotate(by: .degrees(180))
+            }
+            if filled {
+                var palm = context
+                palm.clip(to: Path(CGRect(x: 20.9, y: 0, width: 40, height: 60)))
+                palm.fill(Self.hand, with: .foreground)
+            }
+            context.stroke(Self.hand, with: .foreground, style: Self.line)
+            context.stroke(Self.cuff, with: .foreground, style: Self.line)
+        case .speak: context.stroke(Self.speaker, with: .foreground, style: Self.line)
+        case .stop: context.fill(Path(roundedRect: CGRect(x: 14, y: 14, width: 32, height: 32), cornerRadius: 7, style: .continuous), with: .foreground)
+        case .share: context.stroke(Self.share, with: .foreground, style: Self.line)
+        case .more:
+            for x in [14.4, 30, 45.6] {
+                context.fill(Path(ellipseIn: CGRect(x: x - 4.45, y: 25.55, width: 8.9, height: 8.9)), with: .foreground)
+            }
+        }
+    }
+
+    /// A line through corners, each rounded by its own radius.
+    private static func outline(_ corners: [(x: CGFloat, y: CGFloat, r: CGFloat)], closed: Bool = false) -> Path {
+        var path = Path()
+        let points = corners.map { CGPoint(x: $0.x, y: $0.y) }
+        guard let first = points.first, let last = points.last else { return path }
+        if closed {
+            path.move(to: CGPoint(x: (first.x + last.x) / 2, y: (first.y + last.y) / 2))
+            for index in points.indices {
+                path.addArc(tangent1End: points[index], tangent2End: points[(index + 1) % points.count], radius: corners[index].r)
+            }
+            path.closeSubpath()
+        } else {
+            path.move(to: first)
+            for index in points.indices.dropFirst().dropLast() {
+                path.addArc(tangent1End: points[index], tangent2End: points[index + 1], radius: corners[index].r)
+            }
+            path.addLine(to: last)
+        }
+        return path
+    }
+
+    private static let copy: Path = {
+        var path = outline([(9.9, 21, 6.1), (39, 21, 6.1), (39, 50.1, 6.1), (9.9, 50.1, 6.1)], closed: true)
+        path.addPath(outline([(20.5, 21, 0), (20.5, 9.8, 6.1), (50.1, 9.8, 6.1), (50.1, 39.1, 6.1), (39, 39.1, 0)]))
+        return path
+    }()
+
+    private static let check = outline([(13.5, 31.5, 0), (25, 43, 0), (47, 17.5, 0)])
+
+    private static let hand = outline([(12.1, 25.4, 6.45), (23.3, 25.6, 4.45), (31.9, 10.1, 0.85), (40.85, 11.6, 5.5), (36.7, 25.3, 0),
+                                       (50.75, 25.4, 7.2), (43.1, 49.7, 5.3), (12.1, 50.3, 7.15)], closed: true)
+    private static let cuff = outline([(20.9, 25.5, 0), (21, 49, 5.7), (27.6, 50, 0)])
+
+    private static let speaker: Path = {
+        var path = outline([(6.5, 20, 3), (16.9, 20, 3.5), (30, 8.6, 2.2), (30, 51.2, 2.2), (16.9, 39.9, 3.5), (6.5, 39.9, 3)], closed: true)
+        path.move(to: CGPoint(x: 39.4, y: 21.9)); path.addQuadCurve(to: CGPoint(x: 39.4, y: 38.4), control: CGPoint(x: 45.6, y: 29.9))
+        path.move(to: CGPoint(x: 49, y: 18.9)); path.addQuadCurve(to: CGPoint(x: 49, y: 41.1), control: CGPoint(x: 58.2, y: 30))
+        return path
+    }()
+
+    private static let share: Path = {
+        var path = outline([(12.1, 32.4, 0), (12.1, 47.9, 6.4), (47.9, 47.9, 6.4), (47.9, 32.4, 0)])
+        path.addPath(outline([(20.4, 21.7, 0), (30, 12.3, 0), (39.6, 21.7, 0)]))
+        path.addPath(outline([(30, 12.4, 0), (30, 35.1, 0)]))
+        return path
+    }()
+}
+
+/// One place in the row under a reply. The whole step to the next icon can be touched, 44 points high.
+struct ReplyActionLabel: View {
+    let name: ReplyGlyph.Name
+    var selected = false
+    /// Grows with the text above the usual size, as far as the row still fits a phone.
+    @ScaledMetric(relativeTo: .body) private var scale = 1.0
+    var body: some View {
+        let scale = min(max(scale, 1), 1.5)
+        ReplyGlyph(name: name, filled: selected, size: 20 * scale)
+            .foregroundStyle(selected ? CoveyColor.ink : CoveyColor.stone)
+            .frame(width: Self.step * scale, height: 44)
+            .contentShape(Rectangle())
+    }
+    static let step: CGFloat = 30
+    /// Moves the row out so that the first icon, not the edge of its button, lines up with the text.
+    static let inset: CGFloat = -6
+    /// Takes up part of the gap above, as the 44-point height already leaves room there.
+    static let rise: CGFloat = -8
+}
+
 /// Small two-tone pictures for the cards on the More page, all inside a 28-point box.
 struct CoveyCardArt: View {
     enum Name { case library, images, voice, memory, plan, scan }

@@ -62,7 +62,7 @@ export function Disclosure({ title, children, defaultOpen = false, testId }: { t
 		<div data-settings-disclosure data-testid={testId} data-open={open ? 'true' : 'false'} className="border-b border-border last:border-b-0">
 			<button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(value => !value)}
 				className="flex min-h-11 w-full items-center gap-1.5 py-2.5 text-start text-sm text-muted-foreground transition-colors hover:text-foreground">
-				<ChevronRight aria-hidden className={cn('size-4 shrink-0 transition-transform duration-200', open && 'rotate-90')} />
+				<ChevronRight aria-hidden className={cn('size-4 shrink-0 transition-transform duration-200', open && 'rotate-90 rtl:-rotate-90')} />
 				{title}
 			</button>
 			{open && <div id={id} className="settings-disclosure-body animate-in fade-in-0 slide-in-from-top-1 duration-200 ps-5.5 pb-2">{children}</div>}

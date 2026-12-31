@@ -52,7 +52,7 @@ export function ImageAttachmentTile({
 					type="button"
 					onClick={onRemove}
 					aria-label={t('textInput.removeImage')}
-					className="absolute top-1 right-1 z-10 flex size-5 items-center justify-center rounded-full bg-black/60 text-white opacity-90 transition-opacity hover:bg-black/75 hover:opacity-100 focus-visible:opacity-100"
+					className="absolute top-1 end-1 z-10 flex size-5 items-center justify-center rounded-full bg-black/60 text-white opacity-90 transition-opacity hover:bg-black/75 hover:opacity-100 focus-visible:opacity-100"
 				>
 					<XIcon className="size-3" />
 				</button>

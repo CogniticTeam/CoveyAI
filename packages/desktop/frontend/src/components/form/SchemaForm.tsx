@@ -116,7 +116,7 @@ export function SchemaForm({
 				const labelNode = (
 					<FieldLabel htmlFor={fieldId}>
 						{label}
-						{isRequired && <span className="text-destructive ml-0.5">*</span>}
+						{isRequired && <span className="text-destructive ms-0.5">*</span>}
 					</FieldLabel>
 				);
 				const descriptionNode = description ? (

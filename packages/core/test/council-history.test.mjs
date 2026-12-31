@@ -8,7 +8,7 @@ import { join } from 'node:path';
 const home = mkdtempSync(join(tmpdir(), 'covey-council-history-'));
 process.env.TORA_HOME = home;
 const { startASAPIServer } = await import('../src/asapi/server.js');
-const { ASAPI_DIR, exportSession, listSessionRecords, loadSessionRecord, searchSessions, resetAll } = await import('../src/asapi/store.js');
+const { ASAPI_DIR, exportSession, listSessionRecords, loadSessionRecord, searchSessions, clearAllSessions } = await import('../src/asapi/store.js');
 const { importCouncilHistory, councilReply, demoteHeadings } = await import('../src/asapi/council-history.js');
 const dir = join(ASAPI_DIR, 'councils');
 mkdirSync(dir, { recursive: true });
@@ -106,8 +106,8 @@ test('删除对话会连原文件一起删，下次启动不再出现', async ()
   assert.equal(loadSessionRecord(doneId), null);
 });
 
-test('清空所有数据时旧议会也清空', () => {
-  resetAll();
+test('清空所有会话时旧议会也清空', () => {
+  clearAllSessions();
   assert.equal(existsSync(dir), false);
   assert.equal(importCouncilHistory(), 0);
 });

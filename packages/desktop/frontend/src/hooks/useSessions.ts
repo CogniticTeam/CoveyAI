@@ -29,7 +29,7 @@ export const temporarySessionKey = (agentId: string, sessionId: string) => [...S
  * that view wants.
  *
  * @param agentId - The agent whose sessions to load. Pass null to skip fetching.
- * @param openId - The session on screen. A temporary one is in no list, so it is read on its own and added here.
+ * @param openId - The session on screen. A temporary one, or one of a project, is in no list, so it is read on its own and added here.
  * @returns Object with the loaded `sessions` array plus `loading` /
  *   `error` flags and `refetch` / `create` / `update` / `remove`
  *   helpers that all keep the list in sync.
@@ -55,18 +55,19 @@ export function useSessions(agentId: string | null, openId: string | null = null
 	});
 
 	const temporaryId = isTemporarySession(openId) ? openId : null;
-	const temporary = useQuery({
-		queryKey: temporarySessionKey(agentId ?? '', temporaryId ?? ''),
-		queryFn: () => sessionApi.get(temporaryId as string, agentId as string),
-		enabled: agentId !== null && temporaryId !== null,
+	const aloneId = temporaryId ?? (openId && data && !data.some((view) => view.session.id === openId) ? openId : null);
+	const alone = useQuery({
+		queryKey: temporarySessionKey(agentId ?? '', aloneId ?? ''),
+		queryFn: () => sessionApi.get(aloneId as string, agentId as string),
+		enabled: agentId !== null && aloneId !== null,
 		staleTime: 5_000,
 		gcTime: 0,
 		retry: false,
 	});
-	const temporaryView = temporaryId ? temporary.data : undefined;
+	const aloneView = aloneId ? alone.data : undefined;
 	const sessions = useMemo(
-		() => (temporaryView ? [...(data ?? NO_SESSIONS), temporaryView] : data ?? NO_SESSIONS),
-		[data, temporaryView],
+		() => (aloneView ? [...(data ?? NO_SESSIONS), aloneView] : data ?? NO_SESSIONS),
+		[data, aloneView],
 	);
 
 	/** Drop every agent's list, so both mounts re-read after a write. */
@@ -106,6 +107,7 @@ export function useSessions(agentId: string | null, openId: string | null = null
 			if (!agentId) throw new Error('No agent selected');
 			const res = await sessionApi.update(sessionId, agentId, body);
 			await queryClient.cancelQueries({ queryKey: [...SESSIONS_KEY, agentId] });
+			queryClient.setQueryData<SessionView>(temporarySessionKey(agentId, sessionId), current => current && { ...current, session: res });
 			queryClient.setQueryData<SessionView[]>([...SESSIONS_KEY, agentId], current => current?.map(view =>
 				view.session.id === res.id ? { ...view, session: res } : view,
 			));
@@ -129,9 +131,9 @@ export function useSessions(agentId: string | null, openId: string | null = null
 	return {
 		sessions,
 		/** The temporary chat asked for has already ended. */
-		temporaryEnded: temporaryId !== null && temporary.isError,
-		loading: agentId !== null && isPending,
-		fetching: agentId !== null && isFetching,
+		temporaryEnded: temporaryId !== null && alone.isError,
+		loading: agentId !== null && (isPending || (aloneId !== null && alone.isPending)),
+		fetching: agentId !== null && (isFetching || (aloneId !== null && alone.isFetching)),
 		error: error as Error | null,
 		refetch,
 		create,

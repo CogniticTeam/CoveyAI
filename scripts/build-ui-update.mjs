@@ -13,7 +13,8 @@ if(!process.env.TORA_UI_SIGNING_KEY_FILE)throw Error('Set TORA_UI_SIGNING_KEY_FI
 const build=Number(args['--build']||Date.now()),version=`ui-${build}`,base=`/ui/${version}/`;
 const work=join(root,'.tmp','ui-release-build',version),out=resolve(args['--out']||join(root,'.tmp','ui-release',version));
 // This UI depends on the dynamic core catalog delivered by the next installer.
-const minimumShell=args['--minimum-shell']||'1.1.1';
+// Shells before 1.2.1 need the update page this interface no longer has.
+const minimumShell=args['--minimum-shell']||'1.2.1';
 const parts=/^(\d+)\.(\d+)\.(\d+)$/.exec(minimumShell)?.slice(1).map(Number);
 if(!parts||parts[0]<1||parts[0]===1&&(parts[1]<1||parts[1]===1&&parts[2]<1))throw Error('This renderer requires shell 1.1.1 or newer (dynamic model catalog)');
 await mkdir(out,{recursive:true});await rm(work,{recursive:true,force:true});

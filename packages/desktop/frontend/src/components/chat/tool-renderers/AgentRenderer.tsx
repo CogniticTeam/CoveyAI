@@ -1,4 +1,5 @@
-import { parseInput } from './_shared';
+import { getShownText, parseInput } from './_shared';
+import { DetailCard } from './ToolCallDisplay';
 import { ToolText } from './ToolText';
 import type { ToolRenderer } from './types';
 
@@ -15,6 +16,22 @@ export const SubagentRenderer: ToolRenderer = {
 				<span className="whitespace-pre-wrap text-muted-foreground"><ToolText text={text(input.prompt)} /></span>
 			</div>
 		);
+	},
+};
+
+/** Waiting for a sub-agent in the background, telling it something, or stopping it. */
+export const SubagentControlRenderer: ToolRenderer = {
+	renderHeader: (pair, t) => {
+		const action = text(parseInput(pair.call.input).action);
+		return <span className="min-w-0 truncate transition-colors group-hover:text-foreground">{t(`tool.display.agentControl.${['message', 'stop', 'list'].includes(action) ? action : 'wait'}`)}</span>;
+	},
+	renderBody: (pair, t) => {
+		const input = parseInput(pair.call.input), told = text(input.action) === 'message' ? text(input.message) : '', shown = told || getShownText(pair).trim();
+		return shown ? (
+			<DetailCard title={<span>{t('tool.names.SubagentControl')}</span>}>
+				<div className="max-h-72 overflow-auto overscroll-contain px-3 py-2 leading-5 whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]"><ToolText text={shown} /></div>
+			</DetailCard>
+		) : null;
 	},
 };
 

@@ -30,6 +30,7 @@ const TEMPLATES = [
     command: 'npx',
     args: ['-y', '@modelcontextprotocol/server-filesystem', '/path/to/dir'],
     env: {},
+    fileAccess: true,
   },
   {
     id: 'github',
@@ -98,9 +99,9 @@ export function listServers() {
   return Object.entries(servers).map(([name, def]) => serverView(name, def));
 }
 
-function serverView(name, { command, args, env, url, headers, enabled, application }) {
+function serverView(name, { command, args, env, url, headers, enabled, application, fileAccess }) {
   return {
-    name, command: command ?? '', args: args ?? [], envKeys: Object.keys(env ?? {}), enabled: enabled !== false, application: application ?? null,
+    name, command: command ?? '', args: args ?? [], envKeys: Object.keys(env ?? {}), enabled: enabled !== false, application: application ?? null, fileAccess: fileAccess === true,
     ...(url ? { url, headerKeys: Object.keys(headers ?? {}), ...(name === GITHUB_SERVER && url === GITHUB_URL && headers?.authorization ? { provider: 'github' } : {}) } : {}),
   };
 }
@@ -118,6 +119,7 @@ function findServer(servers, key) {
 
 function checkedDefinition(key, def) {
   if (def.enabled !== undefined && typeof def.enabled !== 'boolean') throw new Error('enabled 必须是布尔值');
+  if (def.fileAccess !== undefined && typeof def.fileAccess !== 'boolean') throw new Error('fileAccess 必须是布尔值');
   if (def.application != null && !normalizeMcpApplication(def.application)) throw new Error('应用名称、说明或网址无效');
   const normalized = Object.values(normalizeMcpServers({ [key]: def }))[0];
   if (!normalized) throw new Error('MCP 启动命令、地址或请求头无效');
@@ -198,7 +200,7 @@ export function importServers(content) {
       throw new Error(`服务器 "${key}" 的参数或环境变量无效`);
     }
     occupied.add(key);
-    return [key, checkedDefinition(key, { ...definition, enabled: false })];
+    return [key, checkedDefinition(key, { ...definition, enabled: false, fileAccess: false })];
   });
   writeMcpServers(before, { ...before, ...Object.fromEntries(imported) });
   return imported.map(([name, def]) => serverView(name, def));

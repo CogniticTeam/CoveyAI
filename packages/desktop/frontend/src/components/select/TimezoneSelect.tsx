@@ -9,6 +9,7 @@ import {
 	DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
+import { useTranslation } from '@/i18n/useI18n';
 import { cn } from '@/lib/utils.ts';
 
 const LOCAL_TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -23,6 +24,7 @@ interface Props extends Omit<React.ComponentPropsWithoutRef<typeof Button>, 'onC
 }
 
 export function TimezoneSelect({ className, value, onChange, disabled, ...props }: Props) {
+	const { t } = useTranslation();
 	const [search, setSearch] = React.useState('');
 	const inputRef = React.useRef<HTMLInputElement>(null);
 
@@ -62,7 +64,7 @@ export function TimezoneSelect({ className, value, onChange, disabled, ...props 
 						ref={inputRef}
 						value={search}
 						onChange={(e) => setSearch(e.target.value)}
-						placeholder="Search timezone..."
+						placeholder={t('schedule.timezoneSearch')}
 						className="h-7 flex-1 rounded-none border-0 bg-transparent px-0 py-0 text-xs shadow-none focus-visible:ring-0 md:text-xs dark:bg-transparent"
 						onKeyDown={(e) => e.stopPropagation()}
 					/>
@@ -70,7 +72,7 @@ export function TimezoneSelect({ className, value, onChange, disabled, ...props 
 				<div className="max-h-60 overflow-y-auto">
 					{filtered.length === 0 ? (
 						<div className="px-2 py-4 text-center text-xs text-muted-foreground">
-							No timezone found
+							{t('schedule.timezoneEmpty')}
 						</div>
 					) : (
 						filtered.map((tz) => (

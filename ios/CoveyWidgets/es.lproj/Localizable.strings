@@ -1,0 +1,14 @@
+/* Static app localization; edit via the localization manifest and translation data. */
+"快捷入口" = "Acceso rápido";
+"打开 Covey 并开始提问。" = "Abre Covey, listo para tu pregunta.";
+"打开 Covey 快捷入口" = "Abrir el acceso rápido de Covey";
+"打开 Covey，直接说出问题。" = "Abre Covey y escucha tu pregunta.";
+"打开相机，拍一张照片来提问。" = "Abre la cámara para que puedas preguntar sobre una foto.";
+"拍照" = "Foto";
+"拍照提问" = "Preguntar con una foto";
+"提问" = "Preguntar";
+"有问题，就问我" = "Pregúntame lo que quieras";
+"直接提问、拍照或说话。" = "Escribe una pregunta, haz una foto o simplemente habla.";
+"语音" = "Voz";
+"语音提问" = "Preguntar por voz";
+"问 Covey" = "Pregunta a Covey";

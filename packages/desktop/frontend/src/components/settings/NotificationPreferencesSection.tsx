@@ -55,7 +55,7 @@ export function NotificationPreferencesSection() {
 		<div data-notification-preferences>
 			<table className="w-full border-collapse text-sm" data-testid="alert-matrix">
 				<thead>
-					<tr className="text-left text-xs text-muted-foreground">
+					<tr className="text-start text-xs text-muted-foreground">
 						<th className="py-2 font-normal">{t('alertSettings.event')}</th>
 						<th className="w-24 py-2 text-center font-normal">{t('alertSettings.sound')}</th>
 						{desktop && <th className="w-24 py-2 text-center font-normal">{t('alertSettings.notification')}</th>}
@@ -64,7 +64,7 @@ export function NotificationPreferencesSection() {
 				<tbody>
 					{ROWS.map(row => (
 						<tr key={row.key} data-alert-row={row.key} className="border-t border-border">
-							<td className="py-2.5 pr-4 text-foreground">{t(`alertSettings.events.${row.key}.title`)}</td>
+							<td className="py-2.5 pe-4 text-foreground">{t(`alertSettings.events.${row.key}.title`)}</td>
 							<td className="py-2.5 text-center">
 								<Switch size="sm" aria-label={`${t(`alertSettings.events.${row.key}.title`)} · ${t('alertSettings.sound')}`}
 									checked={sound[row.soundField]} disabled={!sound.enabled}

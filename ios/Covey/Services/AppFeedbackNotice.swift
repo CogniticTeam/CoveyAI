@@ -26,7 +26,7 @@ struct AppErrorNotice: Identifiable {
     /// The suspension alert is on screen again after its address was copied.
     var addressCopied = false
 
-    static let appealEmail = "support@cogniticteam.com"
+    static var appealEmail: String { RemoteContent.supportEmail }
 
     /// Shown once the server reports the account as banned. Cancel signs out and returns to sign-in.
     /// Names both ways to appeal, because some bans send no email: an account without an address, or one that was already banned.

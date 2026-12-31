@@ -554,7 +554,7 @@ test('in-process ASAPI routes protect secrets, isolate cloud sync, and invalidat
     assert.throws(cfg, /未启用/);
     assert.equal(auth.codexModelCards().length, 0);
     await send('/admin/reset', 'POST', {});
-    assert.equal(auth.codexStatus().connected, false);
+    assert.equal(auth.codexStatus().connected, true, 'clearing conversations keeps the ChatGPT connection');
   } finally { server.removeAllListeners(); }
 });
 

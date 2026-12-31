@@ -10,6 +10,7 @@ struct MobilePolicyDecision: Decodable, Sendable {
     var closed: Bool
     var reason: String?
     var abuseCount: Int?
+    var abuseTotal: Int?
     var unsafeCount: Int?
     var bannedUntil: Double?
 }
@@ -31,10 +32,11 @@ struct MobilePlatformService: Sendable {
     let token: String
     struct Receipt: Decodable { let ok: Bool }
     func entitlements() async throws -> MobileEntitlements { try await client.json(at: baseURL.appending(path: "mobile/entitlements"), token: token) }
-    func moderate(_ message: ChatMessage, conversationID: UUID) async throws -> MobilePolicyDecision {
-        struct Body: Encodable { let conversationID: String; let messageID: String; let text: String }
+    /// `earlier` are the user's messages before this one; they only help to understand it.
+    func moderate(_ message: ChatMessage, earlier: [String] = [], conversationID: UUID) async throws -> MobilePolicyDecision {
+        struct Body: Encodable { let conversationID: String; let messageID: String; let text: String; let earlier: [String]? }
         return try await client.json(at: baseURL.appending(path: "mobile/moderation"), method: "POST", token: token,
-            body: JSONEncoder().encode(Body(conversationID: conversationID.uuidString, messageID: message.id.uuidString, text: message.text)), timeout: 45)
+            body: JSONEncoder().encode(Body(conversationID: conversationID.uuidString, messageID: message.id.uuidString, text: message.text, earlier: earlier.isEmpty ? nil : earlier)), timeout: 45)
     }
     /// `content` is what is reported: the answer's text, or what identifies a picture.
     func report(conversationID: UUID, message: ChatMessage, category: String, comment: String, content: String? = nil) async throws {

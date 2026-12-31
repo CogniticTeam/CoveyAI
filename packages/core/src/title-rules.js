@@ -5,6 +5,8 @@ export const TITLE_LANGUAGES = Object.freeze({
  'en-US':'English (United States)', 'en-GB':'English (United Kingdom)',
  zh:'Simplified Chinese', 'zh-HK':'Traditional Chinese with Hong Kong vocabulary', 'zh-TW':'Traditional Chinese with Taiwan vocabulary',
  ja:'Japanese', ko:'Korean', fr:'French', de:'German', it:'Italian', ar:'Arabic', es:'Spanish', pt:'Portuguese', ru:'Russian', hi:'Hindi',
+ ab:'Abkhaz', bho:'Bhojpuri', bn:'Bengali', da:'Danish', fi:'Finnish', fil:'Filipino', gu:'Gujarati', ha:'Hausa', id:'Indonesian', kn:'Kannada', ml:'Malayalam', mr:'Marathi',
+ nb:'Norwegian Bokmål', nl:'Dutch', sv:'Swedish', sw:'Swahili', ta:'Tamil', te:'Telugu', th:'Thai', tr:'Turkish', uk:'Ukrainian', vi:'Vietnamese', yo:'Yoruba',
  lzh:'Classical Chinese',
 });
 export function normalizeTitleLanguage(value) {

@@ -2,7 +2,7 @@ import { marked } from 'marked';
 import { toast } from 'sonner';
 
 import { sessionApi } from '@/api/session';
-import i18n from '@/i18n';
+import i18n, { formatLocale } from '@/i18n';
 import {
 	buildConversationHtml,
 	buildConversationMarkdown,
@@ -56,7 +56,7 @@ function downloadInBrowser(fileName: string, text: string) {
 export async function exportConversation(options: { sessionId: string; agentId: string; title: string; format: ConversationExportFormat }) {
 	const t = i18n.t.bind(i18n);
 	const fileBase = exportFileBase(options.title, t('conversationExport.fallbackName'));
-	const locale = i18n.language || 'en';
+	const locale = formatLocale(i18n.language || 'en');
 	try {
 		const { messages } = await sessionApi.messages(options.sessionId, options.agentId);
 		const list = messages as unknown as ExportMessage[];

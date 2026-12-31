@@ -130,7 +130,7 @@ test('a sub-agent that uses too much hands back what it has, and only so many ma
   let r = await run(p.cwd, { parent: (_body, n) => n === 1 ? use(['Subagent', { role: 'explorer', prompt: 'CHILD x' }]) : say('好'),
     child: () => ({ ...use(['Read', { path: 'a.txt' }]), content: '已经看到一部分', tokens: 250_000 }) });
   assert.match(r.results[0].result, /用量达到单个子代理的上限[\s\S]*已经看到一部分/);
-  assert.equal(r.requests.child.length, 3);
+  assert.equal(r.requests.child.length, 4, 'one more to say what it found');
   r = await run(p.cwd, { parent: (_body, n) => n === 1 ? use(...Array.from({ length: 18 }, (_, i) => ['Subagent', { role: 'explorer', prompt: `CHILD ${i}` }])) : say('好'), child: () => say('ok') });
   assert.equal(r.requests.child.length, 16);
   assert.equal(r.results.filter(e => !e.ok).length, 2);

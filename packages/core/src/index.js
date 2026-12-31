@@ -44,7 +44,6 @@ export {
 export {
   createSession, listSessions, loadSession, saveSession, deleteSession
 } from './session.js';
-export { startServer } from './server.js';
 export { startASAPIServer } from './asapi/server.js';
 export {
   startChatRun, isRunning, isAwaitingConfirm, subscribe, interrupt, resolveConfirm, loadExtraTools

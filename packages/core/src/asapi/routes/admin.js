@@ -1,5 +1,4 @@
-import { setBuiltinAuth, builtinAuth, setBuiltinCatalog, setBuiltinConcurrency, isOfficialModelGateway, withPoolModels } from '../../builtin-models.js';
-import { forgetAllCodexConnections } from '../../codex-auth.js';
+import { setBuiltinAuth, builtinAuth, setBuiltinCatalog, setBuiltinConcurrency, setBuiltinContextLimit, isOfficialModelGateway, withPoolModels } from '../../builtin-models.js';
 import { loadCommands } from '../../commands.js';
 import { loadConfig, saveConfig, DEFAULT_CONFIG } from '../../config.js';
 import { discoverLocalModels } from '../../discover.js';
@@ -10,7 +9,7 @@ import { hasActiveRuns, loadExtraTools } from '../bridge.js';
 import { routeCodex } from '../codex.js';
 import { json, readBody, apiError, coveyAccountOrigin } from './shared.js';
 import { clearAllQueued } from '../message-queue.js';
-import { resetAll, loadSessionRecord, listWorkspaceRecents, listSessionRecords } from '../store.js';
+import { clearAllSessions, loadSessionRecord, listWorkspaceRecents, listSessionRecords } from '../store.js';
 import { usageMilestoneStatus, acknowledgeUsageMilestone } from '../usage-store.js';
 import { usageStats, ensureUsageHistoryImported } from '../usage.js';
 import { NEXT } from './next.js';
@@ -18,14 +17,14 @@ import { NEXT } from './next.js';
 /** 管理端点：账号、配置等 /admin/* */
 export async function routeAdmin({ req, res, uiResources, url, p, method, q, desktopMemory, desktopPlugins, desktopHarness }) {
   // ---------- 管理端点（Covey 扩展，非 agentscope 协议） ----------
-  // 设置窗口的"清空所有数据"
+  // 设置窗口的「清空所有会话」：只删对话
   if (p.startsWith('/admin/codex/')) return routeCodex(req, res, p, json);
   if (p === '/admin/reset' && method === 'POST') {
-    if (hasActiveRuns()) return apiError(res, 409, '会话正在运行，先中止再清空数据');
-    forgetAllCodexConnections();
-    const counts = resetAll();
-    clearAllQueued();
-    return json(res, 200, { status: 'ok', ...counts });
+    if (hasActiveRuns()) return apiError(res, 409, '会话正在运行，先中止再清空');
+    let { sessions, complete } = clearAllSessions();
+    try { clearAllQueued(); } catch { complete = false; }
+    if (!complete) return json(res, 500, { detail: '部分会话没有删除，请重试', code: 'RESET_INCOMPLETE' });
+    return json(res, 200, { status: 'ok', sessions });
   }
 
   // 使用统计（设置窗口「使用统计」板块）：聚合本地用量与会话数据
@@ -77,7 +76,7 @@ export async function routeAdmin({ req, res, uiResources, url, p, method, q, des
       const current = builtinAuth({});
       if (current.baseURL !== baseURL || current.authToken !== authToken) return apiError(res, 409, 'Covey 账号已切换');
       if (upstream.ok && Array.isArray(data.models)) setBuiltinCatalog(data.models, data.catalogRevision);
-      if (upstream.ok) setBuiltinConcurrency(data.limits?.concurrentRequests);
+      if (upstream.ok) { setBuiltinConcurrency(data.limits?.concurrentRequests); setBuiltinContextLimit(data.limits?.contextTokens); }
       return json(res, upstream.status, data);
     } catch {
       return apiError(res, 502, 'Covey 官方额度暂不可用');

@@ -1,0 +1,4 @@
+/* Static app localization; edit via the localization manifest and translation data. */
+"NSCameraUsageDescription" = "Используется, чтобы делать фото для вложений в чате и образцов изображений, а также сканировать QR-коды для входа в Covey. С вашего согласия — также для оценки возраста.";
+"NSMicrophoneUsageDescription" = "Используется для голосового ввода. По умолчанию записи отправляются в DeepSeek для преобразования в текст; в настройках голоса можно перейти на распознавание на устройстве.";
+"NSPhotoLibraryAddUsageDescription" = "Используется, чтобы сохранять выбранные вами изображения в медиатеку.";

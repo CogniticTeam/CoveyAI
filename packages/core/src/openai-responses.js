@@ -1,4 +1,4 @@
-import { contextLengthError, emptyResponseError, invalidToolCallError, markRefusal, outputLimitError, unsupportedToolsError, modelConnectionError, modelFetch, readModelResponse } from './model-transport.js';
+import { brokenReplyError, streamFault, contextLengthError, emptyResponseError, invalidToolCallError, markRefusal, outputLimitError, unsupportedToolsError, modelConnectionError, modelFetch, readModelResponse } from './model-transport.js';
 import { normalizeUsage, sanitizeLoneSurrogates } from './model-utils.js';
 import { hoistToolImages } from './tool-images.js';
 
@@ -172,7 +172,7 @@ export async function openAIResponsesCompletion(client, { messages, tools, signa
     } else if (event.type === 'response.completed') finish(event.response);
     else if (['response.failed', 'response.incomplete', 'error'].includes(event.type)) {
       if (event.response?.incomplete_details?.reason === 'max_output_tokens') throw outputLimitError('OpenAI Responses 回复达到输出上限，未完整生成');
-      throw new Error(event.error?.message || event.response?.error?.message || 'OpenAI Responses 回复失败或未完成');
+      throw streamFault(event.error?.message || event.response?.error?.message || 'OpenAI Responses 回复失败或未完成', event.error ?? event.response?.error ?? event);
     }
   };
 
@@ -183,7 +183,7 @@ export async function openAIResponsesCompletion(client, { messages, tools, signa
     } else processEvent(frame.data);
     if (completed) break;
   }
-  if (!completed) throw new Error('OpenAI Responses 流式响应中断，回复未完成');
+  if (!completed) throw brokenReplyError('OpenAI Responses 流式响应中断，回复未完成');
   if (calls.size) message.tool_calls = [...calls].map(call => {
     const id = call.callId || call.itemId;
     try {

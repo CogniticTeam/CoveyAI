@@ -1,4 +1,5 @@
 import {authBaseURL} from '@/lib/coveyService';
+import {languageHeader} from '@/lib/requestLanguage';
 import {getToken} from '@/utils/authStore';
 export {authBaseURL} from '@/lib/coveyService';
 
@@ -6,7 +7,7 @@ export interface AuthProfile {token:string;email:string;username?:string|null;cr
 export class AuthFlowError extends Error {code:string;constructor(code:string){super(code);this.name='AuthFlowError';this.code=code;}}
 export async function authRequest<T>(path:string,body?:object,options:{authenticated?:boolean;token?:string;signal?:AbortSignal;method?:string}={}):Promise<T>{
  let response:Response;
- try{response=await fetch(authBaseURL()+path,{method:options.method??(body?'POST':'GET'),headers:{'content-type':'application/json',...((options.token||options.authenticated)?{authorization:`Bearer ${options.token??getToken()??''}`}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:options.signal?AbortSignal.any([options.signal,AbortSignal.timeout(15000)]):AbortSignal.timeout(15000)});}catch(error){if(options.signal?.aborted)throw error;throw new AuthFlowError('network');}
+ try{response=await fetch(authBaseURL()+path,{method:options.method??(body?'POST':'GET'),headers:{'content-type':'application/json',...languageHeader(),...((options.token||options.authenticated)?{authorization:`Bearer ${options.token??getToken()??''}`}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:options.signal?AbortSignal.any([options.signal,AbortSignal.timeout(15000)]):AbortSignal.timeout(15000)});}catch(error){if(options.signal?.aborted)throw error;throw new AuthFlowError('network');}
  const result=await response.json().catch(()=>null);
  // A canceled response may finish parsing after navigation or an account switch.
  if(options.signal?.aborted)throw new DOMException('Canceled','AbortError');

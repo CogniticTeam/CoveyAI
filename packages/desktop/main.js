@@ -4,7 +4,7 @@ import {createUIUpdateController} from './ui-update-controller.js';
 // Covey 桌面版主进程：启动本地 ASAPI 服务（agentscope 前端协议），加载构建好的前端
 // 渲染层无任何 Node 集成（contextIsolation 默认开启）；前端通过 127.0.0.1 HTTP/SSE 通信，
 // 与浏览器打开完全同构。preload 在页面脚本执行前预置本地服务连接，首屏只加载一次。
-import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, powerMonitor, powerSaveBlocker, protocol, safeStorage, screen, session, shell, systemPreferences, Tray } from 'electron';
+import { app, BrowserWindow, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, powerMonitor, powerSaveBlocker, protocol, safeStorage, screen, session, shell, systemPreferences, Tray } from 'electron';
 import electronUpdater from 'electron-updater';
 import { randomBytes } from 'node:crypto';
 import { join, dirname, basename, resolve } from 'node:path';
@@ -16,7 +16,7 @@ import { isAppUrl, normalizeExternalHttpUrl } from './navigation-security.js';
 import { attachLocalAccess } from './local-access.js';
 import { createRequestSigner } from './request-signer.js';
 import { applicationMenuTemplate } from './application-menu.js';
-import { normalizeNativeLanguage, nativeText } from './native-i18n.js';
+import { normalizeNativeLanguage, nativeText, systemLanguage } from './native-i18n.js';
 import { createAccountMessageNotification } from './message-notifications.js';
 import { createPermissionService, loadPermissionAddon, PERMISSION_IDS } from './permissions.js';
 import { createTaskNotifier } from './task-notifications.js';
@@ -25,6 +25,8 @@ import { createOfficeFiles } from './office-files.js';
 import { createPageRenderer } from './page-view.js';
 import { createLivePreview, preparePreviewWebview, PREVIEW_PARTITION, PREVIEW_SCHEME } from './live-preview.js';
 import { createQuickAccess, quickAccessStorePath } from './quick-access.js';
+import { createQuickAsk } from './quick-ask.js';
+import { createQuickAskContext } from './quick-ask-context.js';
 import { createPowerManager } from './power.js';
 import { createComputerOverlay } from './computer-overlay.js';
 import { createComputerAccess, createGrantStore } from './computer-access.js';
@@ -38,8 +40,8 @@ import { createWindowIpc } from './window-ipc.js';
 import { codexOwnerFor, createCodexAccountLink } from './codex-account.js';
 import { createReleaseNotesService, releasePage, releaseVersion } from './release-notes.js';
 
-import { approveCoveyRegion, DEFAULT_TORA_SERVICE, detectCoveyCountry } from './regional-service.js';
-import { checkDesktopVersionPolicy } from './app-version-policy.js';
+import { approveCoveyRegion, DEFAULT_TORA_SERVICE, detectCoveyCountry, TORA_REGIONS } from './regional-service.js';
+import { createRegionAccess, REGION_ACCESS_PATH, REGION_CHECK_MS } from './region-access.js';
 import { UPDATE_INTERVAL_MS, createUpdateController } from './update-controller.js';
 import { PASSKEY_SCHEME, parsePasskeyLink, passkeyLinkFromArgv } from './passkey-link.js';
 import { nativePasskeysAvailable, runNativePasskey } from './native-passkeys.js';
@@ -72,11 +74,13 @@ try {
   if (['china', 'global'].includes(edition)) storageEdition = edition;
 } catch { /* Use the existing default storage location. */ }
 
+function systemLocale() { return systemLanguage(app.getPreferredSystemLanguages?.(), app.getLocale()); }
+
 async function confirmRegionalStartup() {
   const consentPath = join(app.getPath('userData'), 'region-consent-v1.json');
   let state = {};
   try { state = { ...JSON.parse(readFileSync(consentPath, 'utf8')) }; } catch { /* First launch. */ }
-  const t = english => nativeText(app.getLocale(), english);
+  const t = english => nativeText(systemLocale(), english);
   const agreements = [t('Agree and continue'), t('Disagree and quit')];
   const pages = {
     cloudflareNotice: {
@@ -85,14 +89,10 @@ async function confirmRegionalStartup() {
       buttons: [t('Next and remind me every time'), t('Next and don’t remind me again')],
       cancelId: 0,
     },
-    mainlandTransfer: {
-      message: t('Covey Mainland China Cross-Border Data Transfer Agreement'),
-      detail: t('We detected that you are in mainland China. To continue, you must agree to transfer your account data to Cognitic’s overseas database. We will keep your information confidential and will not use it for other purposes.'),
-      buttons: agreements,
-    },
     globalTransfer: {
       message: t('Covey Global Cross-Border Data Transfer Agreement'),
-      detail: t('We detected that you are accessing Covey from outside Singapore. Cognitic stores your data on its servers in Singapore. You must agree to continue using Covey, or quit the app.'),
+      detail: t('We detected that you are accessing Covey from outside Singapore. Cognitic stores your data on its servers in Singapore. You must agree to continue using Covey, or quit the app.')
+        + '\n\n' + t('This agreement doesn’t cover mainland China, where Covey isn’t available.'),
       buttons: agreements,
     },
     unverified: {
@@ -103,6 +103,12 @@ async function confirmRegionalStartup() {
   };
   return approveCoveyRegion({
     detect: () => detectCoveyCountry((url, options) => net.fetch(url, options)),
+    closed: async () => {
+      try {
+        const response = await net.fetch(TORA_REGIONS.china + REGION_ACCESS_PATH, { credentials: 'omit', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(4000) });
+        return response.ok && (await response.json()).restricted === true;
+      } catch { return false; }
+    },
     state,
     save: next => {
       try {
@@ -161,6 +167,8 @@ const signedFetch = next => (url, init) => requestSigner ? requestSigner.wrap(ne
 let localServer = null;
 let windowCreation = null;
 let notificationLanguage = 'zh';
+// What the interface runs in, once it has said so. The account service writes its emails in it.
+let interfaceLanguage = null;
 let uiUpdater=null,uiController=null,uiInitialization=null,uiTimersStarted=false;
 const bundledUI=join(app.isPackaged?process.resourcesPath:join(__dirname,'..'),'desktop','frontend','dist');
 const UI_UPDATE_FEED='https://cogniticteam.com/tora-updates/ui/stable.json';
@@ -190,7 +198,7 @@ ipcMain.handle('ui-updates:check',event=>isMainWindowSender(event)?checkUIUpdate
 ipcMain.handle('ui-updates:prepared',(event,nonce,ready)=>isMainWindowSender(event)?uiController?.prepared(nonce,ready===true):false);
 ipcMain.handle('ui-updates:ready',async(event,version,nonce)=>{
   if(!isMainWindowSender(event))return false;
-  const ready=await uiController?.ready(version,nonce);if(ready)console.info('[ui-update] Activated',version);return ready;
+  const ready=await uiController?.ready(version,nonce);if(ready){quickAsk.dispose();console.info('[ui-update] Activated',version);}return ready;
 });
 ipcMain.handle('ui-updates:failed',(event,version)=>isMainWindowSender(event)?uiController?.failed(version):false);
 const activeMessageNotifications = new Set();
@@ -351,7 +359,7 @@ const paymentWindow = createPaymentWindow({
 ipcMain.handle('payment:open', (event, url) => isMainWindowSender(event) && paymentWindow.open(String(url)));
 ipcMain.handle('payment:browser', (event, url) => isMainWindowSender(event) && paymentWindow.browser(String(url)));
 ipcMain.handle('payment:finish', event => (isMainWindowSender(event) ? paymentWindow.finish() : 'none'));
-// 随时唤起：全局快捷键 + 菜单栏 / 托盘图标（见 quick-access.js）。
+// 随时唤起：全局快捷键 + 菜单栏 / 托盘图标（见 quick-access.js）；快捷提问的小窗口见 quick-ask.js。
 // 唤起时显示主窗口并新建对话；窗口已在前台时再按一次则收起。
 function sendMenuCommandWhenReady(action) {
   if (!win || win.isDestroyed()) return;
@@ -376,6 +384,7 @@ const quickAccess = createQuickAccess({
   quit: () => app.quit(),
   onAction: action => {
     if (!desktopStarted) return;
+    if (action === 'ask') { if (serverUrl) quickAsk.toggle(); else showMainWindow(); return; }
     if (action === 'toggle' && win && !win.isDestroyed() && win.isVisible() && win.isFocused() && !win.isMinimized()) {
       if (process.platform === 'darwin') app.hide();
       else if (quickAccess.keepsRunningWithoutWindows()) win.hide();
@@ -457,6 +466,63 @@ const permissionGuide = createPermissionGuide({
   copyText: text => clipboard.writeText(text),
 });
 nativeTheme.on('updated', () => permissionGuide.themeChanged());
+// 快捷提问：任何应用里按快捷键出现的小窗口（见 quick-ask.js）。它和主窗口共用会话，主窗口关着也能用。
+const ACCOUNT_CHECKING = '正在验证 Covey 账户';
+let readIdentity = () => null;
+let refreshAccount = async () => null;
+const quickAsk = createQuickAsk({
+  BrowserWindow, screen,
+  preloadPath: join(__dirname, 'quick-ask-preload.cjs'),
+  getUrl: () => `${serverUrl}/quick-ask.html`,
+  getPartition: () => (storageEdition ? 'persist:tora-' + storageEdition : undefined),
+  isDark: () => reportedDark ?? readCachedDark() ?? nativeTheme.shouldUseDarkColors,
+  isOwnPage: url => isAppUrl(url, serverUrl),
+  openExternal: openSafeExternal,
+  onUnavailable: () => showMainWindow(),
+});
+const quickAskContext = createQuickAskContext({
+  helper: () => computerHelperClient, access: computerAccess, window: quickAsk,
+  getScreens: thumbnailSize => desktopCapturer.getSources({ types: ['screen'], thumbnailSize }),
+});
+/** 现在能不能提问。启动时断网，账户还没核对过：再核对一次，而不是直接说不能用。 */
+async function quickAskStatus() {
+  if (!readIdentity('token')) return { status: 'signed-out' };
+  if (!desktopAccessBlockReason()) return { status: 'ready' };
+  const checked = await refreshAccount();
+  if (!readIdentity('token') || checked?.status === 'expired') return { status: 'signed-out' };
+  const reason = desktopAccessBlockReason();
+  if (!reason) return { status: 'ready' };
+  return reason === ACCOUNT_CHECKING ? { status: 'offline' } : { status: 'blocked', reason };
+}
+ipcMain.on('quick-ask:context', event => {
+  event.returnValue = quickAsk.owns(event) ? { locale: systemLocale(), service: coveyService, offers: quickAskContext.offers() } : null;
+});
+ipcMain.on('quick-ask:identity', (event, key) => {
+  event.returnValue = quickAsk.owns(event) && ['token', 'email', 'username'].includes(key) ? readIdentity(key) : null;
+});
+ipcMain.on('quick-ask:ready', event => { if (quickAsk.owns(event)) quickAsk.pageReady(); });
+ipcMain.on('quick-ask:resize', (event, height) => { if (quickAsk.owns(event)) quickAsk.resize(height); });
+ipcMain.on('quick-ask:hide', event => { if (quickAsk.owns(event)) quickAsk.hide(); });
+ipcMain.on('quick-ask:theme', (event, dark) => { if (quickAsk.owns(event)) quickAsk.themeChanged(dark === true); });
+ipcMain.on('quick-ask:conversation', (event, value) => { if (quickAsk.owns(event)) quickAsk.setConversation(value); });
+ipcMain.on('quick-ask:open-covey', (event, target) => {
+  if (!quickAsk.owns(event)) return;
+  // 对话交给主窗口后，小窗口下次从头开始。
+  if (!target) { quickAsk.hide(); showMainWindow(); return; }
+  quickAsk.dispose();
+  pendingTaskOpen = target;
+  // 新建的窗口在界面挂载后自己来取（notifications:take-pending-task）。
+  const open = !!win;
+  showMainWindow(() => { if (open) deliverTaskOpen(); });
+});
+ipcMain.on('quick-ask:permission', (event, id) => {
+  if (!quickAsk.owns(event)) return;
+  quickAsk.hide();
+  void permissionGuide.open(id);
+});
+ipcMain.handle('quick-ask:check', event => (quickAsk.owns(event) ? quickAskStatus() : null));
+ipcMain.handle('quick-ask:selection', event => (quickAsk.owns(event) ? quickAskContext.selection() : null));
+ipcMain.handle('quick-ask:screenshot', event => (quickAsk.owns(event) ? quickAskContext.screenshot() : null));
 computerAccess.subscribe(state => {
   if (win && !win.isDestroyed() && !win.webContents.isLoading()) win.webContents.send('computer-access:state', state);
 });
@@ -500,15 +566,15 @@ ipcMain.handle('fonts:list', async (event, refresh) => {
 
 // preload 在页面脚本运行前同步读取 Electron 解析后的系统区域设置，供首次语言选择。
 ipcMain.on('app:get-system-locale', (event) => {
-  event.returnValue = app.getLocale();
+  event.returnValue = systemLocale();
 });
 ipcMain.on('app:get-version', (event) => {
   event.returnValue = app.getVersion();
 });
 ipcMain.on('app:quit', () => app.quit());
 
-// macOS 和 Windows 均由 electron-updater 下载、校验并安装 GitHub Release。
-// macOS 更新元数据不可用时，再通过公开 Release 检测新版并提供官网下载兜底。
+// macOS 和 Windows 均由 electron-updater 下载、校验并安装；流程见 update-controller.js。
+// macOS 上它读不到更新源时，再直接读一次并提供官网下载兜底。
 // Installers and latest*.yml live on the official site (GitHub Releases are retired).
 const UPDATE_FEED_URL = 'https://cogniticteam.com/downloads/';
 const OFFICIAL_DOWNLOAD_URL = 'https://cogniticteam.com/products/tora/#download';
@@ -517,9 +583,8 @@ let updateChecksScheduled = false;
 let activeRunCount = () => 0;
 let terminalCommandRunning = () => false;
 let closeTerminals = () => {};
-/** 停止打字多久后才算打完；更新页在这之前不出现。 */
-const TYPING_PAUSE_MS = 15_000;
-let lastTypedAt = 0;
+let backgroundRunning = () => false;
+let stopBackground = () => {};
 const releaseNotesService = createReleaseNotesService({
   currentVersion: () => app.getVersion(),
   readState: () => JSON.parse(readFileSync(join(app.getPath('userData'), 'release-notes-state.json'), 'utf8')),
@@ -529,15 +594,8 @@ const releaseNotesService = createReleaseNotesService({
 });
 const allowedReleaseVersion = value => {
   const version = releaseVersion(value ?? app.getVersion());
-  return version && (version === app.getVersion() || version === updates.version()) ? version : null;
+  return version && (version === app.getVersion() || version === updates.getState()?.version) ? version : null;
 };
-ipcMain.handle('updates:release-notes', async (event, version) => {
-  const allowed = allowedReleaseVersion(version);
-  if (!isMainWindowSender(event) || !allowed) return null;
-  const notes = await releaseNotesService.get(allowed);
-  updates.setNotes(allowed, notes);
-  return notes;
-});
 ipcMain.handle('updates:installed-notes', event => isMainWindowSender(event) && app.isPackaged ? releaseNotesService.installed() : null);
 ipcMain.handle('updates:acknowledge-notes', (event, version) => isMainWindowSender(event) && releaseNotesService.acknowledge(version));
 ipcMain.handle('updates:open-release', async (event, version) => {
@@ -547,23 +605,23 @@ ipcMain.handle('updates:open-release', async (event, version) => {
   return openSafeExternal(notes?.url ?? releasePage(allowed));
 });
 
-function loadRequiredReleaseNotes(info) {
+/** 发现新版时就存下更新内容：重启后的「更新内容」离线也能显示。 */
+function loadReleaseNotes(info) {
   const version = releaseVersion(info.version);
   if (!version) return;
-  // Cache the GitHub updater feed immediately, even if the user restarts before REST returns.
   const immediate = releaseNotesService.prime?.(info);
-  updates.setNotes(version, immediate ?? { version, status: 'loading', notes: '', url: releasePage(version) });
-  void releaseNotesService.get(version, info, { refresh: !!immediate }).then(notes => updates.setNotes(version, notes));
+  void releaseNotesService.get(version, info, { refresh: !!immediate });
 }
 
-ipcMain.on('updates:state', event => { event.returnValue = updates.getState(); });
-ipcMain.handle('updates:action', async (_event, action) => {
-  const state = updates.getState();
-  if (!state) return;
-  if (action === 'download') return openSafeExternal(OFFICIAL_DOWNLOAD_URL);
-  if (action === 'quit') return app.quit();
-  if (action === 'install') updates.install();
-  if (action === 'retry') await updates.retry();
+ipcMain.on('updates:state', event => { event.returnValue = isMainWindowSender(event) ? updates.getState() : null; });
+ipcMain.handle('updates:action', async (event, action) => {
+  if (!isMainWindowSender(event)) return null;
+  if (action === 'website') return openSafeExternal(OFFICIAL_DOWNLOAD_URL);
+  if (action === 'download') return void updates.download();
+  if (action === 'running-work') return runningWork();
+  if (action === 'install') return updates.install();
+  if (action === 'install-anyway') return updates.install({ force: true });
+  return null;
 });
 
 async function openSafeExternal(rawUrl) {
@@ -619,22 +677,41 @@ async function checkMacForUpdateFallback() {
   return { status: 'available', version, url: OFFICIAL_DOWNLOAD_URL, currentVersion: app.getVersion(), releaseInfo: { version } };
 }
 
+/** 重启会中断的工作。 */
+const runningWork = () => ({ tasks: activeRunCount(), commands: terminalCommandRunning() || backgroundRunning() });
+const updateStateFile = () => join(app.getPath('userData'), 'update-state.json');
+/** 重启安装前最少留出的时间：界面借此存下没发出的文字。 */
+const INSTALL_PREPARE_MS = 300;
+let repliesStopped = false;
+// Official replies are written by the service whether or not anyone reads them. Quitting ends the ones in progress,
+// as closing the connection used to: nothing goes on, or is charged, for an app that is gone.
+function stopOpenReplies() {
+  const stopping = repliesStopped ? null : globalThis.__coveyStopOpenReplies?.();
+  return stopping ? Promise.race([stopping, new Promise(done => setTimeout(done, 1500))]) : null;
+}
+
 const updates = createUpdateController({
   platform: process.platform,
   currentVersion: () => app.getVersion(),
-  downloadUrl: OFFICIAL_DOWNLOAD_URL,
   updater: ['darwin', 'win32'].includes(process.platform) && app.isPackaged ? autoUpdater : null,
-  // Server rule (forced update): any failure is "unknown" and blocks nothing.
-  checkPolicy: () => checkDesktopVersionPolicy({
-    installed: app.getVersion(),
-    fetcher: (url, init) => net.fetch(url, { ...init, bypassCustomProtocolHandlers: true }),
-  }),
   checkFallback: process.platform === 'darwin' ? checkMacForUpdateFallback : null,
-  isBusy: () => activeRunCount() > 0 || Date.now() - lastTypedAt < TYPING_PAUSE_MS,
-  isTerminalBusy: () => terminalCommandRunning(),
-  setBlocked: blocked => setDesktopAccessBlocked('update', blocked ? '请更新 Covey 后继续使用' : ''),
-  onState: state => { if (win && !win.isDestroyed()) win.webContents.send('updates:required', state); },
-  loadNotes: loadRequiredReleaseNotes,
+  runningWork,
+  readRequested: () => {
+    try { return releaseVersion(JSON.parse(readFileSync(updateStateFile(), 'utf8')).requested); }
+    catch { return null; }
+  },
+  writeRequested: requested => {
+    try { writeFileSync(updateStateFile(), JSON.stringify({ requested })); }
+    catch (error) { console.warn('[updater] Could not remember the download:', error?.message || error); }
+  },
+  onState: state => { if (win && !win.isDestroyed()) win.webContents.send('updates:changed', state); },
+  // 任务按「停止」处理并存盘，之后的几秒里不再接新任务。
+  prepareInstall: async () => {
+    setDesktopAccessBlocked?.('update', 'Covey 正在重启并更新，请稍候');
+    await Promise.all([stopOpenReplies(), new Promise(done => setTimeout(done, INSTALL_PREPARE_MS))]);
+  },
+  installFailed: () => setDesktopAccessBlocked?.('update', ''),
+  loadNotes: loadReleaseNotes,
 });
 
 async function checkForUpdates() {
@@ -675,6 +752,29 @@ const readCachedDark = () => {
 let reportedDark = null;
 const winBackgroundFor = (dark) => (dark ? '#151515' : '#f7f7f7');
 
+/** 菜单里「检查更新」的结果。没有侧边栏的页面（登录、地区说明）也能从这里更新。 */
+async function showUpdateDialog(language) {
+  const { status, version } = updates.getState();
+  const text = (zh, en) => (language === 'zh' ? zh : nativeText(language, en)).replace('{version}', version);
+  const show = options => win && !win.isDestroyed() ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options);
+  const ask = async (message, action, detail) => {
+    const { response } = await show({ type: 'info', title: 'Covey', message, detail,
+      buttons: [action, text('稍后', 'Later')], defaultId: 0, cancelId: 1, noLink: true });
+    return response === 0;
+  };
+  if (status === 'available' || status === 'error') {
+    if (await ask(text('发现 Covey {version}', 'Covey {version} is available'), text('下载更新', 'Download Update'))) void updates.download();
+    return;
+  }
+  if (status !== 'ready') {
+    await show({ type: 'info', title: 'Covey', message: text('正在下载 Covey {version}', 'Downloading Covey {version}') });
+    return;
+  }
+  const work = runningWork();
+  const detail = work.tasks > 0 || work.commands ? text('仍有任务或命令在运行，重启会停止它们。', 'Tasks or commands are still running. Restarting stops them.') : undefined;
+  if (await ask(text('Covey {version} 已下载', 'Covey {version} is ready to install'), text('重启并更新', 'Restart to Update'), detail)) void updates.install({ force: true });
+}
+
 /**
  * 安装自定义应用菜单，替掉 Electron 默认菜单。
  *
@@ -686,20 +786,24 @@ const winBackgroundFor = (dark) => (dark ? '#151515' : '#f7f7f7');
  */
 let menuLanguage = null;
 let menuWorkspaceMode = 'corvo';
-function installApplicationMenu(language = menuLanguage ?? app.getLocale()) {
+function installApplicationMenu(language = menuLanguage ?? systemLocale()) {
   menuLanguage = language;
   Menu.setApplicationMenu(Menu.buildFromTemplate(applicationMenuTemplate({
     language, workspaceMode: menuWorkspaceMode, isMac: process.platform === 'darwin',
-    send: action => { if (!updates.getState() && win && !win.isDestroyed()) win.webContents.send('app:menu-command', action); },
-    checkUpdates: async () => {
-      const result = await checkForUpdates();
-      if (['available', 'downloading', 'ready'].includes(result.status) && !result.deferred) return;
-      const selected = normalizeNativeLanguage(language);
-      const zh = selected === 'zh';
-      if (result.deferred) {
-        await dialog.showMessageBox(win, { type: 'info', title: 'Covey', message: zh ? '发现新版本，当前任务完成后会提示更新' : nativeText(selected, 'A new version is available. You can update when the current task finishes') });
+    send: action => {
+      // 快捷提问在用键盘时，⌘N 在小窗口里新建；其余命令属于主窗口，先把它带出来。
+      if (quickAsk.isFocused()) {
+        if (action === 'new-task') quickAsk.newQuestion();
+        else { quickAsk.hide(); showMainWindow(() => sendMenuCommandWhenReady(action)); }
         return;
       }
+      if (win && !win.isDestroyed()) win.webContents.send('app:menu-command', action);
+    },
+    checkUpdates: async () => {
+      const result = await checkForUpdates();
+      const selected = normalizeNativeLanguage(language);
+      const zh = selected === 'zh';
+      if (updates.getState()) { await showUpdateDialog(selected); return; }
       await dialog.showMessageBox(win, { type: result.status === 'error' ? 'warning' : 'info', title: 'Covey',
 		message: result.status === 'up-to-date' ? (zh ? '当前已是最新版本' : nativeText(selected, 'Covey is up to date'))
 		  : result.status === 'development' ? (zh ? '开发版本不检查更新' : nativeText(selected, 'Updates are disabled in development'))
@@ -714,7 +818,7 @@ function installApplicationMenu(language = menuLanguage ?? app.getLocale()) {
 }
 
 ipcMain.on('app:language', (_event, language) => {
-  notificationLanguage = normalizeNativeLanguage(language);
+  notificationLanguage = interfaceLanguage = normalizeNativeLanguage(language);
   taskNotifier.setLanguage(notificationLanguage);
   quickAccess.setLanguage(notificationLanguage);
   power.setLanguage(notificationLanguage);
@@ -728,14 +832,27 @@ ipcMain.on('app:workspace-mode', (_event, mode) => {
 });
 app.setAboutPanelOptions({ applicationName: 'Covey', applicationVersion: app.getVersion() });
 
+// 中国大陆暂停服务时，自带密钥的模型和定时任务不经过账号服务，由这里停下；查看对话不受影响（见 region-access.js）。
+let regionAccess = null;
+function startRegionAccess(token) {
+  const access = createRegionAccess({
+    origins: () => [DEFAULT_TORA_SERVICE, coveyService.origin], token, fetcher: (url, init) => net.fetch(url, init),
+    onChange: restricted => setDesktopAccessBlocked('region', restricted ? notificationLanguage === 'zh' ? 'Covey 暂不向中国大陆提供服务' : nativeText(notificationLanguage, 'Covey isn’t available in mainland China') : ''),
+  });
+  setInterval(() => void access.check(), REGION_CHECK_MS).unref();
+  app.on('browser-window-focus', () => access.focused());
+  powerMonitor.on('resume', () => void access.check());
+  return access;
+}
+
 async function createWindow() {
   await initializeUIUpdates();
   await uiController?.bootstrap();
-  notificationLanguage = normalizeNativeLanguage(app.getLocale());
+  notificationLanguage = normalizeNativeLanguage(systemLocale());
   taskNotifier.setLanguage(notificationLanguage);
   installApplicationMenu(notificationLanguage);
   scheduleUpdateChecks();
-  setDesktopAccessBlocked('account', '正在验证 Covey 账户');
+  setDesktopAccessBlocked('account', ACCOUNT_CHECKING);
 
   // Windows：设置 AppUserModelID，否则任务栏/通知归属到 electron.exe，
   // 图标和「固定到任务栏」都不会按 Covey 处理。
@@ -819,8 +936,6 @@ async function createWindow() {
     win.on(event, updateTitlebarState);
   }
   win.webContents.on('did-finish-load', updateTitlebarState);
-  // 只记最近一次按键的时间，不看按了什么。快捷键不算打字。
-  win.webContents.on('before-input-event', (_event, input) => { if (input.type === 'keyDown' && !input.meta && !input.control) lastTypedAt = Date.now(); });
 
   // 深浅色桥：渲染层主题就绪/变化时上报实际深浅，同步窗口原生背景（加载页底色）。
   // 同时持久化进 theme-cache.json，下次启动建窗直接用它（用户固定主题零偏差）。
@@ -841,7 +956,7 @@ async function createWindow() {
   windowIpc.handle('dialog:open-folder', async () => {
     const r = await dialog.showOpenDialog(win, {
       properties: ['openDirectory', 'createDirectory'],
-      title: '选择文件夹',
+      title: notificationLanguage === 'zh' ? '选择文件夹' : nativeText(notificationLanguage, 'Choose a folder'),
       defaultPath: app.getPath('home'),
     });
     if (r.canceled || !r.filePaths[0]) return null;
@@ -878,6 +993,7 @@ async function createWindow() {
     }
     return enc; // 降级明文（无密钥环）
   }
+  readIdentity = getSecure;
   function storeSecure(key, val) {
     const obj = readAuthStore();
     if (val == null) delete obj[key];
@@ -892,7 +1008,9 @@ async function createWindow() {
     if (key === 'token') {
       // Signing out locks the ChatGPT connection for this account; it does not delete it.
       codexAccount.tokenChanged(val ?? null);
+      quickAsk.dispose();
       void refreshAccountAccess();
+      void regionAccess?.check();
     }
   }
   // Which Covey account a sign-in token belongs to, so a restart restores its ChatGPT
@@ -924,7 +1042,8 @@ async function createWindow() {
     try {
       const response = await signedFetch((url, init) => net.fetch(url, init))(coveyService.origin + '/auth/me', {
         redirect: 'error',
-        headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10000),
+        // * names no language, so the system's does not replace the chosen one.
+        headers: { authorization: `Bearer ${token}`, 'accept-language': interfaceLanguage ?? '*' }, signal: AbortSignal.timeout(10000),
       });
       if (token !== getSecure('token')) return { status: 'stale' };
       if (response.status === 401 && response.headers.get('content-type')?.includes('application/json')) {
@@ -941,7 +1060,10 @@ async function createWindow() {
       return { status: account.banned ? 'banned' : 'ok' };
     } catch { codexAccount.unverified(token); return { status: 'unavailable' }; /* 断网不覆盖已确认的限制状态。 */ }
   }
+  refreshAccount = refreshAccountAccess;
   windowIpc.handle('account:refresh', refreshAccountAccess);
+  regionAccess ??= startRegionAccess(() => getSecure('token'));
+  void regionAccess.check();
   codexAccount.tokenChanged(getSecure('token'));
   void refreshAccountAccess();
   const KEYS = ['token', 'email', 'username'];
@@ -987,7 +1109,7 @@ async function createWindow() {
     // is ordered before or after this persistence linearization point, never mid-profile.
     writeAuthStore(record);
     activeAuthCommit=null;authCommitFence++;
-    if(token!==expectedToken){codexAccount.tokenChanged(token);void refreshAccountAccess();}
+    if(token!==expectedToken){quickAsk.dispose();codexAccount.tokenChanged(token);void refreshAccountAccess();void regionAccess?.check();}
     return true;
   });
 
@@ -1033,18 +1155,18 @@ async function createWindow() {
           const [id, revision, enabled] = args;
           const plugin = desktopPlugins.inspect(id, revision);
           if (enabled === true && !plugin.enabled && plugin.mcpServers.length) {
-            const zh = notificationLanguage.startsWith('zh');
+            const zh = notificationLanguage === 'zh';
             const commands = plugin.mcpServers.map(server => {
               const command = JSON.stringify([server.command, ...server.args]);
               return command.length > 420 ? `${command.slice(0, 420)}…` : command;
             }).join('\n');
             const { response } = await dialog.showMessageBox(win, {
               type: 'warning', title: 'Covey',
-              message: zh ? '启用包含 MCP 的插件？' : 'Enable a plugin with MCP servers?',
+              message: zh ? '启用包含 MCP 的插件？' : nativeText(notificationLanguage, 'Enable a plugin with MCP servers?'),
               detail: `${plugin.name}\n\n${zh
                 ? '工作对话会启动插件声明的本机程序。完整命令可在插件详情查看。'
-                : 'Work conversations will launch the local programs listed in the plugin details.'}\n\n${commands}`,
-              buttons: zh ? ['取消', '启用'] : ['Cancel', 'Enable'], defaultId: 0, cancelId: 0, noLink: true,
+                : nativeText(notificationLanguage, 'Work conversations will launch the local programs listed in the plugin details.')}\n\n${commands}`,
+              buttons: zh ? ['取消', '启用'] : [nativeText(notificationLanguage, 'Cancel'), nativeText(notificationLanguage, 'Enable')], defaultId: 0, cancelId: 0, noLink: true,
             });
             if (response !== 1) return { ok: false, code: 'cancelled' };
             if (!allowed()) return { ok: false, code: 'unavailable' };
@@ -1087,7 +1209,7 @@ async function createWindow() {
     ALLOWED_PERMISSIONS.has(permission)
   );
 
-  attachLocalAccess(win.webContents, serverUrl, localAccessToken, { origin: coveyService.origin, headerFor: (...args) => requestSigner?.headerFor(...args) ?? {} });
+  attachLocalAccess(win.webContents, serverUrl, localAccessToken, { origin: coveyService.origin, headerFor: (...args) => requestSigner?.headerFor(...args) ?? {} }, id => quickAsk.trusts(id));
 
   // CSP 纵深防御：connect-src 只允许同源 + auth worker 域名；object-src 禁用。
   // 即使渲染层发生 XSS，token 与数据也 fetch 不出到任意第三方域名。
@@ -1152,6 +1274,8 @@ async function createWindow() {
     windowIpc.dispose();
     nativeTheme.removeListener('updated', updateNativeBackground);
     win = null;
+    // 没有托盘图标时，关掉主窗口就是退出；藏着的小窗口不能让 Covey 留在后台。
+    if (process.platform !== 'darwin' && !quickAccess.keepsRunningWithoutWindows()) quickAsk.dispose();
     // 驱动持有 win 引用；窗口没了必须摘掉，否则工具会对着一个销毁的
     // webContents 调 executeJavaScript（报错信息还很难懂）。
     clearBrowserDriver();
@@ -1307,11 +1431,13 @@ if (gotLock) {
       }
     }
     ({ startASAPIServer, setDesktopAccessBlocked, acquireUIUpdateLock, accessBlockReason: desktopAccessBlockReason } = asapi);
-    asapi.onRunAttention?.(notice => { taskNotifier.handle(notice); power.attention(notice); });
-    asapi.onRunActivity?.(ids => { power.setActiveRuns(ids); updates.activityChanged(); });
+    asapi.setHost?.({ online: () => net.isOnline() }); // 没有网络时，到点的定时任务等连上再运行
+    asapi.onRunAttention?.(notice => { if (!notice.quiet && (notice.kind === 'resolved' || !quickAsk.isShowing(notice.sessionId))) taskNotifier.handle(notice); power.attention(notice); });
+    asapi.onRunActivity?.(ids => power.setActiveRuns(ids));
     if (asapi.activeRuns) activeRunCount = () => asapi.activeRuns().length;
     if (asapi.terminalCommandRunning) terminalCommandRunning = asapi.terminalCommandRunning;
     if (asapi.closeTerminals) closeTerminals = asapi.closeTerminals;
+    if (asapi.stopAllJobs) ({ backgroundRunning, stopAllJobs: stopBackground } = asapi);
     void power.checkLeftover();
     ({ DesktopPluginError } = pluginRuntime);
     desktopPlugins = pluginRuntime.createDesktopPluginRegistry({ fetcher: (url, init) => net.fetch(url, init) });
@@ -1357,7 +1483,7 @@ if (gotLock) {
       return width ? picture.resize({ width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)), quality: 'best' }).toJPEG(80) : null;
     });
     desktopStarted = true;
-    quickAccess.setLanguage(normalizeNativeLanguage(app.getLocale()));
+    quickAccess.setLanguage(normalizeNativeLanguage(systemLocale()));
     quickAccess.start();
     return ensureWindow();
   }).catch(error => {
@@ -1366,16 +1492,13 @@ if (gotLock) {
   });
   // 开着托盘图标时（Windows / Linux）关窗口不退出，从托盘或快捷键再打开。
   app.on('window-all-closed', () => process.platform !== 'darwin' && !quickAccess.keepsRunningWithoutWindows() && app.quit());
-  // Official replies are written by the service whether or not anyone reads them. Quitting ends the ones in progress,
-  // as closing the connection used to: nothing goes on, or is charged, for an app that is gone.
-  let repliesStopped = false;
   app.on('before-quit', event => {
-    const stopping = repliesStopped ? null : globalThis.__coveyStopOpenReplies?.();
+    const stopping = stopOpenReplies();
     if (!stopping) return;
     repliesStopped = true;
     event.preventDefault();
-    Promise.race([stopping, new Promise(done => setTimeout(done, 1500))]).finally(() => app.quit());
+    stopping.finally(() => app.quit());
   });
-  app.on('will-quit', () => { closeTerminals(); quickAccess.stop(); power.stop(); computerOverlay.dispose(); permissionGuide.close(); computerHelperClient?.quitIfRunning(); });
+  app.on('will-quit', () => { closeTerminals(); stopBackground(); quickAccess.stop(); quickAsk.dispose(); power.stop(); computerOverlay.dispose(); permissionGuide.close(); computerHelperClient?.quitIfRunning(); });
   app.on('activate', () => { if (desktopStarted && !win) void ensureWindow().catch(error => console.error('[window]', error)); });
 }

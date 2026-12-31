@@ -50,6 +50,8 @@ const kept=page=>page.evaluate(async()=>{const get=async p=>(await fetch(p)).jso
  const agent=(await get('/agent/')).agents[0].id,list=(await get('/sessions/?agent_id='+agent)).sessions.map(s=>s.session??s),out=[];
  for(const s of list)out.push({id:s.id,name:s.name??s.config?.name,messages:(await get('/sessions/'+s.id+'/messages')).messages.map(m=>[m.id,m.role,m.content.filter(b=>b.type==='text').map(b=>b.text).join('')])});
  const memories=await get('/memories');return {signedIn:[bridge.getToken(),bridge.getUsername()],sessions:out,memories:(memories.memories??memories.items??memories).map(m=>[m.id,m.content])}});
+// A full-access automation from before 1.1.14 becomes a scheduled task that asks before risky actions.
+const tasks=page=>page.evaluate(async()=>(await(await fetch('/schedule/')).json()).schedules.map(s=>[s.id,s.data.name,s.data.description,s.data.cron_expression,s.data.permission_mode]));
 async function seed(page){await page.evaluate(async()=>{const bridge=Object.values(window).find(v=>v&&typeof v==='object'&&typeof v.setToken==='function');await bridge.setToken('fixture-token');await bridge.setUsername('upgrade');
  for(const [k,v] of Object.entries({server_url:location.origin,username:'upgrade','tora:first-run:intro:v1':'1','tora:first-run:tour:v1':'1','covey:permission-onboarding:v1':'done','tora:first-use-consent:v1':JSON.stringify({terms:true,privacy:true,crossBorder:true})}))localStorage.setItem(k,v);});
  await page.reload();await page.waitForFunction(()=>!!window.toraWindow);
@@ -58,24 +60,26 @@ async function seed(page){await page.evaluate(async()=>{const bridge=Object.valu
  const made=await send('/credential/',{data:{type:'openai_compatible',name:'Fixture',base_url:'https://model.fixture.invalid/v1',api_key:'fixture-key'}}),agent_id=(await(await fetch('/agent/')).json()).agents[0].id;
  const {session_id}=await send('/sessions/',{agent_id,chat_model_config:{credential_id:made.credential_id??made.id,type:'openai_compatible',model:'my-model',parameters:{contextSize:131072}},model_source:'custom'});
  await send('/chat/',{agent_id,session_id,view_mode:'tocode',input:{role:'user',content:[{type:'text',text:'升级前的问题'}]}});
- await send('/memories',{content:'用户喜欢简短的回答',kind:'preference',scope:'global',source:'manual'});});
+ await send('/memories',{content:'用户喜欢简短的回答',kind:'preference',scope:'global',source:'manual'});
+ await send('/schedule/',{agent_id,name:'升级前的自动化',description:'写一份总结',cron_expression:'0 9 1 1 *',timezone:'Asia/Shanghai',permission_mode:'bypass',enabled:false,chat_model_config:{credential_id:made.credential_id??made.id,type:'openai_compatible',model:'my-model',parameters:{}}});});
  return wait(async()=>{const k=await kept(page);return k.sessions[0]?.messages.some(m=>m[2].includes('升级前写的回答'))&&k},'the seeded chat',30000);}
 let cur;
 try{
- cur=await start();await cur.page.waitForTimeout(1500);const before=await seed(cur.page);console.log('before',JSON.stringify(before));
+ cur=await start();await cur.page.waitForTimeout(1500);const before=await seed(cur.page);const planned=await tasks(cur.page);console.log('before',JSON.stringify(before),JSON.stringify(planned));if(planned.length!==1)throw Error('no automation seeded');
  if(before.memories.length!==1||before.signedIn[0]!=='fixture-token')throw Error('seeding failed');
  await cur.page.waitForTimeout(1500);await cur.app.close();feedOpen=true;
  console.log('old',ver());cur=await start();
- const st=await wait(async()=>{const s=await cur.page.evaluate(()=>window.toraWindow.getRequiredUpdate());return s?.status==='ready'||s?.status==='error'?s:null},'ready',120000);console.log('update page',st.status,st.version);
+ const st=await wait(async()=>{const s=await cur.page.evaluate(()=>{const w=window.toraWindow;/* before 1.2.1 the download started by itself */if(!w.getUpdateState)return w.getRequiredUpdate();const u=w.getUpdateState();if(u?.status==='available')void w.updateAction('download');return u});return s?.status==='ready'||s?.status==='error'?s:null},'ready',120000);console.log('update page',st.status,st.version);
  if(st.status!=='ready')throw Error('not ready');
- const exited=new Promise(r=>cur.app.process().once('exit',r));cur.page.evaluate(()=>{void window.toraWindow.updateAction('install')}).catch(()=>{});
+ const exited=new Promise(r=>cur.app.process().once('exit',r));cur.page.evaluate(()=>{void window.toraWindow.updateAction(window.toraWindow.getUpdateState?'install-anyway':'install')}).catch(()=>{});
  await Promise.race([exited,new Promise((_,j)=>setTimeout(()=>j(Error('no exit')),90000))]);console.log('old app quit');
  await wait(()=>{try{return ver()===want}catch{return false}},'replaced',60000);await new Promise(r=>setTimeout(r,3000));
  execFileSync('codesign',['--verify','--deep','--strict',A]);console.log('replaced',ver(),'signature ok');
  cur=await start();await cur.page.waitForTimeout(4000);
- console.log('after',JSON.stringify(await cur.page.evaluate(()=>({v:window.toraWindow.getAppVersion(),upd:window.toraWindow.getRequiredUpdate(),body:document.body.innerText.slice(0,120)}))));
+ console.log('after',JSON.stringify(await cur.page.evaluate(()=>({v:window.toraWindow.getAppVersion(),upd:window.toraWindow.getUpdateState(),body:document.body.innerText.slice(0,120)}))));
  const after=await kept(cur.page);if(JSON.stringify(after)!==JSON.stringify(before)){console.log('after',JSON.stringify(after));throw Error('sign-in, chats or memories differ')}
- console.log('sign-in, chats and memories are the same');if(process.env.SHOT)await cur.page.screenshot({path:process.env.SHOT});
+ console.log('sign-in, chats and memories are the same');
+ const now=await tasks(cur.page);console.log('scheduled tasks',JSON.stringify(now));if(JSON.stringify(now)!==JSON.stringify(planned.map(t=>[...t.slice(0,4),t[4]==='bypass'?'auto':t[4]])))throw Error('scheduled tasks differ');if(process.env.SHOT)await cur.page.screenshot({path:process.env.SHOT});
  if(process.env.PERM){const p=await cur.page.evaluate(async()=>window.toraWindow.listPermissions());console.log('permissions',JSON.stringify(p));await cur.page.waitForTimeout(8000);console.log('permissions again',JSON.stringify(await cur.page.evaluate(async()=>window.toraWindow.listPermissions())));}
 }finally{await Promise.race([cur?.app.close().catch(()=>{}),new Promise(r=>setTimeout(r,8000))]);console.log('hits',[...new Set(hits)].join(' '));console.log('files',H);srv.closeAllConnections();srv.close();}
 process.exit(0);

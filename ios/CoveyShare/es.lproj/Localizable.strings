@@ -1,0 +1,22 @@
+/* Static app localization; edit via the localization manifest and translation data. */
+"不支持这种类型" = "Este tipo no es compatible";
+"内容会放进 Covey 的输入框，由你确认后再发送。" = "Esto va al cuadro de mensaje de Covey. No se envía nada hasta que toques Enviar en Covey.";
+"内容较长，只带入开头部分" = "Texto largo, solo se añade el principio";
+"取消" = "Cancelar";
+"图片" = "Imagen";
+"完成" = "Listo";
+"已收到分享的内容" = "Compartido con Covey";
+"已添加。打开 Covey 即可继续。" = "Añadido. Abre Covey para continuar.";
+"已添加。打开 Covey 并登录后即可继续。" = "Añadido. Abre Covey e inicia sesión para continuar.";
+"想问什么？（可选）" = "¿Qué quieres preguntar? (opcional)";
+"无法添加" = "No se pudo añadir";
+"无法读取" = "No se pudo leer";
+"暂时无法添加到 Covey，请稍后再试。" = "No se puede añadir a Covey en este momento. Inténtalo de nuevo más tarde.";
+"未命名文件" = "Archivo sin título";
+"每次最多添加 %d 个附件" = "Hasta %d adjuntos a la vez";
+"没有可以添加的内容。支持文字、链接、图片和文档。" = "No hay nada que añadir. Se admiten texto, enlaces, imágenes y documentos.";
+"添加" = "Añadir";
+"添加到 Covey" = "Añadir a Covey";
+"登录 Covey 后，内容会放进输入框，由你确认后再发送。" = "Cuando inicies sesión en Covey, esto irá al cuadro de mensaje. No se envía nada hasta que toques Enviar en Covey.";
+"超过 %d MB" = "Supera los %d MB";
+"轻点在 Covey 中继续。" = "Toca para continuar en Covey.";

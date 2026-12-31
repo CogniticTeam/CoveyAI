@@ -16,7 +16,6 @@ const {
 const { estimateTokens, evictToolOutputs, compactMessages, estimateMessagesTokens } = await import(CORE + 'context.js');
 const { createSession, listSessions, loadSession, saveSession, deleteSession } = await import(CORE + 'session.js');
 const { runAgent } = await import(CORE + 'agent.js');
-const { startServer } = await import(CORE + 'server.js');
 const { loadConfig } = await import(CORE + 'config.js');
 const { loadProjectContext, buildSystemPrompt } = await import(CORE + 'prompt.js');
 const { sanitizeLoneSurrogates, chatCompletion } = await import(CORE + 'model.js');
@@ -1346,61 +1345,6 @@ await test('Git 工具：拒绝白名单外子命令与破坏性 clean', async (
   assert.equal(gitIsWrite('config', ['--get', 'user.name']), false);
   assert.equal(gitIsWrite('config', ['user.name', 'x']), true);
 });
-
-console.log('--- HTTP 服务 ---');
-await test('服务 API：config/sessions/chat(SSE)', async () => {
-  const origFetch = globalThis.fetch;
-  globalThis.fetch = async () => sse([{ content: '好的' }]);
-  const realFetch = origFetch;
-  process.env.TORA_API_KEY = 'test-key-for-server'; // 服务端 loadConfig 需要 key 才能进到模型调用
-  try {
-    const srv = await startServer({ port: 0 });
-    const { port } = srv.address();
-    const base = `http://127.0.0.1:${port}`;
-
-    let r = await realFetch(base + '/api/config');
-    assert.equal(r.status, 200);
-    const cfg = await r.json();
-    assert.ok('model' in cfg && 'baseURL' in cfg);
-
-    r = await realFetch(base + '/api/sessions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
-    const session = await r.json();
-    assert.ok(session.id);
-
-    // 服务 API 测试同样要给会话设置 cwd，否则 runAgent 现在会拒绝运行
-    await realFetch(base + `/api/sessions/${session.id}`, {
-      method: 'PATCH', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ cwd: tmp })
-    });
-
-    // SSE 聊天
-    r = await realFetch(base + '/api/chat', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ sessionId: session.id, content: '你好' })
-    });
-    assert.equal(r.headers.get('content-type'), 'text/event-stream; charset=utf-8');
-    const raw = await r.text();
-    assert.match(raw, /"type":"start"/);
-    assert.match(raw, /"type":"text-delta"/);
-    assert.match(raw, /"type":"done"/);
-    assert.match(raw, /"type":"session-saved"/);
-
-    // 会话已持久化用户消息与回复
-    r = await realFetch(base + `/api/sessions/${session.id}`);
-    const s2 = await r.json();
-    assert.equal(s2.messages.filter((m) => m.role === 'user').length, 1);
-    assert.equal(s2.messages.at(-1).role, 'assistant');
-
-    // 无效路径
-    r = await realFetch(base + '/api/nope');
-    assert.equal(r.status, 404);
-
-    await realFetch(base + `/api/sessions/${session.id}`, { method: 'DELETE' });
-    srv.close();
-  } finally { process.env.TORA_API_KEY = ''; globalThis.fetch = origFetch; }
-});
-
 
 // ─────────────────────────── 代码导航与检索 ───────────────────────────
 
@@ -2878,8 +2822,9 @@ await test('schedules：cron 语义、时区换算与同一分钟恰好触发一
       assert.equal(record.id, schedule.id);
       return 'session-scheduled';
     });
-    const first = await S.evaluateSchedules(now);
-    const second = await S.evaluateSchedules(now);
+    const due = new Date('2099-01-01T00:00:10.000Z');
+    const first = await S.evaluateSchedules(due);
+    const second = await S.evaluateSchedules(due);
     assert.equal(first.length, 1, '匹配分钟应触发一次');
     assert.equal(second.length, 0, '同一分钟重评估不得重复触发');
     assert.equal(fired, 1);

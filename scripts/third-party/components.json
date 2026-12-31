@@ -193,18 +193,6 @@
 			]
 		},
 		{
-			"name": "flag-icons",
-			"license": "MIT",
-			"url": "https://github.com/lipis/flag-icons",
-			"files": [
-				"packages/desktop/frontend/src/i18n/flags/LICENSE"
-			],
-			"targets": [
-				"desktop",
-				"web"
-			]
-		},
-		{
 			"name": "Lobe Icons",
 			"license": "MIT",
 			"url": "https://github.com/lobehub/lobe-icons",

@@ -468,7 +468,7 @@ final class SidebarUITests: XCTestCase {
             app.terminate()
             // The greeting follows the clock, which the pictures show at 9:41.
             if let zone = ProcessInfo.processInfo.environment["STORE_TZ"] { app.launchEnvironment["TZ"] = zone }
-            app.launchArguments = ["--claude-models-fixture", "--store-fixture", "--images-fixture", "-AppleLanguages", "(" + language + ")"] + (pad ? ["--docked-history-default"] : [])
+            app.launchArguments = ["--claude-models-fixture", "--store-fixture", "--images-fixture", "--voice-fixture", "-AppleLanguages", "(" + language + ")"] + (pad ? ["--docked-history-default"] : [])
             app.launch()
             let editor = app.textViews["chat-message-field"].firstMatch
             XCTAssertTrue(waitForHittable(editor))
@@ -491,7 +491,7 @@ final class SidebarUITests: XCTestCase {
             XCTAssertTrue(waitForHittable(app.buttons["composer-dictation"]))
             app.buttons["composer-dictation"].tap()
             XCTAssertTrue(app.buttons["composer-finish-dictation"].waitForExistence(timeout: 4))
-            Thread.sleep(forTimeInterval: 3)
+            Thread.sleep(forTimeInterval: 7) // the wave has filled the bar
             capture("store-\(language)-6-voice")
             app.buttons["composer-cancel-dictation"].tap()
             XCTAssertTrue(waitForHittable(editor))
@@ -1143,12 +1143,10 @@ final class SidebarUITests: XCTestCase {
         return XCTWaiter.wait(for: [condition], timeout: 10) == .completed
     }
 
-    func testAllFifteenDesktopLanguagesRenderInTheApp() {
+    func testEveryLanguageRendersInTheApp() {
         let languages: [(String, String)] = [
             ("en-US", "New chat"), ("en-GB", "New chat"), ("zh-Hans", "新对话"), ("zh-HK", "新對話"), ("zh-Hant-TW", "新對話"),
-            ("ja", "新しい会話"), ("ko", "새 대화"), ("fr", "Nouvelle conversation"), ("de", "Neue Unterhaltung"),
-            ("it", "Nuova conversazione"), ("ar", "محادثة جديدة"), ("es", "Nueva conversación"), ("pt", "Nova Conversa"),
-            ("ru", "Новый разговор"), ("hi", "नई बातचीत")
+            ("ar", "محادثة جديدة"), ("es", "Nuevo chat"), ("fr", "Nouvelle conversation"), ("ru", "Новый чат")
         ]
         XCUIDevice.shared.orientation = .portrait
         for (code, newChat) in languages {
@@ -2066,24 +2064,13 @@ final class SidebarUITests: XCTestCase {
         capture("normal-sign-in-after-failed-verification")
     }
 
-    func testMainlandConsentOpensLoginOnlyAfterBothAgreements() {
+    func testMainlandStartupOpensLoginWithoutAnAgreementPage() {
         app.terminate()
         app.launchArguments = ["--mainland-geo-fixture", "--show-login", "--dark"]
         app.launch()
 
-        XCTAssertTrue(app.staticTexts["Covey 正在使用Cloudflare服务"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.buttons["login-or-register"].exists)
-        app.buttons["下一页并不再提醒"].tap()
-
-        XCTAssertTrue(app.staticTexts["Covey 中国大陆数据跨境传输协议"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["login-or-register"].exists)
-        app.buttons["同意并继续"].tap()
-
-        XCTAssertTrue(app.staticTexts["Covey 全球用户数据跨境传输协议"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["login-or-register"].exists)
-        app.buttons["同意并继续"].tap()
-
-        XCTAssertTrue(app.buttons["login-or-register"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["login-or-register"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["sign-in-legal-notice"].label.contains("全球用户跨境传输协议"))
         XCTAssertFalse(app.buttons["chat-history-toggle"].isHittable)
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Covey")).firstMatch.exists)
         XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "特供版")).firstMatch.exists)
@@ -2426,6 +2413,7 @@ final class SidebarUITests: XCTestCase {
         capture("reply-feedback-dialog")
         app.buttons["reply-feedback-submit"].tap()
         XCTAssertTrue(app.navigationBars["反馈"].waitForNonExistence(timeout: 5))
+        app.buttons["reply-more"].firstMatch.tap()
         app.buttons["重新生成"].tap()
         XCTAssertTrue(app.staticTexts["第2版回答"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.staticTexts["reply-version-position"].label, "2 / 2")

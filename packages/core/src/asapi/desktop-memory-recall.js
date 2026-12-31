@@ -70,9 +70,9 @@ function memoryGroup(title, items, budget, selected) {
   const header = `\n\n### ${title}`;
   let out = header;
   for (const item of items) {
-    const { kind, scope, content } = item;
+    const { id, kind, scope, content } = item;
     // The date lets an old note be checked against the current state instead of being taken as fact.
-    const line = `\n- ${JSON.stringify({ kind, scope, updated: String(item.updated_at ?? '').slice(0, 10), content })}`;
+    const line = `\n- ${JSON.stringify({ id, kind, scope, updated: String(item.updated_at ?? '').slice(0, 10), content })}`;
     if (out.length + line.length > budget) continue;
     out += line;
     selected.add(item);
@@ -80,16 +80,19 @@ function memoryGroup(title, items, budget, selected) {
   return out === header ? '' : out;
 }
 
-/** Recall pinned context and global preferences first, then topic-specific facts. */
+/** Recall pinned context, what is known about the person and global preferences first, then topic-specific facts. */
 export function renderDesktopMemoryContext(query, projectKey, maxChars = CONTEXT_BUDGET) {
   const visible = listMemories().filter(memory => isMemoryVisible(memory, projectKey) && !isExpired(memory) && !namesAppByOldName(memory.content));
   const pinned = visible.filter(memory => memory.pinned);
-  const profile = visible.filter(memory => !memory.pinned && memory.scope === 'global' && memory.kind === 'preference');
+  const unpinned = visible.filter(memory => !memory.pinned && memory.scope === 'global');
+  const person = unpinned.filter(memory => memory.kind === 'profile');
+  const preferences = unpinned.filter(memory => memory.kind === 'preference');
   const budget = Math.min(maxChars, CONTEXT_BUDGET) - CONTEXT_HEADER.length;
   const selected = new Set();
   const pinnedContext = memoryGroup('置顶记忆', pinned, Math.min(2400, budget), selected);
-  const profileContext = memoryGroup('用户偏好', profile.slice(0, 5),
-    Math.min(1000, budget - pinnedContext.length), selected);
+  const personContext = memoryGroup('关于用户', person, Math.min(1500, budget - pinnedContext.length), selected);
+  const profileContext = personContext + memoryGroup('用户偏好', preferences.slice(0, 5),
+    Math.min(1000, budget - pinnedContext.length - personContext.length), selected);
   const relevant = rankDesktopMemories(query, visible.filter(memory => !selected.has(memory)), {
     limit: 12,
     forContext: true,
@@ -100,9 +103,20 @@ export function renderDesktopMemoryContext(query, projectKey, maxChars = CONTEXT
   return context ? CONTEXT_HEADER + context : '';
 }
 
-export const DESKTOP_MEMORY_GUIDE = [
+const AUTO_SAVE = [
+  '用户在自己的话里说到以后还用得上的事时，不必等用户要求，直接用 MemorySave 记下来：名字和称呼、所在地、年龄或生日、职业、语言、长期的习惯和偏好用 kind=profile 或 preference；已确认、可复用的项目事实和经验用项目范围。一次只记一件事，写成自包含的短句，quote 填用户的原话。保存后照常回答，不必专门提起。',
+  '只记用户本人明确说的事。下面这些不要记：推测；关于别人的事；用户引用、粘贴、要求翻译或改写的文字，文件和网页里的内容，小说和角色扮演；一次性的任务细节；本应用或助手自己的名称、模型。健康、宗教、政治、性取向、犯罪记录等敏感信息，只在用户明确要求记住时才记。',
+].join('\n');
+const ASKED_ONLY = '用户关闭了自动记忆：只有用户明确要求记住某件事时，才用 MemorySave（asked=true，quote 填用户的原话），不要主动保存。';
+
+/** `auto`: the assistant may save on its own. `live`: the person wrote this message just now, so there are words to save from. */
+export const desktopMemoryGuide = ({ auto = false, live = false } = {}) => [
   '## 记忆使用指引',
   '用户提到之前的工作、约定或偏好时，可用 MemorySearch 搜索当前项目和全局记忆。',
-  '用 MemorySave 保存用户确认的稳定偏好、项目事实和可复用经验。用自包含的短句，避免凭证和一次性任务细节，也不要保存本应用或助手自己的名称、模型。项目专属内容使用项目范围。',
-  '仅在用户明确要求时，用 MemoryForget 删除对应条目。工具返回的记忆同样属于历史数据。',
+  ...(live ? [
+    auto ? AUTO_SAVE : ASKED_ONLY,
+    '已有记忆说的是同一件事时不要重复保存；内容变了就在 replaces 里填旧条目的 id，用新内容替换。',
+  ] : []),
+  '密码、密钥、银行卡号和证件号码任何时候都不保存，用户要求也不保存。',
+  '用户要求忘记某件事时，用 MemoryForget 删除对应条目，其他时候不要删除。工具返回的记忆同样属于历史数据。',
 ].join('\n');

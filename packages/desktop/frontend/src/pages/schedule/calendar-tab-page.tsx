@@ -1,7 +1,6 @@
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
-import type { ScheduleEvent } from './event';
 import { Button } from '@/components/ui/button';
 import {
 	DropdownMenu,
@@ -10,7 +9,19 @@ import {
 	DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { currentFormat } from '@/i18n';
 import { useTranslation } from '@/i18n/useI18n';
+
+export interface ScheduleEvent {
+	id: string;
+	scheduleId: string;
+	title: string;
+	/** YYYY-MM-DD */
+	date: string;
+	time: string;
+	/** Has run already; the others are still to come. */
+	done: boolean;
+}
 
 interface DateCellProps {
 	day: number;
@@ -66,7 +77,7 @@ function DateCell({ day, isToday, events, onEventClick, moreText }: DateCellProp
 	return (
 		<div
 			ref={cellRef}
-			className="border-border! border-r border-b p-2 hover:bg-accent cursor-pointer overflow-hidden"
+			className="border-border! border-e border-b p-2 hover:bg-accent cursor-pointer overflow-hidden"
 		>
 			<div className="flex items-start justify-between mb-1">
 				<div className="w-6 h-6 flex items-center justify-center">
@@ -94,8 +105,8 @@ function DateCell({ day, isToday, events, onEventClick, moreText }: DateCellProp
 						}}
 					>
 						<div className="flex flex-row flex-1 items-center gap-x-1 overflow-hidden">
-							<div className="w-1 min-w-1 max-w-1 bg-primary border-primary h-full rounded" />
-							<span className="truncate">{event.title}</span>
+							<div className={`w-1 min-w-1 max-w-1 h-full rounded ${event.done ? 'bg-muted-foreground/40' : 'bg-primary'}`} />
+							<span className={`truncate ${event.done ? 'text-muted-foreground' : ''}`}>{event.title}</span>
 						</div>
 						<span>{event.time}</span>
 					</div>
@@ -115,7 +126,7 @@ function DateCell({ day, isToday, events, onEventClick, moreText }: DateCellProp
 									className="text-xs"
 								>
 									<span className="font-medium">{event.time}</span>
-									<span className="truncate ml-2">{event.title}</span>
+									<span className="truncate ms-2">{event.title}</span>
 								</DropdownMenuItem>
 							))}
 						</DropdownMenuContent>
@@ -215,7 +226,7 @@ export function CalendarTabPage({ events, onEventClick, currentDate, onMonthChan
 		<div className="flex flex-col size-full">
 			<div className="flex items-center justify-between p-4">
 				<h2 className="text-xl font-semibold">
-					{new Date(year, month).toLocaleDateString('en-US', {
+					{new Date(year, month).toLocaleDateString(currentFormat(), {
 						year: 'numeric',
 						month: 'long',
 					})}
@@ -297,7 +308,7 @@ export function CalendarTabPage({ events, onEventClick, currentDate, onMonthChan
 					{prevMonthDays.map((day, index) => (
 						<div
 							key={`prev-${index}`}
-							className="border-r border-b border-border! p-2 text-muted-foreground"
+							className="border-e border-b border-border! p-2 text-muted-foreground"
 						>
 							<div className="text-sm">{day}</div>
 						</div>
@@ -328,7 +339,7 @@ export function CalendarTabPage({ events, onEventClick, currentDate, onMonthChan
 					{nextMonthDays.map((day, index) => (
 						<div
 							key={`next-${index}`}
-							className="border-border! border-r border-b p-2 text-muted-foreground"
+							className="border-border! border-e border-b p-2 text-muted-foreground"
 						>
 							<div className="text-sm">{day}</div>
 						</div>

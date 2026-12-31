@@ -11,6 +11,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { buildRepoMap, walkCodeFiles } from './tools/repomap.js';
 import { readGitInfo } from './tools/git.js';
 import { realpathOrSelf } from './security.js';
+import { estimateTokens } from './context.js';
 
 /** 同一目录中的约定文件优先级；不同层级从仓库根目录到 cwd 叠加。 */
 export const INSTRUCTION_FILES = [
@@ -24,7 +25,26 @@ export const INSTRUCTION_FILES = [
   '.github/copilot-instructions.md'
 ];
 
-export const DEFAULT_INSTRUCTION_MAX_CHARS = 6000;
+/** All convention files of a project together. Enough for about 12,000 Chinese characters. */
+export const INSTRUCTION_MAX_BYTES = 36 * 1024;
+/** They are sent with every request, so in a small context they take at most this share of it. */
+const INSTRUCTION_CONTEXT_SHARE = 0.25;
+const MIN_INSTRUCTION_TOKENS = 1000;
+/** What every config.json saved by an earlier version holds. It was the default, not a choice. */
+const OLD_DEFAULT_MAX_CHARS = 6000;
+
+/** The longest start of `text` within every limit; cut after a whole line when that costs little. */
+function fitInstructions(text, { chars = Infinity, bytes = Infinity, tokens = Infinity }) {
+  const fits = length => length <= chars && Buffer.byteLength(text.slice(0, length)) <= bytes && estimateTokens(text.slice(0, length)) <= tokens;
+  if (fits(text.length)) return text;
+  let low = 0, high = text.length - 1;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (fits(middle)) low = middle; else high = middle - 1;
+  }
+  const line = text.lastIndexOf('\n', low - 1) + 1;
+  return text.slice(0, line > low * 0.8 ? line : low).replace(/[\uD800-\uDBFF]$/, '');
+}
 
 const cache = new Map();
 const MAX_CACHED_INSTRUCTIONS = 128;
@@ -75,9 +95,10 @@ function instructionDirectories(cwd) {
  * 读取项目约定文件。
  * @returns {{file:string, text:string, truncated:boolean, sources:Array}|null}
  */
-export function loadProjectInstructions(cwd, { maxChars = DEFAULT_INSTRUCTION_MAX_CHARS, maxTotalChars = 12000 } = {}) {
+export function loadProjectInstructions(cwd, { maxChars = Infinity, maxTotalChars = Infinity, contextTokens = Infinity } = {}) {
   if (!cwd) return null;
-  const budget = Math.max(1, maxTotalChars);
+  // A character takes at least one byte, so no file ever needs more characters than this.
+  const budget = Math.max(1, Math.min(maxTotalChars, INSTRUCTION_MAX_BYTES));
   const sources = [];
   for (const dir of instructionDirectories(cwd)) {
     for (const name of INSTRUCTION_FILES) {
@@ -93,16 +114,23 @@ export function loadProjectInstructions(cwd, { maxChars = DEFAULT_INSTRUCTION_MA
   }
   if (!sources.length) return null;
   // 预算不足时优先保留更靠近当前目录的约定，最后仍按根到子目录排列。
-  let remaining = budget;
-  const kept = sources.slice().reverse().map((source) => {
-    const text = source.text.slice(0, remaining).replace(/[\uD800-\uDBFF]$/, '');
-    remaining -= text.length;
+  const left = { chars: budget, bytes: INSTRUCTION_MAX_BYTES, tokens: Math.max(MIN_INSTRUCTION_TOKENS, Math.floor(contextTokens * INSTRUCTION_CONTEXT_SHARE)) };
+  const all = sources.slice().reverse().map((source) => {
+    const text = fitInstructions(source.text, left);
+    left.chars -= text.length;
+    left.bytes -= Buffer.byteLength(text);
+    left.tokens -= estimateTokens(text);
     return { ...source, text, truncated: source.truncated || text.length < source.text.length };
-  }).reverse().filter((source) => source.text);
+  }).reverse();
+  const kept = all.filter((source) => source.text), dropped = all.filter((source) => !source.text);
+  // A model that does not know rules are missing follows the ones it sees as if they were all.
+  const cutNote = (source) => source.truncated
+    ? `\n[Covey：${source.file} 较长，这里只有开头，从第 ${source.text.split('\n').length} 行起没有显示。动手前先用 Read 读完其余部分。]` : '';
   return {
     file: kept.map((source) => source.file).join(' → '),
-    text: kept.map((source) => `## ${source.file}${source.truncated ? '（已截断）' : ''}\n${source.text}`).join('\n\n'),
-    truncated: kept.some((source) => source.truncated),
+    text: kept.map((source) => `## ${source.file}${source.truncated ? '（已截断）' : ''}\n${source.text}${cutNote(source)}`).join('\n\n')
+      + (dropped.length ? `\n\n[Covey：还有约定文件因篇幅没有显示：${dropped.map((source) => source.file).join('、')}。动手前先用 Read 阅读。]` : ''),
+    truncated: all.some((source) => source.truncated),
     sources: kept
   };
 }
@@ -112,12 +140,14 @@ export { shouldInjectRepoMap } from './tools/repomap.js';
 /**
  * 探测工作目录的上下文（约定文件 + git 状态 + repo map）。
  * 三者都 best-effort：任何一步失败都不影响主流程。
+ * contextTokens 是这次运行的上下文预算，约定文件按它的比例限长。
  */
-export async function loadProjectContext(cwd, cfg = {}) {
+export async function loadProjectContext(cwd, cfg = {}, { contextTokens } = {}) {
   const out = { instructions: null, git: null, repoMap: '', changes: null };
   if (!cwd) return out;
   try {
-    out.instructions = loadProjectInstructions(cwd, { maxChars: cfg.instructionMaxChars });
+    out.instructions = loadProjectInstructions(cwd, { contextTokens,
+      ...(cfg.instructionMaxChars > 0 && cfg.instructionMaxChars !== OLD_DEFAULT_MAX_CHARS ? { maxChars: cfg.instructionMaxChars } : {}) });
   } catch { /* ignore */ }
   try {
     out.git = await readGitInfo(cwd, { forPrompt: true });
@@ -247,7 +277,7 @@ export function buildSystemPrompt({
   }
   if (discoverTools || toolNames.includes('WebPreview')) parts.push(
     (discoverTools ? '网页交付时先用 ToolSearch 查找 WebPreview。' : '') +
-    '创建或修改 HTML、官网、网页应用后，主动准备本地预览。独立 HTML 用 WebPreview 的 path 启动本地静态服务器；Vite、Next 等框架先按项目文档用 Bash 启动开发服务器（仅监听本机），确认页面就绪后用 WebPreview 的 url 登记。完成回复时保留预览服务器，Covey 会提供内置浏览器打开卡片。'
+    '创建或修改 HTML、官网、网页应用后，主动准备本地预览。独立 HTML 用 WebPreview 的 path 启动本地静态服务器；Vite、Next 等框架先按项目文档用 Bash 启动开发服务器（background=true、network="local"，只监听 127.0.0.1），用 BackgroundCommand 确认就绪后用 WebPreview 的 url 登记。完成回复时保留预览服务器，Covey 会提供内置浏览器打开卡片。'
   );
   if (discoverTools || toolNames.includes('Word')) parts.push(
     `用户要 Word、Excel、PPT 文件，或要修改这类文件时，用 ${discoverTools ? 'ToolSearch 查找 ' : ''}Word、Excel、PowerPoint 工具直接在本机生成，不要写脚本，也不要让用户安装软件。`

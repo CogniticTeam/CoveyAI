@@ -3,7 +3,7 @@
 // 材料由 core 的 run-content.js 给出，敏感信息在那里已经遮盖。这里负责去 Markdown、
 // 按显示宽度截断和三种语言的文案；不调用模型，也不写日志。
 
-import { nativeText, normalizeNativeLanguage } from './native-i18n.js';
+import { nativeText, nativeTexts, normalizeNativeLanguage } from './native-i18n.js';
 
 // 按显示宽度算，汉字和表情算 2、拉丁字母算 1。macOS 横幅和 Windows toast
 // 的正文都在两到四行之间，再长也只会被系统截掉。
@@ -96,6 +96,34 @@ export function copyLocale(language = '') {
   if (/^zh-(?:hant|tw|hk|mo)/.test(value)) return 'zh-Hant';
   if (/^zh/.test(value)) return 'zh';
   return 'en';
+}
+
+const fill = (text, values) => String(text).replace(/\{(\w+)\}/g, (all, key) => (key in values ? String(values[key]) : all));
+/** One sentence with a number in it. A language gives the forms its plural rules need: { one, few, many, other }. */
+function counted(language, forms, n, values = {}) {
+  let rule = 'other';
+  try { if (Intl.PluralRules.supportedLocalesOf(language).length) rule = new Intl.PluralRules(language).select(n); else if (n === 1) rule = 'one'; } catch { /* other */ }
+  return fill(forms[rule] ?? forms.other, { n, ...values });
+}
+
+const translated = new Map();
+/** The texts of a language: written here for Chinese and English, made from its sentences in native-texts/ otherwise. */
+function copyFor(language) {
+  const texts = nativeTexts(language, 'notifications');
+  if (!texts) return COPY[copyLocale(language)];
+  if (translated.has(texts)) return translated.get(texts);
+  const locale = normalizeNativeLanguage(language);
+  const copy = {
+    ...COPY.en, ...texts,
+    images: n => counted(locale, texts.images, n),
+    files: (n, names, more) => fill(counted(locale, texts.files, n), { names: more ? fill(texts.andMore, { names }) : names }),
+    more: n => ` (${counted(locale, texts.questions, n)})`,
+    tools: { ...COPY.en.tools, ...texts.tools, mcp: (tool, server) => fill(texts.tools.mcp, { tool, server }) },
+    targets: Object.fromEntries(Object.entries(texts.targets).map(([name, text]) => [name, target => fill(text, { target })])),
+    reasons: { ...COPY.en.reasons, ...texts.reasons },
+  };
+  translated.set(texts, copy);
+  return copy;
 }
 
 // ---------------------------------------------------------------- 截断
@@ -225,14 +253,14 @@ const REASON_PATTERNS = [
   ['rate', /rate.?limit|too many requests|quota|insufficient (?:balance|credit)|额度|限流|过于频繁/i],
   ['signin', /重新登录|请先登录|授权.{0,6}(?:过期|失效)/],
   ['disk', /ENOSPC|no space left/i],
-  ['server', /overloaded|service unavailable|bad gateway|internal server error/i],
+  ['server', /没有发来任何内容|overloaded|service unavailable|bad gateway|internal server error/i],
 ];
 // 堆栈、路径、JSON、标识符和内部错误名不给用户看。
 const TECHNICAL = /[{}[\]<>=\\]|\bat .+:\d+|(?:^|\s)(?:\/|~\/|[A-Z]:)\S+|\w+Error\b|\b[a-z]+[A-Z]\w*\b|\b\w+_\w+\b|\b[A-Z]{5,}\b|undefined|\bnull\b|未配置/;
 
 /** 错误信息 → 用户看得懂的原因。 */
 export function failureReason(error, language) {
-  const locale = copyLocale(language), { reasons, colon } = COPY[locale];
+  const locale = copyLocale(language), { reasons, colon } = copyFor(language);
   const message = one(error?.message);
   const readable = message && !TECHNICAL.test(message) && (locale === 'en' ? false : /\p{Script=Han}/u.test(message));
   if (error?.type === 'blocked') return readable ? `${reasons.blocked}${colon}${message}` : reasons.blocked;
@@ -247,7 +275,7 @@ export function failureReason(error, language) {
 }
 
 function bodyText(notice, content, language) {
-  const copy = COPY[copyLocale(language)];
+  const copy = copyFor(language);
   if (notice.kind === 'completed') {
     const text = opening(content.text);
     if (text) return text;
@@ -280,7 +308,7 @@ export function taskNotificationCopy(notice, language) {
   try { content = (typeof notice.content === 'function' ? notice.content() : notice.content) || {}; } catch { /* 见上 */ }
   if (content.temporary) {
     // 通知会留在通知中心：临时对话只说状态，不带标题、问题和回答。
-    const copy = COPY[copyLocale(language)];
+    const copy = copyFor(language);
     return {
       title: copy.temporary,
       body: notice.kind === 'completed' ? copy.temporaryDone : notice.kind === 'failed' ? copy.failed

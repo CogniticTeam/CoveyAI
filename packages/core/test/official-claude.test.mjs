@@ -12,7 +12,7 @@ test('Claude is listed only while the service offers it', () => {
 	assert.equal(builtinModelAllowed('claude-haiku-5-5', 'tocode'), true, 'the service decides until then');
 	assert.equal(builtinModelAllowed('gpt-6-sol', 'tocode'), false);
 	const off = { models: [flash] };
-	assert.equal(withPoolModels(off), off);
+	assert.deepEqual(withPoolModels(off), off);
 	setBuiltinCatalog(withPoolModels(off).models);
 	assert.equal(builtinModelAllowed('claude-haiku-5-5', 'tocode'), false);
 	const joined = withPoolModels({ models: [flash], modelPool: { enabled: true, models: [claude('claude-haiku-5-5'), claude('claude-fable-5-2'), claude('gpt-6.2-sol')] } });

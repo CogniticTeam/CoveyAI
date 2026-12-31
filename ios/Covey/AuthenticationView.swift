@@ -5,6 +5,8 @@ import UIKit
 struct AuthenticationView: View {
     var closedDuo = false
     var hidesDuoChrome = false
+    /// Signed in: the page plays its way out and shows the home page behind it.
+    var leaving = false
     @EnvironmentObject private var model: AppModel
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -42,6 +44,16 @@ struct AuthenticationView: View {
     @StateObject private var appleAuthorization = AppleAccountAuthorization()
     @StateObject private var gitHubAuthorization = GitHubAccountSignIn()
     @FocusState private var focusedField: Field?
+    private let flow = MarkFlow.shared
+    /// The first page: its content has arrived, and its mark has risen from the middle.
+    @State private var entryShown = false
+    @State private var risen = false
+    /// The pages over it: covering the first page, with the mark in its place on them.
+    @State private var covering = false
+    @State private var closing = false
+    @State private var markAway = false
+    @State private var landing = false
+    @State private var direction = SignInDirection.up
 
     private enum Stage { case entry, methods, form }
     private enum Method: String { case password, code, signup, federatedSignup, reset }
@@ -117,7 +129,8 @@ struct AuthenticationView: View {
         if method == .federatedSignup {
             return registration != nil && usernameValid && avatarValid && (!needsFederatedEmail || (emailValid && codeSent && codeValid))
         }
-        return emailValid && codeSent && codeValid && passwordValid && (method != .signup || (usernameValid && avatarValid))
+        // A code from an earlier visit to this page is still good for ten minutes, so the server alone decides about it.
+        return emailValid && codeValid && passwordValid && (method != .signup || (usernameValid && avatarValid))
     }
     private var canCloseAuthentication: Bool {
         model.isAuthenticated && !model.isSigningOut && model.sheet == .login
@@ -125,9 +138,13 @@ struct AuthenticationView: View {
     private var formContext: FormContext {
         FormContext(method: method, account: cleanAccount, serviceURL: model.activeServiceURL, owner: model.owner)
     }
+    /// What leaves fades where it is; what arrives comes in piece by piece, see ArrivingPage.
     private var pageTransition: AnyTransition {
-        reduceMotion ? .opacity : .opacity.combined(with: .offset(x: 12))
+        reduceMotion ? .opacity : .asymmetric(insertion: .identity, removal: .opacity.animation(SignInMotion.leave))
     }
+    private var waiting: Bool { busy || appleAuthorization.working }
+    /// The page whose mark is on show.
+    private var markPage: String { showAgreement ? "agreement" : stage == .methods ? "methods" : "form-" + method.rawValue }
 
     private var adaptiveRow: AnyLayout {
         dynamicTypeSize.isAccessibilitySize
@@ -148,22 +165,34 @@ struct AuthenticationView: View {
                         .padding(.top, 16)
                 }
             }
-            .background(CoveyColor.paper.ignoresSafeArea())
+            .background(CoveyColor.paper.opacity(landing ? 0 : 1).ignoresSafeArea())
             .foregroundStyle(CoveyColor.ink)
             .tint(CoveyColor.accentText)
+            .allowsHitTesting(!leaving)
+            .onAppear(perform: arrive)
+            .onChange(of: waiting) { _, waiting in flow.wait(waiting) }
+            .onChange(of: leaving) { _, leaving in
+                if leaving { leave() }
+                // Signing in was needed again before this page had gone.
+                else { landing = false; entryShown = true; HomeMark.shared.expect(); flow.push() }
+            }
             .toolbar(.hidden, for: .navigationBar)
             .disabled(appleAuthorization.working)
             .fullScreenCover(isPresented: $showsSignInFlow, onDismiss: finishFlowDismissal) {
                 signInFlow
             }
             .task(id: model.serviceURL) { recent = model.recentPasswordAccount() }
-            .onChange(of: account) { _, _ in
+            .onChange(of: account) { old, new in
+                // AutoFill can write the same address again; the code sent to it stays good.
+                guard old.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                        != new.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() else { return }
                 code = ""
                 formCodeSent = false
                 notice = nil
             }
             .onChange(of: model.serviceURL) { _, _ in returnToEntry() }
             .onDisappear {
+                HomeMark.shared.land()
                 guard !showsSignInFlow else { return }
                 cancel()
                 appleAuthorization.cancel()
@@ -180,7 +209,7 @@ struct AuthenticationView: View {
                 NavigationStack {
                     signInPages
                         .ignoresSafeArea(.container, edges: showsSignInChrome ? .top : [])
-                        .background(CoveyColor.paper.ignoresSafeArea())
+                        .containerBackground(.clear, for: .navigation)
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar(showsSignInChrome ? .visible : .hidden, for: .navigationBar)
                         .toolbar {
@@ -197,14 +226,17 @@ struct AuthenticationView: View {
             } else {
                 signInPages.safeAreaInset(edge: .top, spacing: 0) {
                     if showsSignInChrome {
-                        signInToolbar
+                        signInToolbar.opacity(covering ? 1 : 0).animation(SignInMotion.leave, value: covering)
                     }
                 }
             }
         }
-        .background(CoveyColor.paper.ignoresSafeArea())
+        .background(CoveyColor.paper.opacity(covering ? 1 : 0).animation(SignInMotion.cover, value: covering).ignoresSafeArea())
         .foregroundStyle(CoveyColor.ink)
         .tint(CoveyColor.accentText)
+        .allowsHitTesting(covering && !leaving)
+        .presentationBackground(.clear)
+        .onAppear(perform: cover)
         .preferredColorScheme(colorScheme)
         .statusBarHidden(hidesDuoChrome)
         .persistentSystemOverlays(hidesDuoChrome ? .hidden : .automatic)
@@ -241,18 +273,18 @@ struct AuthenticationView: View {
     private var signInPages: some View {
         ZStack(alignment: .top) {
             if showAgreement {
-                agreementPage.transition(pageTransition)
+                ArrivingPage(direction: direction) { agreementPage }.transition(pageTransition)
             } else if stage == .methods {
-                methodsContent.transition(pageTransition)
+                ArrivingPage(direction: direction) { methodsContent }.transition(pageTransition)
             } else if stage == .form {
                 VStack(spacing: 0) {
                     // Keep the native close button in the same slot on the folded display.
                     if closedDuo { signInToolbar }
                     if method == .password || method == .code {
-                        loginFormContent.id(method)
+                        ArrivingPage(direction: direction) { loginFormContent }.id(method).transition(pageTransition)
                             .frame(maxWidth: min(600, CGFloat(windowLayout.authenticationWidth)))
                     } else {
-                        formContent.id(method)
+                        ArrivingPage(direction: direction) { formContent }.id(method).transition(pageTransition)
                             .frame(maxWidth: CGFloat(windowLayout.authenticationWidth))
                     }
                 }
@@ -260,6 +292,104 @@ struct AuthenticationView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .opacity(covering ? 1 : 0)
+        // Going back, the pages are gone before the first page's content returns.
+        .animation(SignInMotion.leave, value: covering)
+        .overlayPreferenceValue(MarkPlaceKey.self, alignment: .topLeading) { places in
+            GeometryReader { geometry in travellingMark(places[markPage], in: geometry) }
+                .allowsHitTesting(false)
+        }
+    }
+
+    /// The one mark above the pages. It comes from the first page and goes back there, or on to the home page.
+    @ViewBuilder
+    private func travellingMark(_ place: MarkPlace?, in geometry: GeometryProxy) -> some View {
+        if let place, markAway || !covering {
+            let window = geometry.frame(in: .global)
+            let outside = (landing ? HomeMark.shared.frame : nil) ?? flow.entryFrame
+            let frame = covering ? geometry[place.bounds] : outside.offsetBy(dx: -window.minX, dy: -window.minY)
+            FlowingMark(flow: flow)
+                .frame(width: frame.width, height: frame.height)
+                .position(x: frame.midX, y: frame.midY)
+                .opacity(covering && !place.visible ? 0 : landing && HomeMark.shared.frame == nil ? 0 : 1)
+        }
+    }
+
+    // MARK: Moving between the pages
+
+    /// The first page: the mark rises from where the launch logo stood, its waves set off, and the name and buttons follow.
+    private func arrive() {
+        HomeMark.shared.expect()
+        flow.wait(waiting)
+        guard !risen else { return }
+        // Known before anything arrives, or its row would stand there ahead of the others.
+        recent = model.recentPasswordAccount()
+        guard !reduceMotion else { risen = true; entryShown = true; return }
+        flow.push()
+        withAnimation(SignInMotion.rise.delay(0.08)) { risen = true }
+        Task {
+            try? await Task.sleep(for: .milliseconds(30))
+            if !showsSignInFlow, !leaving { entryShown = true }
+        }
+    }
+
+    /// Opens the pages over the first one. They come without the system's slide and arrive by themselves.
+    private func openPages() {
+        guard !showsSignInFlow else { return }
+        direction = .up
+        entryShown = reduceMotion
+        withoutAnimation { showsSignInFlow = true }
+    }
+
+    private func cover() {
+        guard !covering, !closing else { return }
+        flow.push()
+        markAway = true
+        withAnimation(reduceMotion ? SignInMotion.cover : SignInMotion.travel) { covering = true }
+    }
+
+    private func closePages() {
+        guard showsSignInFlow, !closing else { return }
+        closing = true
+        flow.push()
+        entryShown = true
+        withAnimation(reduceMotion ? SignInMotion.cover : SignInMotion.travel, completionCriteria: .logicallyComplete) {
+            covering = false
+        } completion: {
+            markAway = false
+            withoutAnimation { showsSignInFlow = false }
+        }
+    }
+
+    /// Signed in: everything but the mark goes, and the mark flies to the one on the home page.
+    private func leave() {
+        flow.settle()
+        HomeMark.shared.approach()
+        entryShown = false
+        withAnimation(reduceMotion ? SignInMotion.cover : SignInMotion.travel) {
+            landing = true
+            covering = false
+        }
+        Task {
+            try? await Task.sleep(for: .seconds(SignInMotion.exit - 0.08))
+            guard leaving else { return }
+            // Both marks look the same and stand in the same place now.
+            HomeMark.shared.land()
+            // Before this page is taken away, or the system would slide the empty cover down.
+            if showsSignInFlow { withoutAnimation { showsSignInFlow = false } }
+        }
+    }
+
+    private func turnPage(_ way: SignInDirection, _ change: () -> Void) {
+        direction = way
+        flow.push()
+        withAnimation(reduceMotion ? nil : SignInMotion.travel, change)
+    }
+
+    private func withoutAnimation(_ change: () -> Void) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction, change)
     }
 
     private var signInToolbar: some View {
@@ -279,6 +409,7 @@ struct AuthenticationView: View {
         .padding(.horizontal, 16)
         .padding(.top, 16)
         .background(CoveyColor.paper)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: stage)
     }
 
     private var helpButton: some View {
@@ -304,9 +435,11 @@ struct AuthenticationView: View {
             ScrollView {
                 VStack(spacing: 0) {
                     VStack(spacing: 26) {
-                        CoveyMark(size: 48)
+                        entryMark(from: Self.launchMark(in: geometry))
                         Text("Covey")
                             .font(.system(size: 30, weight: .semibold))
+                            .textRenderer(RisingLetters(progress: entryShown ? 1 : 0))
+                            .animation(entryShown ? .linear(duration: 0.7).delay(showsSignInFlow ? 0.16 : 0.6) : SignInMotion.leave, value: entryShown)
                             .frame(minHeight: 36)
                     }
                     .foregroundStyle(.primary)
@@ -315,28 +448,33 @@ struct AuthenticationView: View {
 
                     Spacer(minLength: 32)
                     if let recent, !model.isAuthenticated {
-                        recentAccountButton(recent)
-                        alternativeDivider.frame(height: 40)
+                        recentAccountButton(recent).arrives(0)
+                        alternativeDivider.frame(height: 40).arrives(1)
                     }
 
-                    providerButton(.apple, minimumHeight: buttonHeight, authorize: signInWithApple)
+                    providerButton(.apple, minimumHeight: buttonHeight, authorize: signInWithApple).arrives(2)
                     Button(L10n.text("登录或注册")) {
                         stage = .methods
-                        showsSignInFlow = true
+                        openPages()
                     }
                     .buttonStyle(LoginPillStyle(outlined: true, height: buttonHeight))
                     .accessibilityIdentifier("login-or-register")
+                    .arrives(4)
                     .padding(.top, 12)
                     statusNotice
-                    Text(legalNotice)
-                        .font(.system(size: 13))
+                    LegalNotice()
+                        .font(.footnote)
                         .tint(CoveyColor.authSecondary)
                         .foregroundStyle(CoveyColor.authSecondary)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(minHeight: 24)
                         .padding(.top, 12)
+                        .padding(.horizontal, 10)
+                        .arrives(6)
                 }
+                .environment(\.signInArrival, SignInArrival(shown: entryShown, offset: CGSize(width: 0, height: 26),
+                                                            delay: showsSignInFlow ? 0.12 : 0.55))
                 .frame(maxWidth: 600)
                 .padding(.horizontal, 20)
                 .padding(.top, min(100, geometry.size.height * 0.133))
@@ -350,17 +488,27 @@ struct AuthenticationView: View {
         .accessibilityIdentifier("auth-welcome-surface")
     }
 
-    private var legalNotice: AttributedString {
-        let terms = L10n.text("条款")
-        let privacy = L10n.text("隐私政策")
-        var copy = AttributedString(L10n.text("Covey 是 AI。使用 Covey 即表示你同意我们的\(terms)和\(privacy)。"))
-        for (title, url) in [(terms, SettingsLinks.terms), (privacy, SettingsLinks.privacy)] {
-            if let range = copy.range(of: title) {
-                copy[range].link = url
-                copy[range].underlineStyle = Text.LineStyle(pattern: .dot)
+    /// The middle of the whole window, safe areas included: where the opening leaves the mark.
+    private static func launchMark(in geometry: GeometryProxy) -> CGPoint {
+        let frame = geometry.frame(in: .global), insets = geometry.safeAreaInsets
+        return CGPoint(x: frame.midX + (insets.trailing - insets.leading) / 2, y: frame.midY + (insets.bottom - insets.top) / 2)
+    }
+
+    private func entryMark(from launch: CGPoint) -> some View {
+        let home = landing ? HomeMark.shared.frame : nil
+        return FlowingMark(flow: flow)
+            .frame(width: 48, height: 48)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { [flow] in flow.entryFrame = $0 }
+            .visualEffect { [risen, landing] content, proxy in
+                let here = proxy.frame(in: .global)
+                let away = landing ? CGSize(width: (home?.midX ?? here.midX) - here.midX, height: (home?.midY ?? here.midY) - here.midY)
+                    : risen ? .zero : CGSize(width: launch.x - here.midX, height: launch.y - here.midY)
+                return content
+                    .scaleEffect(landing ? (home?.width ?? here.width) / here.width : risen ? 1 : OpeningView.markSize / 48)
+                    .offset(away)
+                    .opacity(landing && home == nil ? 0 : 1)
             }
-        }
-        return copy
+            .opacity(markAway ? 0 : 1)
     }
 
     private var alternativeDivider: some View {
@@ -381,7 +529,7 @@ struct AuthenticationView: View {
             quickAccount = summary
             method = .password
             stage = .form
-            showsSignInFlow = true
+            openPages()
         } label: {
             HStack(spacing: 12) {
                 Text(summary.displayName.prefix(1).uppercased())
@@ -415,14 +563,16 @@ struct AuthenticationView: View {
     private var methodsContent: some View {
         ScrollView {
             VStack(spacing: 0) {
-                CoveyMark(size: 36)
-                    .foregroundStyle(.primary)
+                Color.clear
+                    .frame(width: 36, height: 36)
+                    .markPlace("methods")
                     .padding(.top, closedDuo ? 68 : 6)
                 Text(L10n.text("登录或注册"))
                     .font(.title2.weight(.semibold))
                     .padding(.top, 12)
                     .accessibilityAddTraits(.isHeader)
-                accountField.padding(.top, 22)
+                    .arrives(0)
+                accountField.padding(.top, 22).arrives(1)
                 Button {
                     if cleanAccount.isEmpty { focusedField = .account }
                     else { continueWithAccount() }
@@ -436,7 +586,8 @@ struct AuthenticationView: View {
                 .disabled(busy || appleAuthorization.working || model.isSigningOut)
                 .accessibilityIdentifier("continue-with-account")
                 .padding(.top, 16)
-                alternativeDivider.frame(height: 42)
+                .arrives(2)
+                alternativeDivider.frame(height: 42).arrives(3)
                 signInMethods
                 statusNotice
             }
@@ -446,6 +597,7 @@ struct AuthenticationView: View {
         .scrollDismissesKeyboard(.interactively)
         .scrollBounceBehavior(.basedOnSize)
         .frame(maxWidth: CGFloat(windowLayout.authenticationWidth), maxHeight: .infinity)
+        .task(id: suggestsPasskeys) { await suggestPasskeys() }
     }
 
     private func closeButton(action: @escaping () -> Void) -> some View {
@@ -459,7 +611,7 @@ struct AuthenticationView: View {
             Image(systemName: symbol)
                 .font(.system(size: diameter * (23.0 / 48.0), weight: .medium))
                 .frame(width: diameter, height: diameter)
-                .glassEffect(.regular.interactive(), in: Circle())
+                .coveyGlass(.regular.interactive(), in: Circle())
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }
@@ -480,10 +632,11 @@ struct AuthenticationView: View {
             .overlay { Capsule().strokeBorder(CoveyColor.line, lineWidth: 1).allowsHitTesting(false) }
             .contentShape(Capsule())
             .accessibilityIdentifier("login-passkey")
-            providerButton(.google, authorize: signInWithGoogle)
-            providerButton(.apple, authorize: signInWithApple)
-            providerButton(.github, authorize: signInWithGitHub)
-            providerButton(.qq) { _ in signInWithQQ() }
+            .arrives(4)
+            providerButton(.google, authorize: signInWithGoogle).arrives(5)
+            providerButton(.apple, authorize: signInWithApple).arrives(6)
+            providerButton(.github, authorize: signInWithGitHub).arrives(7)
+            providerButton(.qq) { _ in signInWithQQ() }.arrives(8)
         }
         .disabled(busy || appleAuthorization.working || model.isSigningOut)
     }
@@ -508,14 +661,17 @@ struct AuthenticationView: View {
                     .foregroundStyle(CoveyColor.settingsPlanInk)
                     .frame(width: 52, height: 52)
                     .background(CoveyColor.settingsPlanSurface, in: RoundedRectangle(cornerRadius: 16))
+                    .arrives(0)
+                    .overlay { Color.clear.frame(width: 24, height: 24).markPlace("agreement", visible: false) }
                 VStack(alignment: .leading, spacing: 8) {
                     Text(L10n.text("协议与隐私"))
                         .font(.largeTitle.weight(.semibold))
                         .accessibilityAddTraits(.isHeader)
-                    Text(L10n.text("请阅读用户协议与隐私政策。"))
+                    Text(L10n.text("请阅读以下协议与政策。"))
                         .font(.body)
                         .foregroundStyle(CoveyColor.stone)
                 }
+                .arrives(1)
                 SettingsGroup(outlined: true) {
                     Link(destination: SettingsLinks.terms) {
                         SettingsRow(icon: "doc.text", title: L10n.text("用户协议"))
@@ -526,6 +682,8 @@ struct AuthenticationView: View {
                         SettingsRow(icon: "lock.shield", title: L10n.text("隐私政策"))
                     }
                     .accessibilityIdentifier("agreement-privacy")
+                    SettingsDivider()
+                    GlobalTransferAgreementRow()
                     if agreementIncludesQQ {
                         SettingsDivider()
                         Link(destination: QQAccountSignIn.privacyURL) {
@@ -534,6 +692,7 @@ struct AuthenticationView: View {
                         .accessibilityIdentifier("agreement-qq-privacy")
                     }
                 }
+                .arrives(2)
             }
             .padding(.horizontal, 24)
             .padding(.vertical, 24)
@@ -550,6 +709,7 @@ struct AuthenticationView: View {
             .padding(.horizontal, 24)
             .padding(.vertical, 12)
             .frame(maxWidth: 540)
+            .arrives(3)
             .frame(maxWidth: .infinity)
             .background(CoveyColor.paper)
         }
@@ -560,12 +720,15 @@ struct AuthenticationView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(spacing: 12) {
-                    CoveyMark(size: 26)
-                        .foregroundStyle(CoveyColor.controlInk)
+                    Color.clear
+                        .frame(width: 26, height: 26)
+                        .markPlace("form-" + method.rawValue)
                         .frame(width: 44, height: 44)
                     Text(title)
                         .font(.title2.weight(.semibold))
                         .accessibilityAddTraits(.isHeader)
+                        // After the mark has passed this place.
+                        .arrives(6)
                 }
 
                 if method == .code {
@@ -578,12 +741,15 @@ struct AuthenticationView: View {
                     .font(.subheadline)
                     .foregroundStyle(CoveyColor.authSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .arrives(1)
                     fieldCapsule { codeInput }
                         .disabled(busy || model.isSigningOut)
                         .background(KeyboardDismissExclusion())
-                    submitButton.background(KeyboardDismissExclusion())
+                        .arrives(2)
+                    submitButton.arrives(3)
                     codeDeliveryButton
                         .frame(maxWidth: .infinity)
+                        .arrives(4)
                 } else {
                     VStack(spacing: 10) {
                         if let quickAccount {
@@ -607,14 +773,17 @@ struct AuthenticationView: View {
                     }
                     .disabled(busy || model.isSigningOut)
                     .background(KeyboardDismissExclusion())
+                    .arrives(1)
 
-                    submitButton.background(KeyboardDismissExclusion())
+                    submitButton.arrives(3)
                     Button(L10n.text("忘记密码")) {
                         chooseMethod(.reset)
                     }
                     .font(.subheadline.weight(.medium))
                     .disabled(busy || model.isSigningOut)
                     .frame(maxWidth: .infinity)
+                    .background(KeyboardDismissExclusion())
+                    .arrives(4)
                 }
 
                 if method == .code || (emailValid && quickAccount == nil) {
@@ -633,6 +802,7 @@ struct AuthenticationView: View {
                     .buttonStyle(MistButtonStyle())
                     .disabled(busy || model.isSigningOut)
                     .background(KeyboardDismissExclusion())
+                    .arrives(5)
                 }
                 statusNotice
             }
@@ -653,18 +823,23 @@ struct AuthenticationView: View {
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
                     .accessibilityAddTraits(.isHeader)
+                    .arrives(0)
+                    .background(alignment: .top) {
+                        Color.clear.frame(width: 26, height: 26).markPlace("form-" + method.rawValue, visible: false).offset(y: -30)
+                    }
                     .padding(.bottom, 16)
 
                 VStack(spacing: 12) {
-                    if method == .federatedSignup { avatarField; usernameField }
+                    if method == .federatedSignup { avatarField.arrives(1); usernameField.arrives(2) }
                     if method != .federatedSignup || offersFederatedEmail {
-                        accountField
+                        accountField.arrives(method == .federatedSignup ? 3 : 1)
                     }
-                    if method == .signup { avatarField; usernameField }
-                    if needsPassword { passwordField }
-                    if needsCode { codeField }
+                    if method == .signup { avatarField.arrives(2); usernameField.arrives(3) }
+                    if needsPassword { passwordField.arrives(method == .signup ? 4 : 2) }
+                    if needsCode { codeField.arrives(method == .reset ? 3 : 5) }
                 }
                 .disabled(busy || model.isSigningOut)
+                .background(KeyboardDismissExclusion())
 
                 if needsCode && codeSent {
                     Text(L10n.text("验证码请求已提交。请查看邮箱及垃圾邮件文件夹。"))
@@ -681,6 +856,8 @@ struct AuthenticationView: View {
                     .foregroundStyle(CoveyColor.accentText)
                     .frame(minWidth: 44, minHeight: 44, alignment: .leading)
                     .disabled(busy || model.isSigningOut)
+                    .background(KeyboardDismissExclusion())
+                    .arrives(6)
                 }
                 if windowLayout.compactHeight {
                     submitButton
@@ -718,6 +895,8 @@ struct AuthenticationView: View {
         .buttonStyle(InkButtonStyle())
         .accessibilityIdentifier("submit-authentication")
         .disabled(!canSubmit)
+        // Acts before the keyboard leaves and moves it.
+        .background(KeyboardDismissExclusion())
     }
 
     private var submitTitle: String {
@@ -961,10 +1140,10 @@ struct AuthenticationView: View {
             focusedField = nil
             agreementAction = action
             if showsSignInFlow {
-                withAnimation(CoveyMotion.page(reduceMotion: reduceMotion)) { showAgreement = true }
+                turnPage(.forward) { showAgreement = true }
             } else {
                 showAgreement = true
-                showsSignInFlow = true
+                openPages()
             }
         }
     }
@@ -976,9 +1155,9 @@ struct AuthenticationView: View {
         agreementAction = nil
         if stage == .entry {
             afterFlowDismissal = action
-            showsSignInFlow = false
+            closePages()
         } else {
-            withAnimation(CoveyMotion.page(reduceMotion: reduceMotion)) { showAgreement = false }
+            turnPage(.back) { showAgreement = false }
             action()
         }
     }
@@ -987,9 +1166,9 @@ struct AuthenticationView: View {
         agreementAction = nil
         agreementIncludesQQ = false
         if stage == .entry {
-            showsSignInFlow = false
+            closePages()
         } else {
-            withAnimation(CoveyMotion.page(reduceMotion: reduceMotion)) { showAgreement = false }
+            turnPage(.back) { showAgreement = false }
         }
     }
 
@@ -1008,7 +1187,7 @@ struct AuthenticationView: View {
                     return
                 }
                 clearFormCredentials()
-                withAnimation(CoveyMotion.page(reduceMotion: reduceMotion)) {
+                turnPage(.forward) {
                     if exists {
                         method = emailValid ? .code : .password
                     } else {
@@ -1033,11 +1212,11 @@ struct AuthenticationView: View {
         guard stage != .form, hasAgreedToTerms, !model.isSigningOut else { return }
         clearSensitiveFields()
         registration = PendingRegistration(proof: proof, identity: model.identityGeneration)
-        withAnimation(CoveyMotion.page(reduceMotion: reduceMotion)) {
+        turnPage(.forward) {
             method = .federatedSignup
             stage = .form
         }
-        showsSignInFlow = true
+        openPages()
     }
 
     private func signInWithGoogle(_ window: UIWindow) {
@@ -1066,23 +1245,36 @@ struct AuthenticationView: View {
 
     private func signInWithPasskey() {
         guard stage == .methods else { return }
-        let identity = model.identityGeneration
         authorizeAfterTerms {
-            perform(requiresForm: false) {
-                guard let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
-                    .flatMap(\.windows).first(where: \.isKeyWindow) else { throw PasskeySignIn.Failure.unavailable }
-                let service = try model.authenticationService()
-                let session: AuthSession
-                do {
-                    session = try await service.passkeySignIn(anchor: window, language: L10n.language.resolved().rawValue)
-                } catch PasskeySignIn.Failure.canceled {
-                    throw CancellationError()
-                }
-                try Task.checkCancellation()
-                guard identity == model.identityGeneration else { throw CancellationError() }
-                try await model.acceptSession(session, from: service.baseURL, rememberPasswordAccount: false)
-                if model.account?.banned == true { returnToEntry() }
-            }
+            acceptPasskey { try await $0.signIn() }
+        }
+    }
+
+    private func acceptPasskey(_ signIn: @escaping @MainActor (PasskeyService) async throws -> AuthSession) {
+        let identity = model.identityGeneration
+        perform(requiresForm: false) {
+            let service = try model.authenticationService()
+            let session = try await signIn(service.passkeys)
+            PasskeyUse.remember()
+            try Task.checkCancellation()
+            guard identity == model.identityGeneration else { throw CancellationError() }
+            try await model.acceptSession(session, from: service.baseURL, rememberPasswordAccount: false)
+            if model.account?.banned == true { returnToEntry() }
+        }
+    }
+
+    /// The system takes one request at a time, so suggestions stop while any other way of signing in is running.
+    private var suggestsPasskeys: Bool {
+        PasskeyUse.isKnown && stage == .methods && !showAgreement && !showHelp && !busy && !appleAuthorization.working && !model.isSigningOut
+    }
+
+    /// Suggests a passkey above the keyboard. Problems stay silent: the passkey button reports its own.
+    private func suggestPasskeys() async {
+        guard suggestsPasskeys, let service = try? model.authenticationService(),
+              let proof = try? await service.passkeys.autoFillSignIn(),
+              !Task.isCancelled, stage == .methods else { return }
+        authorizeAfterTerms {
+            acceptPasskey { try await $0.finishSignIn(proof) }
         }
     }
 
@@ -1129,15 +1321,16 @@ struct AuthenticationView: View {
         guard selected != method else { return }
         if formHistory.last == selected {
             formHistory.removeLast()
+            switchMethod(selected, .back)
         } else {
             formHistory.append(method)
+            switchMethod(selected, .forward)
         }
-        switchMethod(selected)
     }
 
-    private func switchMethod(_ selected: Method) {
+    private func switchMethod(_ selected: Method, _ way: SignInDirection) {
         clearFormCredentials()
-        withAnimation(CoveyMotion.page(reduceMotion: reduceMotion)) {
+        turnPage(way) {
             method = selected
         }
     }
@@ -1148,7 +1341,7 @@ struct AuthenticationView: View {
         focusedField = nil
         afterFlowDismissal = nil
         agreementAction = nil
-        if showsSignInFlow { showsSignInFlow = false }
+        if showsSignInFlow { closePages() }
         else { finishFlowDismissal() }
     }
 
@@ -1160,6 +1353,10 @@ struct AuthenticationView: View {
         agreementIncludesQQ = false
         showHelp = false
         stage = .entry
+        covering = false
+        closing = false
+        markAway = false
+        entryShown = !leaving
         clearSensitiveFields()
         action?()
     }
@@ -1168,11 +1365,11 @@ struct AuthenticationView: View {
         guard stage == .form, quickAccount == nil else { returnToEntry(); return }
         cancel()
         if let previous = formHistory.popLast() {
-            switchMethod(previous)
+            switchMethod(previous, .back)
             return
         }
         clearFormCredentials()
-        withAnimation(CoveyMotion.page(reduceMotion: reduceMotion)) { stage = .methods }
+        turnPage(.back) { stage = .methods }
     }
 
     private func closeAuthentication() {
@@ -1276,7 +1473,13 @@ struct AuthenticationView: View {
             try await service.sendQQRegistrationCode(registration.proof, email: context.account)
         } else {
             do {
-                try await service.sendCode(email: context.account, purpose: context.method == .signup ? .signup : .login)
+                // The server takes a code only for the purpose it was sent for.
+                let purpose: EmailPurpose = switch context.method {
+                case .signup: .signup
+                case .reset: .reset
+                case .password, .code, .federatedSignup: .login
+                }
+                try await service.sendCode(email: context.account, purpose: purpose)
             } catch ChatError.http(429, "email_cooldown", _) where context.method == .code {
                 try checkContext(context)
                 loginCodeDelivery = LoginCodeDelivery(context: context, sentAt: currentLoginCode?.sentAt,
@@ -1375,5 +1578,93 @@ private struct AuthenticationTextButtonStyle: ButtonStyle {
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
             .opacity(!isEnabled ? 0.45 : configuration.isPressed ? 0.7 : 1)
+    }
+}
+
+/// The line under the sign-in buttons. The agreement it names leaves mainland China out, where Covey is not offered.
+private struct LegalNotice: View {
+    /// The website has no page for this agreement, so its link opens the text inside the app.
+    private static let globalTransfer = URL(string: "covey-agreement://global-transfer")!
+    @State private var showsGlobalTransfer = false
+
+    private var copy: AttributedString {
+        let terms = L10n.text("条款")
+        let privacy = L10n.text("隐私政策")
+        let global = L10n.text("全球用户跨境传输协议")
+        // Marked, because in some languages a title is also an ordinary word earlier in the sentence.
+        let mark = "\u{E001}"
+        var copy = AttributedString(L10n.text("Covey 是AI。使用 Covey 即表示你同意我们的\(mark + terms + mark)、\(mark + privacy + mark)、\(mark + global + mark)，并同意在特殊情况下允许我们使用 Cloudflare 中转您的数据。"))
+        for (title, url) in [(terms, SettingsLinks.terms), (privacy, SettingsLinks.privacy), (global, Self.globalTransfer)] {
+            if let range = copy.range(of: mark + title + mark) {
+                var link = AttributedString(title)
+                link.link = url
+                link.underlineStyle = Text.LineStyle(pattern: .dot)
+                copy.replaceSubrange(range, with: link)
+            }
+        }
+        return copy
+    }
+
+    var body: some View {
+        Text(copy)
+            .environment(\.openURL, OpenURLAction { url in
+                guard url == Self.globalTransfer else { return .systemAction }
+                showsGlobalTransfer = true
+                return .handled
+            })
+            .sheet(isPresented: $showsGlobalTransfer) { GlobalTransferAgreementView() }
+            .accessibilityIdentifier("sign-in-legal-notice")
+    }
+}
+
+private struct GlobalTransferAgreementRow: View {
+    @State private var showsAgreement = false
+
+    var body: some View {
+        Button { showsAgreement = true } label: {
+            SettingsRow(icon: "globe", title: L10n.text("全球用户跨境传输协议"))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("agreement-global-transfer")
+        .sheet(isPresented: $showsAgreement) { GlobalTransferAgreementView() }
+    }
+}
+
+private struct GlobalTransferAgreementView: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text(L10n.text("Covey 全球用户数据跨境传输协议"))
+                        .font(.title2.weight(.semibold))
+                        .foregroundStyle(CoveyColor.ink)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(L10n.text("我们检测到您位于新加坡以外的地区进行访问 Covey，为了用户的数据安全，我们特此通知您，您的数据将会被 Cognitic 保存在位于新加坡的 Cognitic 服务器上，您需要同意才可以继续使用 Covey，否则您需要退出软件。"))
+                        .font(.body)
+                        .foregroundStyle(CoveyColor.stone)
+                    Text(L10n.text("本协议不适用于中国大陆，Covey 暂不在中国大陆提供服务。"))
+                        .font(.body)
+                        .foregroundStyle(CoveyColor.stone)
+                }
+                // The sign-in page that opens this centres its text.
+                .multilineTextAlignment(.leading)
+                .padding(24)
+                .frame(maxWidth: 540, alignment: .leading)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .background(CoveyColor.paper.ignoresSafeArea())
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L10n.text("关闭"), systemImage: "xmark") { dismiss() }
+                        .labelStyle(.iconOnly)
+                        .keyboardShortcut(.cancelAction)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .accessibilityIdentifier("global-transfer-agreement")
     }
 }

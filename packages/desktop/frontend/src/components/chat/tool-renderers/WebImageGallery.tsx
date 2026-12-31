@@ -4,6 +4,7 @@ import { Dialog as DialogPrimitive } from 'radix-ui';
 import { useState } from 'react';
 
 import { useTranslation } from '@/i18n/useI18n';
+import { backwardKey } from '@/lib/direction';
 
 /** A picture an image search found, with the page it is on. */
 export type WebImage = DataBlock & { web: { url: string; thumbnail: string; title: string; page: string; site: string } };
@@ -74,7 +75,7 @@ export function WebImageGallery({ images }: { images: WebImage[] }) {
 						onKeyDown={(event) => {
 							if (images.length < 2 || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
 							event.preventDefault();
-							move(event.key === 'ArrowLeft' ? -1 : 1);
+							move(event.key === backwardKey() ? -1 : 1);
 						}}>
 						{shown && <>
 							<DialogPrimitive.Title className="sr-only">{shown.web.title}</DialogPrimitive.Title>
@@ -89,11 +90,11 @@ export function WebImageGallery({ images }: { images: WebImage[] }) {
 								</a>
 							</div>
 							{images.length > 1 && <>
-								<button type="button" onClick={() => move(-1)} aria-label={t('tool.webSearch.previousImage')} className={`${roundButton} absolute top-1/2 left-4 -translate-y-1/2`}><ChevronLeft className="size-4" /></button>
-								<button type="button" onClick={() => move(1)} aria-label={t('tool.webSearch.nextImage')} className={`${roundButton} absolute top-1/2 right-4 -translate-y-1/2`}><ChevronRight className="size-4" /></button>
+								<button type="button" onClick={() => move(-1)} aria-label={t('tool.webSearch.previousImage')} className={`${roundButton} absolute top-1/2 start-4 -translate-y-1/2`}><ChevronLeft className="size-4" /></button>
+								<button type="button" onClick={() => move(1)} aria-label={t('tool.webSearch.nextImage')} className={`${roundButton} absolute top-1/2 end-4 -translate-y-1/2`}><ChevronRight className="size-4" /></button>
 							</>}
 						</>}
-						<DialogPrimitive.Close className={`${roundButton} absolute top-4 right-4`} aria-label={t('common.close')}><X className="size-4" /></DialogPrimitive.Close>
+						<DialogPrimitive.Close className={`${roundButton} absolute top-4 end-4`} aria-label={t('common.close')}><X className="size-4" /></DialogPrimitive.Close>
 					</DialogPrimitive.Content>
 				</DialogPrimitive.Portal>
 			</DialogPrimitive.Root>

@@ -50,5 +50,6 @@ test('预加载桥暴露任务通知接口，任务通知不接受渲染层传�
 	const main = readFileSync(new URL('../packages/desktop/main.js', import.meta.url), 'utf8');
 	for (const channel of ['notifications:task-prefs', 'notifications:visible-session', 'notifications:take-pending-task'])
 		assert.match(main, new RegExp(`ipcMain\\.on\\('${channel}', \\(?event[^]*?isMainWindowSender\\(event\\)`), channel);
-	assert.match(main, /asapi\.onRunAttention\?\.\(notice => \{?\s*taskNotifier\.handle\(notice\)/);
+	// Everything goes to the notifier, except a conversation the person is looking at in the quick ask window and what a project keeps quiet.
+	assert.match(main, /asapi\.onRunAttention\?\.\(notice => \{ if \(!notice\.quiet && \(notice\.kind === 'resolved' \|\| !quickAsk\.isShowing\(notice\.sessionId\)\)\) taskNotifier\.handle\(notice\)/);
 });

@@ -4,6 +4,7 @@ import { MAX_ATTACHMENTS, MAX_FILE_CHARS } from '../../attachments.js';
 import { resolveQuestion, resolveConfirm, startChatRun, steerRun } from '../bridge.js';
 import { renderKnowledgeContext } from '../knowledge.js';
 import { inputToText } from '../protocol.js';
+import { occupiedBy } from '../../projects/manager.js';
 import { readBody, apiError, json } from './shared.js';
 import { getAgent, listSkills, loadSessionRecord } from '../store.js';
 import { NEXT } from './next.js';
@@ -53,6 +54,9 @@ export function submitMessage(body, runOptions) {
   if (!agent) return { status: 404, error: 'agent 不存在' };
   const { payload, status, error } = readMessage(body, runOptions);
   if (error || !payload) return { status, error };
+  // 两个线程不能同时改同一个文件夹（projects/manager.js）。
+  const writer = occupiedBy(body.session_id);
+  if (writer) return { status: 409, error: `「${writer.title}」正在使用这个文件夹，等它结束后再发` };
   const run = startChatRun(body.session_id, agent, payload, runOptions);
   return run.error ? { status: 409, error: run.error } : {};
 }

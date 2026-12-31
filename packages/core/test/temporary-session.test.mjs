@@ -30,7 +30,7 @@ const { saveMemory, saveMemoryConfig } = await import('../src/asapi/memory.js');
 const { resolveRunCfg } = await import('../src/asapi/bridge.js');
 const { describeSession } = await import('../src/asapi/run-content.js');
 saveMemory({ content: MEMORY, kind: 'preference', scope: 'global' }, { desktop: true });
-saveMemoryConfig({ inject_enabled: true, distill_enabled: true });
+saveMemoryConfig({ inject_enabled: true, auto_save_enabled: true });
 const server = await startASAPIServer({ port: 0, desktopMemory: true, desktopHarness: true });
 const base = `http://127.0.0.1:${server.address().port}`;
 const call = async (path, method = 'GET', body) => {

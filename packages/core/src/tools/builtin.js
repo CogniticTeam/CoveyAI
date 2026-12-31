@@ -15,7 +15,8 @@ import { readTextPage, rememberDisplayedPage } from './text-read.js';
 import { acquireShell, installShellExitHook, runOnce, releaseShell } from './shell.js';
 import { toolFailure } from './registry.js';
 import { runSlices } from './cooperative.js';
-import { sandboxOptionsForContext } from './shell-sandbox.js';
+import { localNetworkEnforced, sandboxOptionsForContext } from './shell-sandbox.js';
+import { adoptJob, findJob, jobsOf, MAX_IN_SESSION, moveToBackground, startJob } from './background.js';
 import { gitIsWrite } from './git.js';
 import { gitTools } from './git.js';
 import { repoMapTools } from './repomap.js';
@@ -74,12 +75,19 @@ export function toolCategory(name, args = {}) {
     case 'Read': case 'Glob': case 'Grep': case 'WebFetch': case 'WebSearch': case 'RepoMap':
     case 'Lsp': case 'Search': case 'WebPreview':
     case 'ToolSearch': case 'ToolOutput': case 'Skill':
+    // 只看和结束 Covey 自己启动的后台命令；启动时已经按 Bash 确认过。
+    case 'BackgroundCommand':
+    case 'SubagentControl':
     // 深度研究的计划与结论只记在回复里，不写任何文件（见 research/index.js）。
     case 'ResearchPlan': case 'ResearchNote':
+    // 项目（projects/tools.js）：安排线程、共享记忆和共享文件都只动 Covey 自己的数据；线程里的操作由线程自己请求确认。
+    case 'StartThread': case 'ThreadControl': case 'ProjectMemory': case 'ProjectFiles': case 'ProjectView': case 'OtherProjects':
       return 'read';
     case 'Write': case 'Edit':
     // 合入子代理的改动：逐个文件按 Write 的规则判断，见 agent.js 的 gate
     case 'ApplyChanges':
+    // 线程把副本里的改动放进用户的文件夹，同样逐个文件判断
+    case 'DeliverChanges':
       return 'write';
     case 'Git':
       // git 子命令决定读还是写：status/diff/log 是读，commit/checkout 是写
@@ -147,6 +155,13 @@ function safePath(p, ctx) {
     ? ctx.sandboxRoots
     : cachedRoots(ctx?.cwd);
   return resolveInRoots(p, roots);
+}
+
+/** For writing: Git's own files decide which programs Git starts, so only the Git tool changes them. */
+function writablePath(p, ctx) {
+  const r = safePath(p, ctx);
+  if (!r.ok || ctx?.permissionMode === 'bypass' || !r.path.split(/[\\/]/).some((part) => part.toLowerCase() === '.git')) return r;
+  return { ok: false, reason: `已拒绝：${p} 是 Git 的内部文件，不能直接改写。需要时用 Git 工具。` };
 }
 
 /**
@@ -263,22 +278,59 @@ export function fileDiff(oldText, newText, path, regions, created = false) {
 
 // ---------------------------------------------------------------- Bash
 
+const NETWORK_FAILURE = /could not resolve (?:host|proxy)|getaddrinfo|ENOTFOUND|EAI_AGAIN|name resolution|nodename nor servname|(?:listen|bind|connect) (?:EPERM|EACCES)|network is (?:unreachable|down)|(?:connect|bind|listen|socket)\w*[^\n]{0,80}operation not permitted|operation not permitted[^\n]{0,80}(?:connect|bind|listen|socket)|(?:unable|failed) to (?:access|connect)|could ?n[o']t connect to server|proxyerror|failed to establish a new connection/i;
+
+/** What a failure inside the sandbox most likely means, so the agent does not look for it in the wrong place. */
+function sandboxHint(output, network, ctx) {
+  if (NETWORK_FAILURE.test(output)) {
+    if (network === 'internet') return '';
+    if (network === 'local') return '\n[这条命令只开放了本机网络：可以开服务、连接自己启动的服务；不能访问互联网，也不能连接电脑上其他程序占用的端口。确实需要时用 network="internet" 重新提交，让用户确认]';
+    return ctx.background ? '\n[沙箱默认没有网络，失败很可能是这个原因。需要联网时用 network="internet" 重新提交这条命令；只在本机开服务或连接自己启动的服务时用 network="local"。用户会先确认；不需要网络也能完成时，换不联网的做法]' : '\n[沙箱里没有网络，请换不联网的做法]';
+  }
+  return /operation not permitted/i.test(output)
+    ? '\n[沙箱只允许写入工作目录和 $TMPDIR，临时文件请放在 $TMPDIR 下；登录凭证、私钥以及桌面、文稿、下载等个人文件夹里项目以外的内容不可读，确实需要时请在命令里直接写出完整路径，让用户确认]' : '';
+}
+
+const seconds = (ms) => ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))} 秒` : `${Math.round(ms / 60_000)} 分钟`;
+/** For lists the agent reads: one line for each command. */
+export const describeJob = (job) => `${job.id}（${job.status === 'running' ? `已运行 ${seconds(Date.now() - job.startedAt)}` : job.status === 'stopped' ? '已停止' : `已结束，exit_code: ${job.exitCode}`}）${redact(job.command).replace(/\s+/g, ' ').slice(0, 200)}`;
+const backgroundMeta = (job) => ({ background: { id: job.id, status: job.status }, ...(job.outside ? { outside: job.outside } : {}) });
+const HOW_TO_GO_ON = (id) => `用 BackgroundCommand(id="${id}") 查看新输出、等待结束或停止。`;
+
+/** One result for a background command, running or not. Its last line of state always comes first. */
+function jobReport(job, ctx, lead = '') {
+  const { text, missed } = job.takeNew(), limit = ctx.toolOutputLimit ?? 6000;
+  const body = `${missed ? `[更早的 ${missed} 行输出已不再保留]\n` : ''}${text}`;
+  const hint = ctx.permissionMode !== 'bypass' && ctx.shellSandbox !== false && !ctx.shellNetworkAccess ? sandboxHint(text, job.network, ctx) : '';
+  const state = job.status === 'exited' ? `exit_code: ${job.exitCode}\n` : job.status === 'stopped' ? `后台命令 ${job.id} 已停止。\n` : '';
+  const out = `${state}${lead}${body.trim() ? body : job.status === 'running' ? '[没有新的输出]' : ''}${hint}`;
+  // Finished with an error is a failed command, as it would be in the foreground. A stop somebody asked for is not.
+  return { ok: job.status !== 'exited' || job.exitCode === 0, text: ctx.archiveToolOutput ? out : truncate(out, limit), meta: backgroundMeta(job) };
+}
+
+/** The program a command starts, to name where outside content came from. */
+const programOf = (command) => /^\s*(?:\w+=\S*\s+)*([\w./-]+)/.exec(command)?.[1].split('/').pop() || 'Bash';
+
 /** 让 shell 命令的输出只保留最后一次 $PWD（持久 shell 下 cd 会保留） */
 export const bashTool = {
   name: 'Bash',
   description:
     '从工作区执行命令。用户给出的测试或构建命令可以直接运行。默认保留同次运行的 cd、export 和 source 状态。' +
-    '长输出会截断。密钥类环境变量不会传进子进程。',
+    '长输出会截断。密钥类环境变量不会传进子进程。' +
+    '开发服务器、监视程序和较长的构建或测试用 background=true，不要用 &、nohup。' +
+    '沙箱默认没有网络，本机端口也不能用：安装依赖、拉取代码等要联网时设 network="internet"；在本机开服务，或连接自己启动的服务时设 network="local"，服务监听 127.0.0.1。用户会先确认，每次只对这一条命令有效。',
   parameters: {
     type: 'object',
     properties: {
       command: { type: 'string', description: '要执行的命令' },
-      timeout: { type: 'number', description: '超时毫秒数，默认 120000' },
+      timeout: { type: 'number', description: '最多等待的毫秒数，默认 120000。到时还没结束就转到后台继续运行' },
+      background: { type: 'boolean', description: 'true = 在后台运行，返回编号，之后用 BackgroundCommand 查看输出、等待或停止' },
+      network: { type: 'string', enum: ['local', 'internet'], description: '这条命令需要的网络，不需要就不填。联网命令和后台命令单独运行，不带之前的 export 和 source' },
       reset: { type: 'boolean', description: 'true = 放弃当前 shell 会话重新开始（清掉 cd/export 的残留）' }
     },
     required: ['command']
   },
-  async execute({ command, timeout = 120000, reset = false }, ctx) {
+  async execute({ command, timeout = 120000, background = false, reset = false }, ctx) {
     if (!ctx?.cwd) return '工具不可用：未选择工作目录。';
     const limit = ctx.toolOutputLimit ?? 6000;
     const root = ctx.sandboxRoots?.[0] ?? ctx.cwd;
@@ -288,14 +340,20 @@ export const bashTool = {
       if (ctx.cwd !== root) { ctx.onCwdChange?.(root); ctx.cwd = root; }
     }
     const sandbox = sandboxOptionsForContext(ctx);
+    const network = sandbox.enabled && !sandbox.networkAccess ? sandbox.network : null;
+    if (background && !ctx.background) return { ok: false, text: '这里不能在后台运行命令。请直接运行，或把这一步写进结论交给主代理。', meta: { failure: { kind: 'unavailable', retryable: false } } };
 
-    // An approved look at a credential runs on its own, so the permission ends with the command.
-    const persistent = ctx.persistentShell !== false && !(sandbox.enabled && sandbox.credentialAccess);
+    // An approved look at a credential, or the network, runs on its own, so the permission ends with the command.
+    const alone = sandbox.enabled && (sandbox.credentialAccess || sandbox.personalAccess.length || network);
+    const persistent = !background && ctx.persistentShell !== false && !alone;
+    const details = ctx.background ? { ...ctx.background, command, cwd: ctx.cwd, network, outside: network === 'internet' || network === 'local' && !localNetworkEnforced() ? programOf(command) : '' } : null;
+    const full = `已经有 ${MAX_IN_SESSION} 个后台命令在运行，或整个 Covey 的后台命令已满。请先停止不需要的：\n${jobsOf(ctx.background?.sessionId).filter((job) => job.status === 'running').map(describeJob).join('\n')}`;
     let res;
     if (persistent) {
       const sh = acquireShell(ctx.cwd, sandbox, ctx.shellOwner);
       if (sh) {
-        res = await sh.run(command, timeout, ctx.signal);
+        res = await sh.run(command, timeout, ctx.signal, details && ((shell) => adoptJob(shell, details)));
+        if (res.job) return jobReport(res.job, ctx, `命令在 ${seconds(timeout)}内没有结束，已转到后台继续运行，编号 ${res.job.id}。${HOW_TO_GO_ON(res.job.id)}之后的命令在新的终端里运行，需要时重新 export 或 source。\n到目前为止的输出：\n`);
         if (res.broken) {
           releaseShell(ctx.cwd, ctx.shellOwner);
           if (!res.dispatched && !ctx.signal?.aborted) {
@@ -305,6 +363,19 @@ export const bashTool = {
       } else {
         res = await runOnce(command, ctx.cwd, timeout, ctx.signal, sandbox);
       }
+    } else if (details) {
+      if (ctx.signal?.aborted) return '命令已被用户中止。\nexit_code: -1';
+      const job = startJob({ ...details, sandbox });
+      if (background && !moveToBackground(job)) { job.kill(); return { ok: false, text: full, meta: { failure: { kind: 'unavailable', retryable: false } } }; }
+      // A server that cannot start says so in its first second or two.
+      await job.wait(background ? 2000 : timeout, { signal: ctx.signal });
+      if (ctx.signal?.aborted) { job.kill(); return `命令已被用户中止。\nexit_code: -1\n${redact(job.takeNew().text)}`; }
+      if (job.listed && job.status === 'running') return jobReport(job, ctx, `已在后台运行，编号 ${job.id}。${HOW_TO_GO_ON(job.id)}\n`);
+      if (job.status === 'running') {
+        if (moveToBackground(job)) return jobReport(job, ctx, `命令在 ${seconds(timeout)}内没有结束，已转到后台继续运行，编号 ${job.id}。${HOW_TO_GO_ON(job.id)}\n到目前为止的输出：\n`);
+        job.kill();
+        res = { exitCode: -1, output: `${job.takeNew().text}\n${full}`, timedOut: true };
+      } else return jobReport(job, ctx);
     } else {
       res = await runOnce(command, ctx.cwd, timeout, ctx.signal, sandbox);
     }
@@ -322,10 +393,37 @@ export const bashTool = {
     const away = res.cwd && res.cwd !== root;
     const outside = away && !(res.cwd + '/').startsWith(root + '/');
     if (outside) out += `\n[终端现在位于 ${res.cwd}，不在项目目录里。项目目录是 ${root}]`;
-    else if (away && (moved || /no such file or directory/i.test(res.output ?? ''))) out += `\n[终端${moved ? '已进入' : '现在位于'} ${rel(ctx, res.cwd)}；Read、Write、Edit 的相对路径仍从项目根目录算起]`;
-    if (sandbox.enabled && /operation not permitted/i.test(res.output ?? '')) out += '\n[沙箱只允许写入工作目录和 $TMPDIR，临时文件请放在 $TMPDIR 下；登录凭证和私钥不可读，确实需要时请在命令里直接写出路径，让用户确认]';
+    else if (away && (moved || /no such file or directory/i.test(res.output ?? ''))) out += `\n[终端${moved ? '已进入' : '现在位于'} ${rel(ctx, res.cwd)}；Read、Write、Edit 的相对路径仍从项目根目录算起。回到根目录：cd '${root.replaceAll("'", "'\\''")}']`;
+    if (sandbox.enabled && !sandbox.networkAccess) out += sandboxHint(res.output ?? '', null, ctx);
     const safeOutput = redact(out);
     return ctx.archiveToolOutput ? safeOutput : truncate(safeOutput, limit);
+  }
+};
+
+export const backgroundCommandTool = {
+  name: 'BackgroundCommand',
+  description: '查看、等待或停止 Bash 在后台运行的命令。read 返回上次之后的新输出，可以用 wait_ms 等它结束，或用 until 等某段文字出现（如服务器就绪）。不要反复短时间查询，等待时把 wait_ms 设长。',
+  parameters: {
+    type: 'object',
+    properties: {
+      id: { type: 'string', description: 'Bash 返回的编号，如 cmd_1a2b3c。list 不需要' },
+      action: { type: 'string', enum: ['read', 'stop', 'list'], description: '默认 read' },
+      wait_ms: { type: 'integer', minimum: 0, maximum: 600000, description: 'read 时最多等多久，默认 0。命令结束就立即返回' },
+      until: { type: 'string', maxLength: 200, description: '新输出里出现这段文字时提前返回' },
+    },
+  },
+  async execute({ id, action = 'read', wait_ms: waitMs = 0, until = '' }, ctx) {
+    const session = ctx.background?.sessionId;
+    if (action === 'list') {
+      const known = jobsOf(session);
+      return known.length ? known.map(describeJob).join('\n') : '没有后台命令。';
+    }
+    const job = findJob(session, id);
+    if (!job) return { ok: false, text: `没有后台命令 ${id ?? ''}。它可能早已结束，或 Covey 重新启动过。用 action="list" 查看现有的。`, meta: { failure: { kind: 'not-found', retryable: false } } };
+    if (action === 'stop') await job.stop();
+    else await job.wait(until && !waitMs ? 30_000 : waitMs, { signal: ctx.signal, until });
+    if (ctx.signal?.aborted) return { ok: false, text: '已中止等待。', meta: { failure: { kind: 'aborted', retryable: false } } };
+    return jobReport(job, ctx, job.status === 'running' ? `${describeJob(job)}\n` : '');
   }
 };
 
@@ -464,7 +562,7 @@ export const writeTool = {
     required: ['path', 'content']
   },
   async execute({ path, content }, ctx) {
-    const r = safePath(path, ctx);
+    const r = writablePath(path, ctx);
     if (!r.ok) return r.reason;
     const abs = r.path;
     let before;
@@ -552,7 +650,7 @@ export const editTool = {
       ? lineEditDefinition.function.parameters : this.parameters;
   },
   async execute({ path, old_string, new_string, replace_all, start_line, end_line }, ctx, { structuredErrors = false } = {}) {
-    const r = safePath(path, ctx);
+    const r = writablePath(path, ctx);
     if (!r.ok) return r.reason;
     const abs = r.path;
     const displayPath = rel(ctx, abs);
@@ -889,6 +987,7 @@ export const coreFileTools = [bashTool, readTool, writeTool, editTool, globTool,
 export const hitlTools = [askUserTool];
 export const builtinTools = [
   ...coreFileTools,
+  backgroundCommandTool,
   ...webTools,
   ...gitTools,
   ...repoMapTools,

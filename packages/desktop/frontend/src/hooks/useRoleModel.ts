@@ -2,9 +2,8 @@ import { useCallback, useState } from 'react';
 
 import type { ChatModelConfig } from '@/api';
 import { isChatModelAvailable, type CredentialWithModels } from '@/hooks/useAvailableModels';
-import { TOCHAT_MODELS, withCurrentOfficialModel } from '@/lib/tochatModels';
+import { withCurrentOfficialModel } from '@/lib/tochatModels';
 import { restoreUIState, useUICheckpoint } from '@/lib/uiCheckpoint';
-import { modelAllowedIn, type WorkspaceMode } from '@/lib/workspaceMode';
 
 interface Options {
 	agentId: string | null;
@@ -16,8 +15,6 @@ interface Options {
 	checkpointKey: string;
 	draftKey?: string;
 	pending?: boolean;
-	/** The mode a new conversation starts in; it never starts on a model that mode does not offer. */
-	workspaceMode?: WorkspaceMode;
 }
 
 function readRememberedModel(key: string): ChatModelConfig | null {
@@ -30,7 +27,12 @@ function readRememberedModel(key: string): ChatModelConfig | null {
 	return null;
 }
 
-export function useRoleModel({ agentId, sessionId, sessionModel: savedSessionModel, defaultModel: savedDefaultModel, groups, modelsLoading, checkpointKey, draftKey = '', pending = false, workspaceMode }: Options) {
+/** The model a new conversation starts on, for forms outside a conversation; null when none was ever chosen. */
+export function lastUsedModel(): ChatModelConfig | null {
+	return withCurrentOfficialModel(readRememberedModel('tora-last-model:code-model')) ?? null;
+}
+
+export function useRoleModel({ agentId, sessionId, sessionModel: savedSessionModel, defaultModel: savedDefaultModel, groups, modelsLoading, checkpointKey, draftKey = '', pending = false }: Options) {
 	const sessionModel = withCurrentOfficialModel(savedSessionModel);
 	const defaultModel = withCurrentOfficialModel(savedDefaultModel);
 	const scope = `${agentId ?? ''}:${draftKey}`;
@@ -44,13 +46,9 @@ export function useRoleModel({ agentId, sessionId, sessionModel: savedSessionMod
 	const explicitModel = draft.scope === scope ? draft.model : null;
 	const handoff = created?.scope === scope && created.sessionId === sessionId ? created.model : null;
 	const inheritedModel = remembered && (modelsLoading || isChatModelAvailable(groups, remembered)) ? remembered : defaultModel;
-	const draftModel = explicitModel ?? inheritedModel ?? null;
-	// The refused choice is kept for the other mode; here the conversation starts on DeepSeek of the same source.
-	const permittedDraft = draftModel && workspaceMode && !modelAllowedIn(workspaceMode, draftModel)
-		? { type: draftModel.type, credential_id: draftModel.credential_id, model: TOCHAT_MODELS[0].id, parameters: {} } : draftModel;
 	const model = pending ? null : sessionId
 		? (sessionModel !== undefined ? sessionModel : handoff)
-		: permittedDraft;
+		: (explicitModel ?? inheritedModel ?? null);
 
 	useUICheckpoint(checkpointKey, !sessionId && !pending ? explicitModel : null);
 

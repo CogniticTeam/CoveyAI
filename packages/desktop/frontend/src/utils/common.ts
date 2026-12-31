@@ -1,4 +1,5 @@
 import type { CredentialView } from '@/api';
+import { currentFormat } from '@/i18n';
 
 /** Display label for a credential: its user-facing name, or a short id prefix. */
 export function credentialLabel(credential: CredentialView, builtInModelsLabel?: string): string {
@@ -56,8 +57,11 @@ export function formatNumber(num: number): string {
 	const n = Number(num);
 	if (!Number.isFinite(n)) return '0';
 	if (n < 1000) {
-		return n.toLocaleString();
+		return n.toLocaleString(currentFormat());
 	}
+
+	// English and Chinese keep the short forms they always had; other languages write their own ("1,2 Mio.").
+	if (!/^(?:en|zh)/.test(currentFormat())) return new Intl.NumberFormat(currentFormat(), { notation: 'compact', maximumFractionDigits: 1 }).format(n);
 
 	const units = [
 		{ value: 1e9, suffix: 'B' },
@@ -74,7 +78,7 @@ export function formatNumber(num: number): string {
 		}
 	}
 
-	return n.toLocaleString();
+	return n.toLocaleString(currentFormat());
 }
 
 /**

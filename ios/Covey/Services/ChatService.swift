@@ -16,7 +16,7 @@ struct ChatService: Sendable {
                     let url: URL
                     var headers: [String: String] = [:]
                     if model.source == .official {
-                        guard OfficialChatPolicy.modelIDs.contains(model.model) else { throw ChatError.noModel }
+                        guard OfficialChatPolicy.isOfficial(model.model) else { throw ChatError.noModel }
                         guard let credential, !credential.isEmpty else { throw ChatError.invalidResponse(L10n.text("登录凭据无效，请重新登录。")) }
                         if OfficialChatPolicy.usesGateway(model.model) {
                             // Official chat goes through the Covey gateway with the session token.
@@ -29,7 +29,7 @@ struct ChatService: Sendable {
                             if imageTools { headers["x-covey-image-tools"] = "1" }
                         } else {
                             guard let officialBaseURL, let edition = CoveyServiceEdition.officialEdition(for: officialBaseURL.absoluteString),
-                                  OfficialChatPolicy.allowedIDs(for: edition).contains(model.model),
+                                  OfficialChatPolicy.allows(model.model, for: edition),
                                   let mobileModelGrant, !mobileModelGrant.isEmpty else { throw ChatError.noModel }
                             url = officialBaseURL.appending(path: "mobile/official-models/chat/completions")
                             headers = ["x-tochat-mode": "chat", "x-tochat-message-id": messageID, "x-tochat-request-id": requestID,
@@ -155,8 +155,9 @@ struct ChatService: Sendable {
 extension ChatService {
     /// Names a chat from its first message. DeepSeek does this inside its reply; for Claude the service has its own free call.
     func title(for text: String, origin: URL, token: String) async throws -> String {
-        struct Input: Encodable { let model: String; let userText: String; let language: String }
+        struct Input: Encodable { let model: String; let userText: String; let language: String? }
         struct Answer: Decodable { let title: String }
+        // The service refuses a language it has no name for; without one it writes the title in the language of the message.
         let input = Input(model: OfficialChatPolicy.modelID, userText: String(text.prefix(400)),
                           language: L10n.language.localeIdentifier.replacingOccurrences(of: "_", with: "-"))
         let answer: Answer = try await client.json(at: origin.appending(path: "tochat/title"), method: "POST", token: token, body: JSONEncoder().encode(input))
@@ -188,7 +189,7 @@ private struct CompletionRequest: Encodable {
         try c.encodeIfPresent(maxTokens, forKey: .max_tokens)
         try c.encodeIfPresent(reasoning_effort, forKey: .reasoning_effort)
         var rows = c.nestedUnkeyedContainer(forKey: .messages)
-        try rows.encode(SystemMessage(content: CoveyPrompt.render(webSearch: options?.search == true || nativeWebSearch, providedSearchResults: messages.contains(where: \.hasWebContext), personalContext: messages.compactMap(\.personalPrompt).first, identity: identity)))
+        try rows.encode(SystemMessage(content: CoveyPrompt.render(webSearch: options?.search == true || nativeWebSearch, providedSearchResults: messages.contains(where: \.hasWebContext), personalContext: messages.compactMap(\.personalPrompt).first, memory: messages.compactMap(\.memoryNotes).first, identity: identity, voice: messages.contains(where: \.answeredByVoice))))
         for message in messages {
             if options != nil, message.role == .user, let reminder = message.latestReminder { try rows.encode(Reminder(content: reminder)) }
             try rows.encode(message)

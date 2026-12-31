@@ -55,7 +55,7 @@ final class DeepSeekFeatureTests: XCTestCase {
             XCTAssertNil(tools)
             let rows = try XCTUnwrap(body["messages"] as? [[String: Any]])
             XCTAssertEqual(rows.first?["role"] as? String, "system")
-            XCTAssertEqual(rows.first?["content"] as? String, CoveyPrompt.render(webSearch: true, providedSearchResults: true))
+            XCTAssertEqual(rows.first?["content"] as? String, CoveyPrompt.render(webSearch: true, providedSearchResults: true, memory: .automatic))
             XCTAssertEqual(rows.dropFirst().first?["role"] as? String, "latest_reminder")
             XCTAssertTrue((rows.dropFirst().first?["content"] as? String)?.contains(",,App,") == true)
             XCTAssertEqual(rows.last?["role"] as? String, "user")

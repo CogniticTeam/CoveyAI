@@ -17,10 +17,14 @@ import { toSessionView } from '../protocol.js';
 import { isLoopbackHost, apiError, json, readBody } from './shared.js';
 import { markInterruptedReply } from '../session-events.js';
 import { clearQueued } from '../message-queue.js';
+import { isLocked, LOCKED } from '../conduct.js';
 import { readTrace } from '../../harness/run-log.js';
 import { discoverSessionImports, previewSessionImports, readSessionImportBody, commitSessionImports } from '../session-import.js';
 import { listSessionRecords, getAgent, createSessionRecord, saveSessionRecord, searchSessions, forkSession, exportSession, loadSessionRecord, addWorkspaceRecent, deleteSession } from '../store.js';
 import { NEXT } from './next.js';
+import { occupiedBy, widenThread } from '../../projects/manager.js';
+import { projectPart } from '../../projects/session-setup.js';
+import { changeThread } from '../../projects/store.js';
 
 /** 会话 */
 export async function routeSessions({ req, res, uiResources, url, p, method, q, desktopMemory, desktopPlugins, desktopHarness }) {
@@ -37,7 +41,8 @@ export async function routeSessions({ req, res, uiResources, url, p, method, q, 
   }
   if (p === '/sessions/' && method === 'GET') {
     const views = listSessionRecords()
-      .filter((s) => !q.agent_id || s.agent_id === q.agent_id)
+      // 项目的聊天和线程在项目里打开，不混进普通对话的列表。
+      .filter((s) => (!q.agent_id || s.agent_id === q.agent_id) && !projectPart(s))
       .map((s) => ({
         ...toSessionView(s, isRunning(s.id) ? 'running' : 'idle'),
         awaiting_confirm: isAwaitingConfirm(s.id)
@@ -99,6 +104,7 @@ export async function routeSessions({ req, res, uiResources, url, p, method, q, 
     if (isRunning(m[1])) return apiError(res, 409, '会话正在运行，先等待本轮完成再创建分支');
     let body = {};
     try { body = await readBody(req); } catch { /* 允许空 body */ }
+    if (isLocked(loadSessionRecord(m[1]))) return apiError(res, 409, LOCKED);
     const r = forkSession(m[1], { upto: Number.isFinite(Number(body.upto)) ? Number(body.upto) : undefined, name: body.name });
     if (!r) return apiError(res, 404, '会话不存在');
     if (r.error) return apiError(res, 409, r.error);
@@ -172,6 +178,16 @@ export async function routeSessions({ req, res, uiResources, url, p, method, q, 
         return apiError(res, 400, '无效的权限模式');
       }
       if (isRunning(id) && !permissionOnly && !pinOnly) return apiError(res, 409, '会话正在运行，仅允许修改权限模式');
+      const inProject = projectPart(s);
+      if (inProject) {
+        if ('cwd' in body) return apiError(res, 409, '项目里的对话使用项目关联的文件夹');
+        if (body.permission_mode) {
+          if (inProject.role === 'chat') return apiError(res, 409, '协调者只能查看，不能修改文件或运行命令');
+          const refused = widenThread(s, body.permission_mode);
+          if (refused) return apiError(res, 409, refused);
+        }
+        if (typeof body.name === 'string' && body.name.trim() && inProject.role === 'thread') changeThread(inProject.id, id, { title: body.name.trim().slice(0, 40) });
+      }
       if (body.pinned === true) s.config.pinned_at = s.config.pinned_at || new Date().toISOString();
       if (body.pinned === false) delete s.config.pinned_at;
       if (typeof body.name === 'string') {
@@ -212,6 +228,7 @@ export async function routeSessions({ req, res, uiResources, url, p, method, q, 
     }
     if (method === 'DELETE') {
       if (isTemporarySessionId(id)) { closeTemporarySession(id); return json(res, 200, { status: 'ok' }); }
+      if (projectPart(loadSessionRecord(id))) return apiError(res, 409, '请在项目里删除这个对话');
       if (isRunning(id)) return apiError(res, 409, '会话正在运行，无法删除');
       deleteSession(id);
       clearQueued(id);
@@ -243,12 +260,15 @@ export async function routeSessions({ req, res, uiResources, url, p, method, q, 
     // 分支只读原会话，生成中也可以从已完成的消息分支。
     if (action !== 'branch' && isRunning(id)) return apiError(res, 409, '请等待回复完成后再操作');
     if (record.__journal_readonly) return apiError(res, 409, record.__journal_readonly.message);
+    if (isLocked(record)) return apiError(res, 409, LOCKED);
     if (action === 'branch') {
       const r = branchAt(record, messageId, { name });
       return r.error ? apiError(res, r.status || 409, r.error) : json(res, 200, { session_id: r.id });
     }
     const agent = getAgent(record.agent_id);
     if (!agent) return apiError(res, 404, 'agent 不存在');
+    const writer = occupiedBy(id);
+    if (writer) return apiError(res, 409, `「${writer.title}」正在使用这个文件夹，等它结束后再继续`);
     const r = action === 'edit'
       ? editAndFork(record, messageId, { text: body.text, name })
       : prepareAnswer(record, messageId, { name });
@@ -256,7 +276,7 @@ export async function routeSessions({ req, res, uiResources, url, p, method, q, 
     let run;
     try {
       run = startChatRun(r.id, agent, { viewMode: body.view_mode, selected_skill_ids: r.skillIds },
-        { desktopMemory, desktopPlugins, desktopHarness, answer: r.userId });
+        { desktopMemory, desktopPlugins, desktopHarness, answer: r.userId, edited: action === 'edit' });
     } catch (error) { r.undo(); throw error; }
     if (run.error) { r.undo(); return apiError(res, 409, run.error); }
     return json(res, 202, { session_id: r.id });
@@ -323,6 +343,8 @@ export async function routeSessions({ req, res, uiResources, url, p, method, q, 
     if (!session || (q.agent_id && session.agent_id !== q.agent_id)) return apiError(res, 404, '会话不存在');
     const agent = getAgent(session.agent_id);
     if (!agent) return apiError(res, 404, 'agent 不存在');
+    const writer = occupiedBy(session.id);
+    if (writer) return apiError(res, 409, `「${writer.title}」正在使用这个文件夹，等它结束后再继续`);
     const result = startChatRun(session.id, agent, { viewMode: view_mode }, {
       desktopMemory, desktopPlugins, desktopHarness, resumeFrom: reply_id,
     });

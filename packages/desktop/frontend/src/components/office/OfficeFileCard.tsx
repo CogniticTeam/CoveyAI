@@ -1,11 +1,11 @@
 import { ArrowUpRight, Download, Ellipsis, Eye, FileSpreadsheet, FileText, FolderOpen, Presentation } from 'lucide-react';
 import { lazy, Suspense, useState } from 'react';
-import { useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useTranslation } from '@/i18n/useI18n';
+import { useConversationIds } from '@/lib/conversationScope';
 import { canOpenOfficeFiles, fileSize, officeAction, officePlatform, type OfficeAction, type OfficeFile } from '@/lib/officeFiles';
 import { downloadCoreFile } from '@/lib/runtime';
 import { cn } from '@/lib/utils';
@@ -20,7 +20,7 @@ const LOOK = {
 /** Word, Excel and PowerPoint files from this reply: preview, open, show in the folder, save a copy. */
 export function OfficeFileCard({ files }: { files: OfficeFile[] }) {
 	const { t } = useTranslation();
-	const { sessionId } = useParams();
+	const { sessionId } = useConversationIds();
 	const [shown, setShown] = useState<OfficeFile | null>(null);
 	const desktop = canOpenOfficeFiles();
 	const act = async (action: OfficeAction, file: OfficeFile) => {

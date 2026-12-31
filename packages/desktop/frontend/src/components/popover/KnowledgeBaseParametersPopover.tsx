@@ -146,7 +146,7 @@ export function KnowledgeBaseParametersPopover({
 						{entries.map(([key, prop]) => {
 							const { type, enumValues } = resolve(prop);
 							const id = `kb-mw-${key}`;
-							const label = prop.title ?? key.replace(/_/g, ' ');
+							const label = key === 'top_k' ? t('knowledge.test.topKLabel') : prop.title ?? key.replace(/_/g, ' ');
 							const current = paramValues[key];
 
 							let control: React.ReactNode;

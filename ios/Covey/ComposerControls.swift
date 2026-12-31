@@ -12,7 +12,7 @@ struct ComposerSurface: ViewModifier {
     func body(content: Content) -> some View {
         content.background {
             Color.clear
-                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: expanded ? 20 : 23, style: .continuous))
+                .coveyGlass(.regular, in: RoundedRectangle(cornerRadius: expanded ? 20 : 23, style: .continuous))
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }

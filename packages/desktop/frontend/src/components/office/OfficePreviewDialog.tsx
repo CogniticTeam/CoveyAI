@@ -41,12 +41,12 @@ export function OfficePreviewDialog({ file, sessionId, onOpen, onClose }: { file
 	return (
 		<Dialog open onOpenChange={open => { if (!open) onClose(); }}>
 			<DialogContent data-testid="office-preview" className="flex h-[88vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(1120px,94vw)]">
-				<div className="flex h-12 shrink-0 items-center gap-2 border-b border-border pr-12 pl-4">
+				<div className="flex h-12 shrink-0 items-center gap-2 border-b border-border pe-12 ps-4">
 					<DialogTitle className="min-w-0 flex-1 truncate text-sm font-medium">{file.name}</DialogTitle>
 					<DialogDescription className="hidden shrink-0 text-xs md:block">{t('officeFile.approximate')}</DialogDescription>
 					<Button variant="secondary" size="sm" onClick={onOpen}><ArrowUpRight className="size-4" />{t('officeFile.open')}</Button>
 				</div>
-				<div ref={setArea} className={data?.kind === 'xlsx' ? 'min-h-0 flex-1' : 'min-h-0 flex-1 overflow-y-auto bg-muted px-6'} style={{ fontFamily: 'Arial, "Microsoft YaHei", "PingFang SC", "PingFang TC", sans-serif' }}>
+				<div ref={setArea} dir="ltr" className={data?.kind === 'xlsx' ? 'min-h-0 flex-1' : 'min-h-0 flex-1 overflow-y-auto bg-muted px-6'} style={{ fontFamily: 'Arial, "Microsoft YaHei", "PingFang SC", "PingFang TC", sans-serif' }}>
 					{!data && !error && <SkeletonGroup className="mx-auto flex h-full max-w-2xl flex-col gap-4 py-10"><Skeleton className="h-7 w-2/5" /><Skeleton className="h-4 w-full" /><Skeleton className="h-4 w-11/12" /><Skeleton className="h-4 w-3/5" /><Skeleton className="mt-4 h-48 w-full" /></SkeletonGroup>}
 					{error && (
 						<div role="alert" className="flex h-full flex-col items-center justify-center gap-3 text-sm text-muted-foreground">

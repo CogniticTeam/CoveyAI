@@ -69,7 +69,7 @@ try {
     await page.close();
   }
   // 其余界面语言必须发送各自的目标代码，不能再统一退回英文。
-  for (const language of ['en-GB', 'en-US', 'zh-HK', 'zh-TW', 'ja', 'ko', 'fr', 'de', 'it', 'ar', 'es', 'pt', 'ru', 'hi', 'lzh']) {
+  for (const language of ['en-GB', 'en-US', 'zh-HK', 'zh-TW', 'fr', 'es', 'ru']) {
     const locale = readLocale(language);
     const apiLanguage = {'en-GB':'en','en-US':'en','zh-HK':'zh-Hant','zh-TW':'zh-Hant'}[language] ?? language;
     const optionKey = language === 'en-GB' ? 'enGB' : language === 'en-US' ? 'enUS' : language === 'zh-HK' ? 'zhHK' : language === 'zh-TW' ? 'zhTW' : language;
@@ -109,7 +109,7 @@ try {
     assert.equal(calls, 1);
     assert.deepEqual(errors, []);
     assert.equal(await page.locator('html').getAttribute('lang'), language);
-    if (['en-GB', 'en-US', 'zh-HK', 'zh-TW', 'ja', 'ar'].includes(language)) await page.screenshot({ path: `/private/tmp/tora-translation-${language}.png` });
+    if (['en-GB', 'en-US', 'zh-HK', 'zh-TW', 'ru'].includes(language)) await page.screenshot({ path: `/private/tmp/tora-translation-${language}.png` });
     console.log(`通过 ${language}：本地化目标文案、未知原文可翻译、目标代码和译文缓存正确。`);
     await page.close();
   }

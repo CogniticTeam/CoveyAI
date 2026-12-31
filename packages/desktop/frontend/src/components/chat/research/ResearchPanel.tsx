@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils';
 
 const SEARCH_ERRORS = new Set(['signed-out', 'rate-limited', 'blocked', 'timeout', 'network', 'unavailable']);
 const rowButton = 'group/row flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md text-start transition-colors hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring';
-const chevron = 'size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=open]/row:rotate-90';
+const chevron = 'size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=open]/row:rotate-90 group-data-[state=open]/row:rtl:-rotate-90';
 
 interface ResearchPanelProps {
 	/** This reply, preceded by earlier replies to the same question when a research was continued. */

@@ -5,7 +5,7 @@ import { RouteError } from '@/components/error/RouteError';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { UploadProvider } from '@/context/UploadContext';
 import i18n from '@/i18n';
-import { HASH_ROUTES } from '@/lib/runtime';
+import { HASH_ROUTES, offers } from '@/lib/runtime';
 import { ChatPage } from '@/pages/chat';
 
 // 聊天是首屏，保留同步加载；其余独立工作台按路由再取，避免账号页、知识库、
@@ -14,6 +14,8 @@ const BrowserPage = lazy(async () => ({ default: (await import('@/pages/browser'
 const CredentialPage = lazy(async () => ({ default: (await import('@/pages/credential')).CredentialPage }));
 const ImagesPage = lazy(async () => ({ default: (await import('@/pages/images')).ImagesPage }));
 const KnowledgePage = lazy(async () => ({ default: (await import('@/pages/knowledge')).KnowledgePage }));
+const ProjectsPage = lazy(async () => ({ default: (await import('@/pages/projects')).ProjectsPage }));
+const ProjectPage = lazy(async () => ({ default: (await import('@/pages/projects/ProjectPage')).ProjectPage }));
 const SchedulePage = lazy(async () => ({ default: (await import('@/pages/schedule')).SchedulePage }));
 const MCPHubPage = lazy(async () => ({ default: (await import('./pages/mcp')).MCPHubPage }));
 const SkillHubPage = lazy(async () => ({ default: (await import('./pages/skill')).SkillHubPage }));
@@ -44,6 +46,10 @@ const router = (HASH_ROUTES ? createHashRouter : createBrowserRouter)([
 					// 多模型议会和超级代理已下线；旧链接回到新对话。
 					{ path: '/council/*', element: <Navigate to="/chat?new=1" replace /> },
 					{ path: '/superagent/*', element: <Navigate to="/chat?new=1" replace /> },
+					...(offers('programs') ? [
+						{ path: '/projects', element: <Suspense fallback={<PageLoading />}><ProjectsPage /></Suspense> },
+						{ path: '/projects/:projectId', element: <Suspense fallback={<PageLoading />}><ProjectPage /></Suspense> },
+					] : []),
 					{ path: '/schedule', element: <Suspense fallback={<PageLoading />}><SchedulePage /></Suspense> },
 					{ path: '/channel', element: <Navigate to="/chat" replace /> },
 					{ path: '/credential', element: <Suspense fallback={<PageLoading />}><CredentialPage /></Suspense> },

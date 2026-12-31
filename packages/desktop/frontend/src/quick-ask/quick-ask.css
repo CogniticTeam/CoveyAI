@@ -1,0 +1,5 @@
+/* The window itself has the corners, the shadow and this background (packages/desktop/quick-ask.js). */
+html, body { background: var(--card) !important; overflow: hidden; }
+
+/* The answer starts at the edge of the question above it. */
+.quick-ask-answer [data-slot='message-content'] { padding-inline: 0; }

@@ -1,6 +1,6 @@
 # Covey iOS
 
-原生 SwiftUI 纯聊天应用，最低 iOS 26，支持 iPhone/iPad。展开态手机按实际窗口与系统状态区几何适配，不依赖机型名称，也不绘制假时钟或网络状态。不需要 Mac 互联。
+原生 SwiftUI 纯聊天应用，最低 iOS 18，支持 iPhone/iPad。iOS 26 起使用系统 Liquid Glass；iOS 18 的替代外观与能力差异集中在 `Covey/OlderSystems.swift`（磨砂材质、自绘底栏、无本地语音识别）。新代码用到 iOS 26 的接口时，从这里走，不要直接调用。展开态手机按实际窗口与系统状态区几何适配，不依赖机型名称，也不绘制假时钟或网络状态。不需要 Mac 互联。
 
 ## 本轮交互与功能
 
@@ -8,10 +8,10 @@ App 已加入与桌面对应的 15 项真实语言/地区选项，默认跟随�
 
 Covey 的桌面对话身份与通用原则已接入实际模型请求，移除文件修改、终端和仓库任务等说明；详见 [移动端 Covey 提示词](COVEY_PROMPT.md)。
 
-移动端已接入原生语音录制、DeepSeek 云端转写及按模型能力开放的图片/视频/文件上传。模型选择器采用真实品牌图标，思考档位标为“思考强度”。格式限制、协议和验证边界见 [移动端媒体输入](MEDIA_INPUT.md) 与 [DeepSeek 服务接入](DEEPSEEK_SERVICES.md)。
+移动端已接入原生语音录制、DeepSeek 云端转写及按模型能力开放的图片/视频/文件上传。模型选择器采用真实品牌图标，思考档位标为“思考强度”。格式限制、协议和验证边界见 [移动端媒体输入](MEDIA_INPUT.md) 与 [DeepSeek 服务接入](DEEPSEEK_SERVICES.md)。 双方互发语音消息的对话方式见 [以语音形式对话](VOICE_MESSAGES.md)。
 
 - 首次启动侧栏关闭；普通窗口左侧 72pt、Duo 展开态左侧 96pt 内右拖打开，整个侧栏可左拖收起，展开态顶部工具栏也支持横拖。展开态手机与 iPad 打开后使用双栏，窄窗口使用抽屉。
-- Duo 保留系统原生状态胶囊。iOS 27.1 起读取原生 Reserved Regions，按实际遮挡和所在栏计算顶栏避让；画布仍铺满，旋转后同时处理左侧系统区域。iOS 26 保留安全区回退。
+- Duo 保留系统原生状态胶囊。iOS 27.1 起读取原生 Reserved Regions，按实际遮挡和所在栏计算顶栏避让；画布仍铺满，旋转后同时处理左侧系统区域。更早的系统保留安全区回退。
 - iPhone Duo 折叠形态（iOS 27.1+ 公开 API，读取 `GeometryProxy.reservedRegions(kind: .division)`，不读取铰链）：书本式半折叠时历史与聊天分居折痕两侧、无法收起；笔记本式半折叠时消息在折痕上方、输入框在下方，键盘使剩余空间不足时回退为普通布局；平放时恢复原布局。内屏横竖两个方向（951 / 669 pt）均为双栏，宽窗口默认显示历史并记住用户的收起选择；外屏、分屏半宽窗口使用抽屉。
 - 折叠连续性：会话、草稿、附件、模型和生成任务都由 App 级 `AppModel` 持有，布局变化不会重发请求；输入框在视图重建时恢复光标与选区，窗口换屏时系统结束的编辑会恢复；窗口宽度变化时以顶部段落为锚点保持阅读位置。外接键盘 Shift-Return 换行。可从其他 App 拖入已支持类型的图片和文件。
 - 多窗口：未启用独立多窗口。所有窗口共享同一个 `AppModel`（同一会话与草稿），实现每窗口独立状态需要拆分 AppModel，风险较高，暂不实施。
@@ -56,6 +56,8 @@ node --test packages/auth-worker/test/auth-passkeys.test.mjs packages/auth-worke
 ```bash
 node --test packages/desktop/frontend/src/utils/authStore.test.mjs
 ```
+
+`auth-passkeys.test.mjs` 回归旧 Worker 的路由与存量数据保护。线上的通行密钥接口见 `packages/auth-worker/regional-layers/passkeys/README.md`；App 端实现在 `Covey/Passkeys.swift`，与 Desktop 共用 `cogniticteam.com` 的通行密钥。
 
 ## 已进行的验证与明确限制
 

@@ -180,7 +180,7 @@ try {
   assert.match(await chatPlus.innerText(), /\$79.99/);
   assert.match(await chatPlus.innerText(), /额度为 Free 的 5 倍/);
   assert.match(await chatPlus.innerText(), /1M 上下文[\s\S]*每条 20 个附件，单个 30 MB[\s\S]*记忆不限条数/);
-  assert.match(await freePlan.innerText(), /128K 上下文[\s\S]*每条 5 个附件，单个 10 MB[\s\S]*20 条记忆/);
+  assert.match(await freePlan.innerText(), /128K 上下文[\s\S]*每条 5 个附件，单个 10 MB[\s\S]*记忆不限条数/);
   await page.getByTestId('subscription-status').getByText('未订阅').waitFor();
   assert.match(await chatPlus.innerText(), /DeepSeek、Claude Haiku/);
   assert.match(await proPlan.innerText(), /额度为 Free 的 10 倍以上[\s\S]*Claude Sonnet、Opus/);

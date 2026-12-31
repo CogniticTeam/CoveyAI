@@ -18,6 +18,7 @@ import { useEffect, useRef, useState } from 'react';
 import { terminalApi } from '@/api/terminal';
 import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/i18n/useI18n';
+import { plainError } from '@/lib/plainError';
 import { cn } from '@/lib/utils';
 
 const SYSTEM_MONO = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
@@ -32,10 +33,10 @@ interface TerminalPanelProps {
 type Phase = 'connecting' | 'running' | 'exited' | 'error';
 
 export function TerminalPanel({ cwd }: TerminalPanelProps) {
-	const { i18n } = useTranslation();
-	const zh = i18n.language.startsWith('zh');
-	const languageRef = useRef(zh);
-	useEffect(() => { languageRef.current = zh; }, [zh]);
+	const { t } = useTranslation();
+	// The running stream reads the words when it needs them; a change of language must not restart the shell.
+	const words = useRef(t);
+	useEffect(() => { words.current = t; }, [t]);
 	const hostRef = useRef<HTMLDivElement | null>(null);
 	const sessionIdRef = useRef<string | null>(null);
 	const [phase, setPhase] = useState<Phase>('connecting');
@@ -193,7 +194,7 @@ export function TerminalPanel({ cwd }: TerminalPanelProps) {
 					if (ev.type === 'data') term.write(ev.data);
 					else if (ev.type === 'replay') term.write(ev.data);
 					else if (ev.type === 'exit') {
-						setErrorMsg(ev.error ?? (ev.code && ev.code !== 0 ? `${languageRef.current ? '退出码' : 'Exit code'} ${ev.code}` : null));
+						setErrorMsg((ev.error && plainError(ev.error)) ?? (ev.code && ev.code !== 0 ? words.current('terminalPanel.exitCode', { code: ev.code }) : null));
 						setPhase('exited');
 						return;
 					}
@@ -201,7 +202,7 @@ export function TerminalPanel({ cwd }: TerminalPanelProps) {
 				// 流在没有 exit 帧的情况下结束 = 连接断了（服务器重启 / 网络断）。
 				if (!disposed && !ac.signal.aborted) {
 					setPhase('error');
-					setErrorMsg(languageRef.current ? '连接已断开' : 'Connection lost');
+					setErrorMsg(words.current('terminalPanel.lost'));
 				}
 			} catch (e) {
 				if (disposed || ac.signal.aborted) return;
@@ -231,9 +232,9 @@ export function TerminalPanel({ cwd }: TerminalPanelProps) {
 		<div className="flex min-h-0 flex-1 flex-col gap-2 pb-2">
 			<div className="flex items-center gap-2 px-1 text-[11px] text-muted-foreground">
 				<SquareTerminal className="size-3.5 shrink-0" />
-				<span className="min-w-0 flex-1 truncate" title={activeDir ?? undefined}>{activeDir ?? (cwd || (zh ? '用户主目录' : 'Home directory'))}</span>
-				<span>{phase === 'connecting' ? (zh ? '连接中' : 'Connecting') : phase === 'running' ? (zh ? '逐行命令' : 'Line mode') : ''}</span>
-				<Button variant="ghost" size="icon-sm" aria-label={zh ? '重新打开终端' : 'Reopen terminal'} title={zh ? '重新打开终端' : 'Reopen terminal'} onClick={() => setAttempt((n) => n + 1)}>
+				<span className="min-w-0 flex-1 truncate" title={activeDir ?? undefined}>{activeDir ?? (cwd || t('terminalPanel.home'))}</span>
+				<span>{phase === 'connecting' ? t('terminalPanel.connecting') : phase === 'running' ? t('terminalPanel.lineMode') : ''}</span>
+				<Button variant="ghost" size="icon-sm" aria-label={t('terminalPanel.reopen')} title={t('terminalPanel.reopen')} onClick={() => setAttempt((n) => n + 1)}>
 					<RotateCw className="size-3.5" />
 				</Button>
 			</div>
@@ -241,7 +242,7 @@ export function TerminalPanel({ cwd }: TerminalPanelProps) {
 				<div className="flex items-start gap-x-1.5 rounded-md border border-destructive bg-destructive-soft px-2 py-1.5 text-[11px] text-destructive">
 					<TriangleAlert className="mt-0.5 size-3 shrink-0" />
 					<span className="min-w-0 flex-1 break-words">
-						{phase === 'exited' ? `${zh ? '终端已退出。' : 'Terminal exited.'}${errorMsg ? ` ${errorMsg}` : ''}` : `${zh ? '连接失败' : 'Connection failed'}: ${errorMsg ?? (zh ? '未知错误' : 'Unknown error')}`}
+						{phase === 'exited' ? `${t('terminalPanel.exited')}${errorMsg ? ` ${errorMsg}` : ''}` : t('terminalPanel.failed', { message: errorMsg ?? t('terminalPanel.unknownError') })}
 					</span>
 				</div>
 			) : null}

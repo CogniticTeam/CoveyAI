@@ -7,6 +7,7 @@ import { Markdown } from '@/components/markdown';
 import { Button } from '@/components/ui/button.tsx';
 import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from '@/components/ui/drawer.tsx';
 import { Skeleton, SkeletonGroup } from '@/components/ui/skeleton';
+import { currentFormat } from '@/i18n';
 import { useTranslation } from '@/i18n/useI18n';
 import { skillDescription, skillText } from '@/lib/skillText';
 import { cn } from '@/lib/utils';
@@ -45,8 +46,8 @@ export function SkillDetail({ skill, hubName, loading, failed, action, usage, on
 		[t('skill.versionLabel'), skill?.version],
 		[t('skill.licenseLabel'), skill?.license],
 		[t('skill.safetyLabel'), safety && t(`skill.safety.${safety}`)],
-		[t('skill.downloadsLabel'), skill?.downloads?.toLocaleString()],
-		[t('skill.updatedLabel'), skill?.updated_at && new Date(skill.updated_at * 1000).toLocaleDateString()],
+		[t('skill.downloadsLabel'), skill?.downloads?.toLocaleString(currentFormat())],
+		[t('skill.updatedLabel'), skill?.updated_at && new Date(skill.updated_at * 1000).toLocaleDateString(currentFormat())],
 	];
 
 	return (

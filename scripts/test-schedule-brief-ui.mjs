@@ -1,4 +1,4 @@
-// 独立临时 ASAPI + 无头 Chrome：在“自动化”页新建定时简报，检查表单与提交到 core 的设置。
+// 独立临时 ASAPI + 无头 Chrome：在“定时任务”页新建简报和一次性任务，再编辑、暂停和删除，检查提交到 core 的设置。
 import { createRequire } from 'node:module';
 import { strict as assert } from 'node:assert';
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -30,12 +30,13 @@ const { startASAPIServer } = await import('../packages/core/src/asapi/server.js'
 const { listSchedules } = await import('../packages/core/src/asapi/schedules.js');
 const server = await startASAPIServer({ port: 0 });
 const base = `http://127.0.0.1:${server.address().port}`;
-const browser = await chromium.launch({ headless: true, executablePath: chrome, args: ['--no-sandbox'] });
+const browser = await chromium.launch({ headless: true, executablePath: chrome, args: ['--no-sandbox', '--single-process'] });
 
 try {
 	const page = await browser.newPage({ viewport: { width: 1360, height: 850 }, locale: 'zh-CN' });
 	// Never reach the production account service: anything the test does not mock gets a local 404.
 	await page.context().route(url => /(^|\.)cogniticteam\.com$/.test(url.hostname), route => route.fulfill({ status: 404, contentType: 'application/json', body: '{"detail":"not mocked in tests"}' }));
+	page.setDefaultTimeout(8000);
 	const errors = [];
 	page.on('pageerror', error => errors.push(error.message));
 	await page.addInitScript(folder => {
@@ -69,33 +70,67 @@ await page.route(url => url.origin + url.pathname === 'https://api.cogniticteam.
 	}, base);
 	await page.reload({ waitUntil: 'domcontentloaded' });
 	await page.goto(base + '/schedule', { waitUntil: 'domcontentloaded' });
-	await page.getByRole('button', { name: '创建自动化任务', exact: true }).click();
+	await page.getByTestId('new-schedule').click();
 	const dialog = page.getByRole('dialog');
 	await dialog.waitFor({ state: 'visible' });
 	await page.getByTestId('schedule-kind-brief').click();
 	await page.getByTestId('schedule-brief-topics').fill('AI 行业动态\n苹果新闻');
 	assert.equal(await dialog.locator('input[type="time"]').inputValue(), '08:00', '简报默认早上 8 点');
 	assert.equal(await dialog.getByText('权限模式').count() + await dialog.getByText('Permission mode').count(), 0, '简报不显示权限模式');
-	await page.getByTestId('schedule-brief-note').waitFor({ state: 'visible' });
+	await page.getByTestId('schedule-note').waitFor({ state: 'visible' });
 	// 模型选择器：弹出菜单里选测试账号的自定义模型（菜单项可能在“更多模型”子菜单里）。
 	await dialog.locator('[data-slot="popover-trigger"]').last().click();
 	const picker = page.getByTestId('model-picker');
 	await picker.waitFor({ state: 'visible' });
 	let option = page.getByRole('button', { name: 'composer-model', exact: true });
+	await option.or(picker.getByText(/更多模型/)).first().waitFor().catch(async error => { console.log(await picker.innerText()); throw error; });
 	if (!(await option.count())) { await picker.getByText(/更多模型/).first().click(); option = page.getByRole('button', { name: 'composer-model', exact: true }); }
 	await option.first().click();
 	await picker.waitFor({ state: 'hidden' });
-	await page.screenshot({ path: '/tmp/covey-brief-dialog.png' });
 	await dialog.getByRole('button', { name: '创建', exact: true }).click();
 	await dialog.waitFor({ state: 'hidden' });
 	const [schedule] = listSchedules();
 	assert.deepEqual(schedule.data.brief, { topics: ['AI 行业动态', '苹果新闻'], range: 'day', length: 'short' });
 	assert.equal(schedule.data.cron_expression, '0 8 * * *');
-	assert.equal(schedule.data.name, 'AI 行业动态、苹果新闻简报');
+	assert.equal(schedule.data.name, 'AI 行业动态，苹果新闻简报');
 	assert.equal(schedule.data.description, '');
-	await page.screenshot({ path: '/tmp/covey-brief-list.png' });
+
+	// 一次性任务：名称留空时取第一行，模型沿用上面选过的以外需要重选。
+	await page.getByTestId('new-schedule').click();
+	await page.getByTestId('schedule-instructions').fill('提醒我交水费\n账单在邮箱里');
+	await dialog.getByRole('combobox', { name: '频率' }).click();
+	await page.getByRole('option', { name: '一次', exact: true }).click();
+	await dialog.locator('[data-slot="popover-trigger"]').last().click();
+	await picker.waitFor({ state: 'visible' });
+	option = page.getByRole('button', { name: 'composer-model', exact: true });
+	await option.first().click();
+	await dialog.getByRole('button', { name: '创建', exact: true }).click();
+	await dialog.waitFor({ state: 'hidden' });
+	let task = listSchedules().find(item => !item.data.brief);
+	assert.equal(task.data.name, '提醒我交水费');
+	assert.match(task.data.once_at, /T09:00$/);
+	assert.equal(task.data.permission_mode, 'auto');
+
+	const row = page.getByTestId('schedule-row').filter({ hasText: '提醒我交水费' });
+	const menu = async name => { await row.getByRole('button', { name: '更多' }).click(); await page.getByRole('menuitem', { name }).click(); };
+	await menu('编辑');
+	await dialog.getByRole('combobox', { name: '频率' }).click();
+	await page.getByRole('option', { name: '每月', exact: true }).click();
+	await dialog.locator('input[type="time"]').fill('18:30');
+	await dialog.getByRole('button', { name: '保存', exact: true }).click();
+	await dialog.waitFor({ state: 'hidden' });
+	task = listSchedules().find(item => item.id === task.id);
+	assert.equal(task.data.once_at, null);
+	assert.match(task.data.cron_expression, /^30 18 \d+ \* \*$/);
+	await row.getByRole('switch').click();
+	await row.getByText('已暂停').waitFor();
+	assert.equal(listSchedules().find(item => item.id === task.id).data.enabled, false);
+	await menu('删除');
+	await dialog.getByRole('button', { name: '删除', exact: true }).click();
+	await row.waitFor({ state: 'detached' });
+	assert.equal(listSchedules().length, 1);
 	assert.deepEqual(errors, [], `浏览器脚本错误：${errors.join(' | ')}`);
-	console.log('定时简报新建流程：通过');
+	console.log('定时任务的新建、编辑、暂停和删除：通过');
 } finally {
 	await browser.close();
 	server.closeAllConnections?.();

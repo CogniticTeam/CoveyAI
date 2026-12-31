@@ -6,7 +6,7 @@ CogniticTeam changed the files under "Modified". Other files in the folder were 
 
 Regenerate with `python3 scripts/third-party/list-agentscope-files.py <agentscope checkout> > docs/third-party/agentscope-files.md`.
 
-## Modified (107)
+## Modified (103)
 
 - `index.html`
 - `package.json`
@@ -63,7 +63,6 @@ Regenerate with `python3 scripts/third-party/list-agentscope-files.py <agentscop
 - `src/components/ui/bubble.tsx`
 - `src/components/ui/button.tsx`
 - `src/components/ui/calendar.tsx`
-- `src/components/ui/card.tsx`
 - `src/components/ui/checkbox.tsx`
 - `src/components/ui/dialog.tsx`
 - `src/components/ui/drawer.tsx`
@@ -80,12 +79,10 @@ Regenerate with `python3 scripts/third-party/list-agentscope-files.py <agentscop
 - `src/components/ui/select.tsx`
 - `src/components/ui/sheet.tsx`
 - `src/components/ui/sidebar.tsx`
-- `src/components/ui/sonner.tsx`
 - `src/components/ui/switch.tsx`
 - `src/components/ui/table.tsx`
 - `src/components/ui/tabs.tsx`
 - `src/components/ui/textarea.tsx`
-- `src/components/ui/toggle.tsx`
 - `src/components/ui/tooltip.tsx`
 - `src/hooks/useAgents.ts`
 - `src/hooks/useAvailableModels.ts`
@@ -109,14 +106,13 @@ Regenerate with `python3 scripts/third-party/list-agentscope-files.py <agentscop
 - `src/pages/knowledge/index.tsx`
 - `src/pages/mcp/index.tsx`
 - `src/pages/schedule/calendar-tab-page.tsx`
-- `src/pages/schedule/create-schedule-dialog.tsx`
 - `src/pages/schedule/index.tsx`
 - `src/pages/schedule/schedule-detail-drawer.tsx`
 - `src/pages/skill/index.tsx`
 - `src/utils/common.ts`
 - `vite.config.ts`
 
-## Unchanged (68)
+## Unchanged (54)
 
 - `README.md`
 - `components.json`
@@ -127,12 +123,7 @@ Regenerate with `python3 scripts/third-party/list-agentscope-files.py <agentscop
 - `src/api/knowledgeBase.ts`
 - `src/api/mcp.ts`
 - `src/api/schedule.ts`
-- `src/assets/images/agentscope.svg`
-- `src/assets/images/agentscope_mono.svg`
-- `src/assets/images/line-corner.svg`
-- `src/assets/images/line-vertical.svg`
 - `src/assets/images/mcp.svg`
-- `src/components/badge/StatusBadge.tsx`
 - `src/components/chat/tool-renderers/types.ts`
 - `src/components/dialog/AddMCPDialog.tsx`
 - `src/components/dialog/CreateCredentialDialog.tsx`
@@ -159,7 +150,6 @@ Regenerate with `python3 scripts/third-party/list-agentscope-files.py <agentscop
 - `src/context/UploadContext.tsx`
 - `src/context/uploadTypes.ts`
 - `src/hooks/use-mobile.ts`
-- `src/hooks/useAvailableTTSModels.ts`
 - `src/hooks/useCredentials.ts`
 - `src/hooks/useDocumentStatusPolling.ts`
 - `src/hooks/useKnowledgeDocuments.ts`
@@ -170,17 +160,9 @@ Regenerate with `python3 scripts/third-party/list-agentscope-files.py <agentscop
 - `src/hooks/useSchedules.ts`
 - `src/hooks/useSkillHubs.ts`
 - `src/i18n/useI18n.ts`
-- `src/lib/api-error.ts`
 - `src/lib/query-client.ts`
 - `src/lib/utils.ts`
-- `src/pages/schedule/empty-state.tsx`
-- `src/pages/schedule/event.tsx`
-- `src/pages/schedule/list-tab-page.tsx`
-- `src/pages/schedule/schedule-card.tsx`
-- `src/pages/schedule/schedule-utils.ts`
-- `src/pages/setup/index.tsx`
 - `src/types/unidiff.d.ts`
-- `src/utils/platform.ts`
 - `src/utils/streamingAudio.ts`
 - `src/vite-env.d.ts`
 - `tsconfig.app.json`

@@ -219,6 +219,9 @@ export function gitArgvIsReadOnly(argv) {
   }
 }
 
+/** 这些设置的值会被 Git 当作命令执行 */
+const GIT_EXEC_KEY = /^(?:alias\..+|core\.(?:sshcommand|pager|editor|hookspath|fsmonitor|askpass|gitproxy)|include(?:if\..+)?\.path|[^=\s]*\.(?:command|cmd|textconv|clean|smudge|process|helper|driver|program|uploadpack|receivepack))(?:=|$)/i;
+
 /** git 的破坏性写法：删除/强制改写分支、丢弃工作区、强推、删远端等。argv 以 'git' 开头。 */
 export function gitDangerReason(argv) {
   const [sub, ...args] = gitSub(argv);
@@ -251,7 +254,8 @@ export function gitDangerReason(argv) {
     case 'update-ref': return has('-d') ? '删除引用' : '';
     case 'worktree': return ['remove', 'prune'].includes(args[0]) ? '删除工作树' : '';
     case 'remote': return ['remove', 'rm', 'set-url', 'prune'].includes(args[0]) ? '修改远端配置' : '';
-    case 'config': return args.some((a) => /^(--global|--system)$/.test(a)) && !args.some((a) => a.startsWith('--get') || a === '--list' || a === '-l') ? '修改全局 Git 配置' : '';
+    case 'config': if (!args.some((a) => a.startsWith('--get') || a === '--list' || a === '-l') && args.some((a) => GIT_EXEC_KEY.test(a))) return '通过 Git 配置执行命令';
+      return args.some((a) => /^(--global|--system)$/.test(a)) && !args.some((a) => a.startsWith('--get') || a === '--list' || a === '-l') ? '修改全局 Git 配置' : '';
     default: return '';
   }
 }
@@ -349,6 +353,28 @@ export function bashRisk(command, opts = {}) {
     for (const r of inner.reasons) if (!reasons.includes(r)) reasons.push(r);
   }
   return { dangerous, sensitive, reasons };
+}
+
+/** Whether a command, once allowed, needs the places where credentials live. */
+export function opensCredentials(command) {
+  const risk = bashRisk(command);
+  return risk.sensitive || risk.reasons.includes('读取或修改钥匙串凭证');
+}
+
+/** Every absolute path a command names, nested scripts included. A pattern counts as the folder it looks in. */
+export function commandPaths(command, { home = homedir() } = {}) {
+  const found = new Set();
+  for (const text of [String(command ?? ''), ...nestedScripts(command)]) {
+    for (const raw of roughSegments(text).flat()) {
+      for (const token of raw.includes('=') ? [raw, raw.slice(raw.indexOf('=') + 1)] : [raw]) {
+        const path = expandHome(token.replace(/^(?:file:\/\/|@)/, ''), home);
+        if (!path.startsWith('/')) continue;
+        const parts = posix.normalize(path).split('/'), pattern = parts.findIndex((part) => /[*?[{]/.test(part));
+        found.add((pattern < 0 ? parts : parts.slice(0, pattern)).join('/').replace(/(.)\/+$/, '$1') || '/');
+      }
+    }
+  }
+  return [...found];
 }
 
 /** 一条放行规则的内容本身是否就是危险/敏感命令（用户明确批准过这类写法） */

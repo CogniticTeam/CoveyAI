@@ -36,6 +36,8 @@
 			</array>
 		</dict>
 	</array>
+	<key>UIPrefersShowingLanguageSettings</key>
+	<true/>
 	<key>GIDClientID</key>
 	<string>317703780625-ff2m44u3kt6g02k65ngonlpe9afs1atv.apps.googleusercontent.com</string>
 	<key>CoveyQQAppID</key>
@@ -52,6 +54,13 @@
 		<string>mqqopensdkapiV2</string>
 		<string>mqqOpensdkSSoLogin</string>
 	</array>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchPaper</string>
+		<key>UIImageName</key>
+		<string>LaunchMark</string>
+	</dict>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>

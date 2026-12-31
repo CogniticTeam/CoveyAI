@@ -10,7 +10,7 @@ function fixture() {
     CREATE TABLE message_translation_limits (user_id INTEGER PRIMARY KEY, window INTEGER, total INTEGER);
     INSERT INTO account_messages VALUES ('zh',1,'更新通知','请重新打开 Covey。',NULL), ('en',1,'Update available','Please restart Covey.',NULL);`);
   const DB = { prepare(sql) { return { bind(...args) { return { first: async () => sqlite.prepare(sql).get(...args) || null, run: async () => ({ meta: sqlite.prepare(sql).run(...args) }) }; } }; } };
-  return { sqlite, env: { DB, MESSAGE_TRANSLATION_API_KEY: 'test-secret' } };
+  return { sqlite, env: { DB, DEEPSEEK_API_KEY: 'test-secret' } };
 }
 const provider = data => new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(data) } }] }));
 
@@ -23,11 +23,12 @@ test('中→中、英→英不调用模型；中→英、英→中翻译并缓�
     let calls = 0;
     const fetcher = async (url, init) => {
       calls++;
-      assert.equal(url, 'https://open.bigmodel.cn/api/paas/v4/chat/completions');
+      assert.equal(url, 'https://api.deepseek.com/v1/chat/completions');
+      assert.equal(init.headers.authorization, 'Bearer test-secret');
       const payload = JSON.parse(init.body);
       assert.equal(payload.model, TRANSLATION_MODEL);
-      assert.equal(payload.thinking.type, 'enabled');
-      assert.equal(payload.reasoning_effort, 'low');
+      assert.equal(payload.thinking.type, 'disabled');
+      assert.equal(payload.response_format.type, 'json_object');
       return provider({ title: '译文标题', body: '译文正文' });
     };
     for (const language of ['zh', 'en']) {
@@ -162,5 +163,21 @@ test('模型调用期间编辑原文，不缓存过期译文', async () => {
     assert.equal(response.status, 409);
     assert.equal(response.data.code, 'MESSAGE_CHANGED');
     assert.equal(sqlite.prepare('SELECT count(*) AS n FROM message_translations').get().n, 0);
+  } finally { sqlite.close(); }
+});
+test('翻译走官方 DeepSeek 通道：通道停用或没有密钥时报不可用，不调用上游', async () => {
+  const { sqlite, env } = fixture();
+  try {
+    const input = { id: 'zh', targetLanguage: 'en' };
+    const never = () => { throw Error('不应调用'); };
+    delete env.DEEPSEEK_API_KEY;
+    const none = await translateAccountMessage(env, 1, input, never);
+    assert.deepEqual([none.status, none.data.code], [503, 'TRANSLATION_UNAVAILABLE']);
+    env.DEEPSEEK_API_KEY = 'test-secret';
+    const catalog = JSON.parse(sqlite.prepare('SELECT document FROM official_model_catalog WHERE id=1').get().document);
+    catalog.models.find(model => model.id === TRANSLATION_MODEL).enabled = false;
+    sqlite.prepare('UPDATE official_model_catalog SET document=? WHERE id=1').run(JSON.stringify(catalog));
+    assert.equal((await translateAccountMessage(env, 1, input, never)).status, 503);
+    assert.equal(sqlite.prepare('SELECT count(*) AS n FROM message_translation_limits').get().n, 0);
   } finally { sqlite.close(); }
 });

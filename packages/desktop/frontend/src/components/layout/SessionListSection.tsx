@@ -13,6 +13,7 @@ import {
 	PinOff,
 	Trash2,
 	Users,
+	Waypoints,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -66,6 +67,7 @@ const SOURCE_ICON: Record<SessionSourceKind, LucideIcon> = {
 	schedule: CalendarClock,
 	channel: Cable,
 	team: Users,
+	project: Waypoints,
 };
 
 /** Parse `/chat/:agentId/:sessionId?` out of the location. */
@@ -210,7 +212,7 @@ export function SessionListSection() {
 			>
 				<NavHighlight active={active} />
 				<SidebarMenuButton
-					className="text-sidebar-foreground transition-colors duration-150 disabled:opacity-100 group-has-data-[sidebar=menu-action]/menu-item:pr-16"
+					className="text-sidebar-foreground transition-colors duration-150 disabled:opacity-100 group-has-data-[sidebar=menu-action]/menu-item:pe-16"
 					isActive={active}
 					disabled={deleting}
 					onClick={() => navigate(`${routeBase}/${agentId}/${session.id}${routeQuery}`)}
@@ -227,7 +229,7 @@ export function SessionListSection() {
 						role="img"
 						aria-label={t('conversationList.pinned')}
 						title={t('conversationList.pinned')}
-						className="pointer-events-none absolute top-1/2 right-1 flex size-5 -translate-y-1/2 items-center justify-center text-sidebar-foreground/45 transition-opacity duration-150 group-hover/menu-item:opacity-0 group-has-focus-visible/menu-item:opacity-0 group-has-[[aria-expanded=true]]/menu-item:opacity-0"
+						className="pointer-events-none absolute top-1/2 end-1 flex size-5 -translate-y-1/2 items-center justify-center text-sidebar-foreground/45 transition-opacity duration-150 group-hover/menu-item:opacity-0 group-has-focus-visible/menu-item:opacity-0 group-has-[[aria-expanded=true]]/menu-item:opacity-0"
 					>
 						<Pin className="size-3 rotate-45" aria-hidden />
 					</span>

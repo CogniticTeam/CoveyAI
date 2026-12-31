@@ -77,6 +77,8 @@ test('ordinary Covey Chat retains the latest user correction and numbered source
   saveSessionRecord(record);
   const requests = [];
   setModelFetcher(async (url, init) => {
+    // The abuse check runs beside the reply and is not one of its requests.
+    if (String(url).endsWith('/tochat/conduct')) return new Response('', { status: 404 });
     const body = JSON.parse(init.body);
     if (new URL(url).pathname.endsWith('/v1/tools/search')) { searches++; return Response.json({ type: 'text', results: hits }); }
     requests.push(body);
@@ -200,7 +202,8 @@ test('ordinary chat publishes exactly one valid fenced JSON value only for an ex
   let active, calls = 0;
   const encoder = new TextEncoder();
   const packet = value => encoder.encode('data: ' + JSON.stringify({ choices: [{ delta: { content: value } }] }) + '\n\n');
-  setModelFetcher(async () => {
+  setModelFetcher(async (url) => {
+    if (String(url).endsWith('/tochat/conduct')) return new Response('', { status: 404 });
     calls++;
     return new Response(new ReadableStream({ start(controller) {
       for (let i = 0; i < active.length; i += 2) controller.enqueue(packet(active.slice(i, i + 2)));

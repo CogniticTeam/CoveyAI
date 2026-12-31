@@ -3,11 +3,13 @@ import { Trash2, TriangleAlert } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 
 import { apiUrl, Row } from './shared';
+import { extractError } from '@/api/client';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { useTranslation } from '@/i18n/useI18n';
+import { plainError } from '@/lib/plainError';
 
 
 // ==================== 高级板块（钩子 / 轨迹 / 语言服务） ====================
@@ -99,7 +101,7 @@ export function AdvancedSection({ showMcp = true }: { showMcp?: boolean }) {
 					if (!r.ok) throw new Error(`HTTP ${r.status}`);
 					return await r.json();
 				} catch (e) {
-					failed.push(`${p}（${e instanceof Error ? e.message : String(e)}）`);
+					failed.push(`${p} (${e instanceof Error ? e.message : String(e)})`);
 					return null;
 				}
 			};
@@ -121,7 +123,7 @@ export function AdvancedSection({ showMcp = true }: { showMcp?: boolean }) {
 				if (cancelled) return;
 				setTrusted(Boolean(hk?.projectHooksTrusted));
 			}
-			if (!cancelled && failed.length) setLoadErr(failed.join('；'));
+			if (!cancelled && failed.length) setLoadErr(failed.join('; '));
 		})();
 		return () => { cancelled = true; };
 	}, []);
@@ -135,7 +137,7 @@ export function AdvancedSection({ showMcp = true }: { showMcp?: boolean }) {
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify(patch),
 			});
-			if (!r.ok) throw new Error(await r.text().catch(() => String(r.status)));
+			if (!r.ok) throw new Error(plainError((await extractError(r)).detail));
 			setRt(await r.json());
 		} catch (e) {
 			setErr(e instanceof Error ? e.message : String(e));
@@ -154,7 +156,7 @@ export function AdvancedSection({ showMcp = true }: { showMcp?: boolean }) {
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({ cwd: recentCwd, trust: next }),
 			});
-			if (!r.ok) throw new Error(await r.text().catch(() => String(r.status)));
+			if (!r.ok) throw new Error(plainError((await extractError(r)).detail));
 			const body = await r.json();
 			setTrusted(Boolean(body.trusted));
 		} catch (e) {
@@ -175,7 +177,7 @@ export function AdvancedSection({ showMcp = true }: { showMcp?: boolean }) {
 		setMcpProbing(true);
 		try {
 			const r = await fetch(apiUrl('/mcp/servers'));
-			if (!r.ok) throw new Error(await r.text().catch(() => String(r.status)));
+			if (!r.ok) throw new Error(plainError((await extractError(r)).detail));
 			const body = await r.json();
 			setMcpProbe(body.servers ?? []);
 		} catch (e) {
@@ -358,7 +360,7 @@ export function AdvancedSection({ showMcp = true }: { showMcp?: boolean }) {
 									variant="ghost"
 									size="icon-sm"
 									aria-label={t('settings.advanced.mcp.delete')}
-									className="ml-auto shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
+									className="ms-auto shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
 									onClick={() => void removeMcp(name)}
 								>
 									<Trash2 />

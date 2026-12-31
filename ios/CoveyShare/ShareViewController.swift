@@ -9,6 +9,12 @@ final class ShareViewController: UIViewController {
     private let state = ShareState()
     private var loading: Task<Void, Never>?
 
+    override init(nibName: String?, bundle: Bundle?) {
+        ShownLanguage.putFirst()
+        super.init(nibName: nibName, bundle: bundle)
+    }
+    required init?(coder: NSCoder) { fatalError("The share sheet has no storyboard") }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         let host = UIHostingController(rootView: ShareComposerView(state: state,

@@ -15,6 +15,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useTranslation } from '@/i18n/useI18n.ts';
+import { isForComposer } from '@/lib/conversationScope';
 import { matchesPushToTalk, releasesPushToTalk, usePushToTalk } from '@/lib/pushToTalk';
 import { acceleratorLabel } from '@/lib/quickAccess';
 import { cn } from '@/lib/utils';
@@ -71,7 +72,7 @@ export function VoiceRecorder({
 	pushToTalk: pushToTalkEnabled = true,
 	className,
 }: VoiceRecorderProps) {
-	const { t } = useTranslation();
+	const { t, i18n } = useTranslation();
 	const bridge = useRef<VoiceBridge | null>(null);
 	// 桥是否存在只在挂载时判定一次：桌面端壳层预置桥，浏览器里永远没有
 	const [supported] = useState(() => getVoiceBridge() !== null);
@@ -174,11 +175,12 @@ export function VoiceRecorder({
 			setError(null);
 		} catch (e) {
 			console.error('[voice] transcribe failed', e);
-			setError(e instanceof Error ? e.message : t('voice.transcribeFailed'));
+			// The recogniser words its failures in Chinese, wrapped in an English prefix by the bridge.
+			setError(i18n.language.startsWith('zh') && e instanceof Error ? e.message : t('voice.transcribeFailed'));
 		} finally {
 			setPhase('idle');
 		}
-	}, [onTranscript, t]);
+	}, [onTranscript, t, i18n]);
 
 	useEffect(() => {
 		finishRef.current = () => void finishRecording();
@@ -278,6 +280,7 @@ export function VoiceRecorder({
 		if (!started) { holdRef.current = false; setHolding(false); }
 	}, [finishRecording, startRecording, t]);
 
+	const placeRef = useRef<HTMLButtonElement>(null);
 	const endHold = useCallback(() => {
 		if (!holdRef.current) return;
 		holdRef.current = false;
@@ -288,7 +291,7 @@ export function VoiceRecorder({
 	useEffect(() => {
 		if (!supported || !pushToTalkEnabled || !pushToTalk.enabled || disabled) return;
 		const onKeyDown = (event: KeyboardEvent) => {
-			if (event.isComposing || !matchesPushToTalk(event, pushToTalk.shortcut, platform)) return;
+			if (event.isComposing || !matchesPushToTalk(event, pushToTalk.shortcut, platform) || !isForComposer(placeRef.current)) return;
 			// 吞掉按键本身（例如 ⌥Space 会在输入框里打出不换行空格）
 			event.preventDefault();
 			if (event.repeat || holdRef.current) return;
@@ -322,6 +325,7 @@ export function VoiceRecorder({
 			<Tooltip>
 				<TooltipTrigger asChild>
 					<Button
+						ref={placeRef}
 						type="button"
 						variant="ghost"
 						size="icon-lg"

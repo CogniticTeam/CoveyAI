@@ -4,8 +4,10 @@ import { useId, useState } from 'react';
 import { mcpWorkshopApi, type McpApplication, type McpProbeResult, type McpServerDef, type McpTemplate } from '@/api/mcp-workshop';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { useTranslation } from '@/i18n/useI18n';
+import { platform } from '@/lib/accountDevices';
 
 const NEW_SERVER = '[new]';
 const fieldClass = 'grid gap-1.5 text-xs font-medium';
@@ -58,6 +60,7 @@ export function DesktopMcpEditor({ mode, server, template, servers, onSaved, onC
 	const [command, setCommand] = useState(server?.command ?? template?.command ?? '');
 	const [args, setArgs] = useState(JSON.stringify(server?.args ?? template?.args ?? [], null, 2));
 	const [env, setEnv] = useState(() => Object.entries(template?.env ?? {}).map(([key, value]) => `${key}=${value}`).join('\n'));
+	const [fileAccess, setFileAccess] = useState(server?.fileAccess ?? template?.fileAccess ?? false);
 	const [application, setApplication] = useState<McpApplication>(server?.application ?? { name: '', description: '', website: '' });
 	const [error, setError] = useState<string | null>(null);
 	const [saving, setSaving] = useState(false);
@@ -90,11 +93,11 @@ export function DesktopMcpEditor({ mode, server, template, servers, onSaved, onC
 				else await mcpWorkshopApi.addRemoteServer(name.trim(), url.trim(), requestHeaders, mode === 'app' ? application : undefined);
 			} else if (server) {
 				await mcpWorkshopApi.updateServer(server.name, {
-					command: command.trim(), args: parameters, ...(Object.keys(variables).length ? { envPatch: variables } : {}),
+					command: command.trim(), args: parameters, fileAccess, ...(Object.keys(variables).length ? { envPatch: variables } : {}),
 				});
 			} else {
 				await mcpWorkshopApi.addServer(name.trim(), command.trim(), parameters, variables,
-					{ enabled: false, ...(mode === 'app' ? { application } : {}) });
+					{ enabled: false, fileAccess, ...(mode === 'app' ? { application } : {}) });
 			}
 			await onSaved();
 		} catch (cause) { setError(cause instanceof Error ? cause.message : t('common.error')); }
@@ -161,6 +164,14 @@ export function DesktopMcpEditor({ mode, server, template, servers, onSaved, onC
 						<Textarea rows={2} dir="ltr" aria-describedby={existingKeys.length ? formId : undefined} className="font-code" value={env} onChange={event => setEnv(event.target.value)} />
 					</label>
 					{existingKeys.length > 0 && <p id={formId} className="break-all text-xs text-muted-foreground">{existingKeys.join(', ')}</p>}
+					{/* Windows has no sandbox to leave. */}
+					{platform() !== 'windows' && <div className="flex items-center justify-between gap-4">
+						<div className="grid min-w-0 gap-0.5">
+							<label htmlFor={`${formId}-files`} className="text-xs font-medium">{t('integrations.fileAccess')}</label>
+							<p id={`${formId}-files-note`} className="text-xs text-muted-foreground">{t('integrations.fileAccessDesc')}</p>
+						</div>
+						<Switch id={`${formId}-files`} size="sm" aria-describedby={`${formId}-files-note`} checked={fileAccess} onCheckedChange={setFileAccess} disabled={saving} />
+					</div>}
 					</>}
 				</>
 			)}

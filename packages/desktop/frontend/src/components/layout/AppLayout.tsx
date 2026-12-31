@@ -8,7 +8,9 @@ import { SubscriptionCelebrationNotice } from '@/components/dialog/SubscriptionC
 import { TokenMilestoneDialog } from '@/components/dialog/TokenMilestoneDialog';
 import { AppSidebar } from '@/components/layout/AppSidebar';
 import { OpenSidebar } from '@/components/layout/OpenSidebar';
+import { NewYearMoment } from '@/components/season/NewYear';
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
+import { useMacFullscreen } from '@/hooks/useMacFullscreen';
 import { useMotionSettings } from '@/hooks/useMotionSettings';
 import { IN_BROWSER } from '@/lib/runtime';
 
@@ -32,8 +34,13 @@ export function AppLayout() {
 	if (previous.path !== location.pathname) {
 		setPrevious({ path: location.pathname, key: routeKey });
 	}
+	// macOS keeps its window buttons at the left, where a right-to-left interface has the page instead of the sidebar.
+	const fullscreen = useMacFullscreen(), windowBridge = (window as unknown as { toraWindow?: { platform?: string; hasNativeTitlebar?: boolean } }).toraWindow;
+	const windowLights = windowBridge?.platform === 'darwin' && !windowBridge.hasNativeTitlebar && !fullscreen;
 	const { effective, pageEnabled } = useMotionSettings();
 	const routeMotion = ROUTE_MOTION[pageEnabled ? effective : 'off'];
+	// A project's page holds its chat, with the same title row.
+	const inChat = /^\/(?:chat|projects\/[^/]+)/.test(location.pathname);
 	const contentRef = useRef<HTMLDivElement>(null);
 	const previousSection = useRef(location.pathname.split('/')[1]);
 	useEffect(() => {
@@ -44,14 +51,14 @@ export function AppLayout() {
 		return () => cancelAnimationFrame(frame);
 	}, [location.pathname]);
 	return (
-		<div className="app-wallpaper h-screen flex">
+		<div className="app-wallpaper h-screen flex" data-window-lights={windowLights || undefined} data-chat={inChat || undefined}>
 			<MotionConfig reducedMotion={effective === 'off' ? 'always' : 'user'}>
 				{/* The web chat's sidebar can close, so the page beside it needs its exact width. */}
 				<SidebarProvider style={IN_BROWSER ? { '--sidebar-width': '18rem' } as CSSProperties : undefined}>
 					<AppSidebar />
 					<SidebarInset className="flex-1 overflow-hidden bg-transparent p-0">
 						{/* The conversation has its own in the title row. */}
-						{!location.pathname.startsWith('/chat') && <OpenSidebar className="ms-3 mt-2 shrink-0 self-start" />}
+						{!inChat && <OpenSidebar className="ms-3 mt-2 shrink-0 self-start" />}
 						{/* 始终只挂载一个 Outlet。退出页也会读取新路由，保留它会造成
 						   标题、输入框和订阅重复。首次建会话只接管地址，保留消息；其它切换与导航高亮同步轻淡入。 */}
 						<motion.div
@@ -70,6 +77,7 @@ export function AppLayout() {
 					<TemporaryChatGuard />
 					<TokenMilestoneDialog />
 					<SubscriptionCelebrationNotice />
+					<NewYearMoment />
 				</SidebarProvider>
 			</MotionConfig>
 		</div>

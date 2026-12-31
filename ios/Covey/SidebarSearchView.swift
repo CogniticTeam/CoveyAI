@@ -201,7 +201,7 @@ struct SidebarSearchView: View {
     }
 
     private var dock: some View {
-        GlassEffectContainer(spacing: 6) {
+        CoveyGlassContainer(spacing: 6) {
             HStack(spacing: 12) {
                 HStack(spacing: 0) {
                     CoveyGlyph(name: .search)
@@ -226,11 +226,11 @@ struct SidebarSearchView: View {
                 }
                 .padding(.leading, 1).padding(.trailing, 8)
                 .frame(height: 46)
-                .glassEffect(.regular, in: Capsule())
+                .coveyGlass(.regular, in: Capsule())
                 Button(action: leave) {
                     CoveyGlyph(name: .close)
                         .frame(width: 46, height: 46)
-                        .glassEffect(.regular.interactive(), in: Circle()).contentShape(Circle())
+                        .coveyGlass(.regular.interactive(), in: Circle()).contentShape(Circle())
                 }
                 .buttonStyle(.plain).keyboardShortcut(.cancelAction)
                 .accessibilityLabel(L10n.text("关闭搜索")).accessibilityIdentifier("search-close")

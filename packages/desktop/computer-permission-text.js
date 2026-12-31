@@ -2,6 +2,8 @@
 //
 // 引导里提到的页名、按钮名直接读系统设置自己的文案（用系统语言，不是 Covey 的语言），
 // 这样用户看到的字和系统设置里的一模一样；读不到时退回这里写好的名字。
+import { nativeTexts } from './native-i18n.js';
+
 const SECURITY_STRINGS = '/System/Library/ExtensionKit/Extensions/SecurityPrivacyExtension.appex/Contents/Resources/Localizable.loctable';
 
 const TEXT = {
@@ -103,7 +105,7 @@ const TEXT = {
 export function guideStrings(language) {
   const lang = String(language || '');
   if (/^zh-(tw|hk|mo|hant)/i.test(lang)) return TEXT['zh-TW'];
-  return lang.startsWith('zh') ? TEXT.zh : TEXT['en-US'];
+  return lang.startsWith('zh') ? TEXT.zh : nativeTexts(lang, 'permissions') ?? TEXT['en-US'];
 }
 
 /** 把 {app}、{pane} 之类填进整棵文案。 */
